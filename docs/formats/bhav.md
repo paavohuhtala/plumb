@@ -34,7 +34,7 @@ Values seen in PJSE: 0–4 with the names Generic, Portal, Check, Container, Swi
 
 ### Header flag, tree version, cache flags
 
-All three are unknown to SimPE. PJSE's help text: header flag "don't know", tree version "don't know", cache flags "do not touch (advice from MaxoidTom)" — MaxoidTom was a Maxis engineer. The assembler must carry them verbatim (`.sasm` already has a slot for `flags`; add `treeversion` and `cacheflags`).
+All three are unknown to SimPE. PJSE's help text: header flag "don't know", tree version "don't know", cache flags "do not touch (advice from MaxoidTom)" — MaxoidTom was a Maxis engineer. The assembler carries them verbatim (`header_flag`, `tree_version` and `cache_flags` in [sasm.md](sasm.md)).
 
 ## Format versions
 

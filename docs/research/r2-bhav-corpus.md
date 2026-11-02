@@ -7,6 +7,24 @@ Produced by `ts2 survey bhav` over every package of a UC install (all 17 packs).
 - **552,275 BHAVs, 0 parse errors, 0 byte mismatches** after `parse` → `to_bytes`. No BHAV has bytes after its last node. A sample of mods behaves the same.
 - This satisfies the BHAV part of milestone 1's gate.
 
+## Assembly round trip
+
+`ts2 survey sasm` disassembles every BHAV to [`.sasm`](../formats/sasm.md), assembles the text and compares bytes: **552,275 BHAVs (5.39M nodes), 0 assemble errors, 0 byte mismatches**, in about 2 seconds on 16 threads. Downloads behave the same. The text is about 2.4 times the size of the binary resources. Maxis node order rarely follows control flow: in the base `objects.package` 27% of nodes fall through to the next node on true, and about 60% of nodes are jump targets that need a label.
+
+Operand forms the disassembler prints, by share of nodes:
+
+| Form | Share | Notes |
+|---|---:|---|
+| Expression, decoded | 54.3% | 4.5% carry leftover bytes in unused positions; 0.5% have byte 4 set |
+| Call, values | 11.6% | |
+| Call, temps | 8.4% | 0.7% with leftover bytes in 8–15 |
+| Call, literals | 3.1% | |
+| Call, caller's params | 0.01% | All 638 carry leftover bytes |
+| Call, raw | 0.03% | Byte 12 has flag bits besides bit 0 (e.g. `0xA9`, `0x0F`) |
+| Other primitives, raw | 22.4% | Most common: 0x6A Animate Sim, 0x1F Set to Next, 0x0F Break Point, 0x20 Test Object Type, 0x1C Run Tree by Name |
+
+Leftover bytes are what an editor leaves behind when a node changes primitive or argument mode: the interpreter never reads them, and the assembly keeps them in an `unused [..]` clause.
+
 ## Header fields
 
 | Field | Observed values | Notes |

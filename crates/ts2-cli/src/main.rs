@@ -1,6 +1,7 @@
 mod config;
 mod corpus;
 mod inventory;
+mod sasm;
 mod survey;
 
 use std::path::PathBuf;
@@ -48,6 +49,29 @@ enum Command {
         #[arg(long)]
         recompress: bool,
     },
+    /// Disassemble the BHAVs in a package to `.sasm` text.
+    Disasm {
+        package: PathBuf,
+        /// Only BHAVs in this group (hex).
+        #[arg(long, value_parser = parse_hex)]
+        group: Option<u32>,
+        /// Only BHAVs with this instance (hex).
+        #[arg(long, value_parser = parse_hex)]
+        instance: Option<u32>,
+        /// Write to this file instead of standard output.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// Assemble a `.sasm` file into a package of BHAVs.
+    Asm {
+        source: PathBuf,
+        /// Group of the BHAVs (hex).
+        #[arg(long, value_parser = parse_hex)]
+        group: u32,
+        /// Package to write.
+        #[arg(short, long)]
+        out: PathBuf,
+    },
     /// Corpus-wide statistics for one resource kind.
     Survey {
         #[command(subcommand)]
@@ -64,6 +88,8 @@ enum SurveyKind {
     Bhav,
     /// Parse and round-trip every other coding resource (TTAB, STR#, OBJD, BCON, ...).
     Resources,
+    /// Disassemble and reassemble every BHAV as `.sasm`; count operand forms.
+    Sasm,
     /// Repack every package with the DBPF writer and check that every resource survives.
     Packages,
 }
@@ -78,6 +104,13 @@ fn main() -> Result<()> {
             instance,
             language,
         } => str_table(&package, group, instance, language),
+        Command::Disasm {
+            package,
+            group,
+            instance,
+            out,
+        } => sasm::disasm(&package, group, instance, out.as_deref()),
+        Command::Asm { source, group, out } => sasm::asm(&source, group, &out),
         Command::Inventory { out, recompress } => {
             let config = Config::load(cli.config.as_deref())?;
             inventory::run(&config, &out, recompress)
@@ -87,6 +120,7 @@ fn main() -> Result<()> {
             match kind {
                 SurveyKind::Bhav => survey::bhav::run(&config, &out),
                 SurveyKind::Resources => survey::resources::run(&config, &out),
+                SurveyKind::Sasm => survey::sasm::run(&config, &out),
                 SurveyKind::Packages => survey::packages::run(&config, &out),
             }
         }

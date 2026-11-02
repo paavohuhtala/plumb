@@ -287,6 +287,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "simantics-asm"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "ts2-resources",
+]
+
+[[package]]
 name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -373,6 +381,7 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
+ "simantics-asm",
  "toml",
  "ts2-core",
  "ts2-resources",

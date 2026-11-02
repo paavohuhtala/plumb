@@ -30,64 +30,24 @@ juggling-balls/
 
 ## 2. Assembly format (`.sasm`) — lossless
 
-One BHAV per block. Labels replace node indices; `@true`, `@false` and `@error` are the special exits, and `@raw(0x…)` keeps an invalid target. Every header field is kept verbatim so reassembly is byte-identical. A node's version is shown as `/vN` when non-zero.
-
-Operands are decoded per primitive. Data owners print as `my.attr[3]`, `stack.person[Age]`, `param[0]`, `local[1]`, `temp[0]`, `const(private 0x1000, 4)` and so on, with names from TPRP, TRCN and the behaviour string tables where they exist.
+Specified in [formats/sasm.md](formats/sasm.md) and implemented; every BHAV in the corpus round-trips through it byte for byte. One BHAV per block, one node per line. Execution falls through to the next line unless `->` names the true target; `else` names the false target, which is `error` when left out. Labels mark only the nodes something jumps to; `true`, `false` and `error` are the exits. Value spellings and operators follow Sima. Operands are decoded for Expression and calls so far; other primitives show raw bytes until they get decoders.
 
 ```
-bhav "Juggle - Can Juggle" private 0x1003 {
-    format        0x8009
-    tree_type     0
-    args          1            ; sim
-    locals        1            ; energy
-    header_flag   0x00
-    tree_version  0xFFFF8009
-    cache_flags   0x00
+bhav 0x1003 "Juggle - Can Juggle" {
+    format 0x8009
+    args 1
+    locals 1
+    tree_version 0xFFFF8009
 
-  select_sim:
-    expression   stack.id := param[0]                          ; 0x02
-        true  -> check_age
-        false -> @error
-
-  check_age:
-    expression   stack.person[Age] >= const(global 0x0105 "Ages", 2)
-        true  -> get_energy
-        false -> @false
-
-  get_energy:
-    call/v1      global 0x0123 "Get Motive" args(param[0], literal 5)
-        true  -> save_energy
-        false -> @error
-
-  save_energy:
-    expression   local[0] := temp[0]                           ; callee returns in temp 0
-        true  -> compare
-        false -> @error
-
-  compare:
-    expression   local[0] > 20
-        true  -> @true
-        false -> @false
+    stack.id = param[0]
+    stack.person[58] >= const(global 0x0105, 2)    else false
+    call global 0x0123 (param[0], 5)                          // Get Motive
+    local[0] = temp[0]                                        // result in temp 0
+    local[0] > 20                                  -> true else false
 }
 ```
 
-Calls spell out their argument mode, which the node's operands encode:
-
-```
-    call   global 0x0123 "Get Motive" args(literal 1, literal 5)       ; up to 8 literals
-    call   global 0x0123 "Get Motive" args(param[0], const(…), …)     ; up to 4 data-owner values
-    call   global 0x0123 "Get Motive" temps                           ; params = caller's temps 0–7
-    call/v1 private 0x1004 "Helper" params                            ; params = caller's params
-```
-
-Primitives whose operands aren't decoded yet stay lossless:
-
-```
-  mystery:
-    prim 0x0071/v1 raw[ 04 00 1a 00 00 00 00 00 00 00 00 00 00 00 00 00 ]
-        true  -> next
-        false -> @false
-```
+Still to come: names from TPRP, TRCN and the behaviour string tables (`stack.person[Age]`, `const(global 0x0105 "Ages", 2)`), and typed operand decoders for the remaining primitives.
 
 ## 3. High-level language (`.sima`)
 

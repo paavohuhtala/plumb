@@ -1,0 +1,16 @@
+//! SimAntics assembly (`.sasm`): a lossless text form of BHAV resources. The syntax is
+//! specified in `docs/formats/sasm.md`.
+//!
+//! [`disassemble`] followed by [`assemble`] reproduces every stored byte of a BHAV. Operands
+//! the disassembler decodes are printed in decoded form only when re-encoding them gives back
+//! the same bytes; anything else is printed as raw bytes.
+
+pub mod asm;
+mod cursor;
+pub mod disasm;
+pub mod mnemonic;
+pub mod operands;
+pub mod owner;
+
+pub use asm::{AsmError, Assembled, assemble};
+pub use disasm::{Names, NoNames, disassemble};

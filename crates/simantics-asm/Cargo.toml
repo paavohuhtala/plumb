@@ -1,0 +1,10 @@
+[package]
+name = "simantics-asm"
+description = "SimAntics assembly (.sasm): lossless text form of BHAV resources"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ts2-resources.workspace = true
+thiserror.workspace = true
