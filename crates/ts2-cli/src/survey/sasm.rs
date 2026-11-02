@@ -10,13 +10,14 @@ use std::time::Instant;
 use anyhow::Result;
 use rayon::prelude::*;
 use simantics_asm::operands::{CallArgs, Form};
-use simantics_asm::{NoNames, assemble, disassemble};
+use simantics_asm::{Context, assemble_with, disassemble};
 use ts2_core::{Package, TypeId};
 use ts2_resources::Bhav;
 
 use super::{Histogram, merge_hist};
 use crate::config::Config;
 use crate::corpus::{self, PackageFile};
+use crate::symbols::PackageSymbols;
 
 const MAX_EXAMPLES: usize = 20;
 const MAX_SAMPLES: usize = 8;
@@ -153,6 +154,7 @@ fn survey_package(file: &PackageFile) -> SasmStats {
     let Ok(package) = Package::open(&file.path) else {
         return stats;
     };
+    let symbols = PackageSymbols::new(&package);
     for entry in package.entries_of_type(TypeId::BHAV) {
         let Ok(data) = package.read(entry) else { continue };
         let Ok(bhav) = Bhav::parse(&data) else { continue };
@@ -161,9 +163,16 @@ fn survey_package(file: &PackageFile) -> SasmStats {
         stats.nodes += bhav.nodes.len();
         stats.resource_bytes += data.len();
         stats.count_forms(&bhav);
-        let text = disassemble(entry.key.instance, &bhav, &NoNames);
+        let (group, instance) = (entry.key.group, entry.key.instance);
+        let names = symbols.for_tree(group, instance);
+        let frame = symbols.frame(group, instance);
+        let cx = Context {
+            symbols: &names,
+            frame: &frame,
+        };
+        let text = disassemble(instance, &bhav, cx);
         stats.text_bytes += text.len();
-        match assemble(&text) {
+        match assemble_with(&text, |i| symbols.for_tree(group, i)) {
             Ok(out) if out.len() == 1 && out[0].instance == entry.key.instance && out[0].bhav.to_bytes() == *data => {}
             Ok(_) => {
                 stats.mismatches += 1;

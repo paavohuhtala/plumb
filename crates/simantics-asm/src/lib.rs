@@ -8,12 +8,15 @@
 pub mod asm;
 mod cursor;
 pub mod disasm;
+pub mod fields;
 pub mod mnemonic;
 pub mod names;
 pub mod operands;
 pub mod owner;
 pub mod prim;
 pub mod prims;
+pub mod symbols;
 
-pub use asm::{AsmError, Assembled, assemble};
-pub use disasm::{Names, NoNames, disassemble};
+pub use asm::{AsmError, Assembled, assemble, assemble_with};
+pub use disasm::disassemble;
+pub use symbols::{Context, Frame, Layer, Scope, Symbols, Table};

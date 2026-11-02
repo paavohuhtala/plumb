@@ -6,35 +6,33 @@ use ts2_resources::bhav::{Bhav, Node, Target};
 
 use crate::mnemonic;
 use crate::operands::{Form, Unused};
-
-/// Names the disassembler adds as comments. Resolving them needs context outside the BHAV
-/// (the package, the object's group and its semi-global), so callers supply it.
-pub trait Names {
-    /// The name of the tree a call opcode (≥ 0x100) reaches.
-    fn tree(&self, opcode: u16) -> Option<String> {
-        let _ = opcode;
-        None
-    }
-}
-
-pub struct NoNames;
-
-impl Names for NoNames {}
+use crate::owner::LITERAL;
+use crate::prim::{Prim, Value};
+use crate::symbols::{Context, Frame, Scope, Symbols, Table};
 
 /// The scope keyword for a call opcode or BHAV instance, if it has one.
 pub fn scope_name(instance: u32) -> Option<&'static str> {
-    match instance {
-        0x0100..=0x0FFF => Some("global"),
-        0x1000..=0x1FFF => Some("private"),
-        0x2000..=0x2710 => Some("semiglobal"),
-        _ => None,
-    }
+    Scope::of_tree(instance).map(Scope::name)
 }
 
 /// Instructions are padded to this width so targets line up, unless one is longer.
 const TARGET_COLUMN: usize = 44;
 
-pub fn disassemble(instance: u32, bhav: &Bhav, names: &dyn Names) -> String {
+/// Strings quoted in notes are cut to this many characters.
+const NOTE_LEN: usize = 60;
+
+/// Disassembles `bhav` with the names `cx` gives. Parameters and locals beyond the header's
+/// counts keep their numbers, since the header declares the names.
+pub fn disassemble(instance: u32, bhav: &Bhav, cx: Context) -> String {
+    let frame = Frame {
+        params: cx.frame.params.truncated(bhav.arg_count as u16),
+        locals: cx.frame.locals.truncated(bhav.local_count as u16),
+    };
+    let cx = Context {
+        symbols: cx.symbols,
+        frame: &frame,
+    };
+    let own_scope = Scope::of_tree(instance);
     let mut out = String::new();
     let o = &mut out;
     let name_len = bhav
@@ -44,8 +42,8 @@ pub fn disassemble(instance: u32, bhav: &Bhav, names: &dyn Names) -> String {
         .unwrap_or(bhav.filename.len());
     writeln!(o, "bhav 0x{instance:04X} {} {{", quote(&bhav.filename[..name_len])).unwrap();
     writeln!(o, "    format 0x{:04X}", bhav.format).unwrap();
-    writeln!(o, "    args {}", bhav.arg_count).unwrap();
-    writeln!(o, "    locals {}", bhav.local_count).unwrap();
+    writeln!(o, "    args {}", declaration(&frame.params, bhav.arg_count)).unwrap();
+    writeln!(o, "    locals {}", declaration(&frame.locals, bhav.local_count)).unwrap();
     writeln!(o, "    tree_version 0x{:08X}", bhav.tree_version).unwrap();
     if bhav.tree_type != 0 {
         writeln!(o, "    tree_type {}", bhav.tree_type).unwrap();
@@ -88,16 +86,14 @@ pub fn disassemble(instance: u32, bhav: &Bhav, names: &dyn Names) -> String {
             (true_target, false_target)
         })
         .collect();
-    let lines: Vec<_> = bhav.nodes.iter().map(|n| instruction(bhav, n)).collect();
+    let lines: Vec<_> = bhav.nodes.iter().map(|n| instruction(bhav, n, cx, own_scope)).collect();
     let width = lines
         .iter()
-        .map(|(text, _)| text.len())
+        .map(|line| line.text.len())
         .max()
         .unwrap_or(0)
         .min(TARGET_COLUMN);
-    for (i, ((node, (text, unused)), (true_target, false_target))) in
-        bhav.nodes.iter().zip(&lines).zip(&branches).enumerate()
-    {
+    for (i, (line, (true_target, false_target))) in lines.iter().zip(&branches).enumerate() {
         if labelled[i] {
             writeln!(o, "n{i}:").unwrap();
         }
@@ -108,42 +104,74 @@ pub fn disassemble(instance: u32, bhav: &Bhav, names: &dyn Names) -> String {
         if let Some(t) = false_target {
             tail.push(format!("else {}", target(*t)));
         }
-        if !unused.is_empty() {
-            tail.push(format!(" {unused}"));
+        if !line.unused.is_empty() {
+            tail.push(format!(" {}", line.unused));
         }
-        if node.opcode >= 0x100
-            && let Some(name) = names.tree(node.opcode)
-        {
-            tail.push(format!(" // {name}"));
+        if !line.notes.is_empty() {
+            tail.push(format!(" // {}", line.notes.join("; ")));
         }
         if tail.is_empty() {
-            writeln!(o, "    {text}").unwrap();
+            writeln!(o, "    {}", line.text).unwrap();
         } else {
-            writeln!(o, "    {text:<width$} {}", tail.join(" ")).unwrap();
+            writeln!(o, "    {:<width$} {}", line.text, tail.join(" ")).unwrap();
         }
     }
     o.push_str("}\n");
     out
 }
 
-/// The instruction text and its unused operand bytes.
-fn instruction(bhav: &Bhav, node: &Node) -> (String, Unused) {
+/// `2`, or `sim, _, target` when some of the values have names.
+fn declaration(names: &Table, count: u8) -> String {
+    if names.is_empty() {
+        return count.to_string();
+    }
+    let items: Vec<_> = (0..count as u16).map(|i| names.name(i).unwrap_or("_")).collect();
+    items.join(", ")
+}
+
+struct Line {
+    text: String,
+    unused: Unused,
+    /// What numbers in the line stand for: tree names, strings, object names.
+    notes: Vec<String>,
+}
+
+fn instruction(bhav: &Bhav, node: &Node, cx: Context, own_scope: Option<Scope>) -> Line {
     let version = match node.node_version {
         0 => String::new(),
         v => format!(".v{v}"),
     };
     let operand_len = bhav.layout().operand_len;
     let raw = |ops: &[u8; 16]| bytes(trim_zeros(&ops[..operand_len]));
-    match Form::decode(node, bhav.format) {
-        Form::Expr(e, unused) if version.is_empty() => (e.to_string(), unused),
-        Form::Expr(e, unused) => (format!("expr{version} {e}"), unused),
-        Form::Call(args, unused) => (format!("call{version} {} {args}", callee(node.opcode)), unused),
+    let mut notes = Vec::new();
+    let callee = |notes: &mut Vec<String>| match cx.symbols.unique_tree(node.opcode) {
+        Some(name) => format!(
+            "{} {}",
+            scope_name(node.opcode as u32).unwrap_or_default(),
+            quote(name.as_bytes())
+        ),
+        None => {
+            notes.extend(cx.symbols.tree(node.opcode).map(str::to_owned));
+            match scope_name(node.opcode as u32) {
+                Some(scope) => format!("{scope} 0x{:04X}", node.opcode),
+                None => format!("0x{:04X}", node.opcode),
+            }
+        }
+    };
+    let (text, unused) = match Form::decode(node, bhav.format) {
+        Form::Expr(e, unused) if version.is_empty() => (e.show(cx), unused),
+        Form::Expr(e, unused) => (format!("expr{version} {}", e.show(cx)), unused),
+        Form::Call(args, unused) => (
+            format!("call{version} {} {}", callee(&mut notes), args.show(cx)),
+            unused,
+        ),
         Form::Prim(p, unused) => {
+            notes = prim_notes(&p, cx.symbols, own_scope);
             let m = mnemonic::name(node.opcode as u8).unwrap_or("prim");
-            (format!("{m}{version}{}", p.args()), unused)
+            (format!("{m}{version}{}", p.args(cx)), unused)
         }
         Form::Raw(ops) if node.opcode >= 0x100 => (
-            format!("call{version} {} {}", callee(node.opcode), raw(&ops)),
+            format!("call{version} {} {}", callee(&mut notes), raw(&ops)),
             Unused::default(),
         ),
         Form::Raw(ops) => match mnemonic::name(node.opcode as u8) {
@@ -153,14 +181,83 @@ fn instruction(bhav: &Bhav, node: &Node) -> (String, Unused) {
                 Unused::default(),
             ),
         },
-    }
+    };
+    Line { text, unused, notes }
 }
 
-fn callee(opcode: u16) -> String {
-    match scope_name(opcode as u32) {
-        Some(scope) => format!("{scope} 0x{opcode:04X}"),
-        None => format!("0x{opcode:04X}"),
+/// Strings and object names a primitive's numbers refer to.
+fn prim_notes(p: &Prim, symbols: &Symbols, own_scope: Option<Scope>) -> Vec<String> {
+    let num = |name| match p.value(name) {
+        Some(Value::Num(n)) => Some(*n),
+        Some(Value::Ref(r)) if r.owner == LITERAL => Some(r.value as u32),
+        _ => None,
+    };
+    let flag = |name| matches!(p.value(name), Some(Value::Flag(true)));
+    let string = |scope: Option<Scope>, table: u32, index: u32| {
+        let text = symbols.string(scope?, u16::try_from(table).ok()?, index as usize)?;
+        Some(quote_note(text))
+    };
+    let mut notes = Vec::new();
+    match p.opcode {
+        // Animations: STR# `table` in the tree's group; 0x80 is the global adult table.
+        0x6A..=0x6C => {
+            if let (Some(anim), Some(table)) = (num("anim"), num("table")) {
+                let found = match table {
+                    0x80 => string(Some(Scope::Global), 0x81, anim),
+                    t => string(own_scope, t, anim).or_else(|| string(Some(Scope::Private), t, anim)),
+                };
+                notes.extend(found);
+            }
+        }
+        // Object animations: STR# 0x86 in the object's group.
+        0x69 => notes.extend(
+            num("anim").and_then(|a| string(own_scope, 0x86, a).or_else(|| string(Some(Scope::Private), 0x86, a))),
+        ),
+        // Run Tree by Name: STR# 0x12F, entry `name`.
+        0x1C => {
+            let scope = match num("strings") {
+                Some(1) => Scope::Global,
+                Some(2) => Scope::Semiglobal,
+                _ => Scope::Private,
+            };
+            notes.extend(
+                num("name")
+                    .filter(|&n| n > 0)
+                    .and_then(|n| string(Some(scope), 0x12F, n - 1)),
+            );
+        }
+        // Dialog: the message, STR# 0x12D.
+        0x24 if !flag("message_from_temp") => {
+            let scope = if flag("global_strings") {
+                Scope::Global
+            } else if flag("semiglobal_strings") {
+                Scope::Semiglobal
+            } else {
+                Scope::Private
+            };
+            notes.extend(
+                num("message")
+                    .filter(|&n| n > 0)
+                    .and_then(|n| string(Some(scope), 0x12D, n - 1)),
+            );
+        }
+        _ => {}
     }
+    if let Some(guid) = num("guid")
+        && let Some(name) = symbols.object(guid)
+    {
+        notes.push(name.to_owned());
+    }
+    notes
+}
+
+fn quote_note(text: &str) -> String {
+    let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut cut: String = text.chars().take(NOTE_LEN).collect();
+    if cut.len() < text.len() {
+        cut.push('…');
+    }
+    format!("\"{cut}\"")
 }
 
 fn target(t: Target) -> String {

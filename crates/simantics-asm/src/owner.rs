@@ -2,10 +2,14 @@
 //! primitives use to name a value. Owner meanings are in `docs/research/primitives.md`; the
 //! spellings are specified in `docs/formats/sasm.md`.
 
-use std::fmt;
+use std::fmt::{self, Write as _};
 
 use crate::asm::AsmError;
 use crate::cursor::Cursor;
+use crate::fields::{self, FieldTable};
+use crate::names::{ENTRY_POINTS, MOTIVES};
+use crate::prim::Names;
+use crate::symbols::{Context, Scope};
 
 pub const LITERAL: u8 = 0x07;
 pub const TEMP: u8 = 0x08;
@@ -89,6 +93,59 @@ const OWNERS: &[(u8, &str, Access)] = &[
     (0x33, "stack.master_def", Access::Plain),
 ];
 
+/// Names for an owner's plain values, e.g. `global.hour` for `global[0]`.
+fn field_names(owner: u8) -> Option<Names> {
+    Some(match owner {
+        0x03 | 0x04 => fields::OBJECT_DATA,
+        0x06 => fields::GLOBALS,
+        0x0C | 0x0E | 0x0F | 0x1C | 0x1D => MOTIVES,
+        0x12 | 0x13 | 0x20 => fields::PERSON_DATA,
+        0x15 | 0x26 | 0x33 => fields::DEFINITION_FIELDS,
+        0x17 => fields::ROOM_DATA,
+        0x18 => fields::NEIGHBOR_DATA,
+        0x21 => fields::JOB_DATA,
+        0x22 => fields::HOOD_DATA,
+        0x23 => ENTRY_POINTS,
+        0x27 | 0x28 => fields::TOKEN_DATA,
+        _ => return None,
+    })
+}
+
+/// Whether an owner's plain values can have names, fixed or from the context.
+fn has_names(owner: u8) -> bool {
+    matches!(owner, 0x00 | 0x02 | PARAM | LOCAL) || field_names(owner).is_some()
+}
+
+/// The name of a plain value: an engine field, or an attribute, parameter or local the
+/// context names.
+fn plain_name<'c>(owner: u8, value: u16, cx: Context<'c>) -> Option<&'c str> {
+    match owner {
+        0x00 => cx.symbols.attrs(Scope::Private)?.name(value),
+        0x02 => cx.symbols.attrs(Scope::Semiglobal)?.name(value),
+        PARAM => cx.frame.params.name(value),
+        LOCAL => cx.frame.locals.name(value),
+        _ => name_of(field_names(owner)?, value),
+    }
+}
+
+fn plain_value(owner: u8, name: &str, cx: Context) -> Option<u16> {
+    match owner {
+        0x00 => cx.symbols.attrs(Scope::Private)?.value(name),
+        0x02 => cx.symbols.attrs(Scope::Semiglobal)?.value(name),
+        PARAM => cx.frame.params.value(name),
+        LOCAL => cx.frame.locals.value(name),
+        _ => value_of(field_names(owner)?, name),
+    }
+}
+
+fn name_of(names: Names, value: u16) -> Option<&'static str> {
+    names.iter().find(|(v, _)| *v == value as u32).map(|(_, n)| *n)
+}
+
+fn value_of(names: Names, name: &str) -> Option<u16> {
+    names.iter().find(|(_, n)| *n == name).map(|(v, _)| *v as u16)
+}
+
 /// Path heads that take a `.field` part.
 const OBJECTS: &[&str] = &["me", "stack", "room", "neighbor", "job", "hood", "advert"];
 
@@ -140,6 +197,22 @@ impl DataRef {
         Self { owner, value }
     }
 
+    /// Names for the bits of this value, if it is a known flag field (flag numbers are
+    /// 1-based, as Expression's flag operators take them).
+    pub fn flag_names(&self) -> Option<Names> {
+        let table = match self.owner {
+            0x03 | 0x04 => FieldTable::ObjectData,
+            0x06 => FieldTable::Globals,
+            0x12 | 0x13 | 0x20 => FieldTable::PersonData,
+            0x15 | 0x26 | 0x33 => FieldTable::Definition,
+            _ => return None,
+        };
+        fields::FLAG_FIELDS
+            .iter()
+            .find(|(t, field, _)| *t == table && *field == self.value)
+            .map(|(.., names)| *names)
+    }
+
     /// The BCON instance this reference reads, for owners 0x1A and 0x2F.
     pub fn const_instance(&self) -> Option<u16> {
         matches!(self.owner, CONST | CONST_TEMP).then(|| ConstRef::unpack(self.owner, self.value).instance)
@@ -166,6 +239,30 @@ impl DataRef {
             }
             _ => {}
         }
+        if !OBJECTS.contains(&head)
+            && !OWNERS.iter().any(|(_, p, _)| *p == head)
+            && let Some((scope, instance, labels)) = c.symbols.constant_by_name(head)
+        {
+            let labels = labels.clone();
+            return parse_named_const(c, scope, instance, &labels);
+        }
+        // `semiglobal.tuning[1]`: a constant table named with its scope. `global.name` is a
+        // simulator global unless no global has that name.
+        if let Some(scope) = Scope::ALL.into_iter().find(|s| s.name() == head) {
+            let at = c.pos();
+            if c.eat_here(".")
+                && let Some(name) = c.ident()
+                && (scope != Scope::Global || value_of(fields::GLOBALS, name).is_none())
+                && let Some((instance, labels)) = c.symbols.constant_in(scope, name)
+            {
+                let labels = labels.clone();
+                return parse_named_const(c, scope, instance, &labels);
+            }
+            c.set_pos(at);
+            if scope != Scope::Global {
+                return Err(c.error_at(start, format!("no single {head} constant table named so")));
+            }
+        }
         let path = if OBJECTS.contains(&head) {
             if !c.eat_here(".") {
                 return Err(c.error(format!("expected `.` after `{head}`")));
@@ -177,6 +274,18 @@ impl DataRef {
         };
         if !OWNERS.iter().any(|(_, p, _)| *p == path) {
             return Err(c.error_at(start, format!("unknown value `{path}`")));
+        }
+        // `path.name` for a named value; other paths leave the `.` to the caller (`.has_flag`).
+        let named = OWNERS
+            .iter()
+            .find(|&&(owner, p, i)| p == path && i == Access::Plain && has_names(owner));
+        if let Some(&(owner, ..)) = named
+            && c.eat_here(".")
+        {
+            let name = c.ident().ok_or_else(|| c.error("expected a name"))?;
+            let value = plain_value(owner, name, c.context())
+                .ok_or_else(|| c.error_at(start, format!("`{path}` has no `{name}` here")))?;
+            return Ok(Self::new(owner, value));
         }
         let (index, value) = if c.eat("[") {
             let (mut index, value) = if c.eat_keyword("temp") {
@@ -222,6 +331,44 @@ fn bracketed(c: &mut Cursor) -> Result<u16, AsmError> {
     Ok(v)
 }
 
+/// `table.label`, `table[i]` or `table[temp[i]]` for a constant table the context names.
+fn parse_named_const(
+    c: &mut Cursor,
+    scope: Scope,
+    instance: u16,
+    labels: &crate::symbols::Table,
+) -> Result<DataRef, AsmError> {
+    let scope = scope as usize;
+    let at = c.pos();
+    let (owner, entry, max_entry) = if c.eat_here(".") {
+        let name = c.ident().ok_or_else(|| c.error("expected a label"))?;
+        let entry = labels
+            .value(name)
+            .ok_or_else(|| c.error(format!("no constant `{name}` in this table")))?;
+        (CONST, entry, 0x80)
+    } else {
+        c.expect("[")?;
+        let r = if c.eat_keyword("temp") {
+            (CONST_TEMP, bracketed(c)?, 8)
+        } else {
+            (CONST, c.u16()?, 0x80)
+        };
+        c.expect("]")?;
+        r
+    };
+    if entry >= max_entry {
+        return Err(c.error(format!("entry must be below {max_entry}")));
+    }
+    // Owner 0x1A reaches the first 128 tables of a scope, 0x2F the first 2048.
+    let base = CONST_SCOPES[scope].1;
+    let max_bits = if owner == CONST { 0x80 } else { 0x800 };
+    if !(base..base + max_bits).contains(&instance) {
+        return Err(c.error_at(at, "this constant table can't be reached this way"));
+    }
+    let r = ConstRef { scope, instance, entry };
+    Ok(DataRef::new(owner, r.pack(owner)))
+}
+
 fn parse_const(c: &mut Cursor) -> Result<DataRef, AsmError> {
     c.expect("(")?;
     let scope_name = c.ident().ok_or_else(|| c.error("expected a scope"))?;
@@ -253,35 +400,72 @@ fn parse_const(c: &mut Cursor) -> Result<DataRef, AsmError> {
     Ok(DataRef::new(owner, r.pack(owner)))
 }
 
-impl fmt::Display for DataRef {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl DataRef {
+    /// The spelling, with the names `cx` gives.
+    pub fn show(&self, cx: Context) -> String {
+        let mut f = String::new();
         let v = self.value;
         match self.owner {
-            LITERAL => return write!(f, "{}", v as i16),
+            LITERAL => write!(f, "{}", v as i16),
             owner @ (CONST | CONST_TEMP) => {
                 let r = ConstRef::unpack(owner, v);
-                write!(f, "const({} 0x{:04X}, ", CONST_SCOPES[r.scope].0, r.instance)?;
-                return if owner == CONST {
-                    write!(f, "{})", r.entry)
-                } else {
-                    write!(f, "temp[{}])", r.entry)
-                };
+                let scope = Scope::ALL.get(r.scope).copied();
+                let table = scope.and_then(|s| {
+                    let (name, qualified) = cx.symbols.constant_table(s, r.instance)?;
+                    // `global.name` must not read as a simulator global.
+                    if qualified && s == Scope::Global && value_of(fields::GLOBALS, name).is_some() {
+                        return None;
+                    }
+                    Some((
+                        s,
+                        if qualified {
+                            format!("{}.{name}", s.name())
+                        } else {
+                            name.to_owned()
+                        },
+                    ))
+                });
+                match (table, owner) {
+                    (Some((s, name)), CONST) => match cx.symbols.constant_label(s, r.instance, r.entry) {
+                        Some(label) => write!(f, "{name}.{label}"),
+                        None => write!(f, "{name}[{}]", r.entry),
+                    },
+                    (Some((_, name)), _) => write!(f, "{name}[temp[{}]]", r.entry),
+                    (None, _) => {
+                        write!(f, "const({} 0x{:04X}, ", CONST_SCOPES[r.scope].0, r.instance).unwrap();
+                        if owner == CONST {
+                            write!(f, "{})", r.entry)
+                        } else {
+                            write!(f, "temp[{}])", r.entry)
+                        }
+                    }
+                }
             }
-            _ => {}
-        }
-        match OWNERS.iter().find(|(o, ..)| *o == self.owner) {
-            Some((_, path, index)) => match index {
-                Access::Plain => write!(f, "{path}[{v}]"),
-                Access::Temp => write!(f, "{path}[temp[{v}]]"),
-                Access::Param => write!(f, "{path}[param[{v}]]"),
-                Access::None if v == 0 => write!(f, "{path}"),
-                Access::None => write!(f, "owner(0x{:02X}, {v})", self.owner),
-                Access::ArrayIndex => write!(f, "{path}[{v}].index"),
-                Access::ArrayData => write!(f, "{path}[{v}].data"),
-                Access::ArrayElement => write!(f, "{path}[{v}][temp[0]]"),
+            owner => match OWNERS.iter().find(|(o, ..)| *o == owner) {
+                Some((_, path, index)) => match index {
+                    Access::Plain => match plain_name(owner, v, cx) {
+                        Some(name) => write!(f, "{path}.{name}"),
+                        None => write!(f, "{path}[{v}]"),
+                    },
+                    Access::Temp => write!(f, "{path}[temp[{v}]]"),
+                    Access::Param => write!(f, "{path}[param[{v}]]"),
+                    Access::None if v == 0 => write!(f, "{path}"),
+                    Access::None => write!(f, "owner(0x{owner:02X}, {v})"),
+                    Access::ArrayIndex => write!(f, "{path}[{v}].index"),
+                    Access::ArrayData => write!(f, "{path}[{v}].data"),
+                    Access::ArrayElement => write!(f, "{path}[{v}][temp[0]]"),
+                },
+                None => write!(f, "owner(0x{owner:02X}, {v})"),
             },
-            None => write!(f, "owner(0x{:02X}, {v})", self.owner),
         }
+        .unwrap();
+        f
+    }
+}
+
+impl fmt::Display for DataRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.show(Context::empty()))
     }
 }
 
@@ -309,7 +493,11 @@ mod tests {
 
     #[test]
     fn spellings() {
-        assert_eq!(DataRef::new(0x13, 58).to_string(), "stack.person[58]");
+        assert_eq!(DataRef::new(0x13, 58).to_string(), "stack.person.person_age");
+        assert_eq!(DataRef::new(0x13, 0x7FFF).to_string(), "stack.person[32767]");
+        assert_eq!(DataRef::new(0x06, 0).to_string(), "global.hour");
+        assert_eq!(parse("me.data.category"), DataRef::new(0x03, 0x3B));
+        assert_eq!(DataRef::new(0x00, 3).to_string(), "me.attr[3]");
         assert_eq!(DataRef::new(LITERAL, 0xFFFF).to_string(), "-1");
         assert_eq!(DataRef::new(0x0B, 2).to_string(), "temp[temp[2]]");
         assert_eq!(DataRef::new(0x2D, 3).to_string(), "me.array[3][temp[0]]");
@@ -330,6 +518,8 @@ mod tests {
     fn rejects_bad_forms() {
         for s in [
             "me.bogus[1]",
+            "me.data.bogus",
+            "me.attr.x",
             "local",
             "me.array[1]",
             "const(private 0x0100, 1)",

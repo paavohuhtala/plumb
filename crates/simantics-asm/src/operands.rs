@@ -10,9 +10,10 @@ use ts2_resources::bhav::Node;
 
 use crate::asm::AsmError;
 use crate::cursor::Cursor;
-use crate::owner::DataRef;
+use crate::owner::{DataRef, LITERAL};
 use crate::prim::Prim;
 use crate::prims;
+use crate::symbols::Context;
 
 pub const EXPRESSION: u16 = 0x02;
 
@@ -252,7 +253,28 @@ impl Expr {
                 .iter()
                 .find(|(_, m)| *m == name)
                 .ok_or_else(|| c.error("expected has_flag, set_flag or clear_flag"))?;
-            return expr(lhs, *op, parenthesized(c)?);
+            c.expect("(")?;
+            let flag = match (lhs.flag_names(), c.peek_ident()) {
+                (Some(names), Some(name)) => names.iter().find(|(_, n)| *n == name).map(|(v, _)| *v as u16),
+                _ => None,
+            };
+            // A flag name stands alone; anything longer is a value (`table[1]`).
+            let at = c.pos();
+            let flag = flag.filter(|_| {
+                c.ident();
+                let alone = c.peek() == Some(')');
+                c.set_pos(at);
+                alone
+            });
+            let rhs = match flag {
+                Some(v) => {
+                    c.ident();
+                    DataRef::new(LITERAL, v)
+                }
+                None => DataRef::parse(c)?,
+            };
+            c.expect(")")?;
+            return expr(lhs, *op, rhs);
         }
         if c.eat_keyword("op") {
             c.expect("(")?;
@@ -281,22 +303,37 @@ fn parenthesized(c: &mut Cursor) -> Result<DataRef, AsmError> {
     Ok(r)
 }
 
-impl fmt::Display for Expr {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Expr {
+    /// The spelling, with the names `cx` gives.
+    pub fn show(&self, cx: Context) -> String {
         let Self { lhs, op, rhs } = self;
+        let flag = lhs
+            .flag_names()
+            .filter(|_| rhs.owner == LITERAL)
+            .and_then(|names| names.iter().find(|(v, _)| *v == rhs.value as u32));
+        let (l, r) = (lhs.show(cx), rhs.show(cx));
         if let Some((_, s)) = INFIX.iter().find(|(o, _)| o == op) {
-            return write!(f, "{lhs} {s} {rhs}");
+            return format!("{l} {s} {r}");
         }
         if let Some((_, m)) = METHODS.iter().find(|(o, _)| o == op) {
-            return write!(f, "{lhs}.{m}({rhs})");
+            return match flag {
+                Some((_, name)) => format!("{l}.{m}({name})"),
+                None => format!("{l}.{m}({r})"),
+            };
         }
         match *op {
-            INC_LT => write!(f, "++{lhs} < {rhs}"),
-            DEC_GT => write!(f, "--{lhs} > {rhs}"),
-            ABS => write!(f, "{lhs} = abs({rhs})"),
-            WIDE => write!(f, "wide({lhs}) = wide({rhs})"),
-            op => write!(f, "{lhs} op(0x{op:02X}) {rhs}"),
+            INC_LT => format!("++{l} < {r}"),
+            DEC_GT => format!("--{l} > {r}"),
+            ABS => format!("{l} = abs({r})"),
+            WIDE => format!("wide({l}) = wide({r})"),
+            op => format!("{l} op(0x{op:02X}) {r}"),
         }
+    }
+}
+
+impl fmt::Display for Expr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.show(Context::empty()))
     }
 }
 
@@ -453,18 +490,25 @@ impl CallArgs {
     }
 }
 
+impl CallArgs {
+    /// The spelling, with the names `cx` gives.
+    pub fn show(&self, cx: Context) -> String {
+        let list = |items: Vec<String>| format!("({})", items.join(", "));
+        match self {
+            Self::Temps => "temps".to_owned(),
+            Self::Params => "params".to_owned(),
+            Self::Values(args) => list(args.iter().map(|a| a.show(cx)).collect()),
+            Self::Literals(args) => format!(
+                "literals{}",
+                list(args.iter().map(|a| (*a as i16).to_string()).collect())
+            ),
+        }
+    }
+}
+
 impl fmt::Display for CallArgs {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let list = |f: &mut fmt::Formatter<'_>, items: Vec<String>| write!(f, "({})", items.join(", "));
-        match self {
-            Self::Temps => f.write_str("temps"),
-            Self::Params => f.write_str("params"),
-            Self::Values(args) => list(f, args.iter().map(ToString::to_string).collect()),
-            Self::Literals(args) => {
-                f.write_str("literals")?;
-                list(f, args.iter().map(|a| (*a as i16).to_string()).collect())
-            }
-        }
+        f.write_str(&self.show(Context::empty()))
     }
 }
 

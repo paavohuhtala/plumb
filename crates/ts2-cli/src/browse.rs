@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use simantics_asm::{Names, disassemble, mnemonic, names::ENTRY_POINTS};
+use simantics_asm::{Context as NameContext, Frame, Symbols, disassemble, mnemonic, names::ENTRY_POINTS};
 use ts2_core::dbpf::Entry;
 use ts2_core::install::find_uc_packs;
 use ts2_core::{Package, ResourceKey, TypeId};
@@ -17,6 +17,7 @@ use ts2_resources::ttab::TtabBody;
 use ts2_resources::{Bcon, Bhav, Glob, Objd, Objf, StrTable, Trcn, Ttab};
 
 use crate::config::Config;
+use crate::symbols::PackageSymbols;
 
 /// Group of the global BHAVs in `objects.package`.
 const GLOBAL_GROUP: u32 = 0x7FD4_6CD0;
@@ -72,6 +73,7 @@ impl Tree {
 struct Index<'a> {
     package: &'a Package,
     entries: HashMap<ResourceKey, &'a Entry>,
+    symbols: PackageSymbols<'a>,
 }
 
 impl Index<'_> {
@@ -144,6 +146,7 @@ pub fn run(
     let index = Index {
         package: &package,
         entries: package.entries.iter().map(|e| (e.key, e)).collect(),
+        symbols: PackageSymbols::new(&package),
     };
 
     let mut objects = Vec::new();
@@ -244,6 +247,9 @@ struct Page {
     callers: HashMap<Tree, BTreeSet<Tree>>,
     names: HashMap<Tree, String>,
     constants: HashMap<(&'static str, u16), Constants>,
+    /// The object's names: in its context every scope resolves.
+    symbols: Symbols,
+    frames: HashMap<Tree, Frame>,
 }
 
 /// A BCON with its TRCN labels.
@@ -368,6 +374,10 @@ impl Page {
                 constants.insert((scope.name(), entry.key.instance as u16), c);
             }
         }
+        let frames = trees
+            .keys()
+            .filter_map(|&t| Some((t, index.symbols.frame(group_of(t.scope)?, t.instance as u32))))
+            .collect();
         let objects = objs
             .iter()
             .map(|o| {
@@ -390,6 +400,8 @@ impl Page {
             callers,
             names,
             constants,
+            symbols: index.symbols.for_object(group),
+            frames,
         })
     }
 
@@ -507,8 +519,12 @@ impl Page {
                 writeln!(b, "<p class=\"callers\">Called by {}</p>", links.join(", ")).unwrap();
             }
         }
-        let names = PageNames(&self.names);
-        let sasm = disassemble(tree.instance as u32, bhav, &names);
+        let frame = self.frames.get(&tree).cloned().unwrap_or_default();
+        let cx = NameContext {
+            symbols: &self.symbols,
+            frame: &frame,
+        };
+        let sasm = disassemble(tree.instance as u32, bhav, cx);
         b.push_str("<pre>");
         // The header block and braces repeat what the heading says.
         let body = sasm.lines().skip_while(|l| !l.is_empty()).skip(1);
@@ -540,6 +556,8 @@ impl Page {
         let mut words = tokens.iter().enumerate().filter(|(_, t)| !t.trim().is_empty());
         let first_word = words.next().map(|(i, _)| i);
         let mut prev: Vec<&str> = Vec::new();
+        // A named constant's value, written after the token at this index.
+        let mut value_after: Option<(usize, String, i16)> = None;
         for (i, tok) in tokens.iter().enumerate() {
             let tok = *tok;
             let base = |t: &str| t.split('.').next().unwrap_or("").to_owned();
@@ -565,10 +583,29 @@ impl Page {
                     .unwrap(),
                     None => b.push_str(tok),
                 }
+            } else if tok.starts_with('"') && (base(last) == "call" || before == "call") {
+                let callee = simantics_asm::Scope::ALL
+                    .into_iter()
+                    .find(|s| s.name() == last)
+                    .and_then(|s| self.symbols.tree_by_name(s, tok.trim_matches('"')))
+                    .and_then(Tree::of);
+                match callee.filter(|c| self.names.contains_key(c)) {
+                    Some(c) => write!(b, "<a href=\"#{}\">{}</a>", c.id(), esc(tok)).unwrap(),
+                    None => b.push_str(&esc(tok)),
+                }
+            } else if let Some((at, tip, value)) = self.named_constant(&tokens, i) {
+                b.push_str(&esc(tok));
+                value_after = Some((at, tip, value));
             } else if tokens.get(i + 1) == Some(&":") && is_word(tok) {
                 write!(b, "<span class=\"arg\">{tok}</span>").unwrap();
             } else {
                 b.push_str(&esc(tok));
+            }
+            if let Some((at, tip, value)) = &value_after
+                && *at == i
+            {
+                write!(b, "<span class=\"val\" title=\"{}\">={value}</span>", esc(tip)).unwrap();
+                value_after = None;
             }
             if !tok.trim().is_empty() {
                 prev.push(tok);
@@ -587,6 +624,35 @@ impl Page {
 }
 
 impl Page {
+    /// For a token naming a constant (`table.label`, or `table` followed by `[i]`): the token
+    /// index to write the value after, the tooltip and the value.
+    fn named_constant(&self, tokens: &[&str], i: usize) -> Option<(usize, String, i16)> {
+        let mut parts: Vec<&str> = tokens[i].split('.').collect();
+        let scope = simantics_asm::Scope::ALL
+            .into_iter()
+            .find(|s| Some(&s.name()) == parts.first());
+        if scope.is_some() {
+            parts.remove(0);
+        }
+        let (table, label) = (*parts.first()?, parts.get(1).copied());
+        let (scope, instance, labels) = match scope {
+            Some(s) => {
+                let (i, l) = self.symbols.constant_in(s, table)?;
+                (s, i, l)
+            }
+            None => self.symbols.constant_by_name(table)?,
+        };
+        let (entry, at) = match label {
+            Some(l) => (labels.value(l)?, i),
+            None if tokens.get(i + 1) == Some(&"[") && tokens.get(i + 3) == Some(&"]") => {
+                (tokens.get(i + 2)?.parse().ok()?, i + 3)
+            }
+            None => return None,
+        };
+        let c = self.constants.get(&(scope.name(), instance))?;
+        Some((at, c.name.clone(), *c.values.get(entry as usize)?))
+    }
+
     /// Follows each `const(scope 0xNNNN, i)` with its value, and its label as a tooltip.
     fn annotate_constants(&self, html: &str) -> String {
         let mut out = String::new();
@@ -622,14 +688,6 @@ impl Page {
         }
         out.push_str(rest);
         out
-    }
-}
-
-struct PageNames<'a>(&'a HashMap<Tree, String>);
-
-impl Names for PageNames<'_> {
-    fn tree(&self, opcode: u16) -> Option<String> {
-        self.0.get(&Tree::of(opcode)?).cloned()
     }
 }
 

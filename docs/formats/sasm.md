@@ -8,23 +8,35 @@ The syntax is a conventional one-instruction-per-line assembly, written to look 
 
 ```
 bhav 0x0119 "Wait For Notify" {
-    format 0x8007
+    format 0x8009
     args 2
     locals 0
-    tree_version 0x00000007
+    tree_version 0x00000008
 
-    param[1] == 0                 else wait  unused(b8: 0x11, b10: 0x02, b11: 0xFD)
-    me.data[85] > 0               -> true else idle
-idle:
-    idle_for_input [00 00 00 00 00 00 00 00 02 00 03 FF 08 00 07]
-check:
-    me.data[8].has_flag(7)        else verify
-    me.data[8].clear_flag(7)      -> true
-wait:
-    call global 0x014B (stack.id) -> check else false  // Verify - Person ID
-verify:
-    me.person[110] = 0            -> true
+    param[1] == 0                                else n5  unused(b8: 0x11, b10: 0x02, b11: 0xFD)
+    me.data.hurry_speed > 0                      -> true else n9
+n2:
+    idle_for_input(ticks: param[0])
+n3:
+    me.data.flags.has_flag(notified_by_idle_for_input) else n6
+    me.data.flags.clear_flag(notified_by_idle_for_input) -> true
+n5:
+    idle_for_input(ticks: param[0], block_push: 1) -> n3
+    …
+n9:
+    me.motive.hunger < -99                       -> true else n10
+    …
 }
+```
+
+With the object's resources at hand, attributes, constants and calls read by name too:
+
+```
+    call.v1 semiglobal "Function - Init - Television" temps
+    me.data.category = category[0]
+    me.semi_attr.base_break_percentage = tuning_repair[0]
+    me.semi_attr.fun_inc_mod = private.tuning[3]
+    animate_sim(anim: 124, table: global_adult, ik_object: stack.id) -> n9 else n9  // "a-react-annoyed-sigh-standing"
 ```
 
 ## Lexical rules
@@ -43,7 +55,7 @@ Header fields come first, each at most once:
 | Field | Default | Notes |
 |---|---|---|
 | `format` | `0x8009` | Decides target width, operand count and which other fields exist ([bhav.md](bhav.md#format-versions)) |
-| `args`, `locals` | 0 | |
+| `args`, `locals` | 0 | A count, or names: `args sim, _, target` declares three parameters, the first and last named ([Names](#names)) |
 | `tree_version` | 0 | u32 |
 | `tree_type` | 0 | |
 | `header_flag` | 0 | |
@@ -153,6 +165,42 @@ Operand bits that are set in most Maxis nodes but that no description covers poi
 - `owner(0xNN, v)` writes any owner byte and value; the disassembler uses it for owners without a spelling (0x1B, 0x34 and up) and for `stack.id` with a non-zero value.
 - Indices print as unsigned decimal, literals as signed decimal.
 
+## Names
+
+Indexed values can be written by name, and the disassembler uses a name wherever one is known. Both spellings assemble to the same bytes.
+
+**Engine fields** have fixed names, from the behaviour string tables (`crates/simantics-asm/src/fields.rs`):
+
+| Spelling | Instead of | Table |
+|---|---|---|
+| `global.hour` | `global[0]` | simulator globals (STR# 0x81) |
+| `me.data.category`, `stack.data.flags` | `me.data[59]`, `stack.data[8]` | object data (0x8D) |
+| `stack.person.person_age` | `stack.person[58]` | person data (0xC8); also `neighbor.person` |
+| `me.motive.hunger` | `me.motive[7]` | motives (0x86); also `advert.*` |
+| `stack.def.price` | `stack.def[18]` | object definition fields (0xCC); also `neighbor.def`, `stack.master_def` |
+| `room.data.area`, `neighbor.data.house_number`, `job.data.*`, `hood.data.*`, `me.token.guid_low`, `stack.function.init` | | room, neighbor, job, neighborhood and token data, entry points |
+
+Flag fields name their bits in the flag methods: `me.data.flags.has_flag(in_use)` for flag 6 of object data field 8. Names come from PJSE's tables, snake_cased; entries without a usable name (`unused`, duplicates) stay numbered.
+
+**Names from the object's resources** need those resources, so the disassembler and assembler take them from a context: the package being disassembled, `ts2 asm --context <package>`, or the object a `ts2 browse` page shows.
+
+| Spelling | Instead of | Source |
+|---|---|---|
+| `me.attr.power` | `me.attr[0]` | the object's attribute labels (STR# 0x100 in its group) |
+| `me.semi_attr.min_break_chance` | `me.semi_attr[1]` | the semi-global's attribute labels |
+| `param.sim`, `local.count` | `param[0]`, `local[2]` | the tree's TPRP, declared in the header: `args sim, target` |
+| `tuning.max_balls`, `tuning[2]`, `tuning[temp[1]]` | `const(private 0x1000, 2)` | BCON name, entry labels from its TRCN |
+| `semiglobal.tuning[0]` | `const(semiglobal 0x2008, 0)` | a table name that more than one scope uses |
+| `call semiglobal "TV - Is TV on?" temps` | `call semiglobal 0x202A temps` | BHAV names |
+
+- Labels become identifiers: lower case, words joined by `_`, notes in brackets or after `--` dropped (`Power (Off/On)` → `power`), at most six words. A label that gives no identifier, repeats another one in the same table, or would read as a keyword, mnemonic or owner stays numbered.
+- A tree is called by name only when the name is unique in its scope; otherwise the call keeps its opcode and the name follows as a comment.
+- `stack.attr` and `stack.semi_attr` stay numbered: the stack object's type isn't known.
+- Which objects' names apply depends on the tree. Disassembling a package, a private tree runs for its group's object, so its attributes, constants and calls of all three scopes resolve; a semi-global tree runs for objects not known there, so only its semi-global and the global names resolve, and private references stay numbered. On a `ts2 browse` page every tree runs for the page's object, so everything resolves.
+- `objects.package` ships no TPRP or TRCN resources, so Maxis objects' parameters and locals stay numbered and their constants are written `table[i]`. Stuff-pack objects, overrides and mods often have both.
+
+**Notes.** After an instruction, a `//` comment says what its numbers refer to: the animation name for `animate_*` (the anim table in the tree's group; `global_adult` is STR# 0x81 of the global group), the dialog message, the tree a `run_tree_by_name` names, and the object a `guid` names. The assembler ignores them.
+
 ## Expressions
 
 | Spelling | Operator | Spelling | Operator |
@@ -176,6 +224,7 @@ Semantics are in [primitives.md](../research/primitives.md#expression-operators-
 
 ```
 call global 0x0123 (param[0], 5)         // values
+call global "Wait" (param[0], 5)         // the same, by name
 call global 0x0123 literals(1, -1)       // literal words
 call semiglobal 0x2005 temps             // callee's params = caller's temps 0–7
 call private 0x1004 params               // caller's params passed on
@@ -193,7 +242,7 @@ The scope keyword is the one the opcode's range implies (`global` 0x0100–0x0FF
 
 Omitted trailing arguments are zero (for values that is `me.attr[0]`). Values and params need format 0x8003 or later. Because byte 12 is also literal 6's low byte, the assembler rejects arguments that the game would read in a different mode than written, for example `literals(0, 0, 0, 0, 0, 0, 1)`. A call whose byte 12 holds other flag bits prints with raw operands.
 
-The disassembler adds the callee's name as a comment when it can resolve it from the package being disassembled; the assembler ignores comments.
+With a context, the disassembler writes the callee by name when that name is unique in its scope, and otherwise adds it as a comment ([Names](#names)).
 
 ## Round trip
 

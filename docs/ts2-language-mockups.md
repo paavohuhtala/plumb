@@ -30,24 +30,24 @@ juggling-balls/
 
 ## 2. Assembly format (`.sasm`) — lossless
 
-Specified in [formats/sasm.md](formats/sasm.md) and implemented; every BHAV in the corpus round-trips through it byte for byte. One BHAV per block, one node per line. Execution falls through to the next line unless `->` names the true target; `else` names the false target, which is `error` when left out. Labels mark only the nodes something jumps to; `true`, `false` and `error` are the exits. Value spellings and operators follow Sima. Expression, calls and nearly every primitive are decoded, primitives with named arguments (`test_object_type(object: stack.id, guid: 0x6DC38A6C)`).
+Specified in [formats/sasm.md](formats/sasm.md) and implemented; every BHAV in the corpus round-trips through it byte for byte. One BHAV per block, one node per line. Execution falls through to the next line unless `->` names the true target; `else` names the false target, which is `error` when left out. Labels mark only the nodes something jumps to; `true`, `false` and `error` are the exits. Value spellings and operators follow Sima. Expression, calls and nearly every primitive are decoded, primitives with named arguments (`test_object_type(object: stack.id, guid: 0x6DC38A6C)`). Engine fields, flag bits, attributes, parameters, constants and called trees are written by name where a name is known.
 
 ```
 bhav 0x1003 "Juggle - Can Juggle" {
     format 0x8009
-    args 1
-    locals 1
+    args juggler
+    locals energy
     tree_version 0xFFFF8009
 
-    stack.id = param[0]
-    stack.person[58] >= const(global 0x0105, 2)    else false
-    call global 0x0123 (param[0], 5)                          // Get Motive
-    local[0] = temp[0]                                        // result in temp 0
-    local[0] > 20                                  -> true else false
+    stack.id = param.juggler
+    stack.person.person_age >= ages.teen          else false
+    call global "Get Motive" (param.juggler, 5)
+    local.energy = temp[0]                        // result in temp 0
+    local.energy > 20                             -> true else false
 }
 ```
 
-Still to come: names from TPRP, TRCN and the behaviour string tables (`stack.person[Age]`, `const(global 0x0105 "Ages", 2)`), and the operand fields only the game's handlers reveal.
+Still to come: the operand fields only the game's handlers reveal.
 
 ## 3. High-level language (`.sima`)
 

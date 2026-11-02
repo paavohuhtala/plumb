@@ -4,6 +4,7 @@ mod corpus;
 mod inventory;
 mod sasm;
 mod survey;
+mod symbols;
 
 use std::path::PathBuf;
 
@@ -69,6 +70,10 @@ enum Command {
         /// Group of the BHAVs (hex).
         #[arg(long, value_parser = parse_hex)]
         group: u32,
+        /// Package that names resolve against (attributes, constants, trees), e.g. the
+        /// game's objects.package.
+        #[arg(long)]
+        context: Option<PathBuf>,
         /// Package to write.
         #[arg(short, long)]
         out: PathBuf,
@@ -126,7 +131,12 @@ fn main() -> Result<()> {
             instance,
             out,
         } => sasm::disasm(&package, group, instance, out.as_deref()),
-        Command::Asm { source, group, out } => sasm::asm(&source, group, &out),
+        Command::Asm {
+            source,
+            group,
+            context,
+            out,
+        } => sasm::asm(&source, group, context.as_deref(), &out),
         Command::Browse {
             query,
             package,

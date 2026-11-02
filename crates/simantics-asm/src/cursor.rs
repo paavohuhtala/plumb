@@ -3,10 +3,15 @@
 //! must touch the previous one (node versions like `.v1`).
 
 use crate::asm::AsmError;
+use crate::symbols::{Context, Frame, Symbols};
 
 pub struct Cursor<'a> {
     src: &'a str,
     pos: usize,
+    /// Names the source may use besides the fixed ones.
+    pub symbols: Symbols,
+    /// Parameter and local names of the block being read.
+    pub frame: Frame,
 }
 
 fn is_ident_char(c: char) -> bool {
@@ -15,7 +20,19 @@ fn is_ident_char(c: char) -> bool {
 
 impl<'a> Cursor<'a> {
     pub fn new(src: &'a str) -> Self {
-        Self { src, pos: 0 }
+        Self {
+            src,
+            pos: 0,
+            symbols: Symbols::new(),
+            frame: Frame::new(),
+        }
+    }
+
+    pub fn context(&self) -> Context<'_> {
+        Context {
+            symbols: &self.symbols,
+            frame: &self.frame,
+        }
     }
 
     pub fn pos(&self) -> usize {

@@ -1497,7 +1497,7 @@ mod tests {
                         raw += 1;
                         continue;
                     }
-                    let text = prim.args();
+                    let text = prim.args(crate::symbols::Context::empty());
                     let mut c = Cursor::new(&text);
                     let parsed = Prim::parse(&mut c, spec, version).unwrap_or_else(|e| panic!("{text}: {e}"));
                     assert_eq!(parsed, prim, "0x{:02X} v{version}: {text}", spec.opcode);

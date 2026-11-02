@@ -11,6 +11,7 @@ use crate::mnemonic;
 use crate::operands::{CallArgs, CallMode, EXPRESSION, Expr, Form, Operands, Unused, parse_unused};
 use crate::prim::Prim;
 use crate::prims;
+use crate::symbols::{Frame, Scope, Symbols, Table, is_symbol};
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error("{line}:{column}: {message}")]
@@ -27,11 +28,17 @@ pub struct Assembled {
     pub bhav: Bhav,
 }
 
+/// Assembles source that uses only the engine's fixed names.
 pub fn assemble(src: &str) -> Result<Vec<Assembled>, AsmError> {
+    assemble_with(src, |_| Symbols::new())
+}
+
+/// Assembles source that may use names: `symbols` gives them for each block's instance.
+pub fn assemble_with(src: &str, symbols: impl Fn(u32) -> Symbols) -> Result<Vec<Assembled>, AsmError> {
     let mut c = Cursor::new(src);
     let mut out = Vec::new();
     while !c.at_end() {
-        out.push(block(&mut c)?);
+        out.push(block(&mut c, &symbols)?);
     }
     Ok(out)
 }
@@ -59,9 +66,10 @@ struct PendingNode<'a> {
     false_target: TargetRef<'a>,
 }
 
-fn block<'a>(c: &mut Cursor<'a>) -> Result<Assembled, AsmError> {
+fn block<'a>(c: &mut Cursor<'a>, symbols: &impl Fn(u32) -> Symbols) -> Result<Assembled, AsmError> {
     c.expect_keyword("bhav")?;
     let instance = c.u32()?;
+    c.symbols = symbols(instance);
     c.skip_ws();
     let name_at = c.pos();
     let name = c.string()?;
@@ -69,6 +77,7 @@ fn block<'a>(c: &mut Cursor<'a>) -> Result<Assembled, AsmError> {
         return Err(c.error_at(name_at, "the name can't contain NUL"));
     }
     c.expect("{")?;
+    c.frame = Frame::new();
 
     let mut format = DEFAULT_FORMAT;
     let (mut arg_count, mut local_count, mut tree_type, mut header_flag) = (0, 0, 0, 0);
@@ -100,8 +109,8 @@ fn block<'a>(c: &mut Cursor<'a>) -> Result<Assembled, AsmError> {
         seen.push(field);
         match field {
             "format" => format = c.u16()?,
-            "args" => arg_count = c.u8()?,
-            "locals" => local_count = c.u8()?,
+            "args" => (arg_count, c.frame.params) = declaration(c)?,
+            "locals" => (local_count, c.frame.locals) = declaration(c)?,
             "tree_type" => tree_type = c.u8()?,
             "header_flag" => header_flag = c.u8()?,
             "tree_version" => tree_version = c.u32()?,
@@ -224,6 +233,33 @@ fn block<'a>(c: &mut Cursor<'a>) -> Result<Assembled, AsmError> {
     })
 }
 
+/// `2`, or names like `sim, _, target` (`_` for a value without a name).
+fn declaration(c: &mut Cursor) -> Result<(u8, Table), AsmError> {
+    if matches!(c.peek(), Some(ch) if ch.is_ascii_digit()) {
+        return Ok((c.u8()?, Table::new()));
+    }
+    let mut names = Vec::new();
+    loop {
+        c.skip_ws();
+        let at = c.pos();
+        let name = c.ident().ok_or_else(|| c.error("expected a count or names"))?;
+        if name == "_" {
+            names.push(None);
+        } else if !is_symbol(name) {
+            return Err(c.error_at(at, format!("`{name}` can't be a name")));
+        } else if names.iter().flatten().any(|n: &String| n == name) {
+            return Err(c.error_at(at, format!("`{name}` given twice")));
+        } else {
+            names.push(Some(name.to_owned()));
+        }
+        if !c.eat(",") {
+            break;
+        }
+    }
+    let count = u8::try_from(names.len()).map_err(|_| c.error("at most 255"))?;
+    Ok((count, Table::from_names(names)))
+}
+
 fn node<'a>(c: &mut Cursor<'a>, format: u16, layout: Layout) -> Result<PendingNode<'a>, AsmError> {
     c.skip_ws();
     let start = c.pos();
@@ -323,7 +359,22 @@ fn instruction(c: &mut Cursor, format: u16, layout: Layout) -> Result<(u16, u8, 
             let scope = c.ident();
             c.skip_ws();
             let at = c.pos();
-            let opcode = c.u16()?;
+            let opcode = if c.peek() == Some('"') {
+                let name = String::from_utf8_lossy(&c.string()?).into_owned();
+                let scope = scope
+                    .and_then(|s| Scope::ALL.into_iter().find(|x| x.name() == s))
+                    .ok_or_else(|| c.error_at(at, "a call by name needs private, semiglobal or global"))?;
+                c.symbols.tree_by_name(scope, &name).ok_or_else(|| {
+                    let hint = if c.symbols.has(scope) {
+                        ""
+                    } else {
+                        " (no names given; assemble with a context package)"
+                    };
+                    c.error_at(at, format!("no single {} tree named \"{name}\"{hint}", scope.name()))
+                })?
+            } else {
+                c.u16()?
+            };
             if opcode < 0x100 {
                 return Err(c.error_at(at, "call opcodes start at 0x0100"));
             }
@@ -363,7 +414,8 @@ fn instruction(c: &mut Cursor, format: u16, layout: Layout) -> Result<(u16, u8, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::disasm::{NoNames, disassemble};
+    use crate::disasm::disassemble;
+    use crate::symbols::Context;
 
     const SAMPLE: &str = r#"
 // A hand-written tree.
@@ -406,9 +458,60 @@ extra:
         assert_eq!(bhav.nodes[2].operands[..6], [0x09, 0, 0, 0x07, 5, 0]);
         assert_eq!(bhav.nodes[2].operands[12], 1);
 
-        let text = disassemble(*instance, bhav, &NoNames);
+        let text = disassemble(*instance, bhav, Context::empty());
         let again = assemble(&text).unwrap();
         assert_eq!(again[0].bhav.to_bytes(), bhav.to_bytes(), "{text}");
+    }
+
+    #[test]
+    fn names_round_trip() {
+        use std::sync::Arc;
+
+        use crate::symbols::{Frame, Layer, Table};
+
+        let mut private = Layer::default();
+        private.attrs = Table::from_labels(&["Power (Off/On)", "Channel"]);
+        private.add_tree(0x1004, "Juggle - Drop".to_owned());
+        private.add_constants(0x1000, "Tuning", &["Max Balls"]);
+        let mut global = Layer::default();
+        global.add_tree(0x0123, "Wait".to_owned());
+        global.add_constants(0x0105, "Tuning", &[] as &[&str]);
+        let symbols = Symbols {
+            layers: [Some(Arc::new(private)), None, Some(Arc::new(global))],
+            objects: None,
+        };
+        let frame = Frame {
+            params: Table::from_labels(&["Ball Count"]),
+            locals: Table::new(),
+        };
+        let src = r#"
+bhav 0x1003 "x" {
+    args ball_count
+    locals 1
+    me.attr.power = private.tuning.max_balls
+    param.ball_count == global.tuning[2]
+    call private "Juggle - Drop" temps
+    call global "Wait" (me.attr.channel, global.hour) -> true
+}
+"#;
+        let out = assemble_with(src, |_| symbols.clone()).unwrap();
+        let bhav = &out[0].bhav;
+        assert_eq!(bhav.arg_count, 1);
+        assert_eq!(bhav.nodes[0].operands[..8], [0, 0, 0, 0, 0, 5, 0x00, 0x1A]);
+        assert_eq!(bhav.nodes[2].opcode, 0x1004);
+        let cx = Context {
+            symbols: &symbols,
+            frame: &frame,
+        };
+        let text = disassemble(0x1003, bhav, cx);
+        assert!(text.contains("me.attr.power = private.tuning.max_balls"), "{text}");
+        assert!(
+            text.contains("call global \"Wait\" (me.attr.channel, global.hour)"),
+            "{text}"
+        );
+        let again = assemble_with(&text, |_| symbols.clone()).unwrap();
+        assert_eq!(again[0].bhav.to_bytes(), bhav.to_bytes(), "{text}");
+        assert!(assemble(&text).is_err());
     }
 
     #[test]
@@ -421,7 +524,7 @@ extra:
         assert_eq!(bhav.trailing, [0, 1]);
         assert_eq!(bhav.nodes[0].true_target, 0);
         assert_eq!(bhav.nodes[0].false_target, 0xFE);
-        let text = disassemble(0x2000, bhav, &NoNames);
+        let text = disassemble(0x2000, bhav, Context::empty());
         assert_eq!(assemble(&text).unwrap()[0].bhav, *bhav, "{text}");
     }
 

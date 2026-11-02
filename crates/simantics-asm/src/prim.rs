@@ -11,6 +11,7 @@ use crate::asm::AsmError;
 use crate::cursor::Cursor;
 use crate::operands::{Mask, Operands};
 use crate::owner::{DataRef, LITERAL, LOCAL, PARAM};
+use crate::symbols::Context;
 
 /// Where a field's value is stored.
 #[derive(Debug, Clone, Copy)]
@@ -388,8 +389,18 @@ impl Prim {
         covered.map(|c| !c)
     }
 
-    /// `(name: value, flag, …)`.
-    pub fn args(&self) -> String {
+    /// A present field's value.
+    pub fn value(&self, name: &str) -> Option<&Value> {
+        self.fields
+            .iter()
+            .zip(&self.values)
+            .find(|(f, _)| f.name == name)?
+            .1
+            .as_ref()
+    }
+
+    /// `(name: value, flag, …)`, with the names `cx` gives.
+    pub fn args(&self, cx: Context) -> String {
         let mut parts = Vec::new();
         for (f, v) in self.fields.iter().zip(&self.values) {
             let Some(v) = v else {
@@ -404,7 +415,7 @@ impl Prim {
                 Value::Num(n) if f.default == Some(*n) => {}
                 Value::Flag(true) => parts.push(f.name.to_owned()),
                 v if f.optional && v.is_zero() => {}
-                v => parts.push(format!("{}: {}", f.name, show(f.kind, v))),
+                v => parts.push(format!("{}: {}", f.name, show(f.kind, v, cx))),
             }
         }
         format!("({})", parts.join(", "))
@@ -482,12 +493,12 @@ impl Prim {
     }
 }
 
-fn show(kind: Kind, v: &Value) -> String {
+fn show(kind: Kind, v: &Value, cx: Context) -> String {
     match (kind, v) {
         (Kind::Choice(..), Value::Ref(r)) if r.owner == LITERAL => r.value.to_string(),
-        (_, Value::Ref(r)) => r.to_string(),
+        (_, Value::Ref(r)) => r.show(cx),
         (_, Value::Refs(refs)) => {
-            let items: Vec<_> = refs.iter().map(ToString::to_string).collect();
+            let items: Vec<_> = refs.iter().map(|r| r.show(cx)).collect();
             format!("({})", items.join(", "))
         }
         (Kind::Signed(l), Value::Num(n)) => signed(l, *n).to_string(),
