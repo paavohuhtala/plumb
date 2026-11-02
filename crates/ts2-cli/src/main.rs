@@ -48,6 +48,8 @@ enum Command {
 enum SurveyKind {
     /// Parse and round-trip every BHAV; histogram header fields, opcodes and targets.
     Bhav,
+    /// Parse and round-trip every other coding resource (TTAB, STR#, OBJD, BCON, ...).
+    Resources,
 }
 
 fn main() -> Result<()> {
@@ -61,7 +63,8 @@ fn main() -> Result<()> {
         Command::Survey { kind, out } => {
             let config = Config::load(cli.config.as_deref())?;
             match kind {
-                SurveyKind::Bhav => survey::bhav(&config, &out),
+                SurveyKind::Bhav => survey::bhav::run(&config, &out),
+                SurveyKind::Resources => survey::resources::run(&config, &out),
             }
         }
     }

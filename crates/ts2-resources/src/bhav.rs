@@ -6,7 +6,9 @@
 
 use thiserror::Error;
 
-pub const FILENAME_LEN: usize = 64;
+pub use crate::bin::FILENAME_LEN;
+use crate::bin::{Filename, filename_text};
+
 const BASE_HEADER_LEN: usize = 0x4C;
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -53,7 +55,7 @@ pub fn is_known_format(format: u16) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bhav {
     /// Display name, NUL-padded; bytes after the first NUL are preserved.
-    pub filename: [u8; FILENAME_LEN],
+    pub filename: Filename,
     pub format: u16,
     pub tree_type: u8,
     pub arg_count: u8,
@@ -214,11 +216,7 @@ impl Bhav {
 
     /// The filename up to the first NUL, decoded as Latin-1.
     pub fn name(&self) -> String {
-        self.filename
-            .iter()
-            .take_while(|&&b| b != 0)
-            .map(|&b| b as char)
-            .collect()
+        filename_text(&self.filename)
     }
 
     pub fn target(&self, raw: u16) -> Target {

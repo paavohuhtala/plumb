@@ -2,7 +2,7 @@
 
 All integers are little-endian. Every resource here except VERS starts with the usual 64-byte NUL-padded filename (same rules as BHAV: keep the raw bytes).
 
-Sources: PJSE wrappers in `external/SimPE/pjse/pjseCoderPlugin/SimPe BHAV/` (`BconWrapper.cs`, `ObjfWrapper.cs`, `TPRPWrapper.cs`, `TrcnWrapper.cs`, and the forms `BconForm.cs`, `TrcnForm.cs`); SimPE's `fullsimpe/SimPe FileHandler/GlobWrapper.cs` and `CpfWrapper.cs`/`CpfItem.cs`; the scope logic in `ExtendedWrapper.cs`; PJSE's test package `pjse/pjseCoderPlugin/pjseTestData.package` (2 BCON, 1 GLOB, 1 OBJf, 6 TPRP, 4 TRCN, all parsed by hand). **UC** marks facts from a spot check of the Ultimate Collection `objects.package` files. UC ships **no TPRP or TRCN** in those packages: the labels exist only in custom content and in PJSE's files.
+Sources: PJSE wrappers in `external/SimPE/pjse/pjseCoderPlugin/SimPe BHAV/` (`BconWrapper.cs`, `ObjfWrapper.cs`, `TPRPWrapper.cs`, `TrcnWrapper.cs`, and the forms `BconForm.cs`, `TrcnForm.cs`); SimPE's `fullsimpe/SimPe FileHandler/GlobWrapper.cs` and `CpfWrapper.cs`/`CpfItem.cs`; the scope logic in `ExtendedWrapper.cs`; PJSE's test package `pjse/pjseCoderPlugin/pjseTestData.package` (2 BCON, 1 GLOB, 1 OBJf, 6 TPRP, 4 TRCN, all parsed by hand). **UC** marks facts from a spot check of the Ultimate Collection `objects.package` files. Those packages hold **no TPRP or TRCN**. UC carries 6,344 TPRP and 2,336 TRCN elsewhere (stuff-pack `SPObjects.package`, the `Overrides.package` files, objects embedded in template-neighbourhood lots); the largest label sets are PJSE's community packages ([r2-coding-resources.md](../research/r2-coding-resources.md)).
 
 ## BCON
 

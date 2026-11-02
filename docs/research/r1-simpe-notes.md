@@ -105,7 +105,7 @@ Findings are in `docs/formats/ttab.md`, `str.md`, `objd.md`, `small-resources.md
 
 ### TODOs for later phases
 
-- R2: histogram TTAB formats and trailer forms per pack; confirm `0xFFFF` STR# entry layout if any non-empty copy exists outside `objects.package`; survey Downloads for TPRP/TRCN versions; check whether GLOB C-string objects actually work in-game.
+- In-game: check whether GLOB C-string objects resolve their semi-globals. Corpus-wide layout counts are in [r2-coding-resources.md](r2-coding-resources.md).
 - R3: TTAB field semantics (autonomy, attenuation, motive "type", animal tables, group meanings), how the game reads the tree-table name and the `0x48` anomaly, objLua instance hash, STR# fallback order, local-group assignment.
 
 ### Files relied on

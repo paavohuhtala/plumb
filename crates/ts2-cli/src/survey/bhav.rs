@@ -10,10 +10,9 @@ use rayon::prelude::*;
 use ts2_core::{Package, TypeId};
 use ts2_resources::bhav::{Bhav, OpcodeKind, Target, is_known_format};
 
+use super::{Histogram, fmt_map, hex_hist, hist, merge_hist, summary, top_hex};
 use crate::config::Config;
 use crate::corpus::{self, PackageFile};
-
-type Histogram = BTreeMap<u32, usize>;
 
 #[derive(Debug, Default, serde::Serialize)]
 pub struct BhavStats {
@@ -122,13 +121,7 @@ impl BhavStats {
     }
 }
 
-fn merge_hist(mine: &mut Histogram, theirs: Histogram) {
-    for (k, v) in theirs {
-        *mine.entry(k).or_default() += v;
-    }
-}
-
-pub fn bhav(config: &Config, out_dir: &Path) -> Result<()> {
+pub fn run(config: &Config, out_dir: &Path) -> Result<()> {
     let files = corpus::collect(config);
     let per_source: Vec<(String, BhavStats)> = files
         .par_iter()
@@ -241,67 +234,4 @@ fn report(maxis: &BhavStats, downloads: &BhavStats, by_source: &BTreeMap<String,
         }
     }
     md
-}
-
-fn hist(h: &Histogram) -> String {
-    h.iter()
-        .map(|(k, v)| format!("{k}: {v}"))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-fn hex_hist(h: &Histogram) -> String {
-    h.iter()
-        .map(|(k, v)| format!("{k:#X}: {v}"))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-fn top_hex(h: &Histogram, n: usize) -> String {
-    let mut items: Vec<_> = h.iter().collect();
-    items.sort_by_key(|(_, v)| std::cmp::Reverse(**v));
-    let mut s = items
-        .iter()
-        .take(n)
-        .map(|(k, v)| format!("{k:#X}: {v}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    if items.len() > n {
-        write!(s, " (+{} more values)", items.len() - n).unwrap();
-    }
-    s
-}
-
-fn fmt_map(m: &BTreeMap<String, usize>) -> String {
-    m.iter()
-        .map(|(k, v)| format!("{k}: {v}"))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-/// Count-weighted min / median / p99 / max of a histogram.
-fn summary(h: &Histogram) -> String {
-    let total: usize = h.values().sum();
-    if total == 0 {
-        return "none".to_owned();
-    }
-    let quantile = |q: f64| {
-        let target = ((total as f64) * q).ceil().max(1.0) as usize;
-        let mut seen = 0;
-        for (k, v) in h {
-            seen += v;
-            if seen >= target {
-                return *k;
-            }
-        }
-        *h.keys().last().unwrap()
-    };
-    format!(
-        "min {}, median {}, p90 {}, p99 {}, max {}",
-        h.keys().next().unwrap(),
-        quantile(0.5),
-        quantile(0.9),
-        quantile(0.99),
-        h.keys().last().unwrap()
-    )
 }

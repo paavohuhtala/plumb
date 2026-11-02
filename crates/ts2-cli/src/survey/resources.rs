@@ -1,0 +1,316 @@
+//! `ts2 survey resources`: parses every non-BHAV coding resource in the corpus, checks that it
+//! re-serializes to the identical bytes, and tags each one with the layout variant it uses.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::Path;
+
+use anyhow::Result;
+use rayon::prelude::*;
+use ts2_core::{Package, ResourceKey, TypeId};
+use ts2_resources::glob::GlobName;
+use ts2_resources::str::StrFormat;
+use ts2_resources::tprp::TprpBody;
+use ts2_resources::trcn::TrcnBody;
+use ts2_resources::ttab::{Motives, TableName, TtabBody};
+use ts2_resources::{Bcon, Glob, Objd, Objf, StrTable, Tprp, Trcn, Ttab, bin};
+
+use super::merge_hist;
+use crate::config::Config;
+use crate::corpus::{self, PackageFile};
+
+const TYPES: [TypeId; 10] = [
+    TypeId::TTAB,
+    TypeId::TTAS,
+    TypeId::STR,
+    TypeId::CTSS,
+    TypeId::OBJD,
+    TypeId::OBJF,
+    TypeId::BCON,
+    TypeId::GLOB,
+    TypeId::TPRP,
+    TypeId::TRCN,
+];
+
+const MAX_EXAMPLES: usize = 20;
+
+#[derive(Debug, Default, serde::Serialize)]
+pub struct TypeStats {
+    pub resources: usize,
+    pub parse_errors: usize,
+    pub round_trip_mismatches: usize,
+    /// Layout variants and notable properties → resource count.
+    pub tags: BTreeMap<String, usize>,
+    pub examples: Vec<String>,
+}
+
+impl TypeStats {
+    fn merge(&mut self, other: Self) {
+        self.resources += other.resources;
+        self.parse_errors += other.parse_errors;
+        self.round_trip_mismatches += other.round_trip_mismatches;
+        merge_hist(&mut self.tags, other.tags);
+        let room = MAX_EXAMPLES.saturating_sub(self.examples.len());
+        self.examples.extend(other.examples.into_iter().take(room));
+    }
+}
+
+/// Type name → statistics.
+type Stats = BTreeMap<String, TypeStats>;
+
+fn merge(into: &mut Stats, from: Stats) {
+    for (k, v) in from {
+        into.entry(k).or_default().merge(v);
+    }
+}
+
+pub fn run(config: &Config, out_dir: &Path) -> Result<()> {
+    let files = corpus::collect(config);
+    let per_file: Vec<(bool, Stats)> = files
+        .par_iter()
+        .map(|f| (f.source == "Downloads", survey_package(f)))
+        .collect();
+    let (mut install, mut downloads) = (Stats::new(), Stats::new());
+    for (is_download, stats) in per_file {
+        merge(if is_download { &mut downloads } else { &mut install }, stats);
+    }
+
+    std::fs::create_dir_all(out_dir)?;
+    let json = serde_json::json!({ "install": install, "downloads": downloads });
+    std::fs::write(out_dir.join("resources.json"), serde_json::to_string_pretty(&json)?)?;
+    let md = report(&install, &downloads);
+    std::fs::write(out_dir.join("resources.md"), &md)?;
+    println!("{md}");
+    Ok(())
+}
+
+fn survey_package(file: &PackageFile) -> Stats {
+    let mut stats = Stats::new();
+    let Ok(package) = Package::open(&file.path) else {
+        return stats;
+    };
+    for entry in &package.entries {
+        if !TYPES.contains(&entry.key.type_id) {
+            continue;
+        }
+        let Ok(data) = package.read(entry) else { continue };
+        let s = stats.entry(entry.key.type_id.name()).or_default();
+        s.resources += 1;
+        let context = || format!("{} {} {}", file.source, file.relative_path(), entry.key);
+        match examine(&entry.key, &data) {
+            Ok((bytes, tags)) => {
+                if bytes != *data {
+                    s.round_trip_mismatches += 1;
+                    s.examples.push(format!("round trip: {}", context()));
+                }
+                for tag in tags {
+                    *s.tags.entry(tag).or_default() += 1;
+                }
+            }
+            Err(e) => {
+                s.parse_errors += 1;
+                s.examples.push(format!("{e}: {}", context()));
+            }
+        }
+    }
+    for s in stats.values_mut() {
+        s.examples.truncate(MAX_EXAMPLES);
+    }
+    stats
+}
+
+/// Parses one resource and returns its re-serialized bytes and tags.
+fn examine(key: &ResourceKey, data: &[u8]) -> bin::Result<(Vec<u8>, Vec<String>)> {
+    let mut tags = Vec::new();
+    let bytes = match key.type_id {
+        TypeId::TTAB => {
+            let t = Ttab::parse(data)?;
+            ttab_tags(&t, &mut tags);
+            t.to_bytes()
+        }
+        TypeId::STR | TypeId::TTAS | TypeId::CTSS => {
+            let t = StrTable::parse(data)?;
+            str_tags(&t, &mut tags);
+            t.to_bytes()
+        }
+        TypeId::OBJD => {
+            let o = Objd::parse(data)?;
+            tags.push(format!("version {:#X}", o.fields[0]));
+            match &o.name {
+                None => tags.push("no trailing name".into()),
+                Some(name) if name.as_slice() != filename_bytes(&o.filename) => {
+                    tags.push("trailing name differs from filename".into())
+                }
+                Some(_) => {}
+            }
+            trailing_tag(&o.trailing, &mut tags);
+            o.to_bytes()
+        }
+        TypeId::OBJF => {
+            let o = Objf::parse(data)?;
+            if o.magic != ts2_resources::objf::MAGIC {
+                tags.push(format!("magic {:#X}", o.magic));
+            }
+            if o.unknown != [0, 0] {
+                tags.push("unknown words non-zero".into());
+            }
+            tags.push(format!("hooks {}", o.hooks.len()));
+            trailing_tag(&o.trailing, &mut tags);
+            o.to_bytes()
+        }
+        TypeId::BCON => {
+            let b = Bcon::parse(data)?;
+            if b.flag {
+                tags.push("flag set".into());
+            }
+            trailing_tag(&b.trailing, &mut tags);
+            b.to_bytes()
+        }
+        TypeId::GLOB => {
+            let g = Glob::parse(data)?;
+            let form = match &g.name {
+                GlobName::Pascal { filler_len: 0, .. } => "pascal".to_owned(),
+                GlobName::Pascal { name, filler_len } => format!("pascal + filler to {}", 1 + name.len() + filler_len),
+                GlobName::CString { trailing, .. } if trailing.is_empty() => "c string".to_owned(),
+                GlobName::CString { .. } => "c string + trailing".to_owned(),
+                GlobName::Opaque(_) => "opaque".to_owned(),
+            };
+            tags.push(format!("{form}, instance {:#X}", key.instance));
+            g.to_bytes()
+        }
+        TypeId::TPRP => {
+            let t = Tprp::parse(data)?;
+            match &t.body {
+                TprpBody::Opaque(_) => tags.push("opaque".into()),
+                TprpBody::Labels(l) => {
+                    tags.push(format!("version {:#X}", l.version));
+                    trailing_tag(&l.trailing, &mut tags);
+                }
+            }
+            t.to_bytes()
+        }
+        TypeId::TRCN => {
+            let t = Trcn::parse(data)?;
+            match &t.body {
+                TrcnBody::Opaque(_) => tags.push("opaque".into()),
+                TrcnBody::Labels(l) => {
+                    tags.push(format!("version {:#X}", l.version));
+                    trailing_tag(&l.trailing, &mut tags);
+                }
+            }
+            t.to_bytes()
+        }
+        _ => unreachable!("only surveyed types are examined"),
+    };
+    Ok((bytes, tags))
+}
+
+fn ttab_tags(t: &Ttab, tags: &mut Vec<String>) {
+    let TtabBody::Table(table) = &t.body else {
+        tags.push("opaque".into());
+        return;
+    };
+    tags.push(format!("format {:#X}", table.format));
+    tags.push(
+        match &table.name {
+            None => "no table name",
+            Some(TableName::Short(_)) => "table name, u8 length",
+            Some(TableName::Long(_)) => "table name, u32 length",
+        }
+        .into(),
+    );
+    trailing_tag(&table.trailing, tags);
+    if table.unknown != 0 {
+        tags.push("unknown word non-zero".into());
+    }
+    for item in &table.interactions {
+        if let Motives::Tables { human, animal } = &item.motives {
+            tags.push(format!(
+                "items with {} human / {} animal groups",
+                human.len(),
+                animal.len()
+            ));
+        }
+    }
+}
+
+fn str_tags(t: &StrTable, tags: &mut Vec<String>) {
+    tags.push(format!("format {:#06X}", t.format.code()));
+    if t.format == StrFormat::Opaque(t.format.code()) {
+        return;
+    }
+    trailing_tag(&t.trailing, tags);
+    if t.entries.is_empty() {
+        tags.push(format!("format {:#06X}, empty", t.format.code()));
+    }
+    if t.entries
+        .iter()
+        .any(|e| std::str::from_utf8(&e.value).is_err() || std::str::from_utf8(&e.description).is_err())
+    {
+        tags.push("has non-UTF-8 strings".into());
+    }
+    let mut last = 0;
+    if t.entries.iter().any(|e| {
+        let out_of_order = e.language < last;
+        last = e.language;
+        out_of_order
+    }) {
+        tags.push("languages interleaved".into());
+    }
+}
+
+fn trailing_tag(trailing: &[u8], tags: &mut Vec<String>) {
+    match trailing {
+        [] => {}
+        t if t.iter().all(|&b| b == 0xA3) => tags.push("trailing 0xA3 filler".into()),
+        t if t.iter().all(|&b| b == 0) => tags.push("trailing zeros".into()),
+        _ => tags.push("trailing bytes".into()),
+    }
+}
+
+fn filename_bytes(filename: &bin::Filename) -> &[u8] {
+    let end = filename.iter().position(|&b| b == 0).unwrap_or(filename.len());
+    &filename[..end]
+}
+
+fn report(install: &Stats, downloads: &Stats) -> String {
+    let mut md = String::new();
+    let w = &mut md;
+    writeln!(w, "# Coding resource survey\n").unwrap();
+    writeln!(
+        w,
+        "| Type | Install | Errors | Mismatches | Downloads | Errors | Mismatches |\n|---|---:|---:|---:|---:|---:|---:|"
+    )
+    .unwrap();
+    let empty = TypeStats::default();
+    for ty in TYPES {
+        let name = ty.name();
+        let (a, b) = (
+            install.get(&name).unwrap_or(&empty),
+            downloads.get(&name).unwrap_or(&empty),
+        );
+        writeln!(
+            w,
+            "| {name} | {} | {} | {} | {} | {} | {} |",
+            a.resources, a.parse_errors, a.round_trip_mismatches, b.resources, b.parse_errors, b.round_trip_mismatches
+        )
+        .unwrap();
+    }
+    for (title, stats) in [("Install", install), ("Downloads", downloads)] {
+        writeln!(w, "\n## {title}").unwrap();
+        for ty in TYPES {
+            let Some(s) = stats.get(&ty.name()) else { continue };
+            writeln!(w, "\n### {}\n", ty.name()).unwrap();
+            for (tag, n) in &s.tags {
+                writeln!(w, "- {tag}: {n}").unwrap();
+            }
+            if !s.examples.is_empty() {
+                writeln!(w, "\nProblems:\n").unwrap();
+                for e in &s.examples {
+                    writeln!(w, "- {e}").unwrap();
+                }
+            }
+        }
+    }
+    md
+}

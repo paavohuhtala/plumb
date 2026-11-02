@@ -393,6 +393,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "thiserror",
+ "ts2-core",
 ]
 
 [[package]]

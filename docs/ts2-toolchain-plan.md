@@ -137,7 +137,7 @@ Each task produces Markdown findings under `docs/research/` and, where applicabl
 
 Ordered by dependency.
 
-1. **Core + round trip.** `ts2-core` and `ts2-resources` read every package in the local Ultimate Collection install; BHAV disassemble → assemble is byte-identical across the whole corpus.
+1. **Core + round trip.** `ts2-core` and `ts2-resources` read every package in the local Ultimate Collection install; BHAV disassemble → assemble and parse → serialize of every other coding resource (TTAB, STR#/TTAs/CTSS, OBJD, OBJf, BCON, GLOB, TPRP, TRCN) are byte-identical across the whole corpus.
 2. **Source trees.** Text forms for all coding resources; `ts2 unpack` / `ts2 build` round-trip whole packages; `.meta` sidecars and the ID allocator.
 3. **Analysis database + CLI queries.** Override stacks, xrefs, string index, conflict reports.
 4. **Partial interpreter.** Test harness with stubbed world primitives; snapshot tests over selected Maxis trees.
