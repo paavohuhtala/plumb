@@ -1,0 +1,19 @@
+[package]
+name = "ts2-cli"
+description = "Command-line interface for the TS2 modding toolchain"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ts2"
+path = "src/main.rs"
+
+[dependencies]
+ts2-core.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+rayon.workspace = true

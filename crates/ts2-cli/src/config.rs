@@ -1,0 +1,29 @@
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+
+/// Machine-specific settings, read from `ts2.local.toml` (gitignored) unless `--config` or
+/// `TS2_CONFIG` names another file.
+#[derive(Debug, serde::Deserialize)]
+pub struct Config {
+    /// Game install root (the folder containing the pack folders).
+    pub game_dir: PathBuf,
+    /// The user's Sims 2 documents folder (containing `Downloads`).
+    pub user_dir: Option<PathBuf>,
+}
+
+impl Config {
+    pub fn load(explicit: Option<&Path>) -> Result<Self> {
+        let path = explicit
+            .map(Path::to_path_buf)
+            .or_else(|| std::env::var_os("TS2_CONFIG").map(PathBuf::from))
+            .unwrap_or_else(|| PathBuf::from("ts2.local.toml"));
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("reading config {} (see ts2.example.toml)", path.display()))?;
+        toml::from_str(&text).with_context(|| format!("parsing config {}", path.display()))
+    }
+
+    pub fn downloads_dir(&self) -> Option<PathBuf> {
+        self.user_dir.as_ref().map(|d| d.join("Downloads"))
+    }
+}

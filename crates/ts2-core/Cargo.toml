@@ -1,0 +1,11 @@
+[package]
+name = "ts2-core"
+description = "DBPF packages, RefPack compression and install discovery for The Sims 2"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+serde.workspace = true
+walkdir.workspace = true
