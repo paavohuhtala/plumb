@@ -19,6 +19,22 @@ A thread runs one node per interpreter step, on its top stack frame. **Confirmed
 - **Missing code.** A call whose BHAV can't be found raises 17 "Bad gosub tree number."; failing to resolve the running tree raises 1102/1103 ("Behavior not found" / "Tree not found. Probably a reset() problem.").
 - Errors are thrown as C++ exceptions carrying the code. The full code → message table is in [vm-errors.md](vm-errors.md).
 
+## Values
+
+**Confirmed** from Expression (`0x02`), the data-owner reader, Alter Budget (`0x19`) and Generic Sims Call (`0x01`):
+
+- Every value a tree reads through a data owner is a signed 16-bit word. Expression computes in 32 bits and truncates the result to 16 bits when it stores it, so overflow wraps.
+- A reference carries a valid range: reads clamp to it and a write outside it raises 20 "Data value out of range." The data-owner reader gives every reference the full 16-bit range, so through Expression this never triggers and every writable destination wraps.
+- Only the three motive owners (`0x0E` My motive, `0x0F` Stack Object's motive, `0x11` Stack Object's motive [temp]) are backed by floats, and only on Sims (otherwise error 28). Expression does the arithmetic on the float itself, so `/=` and other fractional results persist in the stored value, and the result is clamped to −100…100. Reads round to the nearest integer, halves away from zero. Exception: `++ and <` and `-- and >` compare the truncated value. Every other owner, person data included, is a plain word.
+- There is no 32-bit arithmetic. "Assign 32bit Value" (operator `0x15`) copies two adjacent words to two adjacent words and raises 19 or 120 if either side isn't two writable words.
+- `mod=` stores |lhs| mod |rhs|, never negative. `/=` and `mod=` by zero raise 38. Flag operators take bit numbers 1–16 and raise 13 beyond that.
+
+Money is a 32-bit engine value outside the variable space. Trees see it in a decimal split, ten-thousands and units, in two words:
+
+- Alter Budget changes the current household's funds by an amount that is either a value times a multiplier (in 32 bits), or Temp 2 × 10,000 + Temp 3. The insufficient-funds check (false exit) applies only without operand flag `0x02`, so that direction is spending; [primitives.md](primitives.md#catalogue) describes `0x02` as subtract, which needs checking.
+- Generic Sims Call `0x3E` "Manipulate Available Family Funds" reads or sets any family's funds: Temp 0 family, Temp 1 0 get / 1 set, amount in Temp 2 (ten-thousands) and Temp 3 (units). Maxis' description leaves out that the amount is also scaled by Temp 4 percent (rounded, through a float), so Temp 4 must be 100; with Temp 4 = 0 a get returns 0 and a set empties the account. The float also loses precision above about 16.7 million. Calls `0x32`, `0x46` and `0x48` pass other money amounts in the same split.
+- Maxis' global names include `0x0D` "Budget Mod 10000" and `0x0E` "Budget Div 10000", presumably the current household's funds; who writes them is not traced.
+
 ## Calls and arguments
 
 For opcodes ≥ `0x100` the interpreter looks up the callee and builds its arguments from the calling node's operands, then pushes a frame. **Confirmed:**
@@ -86,4 +102,5 @@ Argument counts and conventions per function are not recorded yet.
 
 - Lua argument counts per function, and whether `RunTree` uses the synchronous-run path.
 - Who reads the per-tree flag bits and the write classifier.
+- Alter Budget's direction flag, and who writes globals `0x0D`/`0x0E` ("Budget Mod/Div 10000").
 - Where animation event trees run, and whether Create New Object Instance runs the new object's init inline.

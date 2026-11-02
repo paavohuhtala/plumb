@@ -125,7 +125,7 @@ Scope `s`: 0 → private (instance += 0x1000), 1 → semi-global (+= 0x2000), 2 
 | 0x09 | Set Flag | assign — sets bit `rhs` (1-based) |
 | 0x0A | Clear Flag | assign |
 | 0x0B | `++ and <` | lhs += 1, then compare lhs < rhs (M, loop counter idiom) |
-| 0x0C | `mod=` | assign |
+| 0x0C | `mod=` | assign: lhs := \|lhs\| mod \|rhs\| (UC), never negative |
 | 0x0D | `and=` | assign |
 | 0x0E | `>=` | compare |
 | 0x0F | `<=` | compare |
@@ -134,9 +134,9 @@ Scope `s`: 0 → private (instance += 0x1000), 1 → semi-global (+= 0x2000), 2 
 | 0x12 | `or=` | assign |
 | 0x13 | `xor=` | assign |
 | 0x14 | `abs(rhs)` | lhs := abs(rhs) (disaSim) |
-| 0x15 | Assign 32bit Value | lhs pair := rhs pair, both "contiguous 32-bit" (disaSim) — exact pairing rule per owner is unknown |
+| 0x15 | Assign 32bit Value | copies two adjacent words to two adjacent words; error 19 or 120 if either side isn't two writable words (UC). No 32-bit arithmetic exists |
 
-disaSim's note: "non-comparison operators return false if error". Assignments therefore normally exit true. Overflow, division by zero and writes to read-only owners are R3 questions. Operand byte 4 is never read by PJSE or disaSim; in Sims 1 it is believed to be a signedness flag (FreeSO's Expression operand reads it as such, from memory, unverified). The disassembler must keep it.
+disaSim's note: "non-comparison operators return false if error". In UC, assignments always exit true and errors throw instead: results wrap to 16 bits (data-owner references always allow the full range, so error 20 does not occur), motive owners are floats clamped to ±100, division by zero raises 38, writes to read-only owners raise 19 ([r3-vm-runtime.md](r3-vm-runtime.md#values)). Operand byte 4 is never read by PJSE or disaSim; in Sims 1 it is believed to be a signedness flag (FreeSO's Expression operand reads it as such, from memory, unverified). The disassembler must keep it.
 
 ## Calling other BHAVs
 
@@ -212,7 +212,7 @@ Opcodes 0x00–0x7E have names in Maxis' primitive STR# (0x8B); 60 are live prim
 | 0x14 | Run Functional Tree | `b0` function (STR# 0xC9); `b2`: 0x01 change icon, 0x02 pass caller's params, 0x04 check tree only | callee's; also no tree for the function (B) | call (B) | call; function-table lookup (M) |
 | 0x16 | Turn Body | `b0` mode (STR# 0xD8) | turn towards an object failed (B) | yes (B): until the turn completes | engine: animation (H) |
 | 0x17 | Play / Stop Sound Event | `w0` sound string in STR# 0x4132 (≥ 10000 global, ≥ 20000 semi-global — decimal offsets); `b4`: 0x40 stop, 0x02 source Stack Object (else Me), 0x10 auto vary; `w2` sample rate; `b5` volume | never (B) | no (B) | engine: audio; no-op stub (H) |
-| 0x19 | Alter Budget | `b6` expense type (STR# 0xF0); `b4`: 0x01 test only, 0x02 subtract (else add), 0x04 multiplier from Temp 2, 0x08 (nv ≠ 0) amount is 32-bit in Temp 2,3; amount owner `b0` (0 literal, 1 param, 2 local, else `b1` is the owner) value `w2`; multiplier `w7` (0 = 1) | insufficient funds (test) (M) | no (B) | data: family funds (M) |
+| 0x19 | Alter Budget | `b6` expense type (STR# 0xF0); `b4`: 0x01 test only, 0x02 subtract (else add), 0x04 multiplier from Temp 2, 0x08 (nv ≠ 0) amount is Temp 2 × 10,000 + Temp 3 (UC); amount owner `b0` (0 literal, 1 param, 2 local, else `b1` is the owner) value `w2`; multiplier `w7` (0 = 1) | insufficient funds, checked only without `b4&0x02`, so that flag looks like "add", not "subtract" (B, to confirm) | no (B) | data: family funds (M) |
 | 0x1A | Relationship | nv 0: var `b0` (global STR# 0x102); value `DO(b4,w6)`; pair selector `b1&3` (STR# 0xAA); `b1.2` direction (set var vs read var); `b2.0` fail if too small, `b2.1` use neighbor IDs. nv ≥ 1: var `b0`; objects `DO(b2,w3)` → `DO(b5,w6)`; value `DO(b8,w9)`; `b1`: 0x01 fail if too small, 0x02 neighbor IDs, 0x04 direction, 0x08 don't check 2nd object | missing / too small | no (B) | data: relationships (H) |
 | 0x1B | Go To Relative Position | target Stack Object; `b2` location, signed, STR# 0x82 index − 2 (−2 on top of, −1 anywhere near, 0 in front of, …); `b3` direction, signed, STR# 0x83 index − 2; `b6`: 0x02 no failure trees, 0x04 allow different altitudes | route failed (B) | yes (B): every tick until the route ends; failure trees run as calls | engine: routing (H) |
 | 0x1C | Run Tree by Name | name = STR# 0x12F entry `(b4 \| b2.6<<8) − 1`; string scope `b2.0` global / `b2.1` semi / else private; search private always, semi unless `b2.3`, global unless `b2.2`; `b5` how (STR# 0xDE: run in my stack, run in stack object's stack, push onto my stack, push onto my stack by GUID in Temp 0,1); `b2.5` pass caller's params; `b2.4` 3 args `DO(b6,w7)`, `DO(b9,w10)`, `DO(b12,w13)` | callee's / not found (B) | call (B) in push modes (`b5` 2, 3); modes 0, 1 return at once | call; dynamic target (H) |
@@ -275,7 +275,7 @@ Operand meaning depends on (`b0` bit 3, `b4`); the disassembler needs a per-oper
 
 | Op | nv 0 | nv ≥ 1 | nv ≥ 2 | nv ≥ 3 |
 |---|---|---|---|---|
-| 0x19 | no 32-bit amount | `b4&0x08` amount in Temp 2,3 | | |
+| 0x19 | no Temp 2,3 amount | `b4&0x08` amount Temp 2 × 10,000 + Temp 3 | | |
 | 0x1A | old layout | new layout (objects/value as triples) | | |
 | 0x1F | bytes 8–12 unused | `b8` flags, `w9`/`w11` field filter | | |
 | 0x24 | 8-bit message/cancel | 16-bit message `w13`, cancel `b0\|b2<<8` | | |

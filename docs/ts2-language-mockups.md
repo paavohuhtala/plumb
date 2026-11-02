@@ -95,6 +95,7 @@ Primitives whose operands aren't decoded yet stay lossless:
 
 - `i16` is the integer type: every slot is a signed 16-bit word.
 - `bool`, enums (`Age`, `Motive`, per-mod enums), object types (`Person`, `JugglingBalls`, `Object`) and their IDs, string references and constant references.
+- `Money` and motive levels are opaque built-in types, because the VM stores neither as a plain word ([r3-vm-runtime.md](research/r3-vm-runtime.md#values)). Money is a 32-bit engine value that trees exchange as a ten-thousands/units pair; it offers operations (`can_afford`, `spend`, `earn`, read into a pair), not arithmetic on the balance. A motive is a float clamped to −100…100: it is changed in place, never through a copy, and reading it into an `i16` is an explicit rounding conversion.
 - Values live in params, locals and temps. Structs and tuples desugar into several locals; they don't appear in function signatures, because a call carries at most 8 arguments (at most 4 computed ones unless they are passed through temps).
 - Closures, function values, references and heap data are outside the model. Call targets are static, apart from tree-by-name.
 
@@ -181,7 +182,7 @@ warning[S0412]: `energy` was read before a yield point and used after it
    |        ^^^^^^ value may be stale
 ```
 
-The same analysis flags object IDs held across a yield, since the object may have been deleted, and loops with no yield inside them, which run into the VM's iteration limit (100,000 nodes per thread).
+The same analysis flags object IDs held across a yield, since the object may have been deleted. It also flags loops with an iteration path that doesn't yield. The VM limits the nodes a thread runs between two yields (100,000, counting nodes in callees), and a loop that yields on every iteration never reaches the limit.
 
 ### Interactions
 
