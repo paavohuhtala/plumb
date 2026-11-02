@@ -48,10 +48,12 @@ This matches the layout PJSE decodes ([primitives.md](primitives.md#calling-othe
 - Sims register a chain of handlers, one per class level, each passing what it doesn't handle to the level below:
   - Age (`0x75`)
   - Assign Locomotion Animations (`0x72`)
-  - animation: `0x69`–`0x6E` and Reach/Put (`0x74`). The animation level can return "yield" before running `0x6A` and `0x74`.
-  - model: `0x13`, `0x2E`, `0x6F`, `0x71`, RayTrace (`0x78`), Change Outfit (`0x79`), and some Expression (`0x02`) forms whose data owner needs the Sim's model.
-
-  The modules for `0x03`, `0x11`, `0x16`, `0x18`, `0x1B`, `0x1D`, `0x1E`, `0x25`, `0x29`, `0x2C`, `0x2D` and `0x7D` are not found yet.
+  - animation: `0x69`–`0x6E` and Reach/Put (`0x74`)
+  - model: `0x13`, `0x2E`, `0x6F`, `0x71`, RayTrace (`0x78`), Change Outfit (`0x79`), and some Expression (`0x02`) forms whose data owner needs the Sim's model
+- A routing module handles `0x16`, `0x1B`, `0x2D` and `0x7D`.
+- Sims also override the built-in table for `0x03`, `0x11`, `0x1D`, `0x1E` and `0x25`, then fall back to it.
+- Before running `0x6A`, `0x74`, `0x16`, `0x1B` or `0x2D`, the animation and routing modules return "yield" until an engine-wide flag is set. These primitives therefore yield at least while the engine isn't ready, independent of what the handler itself does.
+- Where `0x18`, `0x29` and `0x2C` are handled is not found yet; Maxis code uses them rarely (17, 63 and 84 nodes).
 - A separate classifier reports whether a node writes a variable: Expression assignments do and comparisons don't; Sleep, Random, Distance, Direction and others do. It probably backs error 102 "Trying to modify variable in const type tree", which would make the tree type field meaningful at run time. Not traced yet.
 - The executable also contains Edith's primitive disassembler: one display function per primitive, 61 in all. It can serve as a reference for operand meanings.
 
