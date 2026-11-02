@@ -242,7 +242,7 @@ Merging is an optional extra for players who want it. `ts2 merge` reads a Downlo
 
 ### Lua
 
-Lua functions are extern declarations. The source lives in a plain `.lua` file, named by the attribute or found by convention (`scripts/<fn name>.lua`). At build time the source goes into a LuaScript STR# entry and calls compile to primitive 0x7E. Lua support arrived with Nightlife, so a mod that uses it requires that pack.
+Lua functions are extern declarations. The source lives in a plain `.lua` file, named by the attribute or found by convention (`scripts/<fn name>.lua`). At build time the source goes into a LuaScript STR# entry and calls compile to primitive 0x7E. Lua arrived with Nightlife, which every supported edition includes.
 
 ```sima
 #[lua("scripts/attraction_bonus.lua")]
