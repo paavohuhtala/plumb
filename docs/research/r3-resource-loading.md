@@ -1,13 +1,16 @@
 # R3: package discovery, load order and overrides (Ultimate Collection executable)
 
-How UC's `Sims2EP9.exe` finds package files, registers them with the resource manager, and which copy of a resource it returns when several packages hold the same key. Behaviour only. **Confirmed** means read from the code; **inferred** means a reading that still needs a test in the game.
+How UC's `Sims2EP9.exe` finds package files, registers them with the resource manager, and which copy of a resource it returns when several packages hold the same key. Behaviour only. **Confirmed** means read from the code; **tested** means also seen in the game; **inferred** means a reading that still needs a test.
+
+The in-game tests override the catalogue name of a base-game object with packages placed as described below and read which name the Buy catalogue shows; the packages come from `crates/ts2-cli/examples/ingame_tests.rs`.
 
 ## Summary
 
 - No config file lists the package folders. Folder names are fixed path IDs, resolved against one game-data root per installed pack and one user-data root. **Confirmed.**
 - One copy of a resource wins; nothing is merged. Among packages the one registered **last** wins, and loose-file folders (`*.files`, `*.sgfiles`) beat every package. **Confirmed.**
 - Registration order, oldest first: game content (base game, then packs in internal pack order), then everything under the user-data root, each folder in file-system order with subfolders read depth-first where they appear. **Confirmed**, with the details below.
-- Downloads is not special. The whole user-data root is scanned recursively with **no depth limit**, skipping only folders named `Characters`, `Lots` and `LotCatalog`. **Confirmed.**
+- Downloads is not special. The whole user-data root is scanned recursively with **no depth limit**, skipping only folders named `Characters`, `Lots` and `LotCatalog`. **Confirmed**, and **tested**: a package eight folders deep in Downloads loads, and a package in a root folder named after `Downloads` (`zz_…`) overrides one in Downloads.
+- When one package lists the same key twice, the **first** index entry wins. **Tested.**
 - Most packages' local-group (`0xFFFFFFFF`) resources are moved to a group derived from the package's **file name**, so packages with the same file name share it. **Confirmed** for the assignment.
 
 ## Roots and folders
@@ -54,8 +57,8 @@ User content (**confirmed**): the whole user-data root, recursively, minus the e
 **Confirmed:**
 
 - Entries are taken in the order the directory listing returns them; the scanner doesn't sort. **Inferred:** on NTFS that is case-insensitive name order with files and folders mixed (the listing helper's insert routine sits in a protected code region that couldn't be read, so a sort there isn't completely ruled out). "Alphabetical" therefore holds on NTFS, not necessarily on FAT or exFAT.
-- A subfolder is scanned in full where it appears in the listing: `Downloads/aaa/x.package` loads before `Downloads/b.package`.
-- There is no depth limit, only Windows' path length.
+- A subfolder is scanned in full where it appears in the listing: `Downloads/aaa/x.package` loads before `Downloads/b.package`. **Tested** with a subfolder `m/` and a file `n.package` in one folder: the file, listed later, wins.
+- There is no depth limit, only Windows' path length (**tested** to eight levels).
 - Only files whose extension is `.package` (case-insensitive) are opened; the extension is the part after the last dot (**inferred**, the splitter is in the protected region). `x.package.off` and `.sims2pack` files are ignored, `x.bundle.package` loads.
 - Folders:
   - `*.files` → a loose-file segment (each file is one resource);
@@ -74,6 +77,7 @@ So every `.package` anywhere under the user-data root loads: `Downloads`, `Colle
 - Registering a segment removes it if already registered, then puts it at the front of the segment list (newest first).
 - Per group (per type for group `0x1C0532FA`) the game keeps the list of segments that contain the group, in segment-list order, stable-sorted so non-DBPF segments come first. The first segment holding the exact key supplies it. The only per-type exceptions are MP3 (`0x2026960B`) and `0x4D45F8E6`, handled by other managers.
 - So a loose-file folder beats every package, and among packages the last registered wins. The modding rule "alphabetical, last wins, `zz` prefixes" is correct within a folder, extended by the depth-first and multi-pack order above.
+- Within one package that lists a key twice, the first index entry wins (**tested**).
 - Registering a segment invalidates the cached group lists for its groups. Resources already in the resource cache are returned from the cache first.
 - There is no merging for any type, including global and semi-global BHAVs: a `(BHAV, group, instance)` key resolves like any other, and a Downloads package overrides a Maxis tree whenever the key matches. How a call picks the group is in [r3-vm-runtime.md](r3-vm-runtime.md#finding-the-callee).
 
@@ -100,9 +104,8 @@ For the analysis database: key local-group resources by the lower-cased file ste
 
 ## Open questions
 
-- Duplicate keys within one package: whether the first or last index entry wins (neighbourhood packages have such duplicates).
 - What a segment does with its local-group setting, and what the `Sims3D` setting means.
 - Whether Groups.cache lets the game skip reading a package's index.
 - What fills the per-file exclusion set, and which file holds the listing cache.
-- The listing order, and an in-game check of NTFS order.
-- In-game tests: the same key in two Downloads subfolders; the same file name in two folders; a `.files` folder overriding a package.
+- Whether the listing helper sorts (only NTFS name order has been tested).
+- In-game tests still to do: the same file name in two folders (shared local group); a `.files` folder overriding a package. Both need packages with local-group resources or a loose-file layout, which the test generator doesn't make yet.

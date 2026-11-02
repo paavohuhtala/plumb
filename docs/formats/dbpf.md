@@ -39,7 +39,7 @@ Long form (24 bytes): `type, group, instance, resource, offset, size`.
 
 `offset`/`size` point at the stored (possibly compressed) bytes. Resources may appear in any order; the index is usually at the end of the file.
 
-Duplicate keys occur: in neighborhood packages (type `0xEBFEE33F`, a few dozen per neighborhood) and rarely in mods. Which duplicate the game uses is not yet known (R3).
+Duplicate keys occur: in neighborhood packages (type `0xEBFEE33F`, a few dozen per neighborhood) and rarely in mods. The game uses the first index entry ([r3-resource-loading.md](../research/r3-resource-loading.md#which-copy-wins), tested in game).
 
 ## Hole index
 

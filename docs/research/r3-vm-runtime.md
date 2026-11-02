@@ -125,3 +125,4 @@ Argument counts and conventions per function are not recorded yet.
 - Who reads the per-tree flag bits and the write classifier.
 - Alter Budget's direction flag, and who writes globals `0x0D`/`0x0E` ("Budget Mod/Div 10000").
 - Where animation event trees run, and whether Create New Object Instance runs the new object's init inline.
+- From the R4 review ([r4-freeso-opents2.md](r4-freeso-opents2.md#follow-ups-for-r3)): the number of temps, whether Expression operator `0x14` is abs or square root, what a missing BCON reads as, and whether check trees share the caller's temps.
