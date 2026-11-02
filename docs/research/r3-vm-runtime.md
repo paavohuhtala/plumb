@@ -44,7 +44,15 @@ This matches the layout PJSE decodes ([primitives.md](primitives.md#calling-othe
   Anything else stops the step with a separate status, not yet identified.
 - Dispatch has two levels. Registered primitive modules are offered the node first; if none handles it, a built-in table executes it. An opcode neither handles raises 5 "Primitive not supported for this type of object."
 - The built-in table holds 46 primitives: `0x00`–`0x02`, `0x07`, `0x08`, `0x0A`–`0x10`, `0x12`, `0x14`, `0x17`, `0x19`, `0x1A`, `0x1C`, `0x1F`–`0x24`, `0x2A`, `0x2E`, `0x30`–`0x33`, `0x69`–`0x71`, `0x73`, `0x76`, `0x77`, `0x7A`–`0x7C`, `0x7E`. `0x69`–`0x6C`, `0x6E` and `0x6F` are handed to the object's 3D model; on an object without one they raise 71 (animation primitives) or 146 (`0x6F`, lights).
-- 18 primitives used by Maxis code must come from the registered modules: `0x03`, `0x11`, `0x13`, `0x16`, `0x18`, `0x1B`, `0x1D`, `0x1E`, `0x25`, `0x29`, `0x2C`, `0x2D`, `0x72`, `0x74`, `0x75`, `0x78`, `0x79`, `0x7D`. Most act on Sims (routing, Reach/Put, outfits, ageing). Finding the module handlers is the next step.
+- 18 primitives used by Maxis code come from the registered modules: `0x03`, `0x11`, `0x13`, `0x16`, `0x18`, `0x1B`, `0x1D`, `0x1E`, `0x25`, `0x29`, `0x2C`, `0x2D`, `0x72`, `0x74`, `0x75`, `0x78`, `0x79`, `0x7D`.
+- Sims register a chain of handlers, one per class level, each passing what it doesn't handle to the level below:
+  - Age (`0x75`)
+  - Assign Locomotion Animations (`0x72`)
+  - animation: `0x69`–`0x6E` and Reach/Put (`0x74`). The animation level can return "yield" before running `0x6A` and `0x74`.
+  - model: `0x13`, `0x2E`, `0x6F`, `0x71`, RayTrace (`0x78`), Change Outfit (`0x79`), and some Expression (`0x02`) forms whose data owner needs the Sim's model.
+
+  The modules for `0x03`, `0x11`, `0x16`, `0x18`, `0x1B`, `0x1D`, `0x1E`, `0x25`, `0x29`, `0x2C`, `0x2D` and `0x7D` are not found yet.
+- A separate classifier reports whether a node writes a variable: Expression assignments do and comparisons don't; Sleep, Random, Distance, Direction and others do. It probably backs error 102 "Trying to modify variable in const type tree", which would make the tree type field meaningful at run time. Not traced yet.
 - The executable also contains Edith's primitive disassembler: one display function per primitive, 61 in all. It can serve as a reference for operand meanings.
 
 ## Synchronous runs

@@ -1,9 +1,9 @@
-# SimAntics VM error codes
-
-Error codes of the UC executable (`Sims2EP9.exe`, built Oct 11 2008), with the message the in-game error dialog shows for each. Codes 0–161 are raised by primitives and data-owner access; 1000 and above by the interpreter itself. Codes missing from the table (63, 107, 162–999, 1002–1099) have no message. See [r3-vm-runtime.md](r3-vm-runtime.md) for when the interpreter raises its own codes.
-
+# SimAntics VM error codes'
+'
+Error codes of the UC executable (`Sims2EP9.exe`, built Oct 11 2008), with the message the in-game error dialog shows for each. Codes 0–161 are raised by primitives and data-owner access; 1000 and above by the interpreter itself. Codes missing from the table (63, 107, 162–999, 1002–1099) have no message. See [r3-vm-runtime.md](r3-vm-runtime.md) for when the interpreter raises its own codes.'
+'
 | Code | Message |
-|---:|---|
+|---:|---|'
 | 0 | No Error |
 | 1 | Bad operator. |
 | 2 | Temporary reference out of range. |
@@ -87,9 +87,9 @@ Error codes of the UC executable (`Sims2EP9.exe`, built Oct 11 2008), with the m
 | 82 | Trying to change an effect on an object with too many Particle Emitters |
 | 83 | Missing requested bone for slot |
 | 84 | No bone on model corresponding to name in routing slot on destination object |
-| 85 | Can\'t place in world for some reason |
+| 85 | Can't place in world for some reason |
 | 86 | Temporary token field out of range. |
-| 87 | Inventory doesn\'t exist for ID passed to Manage Inventory. |
+| 87 | Inventory doesn't exist for ID passed to Manage Inventory. |
 | 88 | Index passed to Manage Inventory out of bounds. |
 | 89 | Bad parameter value set in Manage Inventory Primitive. |
 | 90 | Hit Break Point Primitive. |
@@ -112,7 +112,7 @@ Error codes of the UC executable (`Sims2EP9.exe`, built Oct 11 2008), with the m
 | 108 | Bad Object Array |
 | 109 | Trying to access array element via iterator that does not exist. |
 | 110 | Reach animation does not contain event 0. |
-| 111 | Trying to push nested interaction on someone not in an \'allow nested\' interaction |
+| 111 | Trying to push nested interaction on someone not in an 'allow nested' interaction |
 | 112 | Invalid number of loops |
 | 113 | Missing reach animation. |
 | 114 | Missing Job Title / Phone Services Table (table 147) in Object. |
@@ -128,7 +128,7 @@ Error codes of the UC executable (`Sims2EP9.exe`, built Oct 11 2008), with the m
 | 124 | Not enough local vars. |
 | 125 | Bad or empty button or window GUID. |
 | 126 | Animation speed cannot be zero |
-| 127 | Couldn\'t load memory icon |
+| 127 | Couldn't load memory icon |
 | 128 | Trying to route while in an pre route callback. |
 | 129 | Trying to route while in an pre route callback. |
 | 130 | Trying to route while in an post route callback. |
@@ -148,7 +148,7 @@ Error codes of the UC executable (`Sims2EP9.exe`, built Oct 11 2008), with the m
 | 144 | Trying to create instance of Template Object |
 | 145 | Last Find Best Action was Not Successful. Quit trying to run gosub. |
 | 146 | Attempt to change light on object that has no model. |
-| 147 | Attempting to Save UI Mode to mode it\'s already saved at. |
+| 147 | Attempting to Save UI Mode to mode it's already saved at. |
 | 148 | Attempted too many look_at requests in one simulator turn on this Sim |
 | 149 | Attempted too many look_at requests in one simulator turn on this Sim |
 | 150 | Target object out of world. |
