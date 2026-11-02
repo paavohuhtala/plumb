@@ -62,3 +62,68 @@ Primitives:
 - `external/SimPE/fullsimpe/SimPe Name Provider/OpcodeProvider.cs` — old SimPE's name lookups (objects.package STR# 0x8B/0x84/0x88/0x86/0xF5/0xCC, global BHAV group 0x7FD46CD0).
 - `external/SimPE/fullsimpe/SimPe Helper/Helper.cs` — `ToString`/`ToBytes` used for the filename field.
 - `external/SimPE/fullsimpe/__etc/__pjse/Plugins/pjse.coder.plugin/PJSE_help/BHAV.htm` — user-level header field descriptions.
+
+## Supporting resources (TTAB, STR#/TTAs/CTSS, OBJD, BCON, GLOB, OBJf, TPRP, TRCN, VERS, objLua)
+
+Findings are in `docs/formats/ttab.md`, `str.md`, `objd.md`, `small-resources.md`, `objlua.md` and `resource-types.md`. SimPE's coding wrappers are all PJSE's (`fullsimpe/__NonCore/SimPe BHAV/TtabWrapper.cs` and `BconWrapper.cs` just subclass PJSE), so PJSE is the reference. Each claim was spot-checked against the 31 `objects.package` files and the `ObjectScripts.package` files of the local Ultimate Collection install, using a throwaway Python DBPF reader kept outside the repo. Only counts are recorded; no game data is committed. That check found several layouts PJSE doesn't know, listed first.
+
+### Wrong or missing in SimPE/PJSE (found by the UC check)
+
+- **TTAB tree-table name**: formats ≥ `0x46` end with a table name (u8 length for `0x46`–`0x4A`, u8 or u32 for `0x4B`, u32 from `0x4C`). PJSE keeps it only as an opaque footer.
+- **TTAB format `0x53`** has 11 motive groups in the item header, not 7. PJSE misparses all 63 UC copies.
+- **TTAB anomaly**: one format-`0x48` table ("Reaction Interaction Table", 17 copies) has 96 unexplained zero bytes before its name.
+- **STR# `0xFFFE`** is u16 count + (value, comment) C-string pairs with no language byte. PJSE reads a u8 count and a language byte per entry and only gets it right by accident. **`0xFFF6`** (a row/cell table, 141 copies) is unknown to both tools. **`0xFFFF`** appears only with zero entries. SimPE's own `Str` wrapper reads nothing but `0xFFFD`.
+- **STR# encoding**: SimPE and PJSE decode as UTF-8; ~47k UC strings are in legacy code pages (CP1252, Shift-JIS, CP1250, GBK, Big5, TIS-620, CP949) and would be corrupted on save.
+- **`0xA3` filler**: ~5,000 STR# copies have `0xA3` bytes after the last entry; 918 GLOBs pad the name to 256 bytes with `0xA3`; legacy TPRP/TRCN pad strings with `0xA3`. Maxis tool artefact; must round-trip.
+- **GLOB C-string layout**: 194 UC GLOBs (instance `0x80`, empty filename) store the semi-global name as a NUL-terminated string with no length byte. SimPE reads the first character as a length, so PJSE resolves those objects' semi-global calls to the wrong group.
+- **OBJf all-zero variant**: 232 UC copies are 80 zero bytes after the filename (magic 0). PJSE stops parsing and would write an 80-byte table instead of the original 144 bytes.
+- **TPRP/TRCN legacy header**: some community copies store the header as (0, version, magic) with `0xA3`-padded C strings (Sims 1 IFF style). PJSE marks them text-only; layout only partly decoded.
+- **VERS** is a CPF property set (keys "0" product, "1" version string, "2" uint). SimPE has no wrapper; only the example plugin claims the type and reads 10 chars at offset 0x17.
+- **objLua keys**: group `0xFFFFFFFF`; instance has `0xFF` in the top byte but is not `InstanceHash(name)`; the resource ID is not the CRC-32 of the name. Algorithm unknown. SimPE's `ObjLuaLoader` invents its own keys for loose files and ignores `ObjectScripts.package`.
+- **OBJD instances**: the main OBJD is not at instance `0x80`; 99% of base-game OBJDs use `0x41A7`+. OBJf shares the OBJD's instance.
+- **SimPE `tgi.xml` "known" flag** is never applied: `TGILoader` checks for an element named `know`.
+- **OBJD `type` 13 = "Vehicle"** in SimPE's enum, yet it is the second most common type (12k copies). Label probably wrong.
+
+### Round-trip hazards in SimPE/PJSE writers
+
+- TTAB (< `0x54`): writes each group's count as "entries in use", dropping declared-but-zero entries (very common in UC). For `0x54`+ it trims trailing unused groups and entries too.
+- STR#: PJSE's `CleanUp` drops trailing blank entries per language on load and save. SimPE re-sorts by language.
+- OBJD: `ExtObjd.Serialize` always writes `0x6C` words and rebuilds the trailing name from the filename (95 UC copies differ).
+- TPRP/TRCN: trailing blank labels/items trimmed; TPRP label lengths are written as char counts while the bytes are UTF-8.
+- objLua: SimPE writes empty strings as length 1 + NUL, while Lua 5.0 writes length 0.
+
+### Unknown fields (no meaning in any source)
+
+- TTAB: header word at 0x48 (always 0); item `autonomy` semantics, `join index`, `ui display type`, `facial animation id`, `memory iterative multiplier`, `object type`, `model table id`; motive triplet "type"; the animal table's third nesting level; motive groups 7–10 of format `0x53`; `flags2` bits 1–7 and 14–15; PJSE's own "?" on flags bits 1, 3, 5, 7, 8 for `0x54`+. The polarity flip of flags bits 4–6 at `0x54` comes from PJSE's editor behaviour, not from documentation.
+- BCON: bit 15 of the count ("Flag"), set in 36% of UC BCONs.
+- OBJf: the two header words before the magic (always 0).
+- OBJD: field `0x08` interaction group, `0x1F` slot group, `0x2A` is global sim object, `0x33` motive effects id and `0x36` catalog popup id (which resource types?), `0x69`/`0x6B` (non-zero in a few UC copies); OBJD label entries `0xC9`–`0xD2` ("found in Lua, may not be valid in OBJD table").
+- TPRP: per-parameter data byte, `reserved` word, trailer "display code" (0–5).
+- TRCN: `used` word; the 8-bit default value for versions > `0x53`; why PJSE refuses non-private `0x41`–`0x45`.
+- STR#: language IDs 31–44 (PJSE marks them all "Latvian?"); whether the game falls back to language 1 and from private to semi-global to global tables like PJSE does.
+- Groups: whether the game's local-group assignment matches SimPE's `Groups.cache` emulation.
+
+### TODOs for later phases
+
+- R2: histogram TTAB formats and trailer forms per pack; confirm `0xFFFF` STR# entry layout if any non-empty copy exists outside `objects.package`; survey Downloads for TPRP/TRCN versions; check whether GLOB C-string objects actually work in-game.
+- R3: TTAB field semantics (autonomy, attenuation, motive "type", animal tables, group meanings), how the game reads the tree-table name and the `0x48` anomaly, objLua instance hash, STR# fallback order, local-group assignment.
+
+### Files relied on
+
+- `external/SimPE/pjse/pjseCoderPlugin/SimPe BHAV/TtabWrapper.cs`, `TtabForm.cs`, `TtabForm.resx`, `TtabItemMotiveTableUI.cs`, `TtabAnimalMotiveWiz.cs` — TTAB layout, flag labels, motive tables.
+- `external/SimPE/pjse/pjseCoderPlugin/SimPe BHAV/StrWrapper.cs`, `Str.cs` — STR#/TTAs/CTSS formats, language fallback, scope fallback.
+- `external/SimPE/pjse/pjseCoderPlugin/SimPe BHAV/BconWrapper.cs`, `BconForm.cs`, `ObjfWrapper.cs`, `TPRPWrapper.cs`, `TrcnWrapper.cs`, `TrcnForm.cs` — small resources.
+- `external/SimPE/pjse/pjseCoderPlugin/SimPe BHAV/ExtendedWrapper.cs`, `BhavWiz.cs` (`GlobByGroup`, `GS.BhavStr`, `GS.GlobalStr`) — scope rules, string-table instance names.
+- `external/SimPE/pjse/pjseCoderPlugin/pjse Localisation/Localization.resx` — TTAB format-change prompts.
+- `external/SimPE/pjse/pjseCoderPlugin/GlobalStrings.package` — STR# `0xCC` (OBJD labels), `0xF5` (OBJf events), `0x86` (motives), `0x1EA` (TTAB ages), `0x1E6` (languages), `0xE9` (attenuations), sort-flag tables.
+- `external/SimPE/pjse/pjseCoderPlugin/pjseTestData.package` — sample BCON, GLOB, OBJf, TPRP, TRCN and TTAB, parsed by hand.
+- `external/SimPE/fullsimpe/__etc/__pjse/Data/Plugins/pjse.coder.plugin/Includes/*.package` — TPRP/TRCN version survey.
+- `external/SimPE/pjse/pjOBJDTool/pjOBJDTool/pfOBJD.cs`, `cOBJDTool.cs`, `cOBJDTool.resx` — OBJD versions `0x8B`–`0x8D` and EP-flag fields.
+- `external/SimPE/fullsimpe/SimPe FileHandler/ObjdWrapper.cs`, `GlobWrapper.cs`, `NrefWrapper.cs`, `CpfWrapper.cs`, `CpfItem.cs` — OBJD, GLOB, NREF, CPF (VERS).
+- `external/SimPE/fullsimpe/SimPe Extended Filehandlers/ExtObjdWrapper.cs`, `OLuaWrapper.cs`, `ObjLuaLoader.cs` — OBJD as saved, objLua container and Lua 5.0 parser.
+- `external/SimPE/fullsimpe/SimPe Clst/StrWrapper.cs`, `StrItem.cs` — SimPE's own STR# reader.
+- `external/SimPE/fullsimpe/SimPe Helper/MetaData.cs`, `Hashes.cs`, `CRCParameters.cs`, `TGILoader.cs`, `StreamHelper.cs`, `ExpansionItem.cs` — type constants, group constants, hash functions, type registry loader, string helpers.
+- `external/SimPE/fullsimpe/SimPe Scenegraph/FileIndex.cs`, `GroupCacheWrapper.cs`, `GroupCacheItem.cs`, `WrapperFactory.cs`, `SlotWrapper.cs` — local-group derivation from `Groups.cache`, SLOT.
+- `external/SimPE/fullsimpe/SimPe Name Provider/OpcodeProvider.cs` — OBJD label lookup by object type, behaviour-string group `0x7FE59FD0`.
+- `external/SimPE/fullsimpe/__Data/tgi.xml`, `semiglobals.xml`, `objddefinition.xml`, `expansions.xreg` — type registry, 163 semi-global names and groups (all match `GroupHash`), OBJD property sheet, Lua-folder pack flags.
+- `external/SimPE/fullsimpe/SimPe ExamplePlugin/MyPackedFileWrapper.cs` — SimPE's only VERS handling.
