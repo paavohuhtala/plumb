@@ -1,0 +1,165 @@
+# TS2 modding toolchain — plan
+
+A modern toolchain and IDE for The Sims 2 modding: text-based, version-controllable sources for game resources, a high-level language that compiles to SimAntics, a whole-game analysis database, and a "Ghidra for The Sims 2" built on top of it.
+
+Companion file: `ts2-language-mockups.md` (syntax sketches for every text format mentioned here).
+
+## Goals
+
+- **Version control and collaboration.** Every mod can live in git as plain text, and builds into a `.package` deterministically.
+- **Compatibility.** Conflicts between mods become visible, explainable and, where possible, mechanically resolvable.
+- **Understanding the game.** The entire shipped SimAntics corpus becomes readable, searchable, cross-referenced and annotatable, so modders (and agents) can find bugs in Maxis code and existing mods.
+- **Approachable scripting.** A structured high-level language for SimAntics, plus documentation and typings for the game's Lua support.
+
+## Background
+
+Facts established so far; research should confirm or correct each.
+
+- **SimAntics** is the language and VM; a **BHAV** resource stores one compiled SimAntics function: a header (format version, arg and local counts, tree type) and a node list. Each node is a primitive call or a call to another BHAV, with true and false branch targets, plus special targets for return true / return false / error.
+- BHAV params, locals and temps are untyped 16-bit values. TPRP stores names for params and locals, no types. Locals are per call frame (count declared in the header); temps are shared between caller and callee by convention.
+- Supporting resources: **BCON** (constants), **TTAB/TTAs** (interaction menu entries pointing at guard and action BHAVs, plus their strings), **OBJf** (object event hooks), **GLOB** (semi-global library link), **TPRP/TRCN** (names for params, locals and constants), **STR#/CTSS** (string tables), **OBJD** (object definition, including GUID).
+- BHAV call targets encode scope by instance range: `0x0000–0x0FFF` global, `0x1000–0x1FFF` private to the calling object, `0x2000+` semi-global. Resolving a call therefore needs the caller's OBJD and GLOB context.
+- **Lua** arrived with Nightlife. Maxis shipped compiled Lua 5.0 scripts as `objLua`/`globalObjLua` resources (e.g. `PokerScoreHand`, `AttractionScore`). Primitive `0x7E` runs either a precompiled system script or custom Lua source stored in the description field of a STR# entry.
+- **TS2 Extender** (LazyDuchess) for the Legacy Collection adds a Lua script loader and a new Lua API (custom cheats, file I/O, game event callbacks). Docs: https://lazyduchess.github.io/TS2-Extender-Docs/
+- Game editions differ: disc + EPs, Ultimate Collection, Legacy Collection (Jan 2025). Executables and some data differ between them. The Legacy Collection is believed to be the Ultimate Collection with a few stuff packs removed for licensing reasons and DRM added; to be confirmed when a Legacy install is available.
+- Prior art: SimPE and its PJSE plugin, the Avalonia remaster of SimPE (`sims-hacker-zone/SimPE`), Sims2Tools (`whoward69/Sims2Tools`, DBPF library + XML export + BHAV Finder + HCDU Plus), disaSim2 (2004 BHAV disassembler), NASM macros for SimAntics (2005), a BHAV → Mermaid tool, FreeSO (Sims 1 SimAntics VM in C# with the Volcanic editor), OpenTS2 (engine reimplementation).
+
+## Target editions
+
+- **Ultimate Collection is the primary target for now.** Research, corpus tests and Ghidra analysis run against the UC install and its final executable (`Sims2EP9.exe`, Mansion & Garden), including Sims2RPC-patched builds.
+- **Mods built by the toolchain must also work on the Legacy Collection.** The compiler and linter must not depend on content from the stuff packs missing in Legacy unless the mod declares those packs as requirements.
+- Legacy Collection testing is deferred until a Legacy install is available; edition-specific data stays keyed by edition throughout so adding it later is additive.
+
+## Architecture
+
+Layered so every user-facing tool is a client of the same core:
+
+```
+core crates  →  analysis database  →  CLI · LSP server · MCP server  →  VS Code extension · Slint IDE
+```
+
+### Components
+
+1. **`ts2-core`** — shared infrastructure.
+   - RefPack/QFS compression (decompress + compress, byte-compatible with the game's expectations).
+   - DBPF reader/writer: all index versions, the compression directory resource, deterministic output.
+   - Installation locator and configuration: find installs, detect edition, enumerate EP/SP folders.
+   - Load-order emulation: reproduce exactly how the game layers base game, EPs/SPs and Downloads (folder recursion, sort order, override rules).
+   - Resource key types: (type, group, instance[, resource id]).
+2. **`ts2-resources`** — typed parse/serialize for the coding-relevant resources: BHAV, BCON, TTAB, TTAs, STR#, CTSS, OBJD, OBJf, GLOB, TPRP, TRCN, VERS, objLua/globalObjLua. Unknown resources pass through as raw bytes.
+3. **`simantics-asm`** — low-level SimAntics tooling.
+   - Disassembler and assembler for a lossless text assembly format (labels for branch targets, decoded operands per primitive, raw bytes for anything not yet understood).
+   - Text forms for all supporting resources, so a package can become a complete source tree.
+   - Lua 5.0 bytecode disassembler for shipped objLua resources.
+4. **`simantics-vm`** — partial interpreter for unit and snapshot testing.
+   - Runs pure-logic primitives (expressions, data access, branching, BHAV calls, string/constant lookups) against a mocked world.
+   - Stubs for world-dependent primitives (routing, animation, motives) that tests configure: return values, recorded calls.
+   - Enforces the game's loop/iteration limits so tests catch runaway trees.
+5. **High-level language** (working name to be decided).
+   - Specification document.
+   - Compiler to BHAV + supporting resources (expression lowering, temp allocation, automatic tree splitting, error propagation, yield tracking).
+   - Structuring decompiler from BHAV graphs back into the language (read path for the whole Maxis corpus).
+   - Formatter and linter.
+   - Source maps from (BHAV, node) to source spans, so in-game error dialogs point at source lines.
+   - Type inference in the decompiler: slot types derived from use (a value passed where a primitive expects an object ID is an `ObjectId`; one compared against the Ages constants is an `Age`), overridable from the annotation sidecar.
+   - Lua through extern declarations only (see Key design decisions); the Sima parser never parses Lua.
+6. **`ts2-db`** — analysis database.
+   - Override stack per resource key across base game, EPs/SPs and mods; effective definition = top of stack; conflicts by construction.
+   - Context-dependent cross-references: BHAV calls, TTAB entries, OBJf hooks, BCON reads, string-based lookups (tree-by-name, Lua scripts named in STR#), GUID references.
+   - String index over all STR#/CTSS/TPRP/TRCN content.
+   - Identity data from `.meta` sidecars; annotation sidecars for decompiled code.
+   - Keyed by game edition.
+7. **CLI** (`ts2`) — build, unpack, disassemble, decompile, query xrefs and overrides, conflict reports, lint, test.
+8. **LSP server** — go-to-definition across game + installed mods, find references, "who overrides this", hover with decoded operands, diagnostics from the linter.
+9. **MCP server** — the same queries for agents: decompile tree X, list xrefs, list overrides, read/write annotations, run lints over the corpus.
+10. **VS Code extension** — thin LSP client plus a webview for tree graphs.
+11. **IDE (Slint)** — "Ghidra for The Sims 2" plus mod-creation tools.
+    - Core refactorings, in priority order: rename local, rename parameter, retype local/parameter (Ghidra's Retype Variable). In Sima source these are LSP operations; in decompiled Maxis code they write to the annotation sidecar.
+    - Views: resource browser with override stack, tree graph view (layered layout with back-edges), decompiled code view with clickable xrefs, xref panel, hex view, annotation editor, conflict report.
+    - Creation tools: object cloning, catalog/string editing, packaging.
+    - Code rendering: virtualized ListView of lines, each line a row of Text spans with per-token handlers. Graphs: layout computed in Rust, drawn with Slint Rectangles/Paths in a Flickable; wgpu texture import is the escape hatch for very large graphs.
+    - No full code editor in scope; editing happens in VS Code or any LSP-capable editor.
+
+## Key design decisions
+
+- **Byte-exact round-tripping is the foundation.** Disassemble → assemble every resource in every supported edition and compare bytes. This is a CI gate from the first milestone.
+- **Source tree grouped by meaning.** One directory per object/semi-global, with code, constants, strings and interactions together; the package layout (one resource per key) is a build artefact.
+- **Identity: author-chosen IDs in code, allocated IDs in `.meta` sidecars.** IDs the author decides are attributes in source: wrap targets, IDs pinned to match a previously released version of a mod, anything another mod depends on (`#[bhav(0x1003)]`, `#[guid(0x…)]`). Everything else is allocated and recorded in a sidecar in the style of Unity `.meta` files: allocated instance IDs, GUIDs and a stable UID per asset, surviving renames and moves. The compiler never rewrites source files. The allocator consults the database because instance ranges are small (e.g. ~4096 private slots per object). Duplicate IDs (e.g. from copying a file with its sidecar) are a hard error with an offer to reassign.
+- **Value model: modern syntax over a 16-bit machine.** The language is expression-oriented (blocks, `if` and `match` as expressions), lowered onto locals. First-class values: integers, booleans, enums, object IDs, string and constant references. Structs and tuples desugar into several locals; multiple results use out-params. Closures, function values, references and heap data are outside the model (call targets are static, apart from tree-by-name). The linter flags object IDs held across a yield, since the object may be deleted meanwhile. Final limits depend on research into local, param and temp counts per header version.
+- **Lua as externs.** Lua functions are declared in Sima (`#[lua("scripts/attraction_bonus.lua")] extern lua fn …;`) with their source in plain `.lua` files, by convention or via the attribute. Lua editing uses LuaLS with generated annotation stubs for the engine API (base game plus TS2 Extender where installed). The game runs Lua 5.0 and LuaLS targets 5.1+, so the build adds a Lua 5.0 compile check to catch the differences (no `#` operator, `arg` table for varargs).
+- **Assembly is ground truth; the high-level language is a layer above it.** Compiled output doesn't need to match Maxis bytes; disassembly must.
+- **Decompiled Maxis code is a regenerable view.** The durable asset is the annotation layer (names, comments, notes) in sidecars keyed by (group, instance, node), shareable as a community database.
+- **`wrap` for overriding Maxis code.** The compiler copies the original BHAV to a new ID and overrides the original with code that calls the mod's logic and the copy, so multiple mods wrapping the same tree can chain.
+- **Licensing:** GPL is acceptable; SimPE code may be ported where useful. Ghidra findings are documented as behaviour and notes; decompiled EA code stays out of the repository.
+
+## Phase 0 — research
+
+Each task produces Markdown findings under `docs/research/` and, where applicable, format specs under `docs/formats/`.
+
+### R1 — SimPE and related source
+
+- Sources: original SimPE + PJSE, the Avalonia remaster, Sims2Tools, disaSim2 / NASM macros if obtainable, FreeSO's VM for SimAntics semantics shared with Sims 1.
+- Extract: DBPF index versions and the compression directory; RefPack variants; BHAV header versions and node encodings; per-primitive operand layouts (PJSE's primitive wrappers are the richest source); TTAB format versions; STR# language handling; OBJD fields; GLOB/OBJf/TPRP/TRCN layouts.
+- Limits per BHAV header version: maximum params, locals, temps and nodes; call stack depth.
+- Note where SimPE is uncertain or wrong (comments, TODOs, "unknown" fields).
+- Output: `docs/formats/*.md`, a primitive catalogue (ID, name, operands, yields?, world-dependent?).
+
+### R2 — local install inventory
+
+- Locate installs on this machine; identify edition(s) and EP/SP set.
+- Build the effective load order; count resources by type per pack; histogram BHAV header versions and TTAB versions; list objLua/globalObjLua resources and STR# entries referenced by primitive 0x7E.
+- Run the first round-trip experiments as soon as `ts2-core` can read packages.
+- Testability measurement: using the primitive catalogue's pure / world-dependent classification, compute for every tree which world-dependent primitives are reachable through its call graph. Report how many trees are testable with zero stubs, one or two, or many; this sizes the mocking effort for the partial interpreter.
+- Usage statistics that inform the language: locals, params and temps used per tree, call depth, how often temps carry values across calls.
+- Output: corpus report plus manifests (paths, hashes, counts). Game data itself is never committed.
+
+### R3 — Ghidra analysis of the game executable
+
+- Targets: the Ultimate Collection executable (`Sims2EP9.exe`, plus the Sims2RPC-patched build to note any differences); the Legacy Collection executable later, for comparison.
+- Tooling: Ghidra headless (`analyzeHeadless`) with scripts kept in the repo; Ghidra MCP only if headless scripting becomes a bottleneck.
+- Questions:
+  - The SimAntics VM: primitive dispatch table (ID → handler), per-primitive semantics and edge cases, iteration limits, yield points.
+  - BHAV call resolution: instance ranges, private/semi-global lookup, tree-by-name lookup.
+  - Resource loading: which folders, sort order, recursion depth, override semantics across EPs/SPs and Downloads.
+  - Lua: Lua version and build options, every C function registered into Lua (the full engine API surface), objLua loading, primitive 0x7E argument passing.
+  - Error reporting: what the in-game error dialog records (BHAV, node index, stack), for source-map design.
+  - Save files: whether lot saves store running stack frames with BHAV IDs and node indices (affects ID stability requirements).
+- Cross-check against TS2 Extender's documented Lua API and hooks.
+- Output: findings documents; Ghidra project notes and symbol lists kept outside the repo.
+
+### R4 — prior art review
+
+- FreeSO VM and Volcanic editor, OpenTS2, TS2 Extender, Sims2Tools' HCDU Plus and BHAV Finder, the BHAV → Mermaid tool.
+- Output: what to reuse, what to learn from, compatibility targets (e.g. reading Sims2Tools XML exports).
+
+## Milestones
+
+Ordered by dependency.
+
+1. **Core + round trip.** `ts2-core` and `ts2-resources` read every package in the local Ultimate Collection install; BHAV disassemble → assemble is byte-identical across the whole corpus.
+2. **Source trees.** Text forms for all coding resources; `ts2 unpack` / `ts2 build` round-trip whole packages; `.meta` sidecars and the ID allocator.
+3. **Analysis database + CLI queries.** Override stacks, xrefs, string index, conflict reports.
+4. **Partial interpreter.** Test harness with stubbed world primitives; snapshot tests over selected Maxis trees.
+5. **Language read path.** Spec v0 and the structuring decompiler; the whole corpus renders in the new syntax.
+6. **Language write path.** Compiler, formatter, linter, source maps, `wrap`, interaction declarations.
+7. **Editor integration.** LSP server, VS Code extension, MCP server.
+8. **IDE.** Slint application with the views listed above, then mod-creation tools.
+
+## Testing strategy
+
+- Corpus round-trip tests per edition (byte equality), run against a local install path from configuration.
+- Snapshot tests for disassembly and decompiler output over a fixed list of Maxis trees.
+- Compile → decompile → compile stability; compile → interpret equivalence against the original tree for pure-logic trees.
+- Linter regression suite seeded with known bugs from community fix mods.
+
+## Open questions
+
+- Text format for data-heavy resources (OBJD, BCON, TTAB): custom syntax, TOML or KDL.
+- Language name: Sima is the working name. It reads as short for SimAntics and is also the Finnish Vappu drink; the file extension and the language name can diverge later if needed.
+- How far expression-oriented semantics can go before lowering cost (temps, locals, node counts) makes generated trees unreasonable.
+- How much mocking unit tests need in practice (answered by the R2 testability measurement).
+- Attribute syntax: Rust-style `#[…]` or C#-style `[…]`.
+- IDE design: the mockups have the right ideas and need iteration once research data is in.
+- How far Legacy Collection data differs from Ultimate Collection data: which stuff packs are missing, and whether any shared resources or executable behaviour differ.
+- Whether to read existing community metadata (Sims2Tools XML, SimPE descriptor files) to bootstrap annotations.
+- Repository layout: one workspace for all crates, separate repos for the VS Code extension and IDE, or a single monorepo.
