@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 pub mod bhav;
+pub mod packages;
 pub mod resources;
 
 pub type Histogram = BTreeMap<u32, usize>;

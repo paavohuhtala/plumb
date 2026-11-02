@@ -64,6 +64,8 @@ enum SurveyKind {
     Bhav,
     /// Parse and round-trip every other coding resource (TTAB, STR#, OBJD, BCON, ...).
     Resources,
+    /// Repack every package with the DBPF writer and check that every resource survives.
+    Packages,
 }
 
 fn main() -> Result<()> {
@@ -85,6 +87,7 @@ fn main() -> Result<()> {
             match kind {
                 SurveyKind::Bhav => survey::bhav::run(&config, &out),
                 SurveyKind::Resources => survey::resources::run(&config, &out),
+                SurveyKind::Packages => survey::packages::run(&config, &out),
             }
         }
     }

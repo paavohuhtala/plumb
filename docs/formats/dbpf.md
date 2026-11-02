@@ -43,7 +43,7 @@ Duplicate keys occur: in neighborhood packages (type `0xEBFEE33F`, a few dozen p
 
 ## Hole index
 
-`hole count` records of `(offset, size)` marking free space left by editors. Maxis packages in the UC install have none. Readers can ignore holes; writers should not emit them.
+`hole count` records of `(offset, size)` marking free space left by editors. 537 packages in the UC install and 62 in the sampled Downloads have holes, mostly neighbourhood and other in-game-saved packages. Readers can ignore holes; writers should not emit them.
 
 ## Compression directory (DIR, type `0xE86B1EEF`)
 
@@ -62,6 +62,13 @@ Observed irregularities, all outside object/code packages:
 - One custom-content package in the install folder: directory sizes disagree with the RefPack headers for duplicated keys.
 - One EP1 sound resource whose uncompressed data happens to contain `10 FB` at offset 4; it is not in the directory and must not be decompressed. Detecting compression by signature alone is therefore wrong; the directory is authoritative.
 
-## Writing (not yet implemented)
+## Writing
 
-Determinism requirements for `ts2 build`: fixed resource order, zero timestamps, no holes, DIR regenerated from the actual compressed set. Default format to emit: DBPF 1.1 with index minor 2 (long), which is what Maxis object packages and nearly all mods use.
+`PackageWriter` in `crates/ts2-core/src/dbpf.rs` emits DBPF 1.1 with index minor 2 (long, the default for object packages and nearly all mods) or 1 (short):
+
+- Resources are laid out from offset 96 in the order they were added, followed by the compression directory (key `0xE86B1EEF`, group `0xE86B1EEF`, instance `0x286B1F03`, the key Maxis and SimPE use) when any resource is compressed, then the index. Timestamps are zero and there are no holes. The output depends only on the resources and their order.
+- This is the layout SimPE writes and most Downloads packages have: 595 of 665 sampled Downloads packages repack byte-identical. Maxis packages use other orders (directory first or in the middle of the index, data not in index order), so they don't.
+- A resource is either compressed by the writer (only if that makes it smaller and it fits RefPack's 24-bit size) or copied through as stored, so repacking never recompresses unchanged resources.
+- The writer refuses duplicate keys, a caller-supplied compression directory, and a nonzero resource word in a short index.
+
+`ts2 survey packages` repacks every package of the install and Downloads and checks that every resource keeps its stored bytes and compression flag. All resources survive; the only packages refused are the six with duplicate keys (neighbourhood packages and two custom-content packages).
