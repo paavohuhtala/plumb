@@ -7,7 +7,8 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use ts2_core::Package;
+use ts2_core::{Package, TypeId};
+use ts2_resources::StrTable;
 
 use crate::config::Config;
 
@@ -25,6 +26,19 @@ struct Cli {
 enum Command {
     /// List the resources in a package.
     Ls { package: PathBuf },
+    /// Print a string table (STR#, TTAs or CTSS) from a package.
+    Str {
+        package: PathBuf,
+        /// Group, in hex.
+        #[arg(value_parser = parse_hex)]
+        group: u32,
+        /// Instance, in hex.
+        #[arg(value_parser = parse_hex)]
+        instance: u32,
+        /// Language to print; 0 prints every entry.
+        #[arg(long, default_value_t = 1)]
+        language: u8,
+    },
     /// Read every package in the install and Downloads and report statistics.
     Inventory {
         /// Output folder for inventory.json and inventory.md.
@@ -56,6 +70,12 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Command::Ls { package } => ls(&package),
+        Command::Str {
+            package,
+            group,
+            instance,
+            language,
+        } => str_table(&package, group, instance, language),
         Command::Inventory { out, recompress } => {
             let config = Config::load(cli.config.as_deref())?;
             inventory::run(&config, &out, recompress)
@@ -92,6 +112,39 @@ fn ls(path: &std::path::Path) -> Result<()> {
             _ => format!("{:>9}", entry.size),
         };
         println!("{:<34} {size}", entry.key.to_string());
+    }
+    Ok(())
+}
+
+fn parse_hex(s: &str) -> Result<u32, std::num::ParseIntError> {
+    u32::from_str_radix(s.trim_start_matches("0x"), 16)
+}
+
+fn str_table(path: &std::path::Path, group: u32, instance: u32, language: u8) -> Result<()> {
+    let package = Package::open(path)?;
+    let entry = package
+        .entries
+        .iter()
+        .find(|e| {
+            [TypeId::STR, TypeId::TTAS, TypeId::CTSS].contains(&e.key.type_id)
+                && e.key.group == group
+                && e.key.instance == instance
+        })
+        .ok_or_else(|| anyhow::anyhow!("no string table {group:08X} {instance:08X}"))?;
+    let table = StrTable::parse(&package.read(entry)?)?;
+    println!("{} {:?}", entry.key, table.format);
+    let mut index = std::collections::HashMap::<u8, usize>::new();
+    for e in &table.entries {
+        let i = index.entry(e.language).or_default();
+        if language == 0 || e.language == language {
+            let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+            print!("[{}] {:#04X} {}", e.language, *i, text(&e.value));
+            if !e.description.is_empty() {
+                print!("  -- {}", text(&e.description));
+            }
+            println!();
+        }
+        *i += 1;
     }
     Ok(())
 }

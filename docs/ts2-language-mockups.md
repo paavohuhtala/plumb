@@ -142,7 +142,7 @@ Failure handling follows the platform's use of the false exit to mean "didn't ha
 
 - `?` after a call returns false from the enclosing function when the call exits false.
 - An unhandled false from a call that only fails on error is routed to the error exit, the same as Maxis code.
-- `error()` takes the error exit explicitly. The error exit is understood to abort the thread with the game's error dialog (R3 confirms the details), so it is for bugs, not control flow.
+- `error()` takes the error exit explicitly. The VM treats the error exit as a runtime error ("Undefined Transition", code 1100): it shows the in-game error dialog and never returns to the caller, so it is for bugs, not control flow.
 
 ```sima
 fn can_juggle(sim: Person) -> bool {
@@ -181,7 +181,7 @@ warning[S0412]: `energy` was read before a yield point and used after it
    |        ^^^^^^ value may be stale
 ```
 
-The same analysis flags object IDs held across a yield, since the object may have been deleted, and loops with no yield inside them, which run into the VM's iteration limit.
+The same analysis flags object IDs held across a yield, since the object may have been deleted, and loops with no yield inside them, which run into the VM's iteration limit (100,000 nodes per thread).
 
 ### Interactions
 

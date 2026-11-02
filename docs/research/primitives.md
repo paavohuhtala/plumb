@@ -165,7 +165,7 @@ Unresolved details:
 - PJSE shows callees with ≥ 9 args as "all zeros" in modes 1 and 2 and "????" beyond the 8th arg otherwise; it doesn't know how params above 8 get values. The VM probably zero-fills.
 - For formats < 0x8003 only bytes 0–7 exist, so literal mode carries at most 4 args and the flag byte doesn't exist (modes 1 and 2 impossible).
 - Whether "temps" mode copies temps into params or aliases them is unknown. Temps themselves are shared between caller and callee by convention (callee writes temps, caller reads them back), which is how most Maxis trees return values.
-- Return value: the callee's exit (true/false) selects the caller's branch. An Error exit is believed to abort the whole thread with the in-game error dialog rather than take a branch (M; confirm in R3).
+- Return value: the callee's exit (true/false) selects the caller's branch. An Error exit raises VM error 1100 "Undefined Transition", which shows the in-game error dialog instead of taking a branch ([r3-vm-runtime.md](r3-vm-runtime.md)).
 
 PJSE's wizard writes: mode 4 sets bytes 0–7 to 0xFF; mode 2 writes the triples and sets `b12 |= 1` (and clears bit 1 when `nv > 0`); mode 1 sets `b12 = (b12 & ~1) | 2`; mode 3 clears bit 0 (`nv == 0`) or bits 0–1 (`nv > 0`, keeping 0xFF if `b12 & 0xFC == 0xFC`).
 

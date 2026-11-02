@@ -96,8 +96,8 @@ Targets are node indices (0-based) or one of three special exits:
 | Return false | `0xFF` | `0xFFFE` |
 
 - PJSE normalises 8-bit targets to the 16-bit form in memory (`FD→FFFC`, `FE→FFFD`, `FF→FFFE`; everything else zero-extended) and maps them back on save. On save any non-special 16-bit value is masked with `& 0xFF`, which is lossy if a node index above 0xFF ends up in an old-format BHAV. Our model should keep the raw stored value plus a decoded view.
-- `0xFC` in 8-bit format and `0xFFFF` in 16-bit format are **not** given any meaning by PJSE (shown as plain numbers). Whether the VM treats them as anything (e.g. another error code, or "fall through") is unknown — R2 should count occurrences; R3 should check the dispatcher.
-- Targets ≥ node count that are not special exits occur in real data (PJSE calls them "hanging"; PJSE's own test data contains two). They must round-trip. Whether the game treats them as error at run time is an R3 question.
+- `0xFC` in 8-bit format and `0xFFFF` in 16-bit format are **not** given any meaning by PJSE (shown as plain numbers). The VM raises error 1100 "Undefined Transition" for 16-bit `0xFFFF`, as for the Error exit; the 8-bit case is unchecked. Maxis data contains none ([r2-bhav-corpus.md](../research/r2-bhav-corpus.md)).
+- Targets ≥ node count that are not special exits occur in real data (PJSE calls them "hanging"; PJSE's own test data contains two). They must round-trip. At run time the VM raises error 1104 "Transition to node that does not exist" when one is taken.
 - In practice the false target of a primitive that "only returns true" is the error exit; disaSim annotates many primitives "(false = error)", meaning their false branch is taken only on failure. Code routes those false targets to Error: 786 of the 1572 targets in PJSE's 16-bit test BHAVs are `0xFFFC` (and 128 of 256 in its one 8-bit BHAV are `0xFD`).
 - Node 0 is the entry point. There is no explicit "next" — every node's flow is fully described by its two targets.
 
@@ -114,8 +114,8 @@ One byte per node, present from format 0x8005. It is a per-primitive operand-lay
 | Args | 255 (u8) | — | Calls can only pass 8 values explicitly (4 with data-owner args); see primitives.md |
 | Locals | 255 (u8) | — | **Unverified** whether the VM caps lower |
 | Temps | not in header | Decoders address temps 0–7 via 3-bit fields; some primitives use temps up to 6/7 | Real count is an R3 question (TSO had 20; Sims 1 had 8) |
-| Call stack depth | not in format | not handled | R3 |
-| Loop/iteration limit | not in format | not handled | R3 |
+| Call stack depth | not in format | not handled | 1,000 frames; deeper raises VM error 1106 ([r3-vm-runtime.md](../research/r3-vm-runtime.md)) |
+| Loop/iteration limit | not in format | not handled | 100,000 nodes per thread (300,000 with simulator global `0x33` bit 0); more raises VM error 1101 |
 
 No per-format limits on args or locals appear anywhere in SimPE; all formats use u8 counts at the same offsets.
 
