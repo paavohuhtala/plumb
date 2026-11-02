@@ -375,6 +375,7 @@ dependencies = [
  "serde_json",
  "toml",
  "ts2-core",
+ "ts2-resources",
 ]
 
 [[package]]
@@ -384,6 +385,14 @@ dependencies = [
  "serde",
  "thiserror",
  "walkdir",
+]
+
+[[package]]
+name = "ts2-resources"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror",
 ]
 
 [[package]]

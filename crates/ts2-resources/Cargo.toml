@@ -1,0 +1,10 @@
+[package]
+name = "ts2-resources"
+description = "Typed parsing and serialization of The Sims 2 coding resources"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+serde.workspace = true

@@ -1,5 +1,7 @@
 mod config;
+mod corpus;
 mod inventory;
+mod survey;
 
 use std::path::PathBuf;
 
@@ -32,6 +34,20 @@ enum Command {
         #[arg(long)]
         recompress: bool,
     },
+    /// Corpus-wide statistics for one resource kind.
+    Survey {
+        #[command(subcommand)]
+        kind: SurveyKind,
+        /// Output folder.
+        #[arg(long, default_value = "docs/local/survey", global = true)]
+        out: PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
+enum SurveyKind {
+    /// Parse and round-trip every BHAV; histogram header fields, opcodes and targets.
+    Bhav,
 }
 
 fn main() -> Result<()> {
@@ -41,6 +57,12 @@ fn main() -> Result<()> {
         Command::Inventory { out, recompress } => {
             let config = Config::load(cli.config.as_deref())?;
             inventory::run(&config, &out, recompress)
+        }
+        Command::Survey { kind, out } => {
+            let config = Config::load(cli.config.as_deref())?;
+            match kind {
+                SurveyKind::Bhav => survey::bhav(&config, &out),
+            }
         }
     }
 }

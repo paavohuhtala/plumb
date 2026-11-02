@@ -1,0 +1,361 @@
+# SimAntics primitives (TS2) — catalogue
+
+R1 output. Operand layouts come from PJSE's per-primitive decoders (`external/SimPE/pjse/pjseCoderPlugin/SimPe BHAV/BhavWizPrim.cs`, which PJSE converted from disaSim2's C source, plus the operand wizards `BhavOperandWiz0x00XX.cs`), and names/enumerations from the string tables in PJSE's `GlobalStrings.package` (dumped with a throwaway DBPF reader; tables listed at the end). The "yields?" and "world-dependent?" columns are **judgement**, not something SimPE records: see the legend before relying on them.
+
+Companion: `docs/formats/bhav.md` (node encoding), `docs/research/r1-simpe-notes.md` (gaps and file index).
+
+## Conventions
+
+- Operand bytes are numbered `0..15` across both 8-byte blocks of a node (PJSE's `Operands` + `Reserved1`). Bytes 8–15 do not exist in formats below 0x8003.
+- `bN` = byte N; `wN` = u16 LE at N..N+1; `dN` = u32 LE at N..N+3; `bN.x` or `bN&0x..` = bit(s) of byte N.
+- `DO(o, v)` = a **data-owner reference**: owner byte at `o`, u16 value at `v`. Two physical shapes occur:
+  - **owner-first triple** `[owner][lo][hi]` — e.g. `DO(b6,w7)`. Most primitives.
+  - **value-first** `[lo][hi]…[owner]` — e.g. Expression `DO(b6,w0)`, Random `DO(b2,w0)`.
+  - A few fields are 8-bit values with an owner (`DO(b5,b7)` in 0x1F).
+- Fixed-owner fields: some bytes are always a param/local/temp index (shown as "param `w0`", "temp N").
+- "STR# 0xNN" = string table of that instance. Tables ≤ 0x7F-ish are Maxis' behaviour-string tables (group `0x7FE59FD0` in `objects.package`; PJSE ships edited copies in group `0xFEEDF00D`). "Object STR#" tables (0x81 AdultAnims, 0x12D DialogString, 0x12F NamedTree, 0x130 LuaScript, …) live in the object's private, semi-global or global group, selected by a scope field.
+- **False exit**: disaSim annotates many primitives "(false = error)"; those only use the true exit normally, and the false target is taken on failure (Maxis routes it to Error). Other primitives return a meaningful true/false.
+
+### Legend for the classification columns
+
+**Yields?** — whether executing the primitive can suspend the calling thread until a later tick.
+`yes` / `no` / `maybe` (depends on flags or callee) / `call` (yields iff the callee does).
+
+**World-dependent?**
+- `pure` — reads/writes only the stack frame (params, locals, temps), literals and constants. Testable with no mock.
+- `data` — reads/writes object/Sim/global state that a mock world can model as plain data (attributes, object data fields, person data, motives, arrays, relationships, inventory tokens, funds). Testable with a data-only fake.
+- `engine` — needs an engine subsystem (routing, animation, rendering, audio, UI, autonomy scoring, object lifecycle, scheduler, RNG). Needs a stub that returns configured results.
+- `call` — transfers control to another tree; classify by the callee.
+
+Note: Expression (0x02) and every primitive with `DO(...)` fields is only `pure` if its data owners are pure ones (see the data-owner table's "class" column). The R2 testability pass should classify per node, not per opcode.
+
+**Confidence**: `H` follows from code/strings/disaSim notes; `M` strong inference from names and Sims 1/FreeSO semantics; `L` guess. Nothing in SimPE states whether a primitive yields; all yield marks are at most `M` except the obvious waiting primitives.
+
+## Data owners (scope encoding)
+
+Shared by every `DO(...)` field. Names are PJSE's STR# 0x84 ("data owners (modified, 23b)", originally from disaSim). PJSE does not validate owner/value combinations; anything 0x34–0xFF is unnamed.
+
+| ID | Name (STR# 0x84) | Value means | Label source | Class | Notes |
+|---|---|---|---|---|---|
+| 0x00 | My attribute | attribute index | object STR# 0x100 (private) | data | Per-object attribute array |
+| 0x01 | Stack Object's attribute | attribute index | object STR# 0x100 (private) | data | |
+| 0x02 | My [semi] attribute | attribute index | object STR# 0x100 (semi-global) | data | Exact difference from 0x00 unknown (M: attributes defined by the semi-global) |
+| 0x03 | My | object data field | STR# 0x8D ObjectData (114 named) | data | Field 0x0B is the object's ID; many fields are engine-maintained (position, room, flags) |
+| 0x04 | Stack Object's | object data field | STR# 0x8D | data | `04:000B` is displayed by PJSE as "Stack Object ID" (alias of 0x0A) |
+| 0x05 | Stack Object's [semi] attribute | attribute index | object STR# 0x100 (semi-global) | data | |
+| 0x06 | Global | simulator global index | STR# 0x81 Global (60 named) | data | Time of day, game edition flags, etc. Some are engine-driven |
+| 0x07 | Literal | signed 16-bit immediate | — | pure | Flag operators use 1-based flag numbers |
+| 0x08 | Temp | temp index | — | pure | Temps are per-thread, shared across calls (see calls) |
+| 0x09 | Param | param index | TPRP of the BHAV | pure | |
+| 0x0A | Stack Object ID | ignored (PJSE shows it only if non-zero) | — | pure | The thread's stack-object register |
+| 0x0B | Temp [temp] | temp index *i*; operand is `temp[temp[i]]` | — | pure | Indirect |
+| 0x0C | Check tree advert: Range | motive index | STR# 0x86 Motives | data | Check-tree-only advertisement data (L) |
+| 0x0D | Stack Object's Temp | temp index | — | data | Another thread's temps (M) |
+| 0x0E | My motive | motive index | STR# 0x86 | data | |
+| 0x0F | Stack Object's motive | motive index | STR# 0x86 | data | |
+| 0x10 | Stack Object's slot | slot index | — | data | Object in that slot (M) |
+| 0x11 | Stack Object's motive [temp] | temp index holding motive index | STR# 0x86 | data | Indirect |
+| 0x12 | My person data | person data field | STR# 0xC8 PersonData (231 named) | data | |
+| 0x13 | Stack Object's person data | person data field | STR# 0xC8 | data | |
+| 0x14 | My slot | slot index | — | data | |
+| 0x15 | Stack Object's definition | OBJD field | STR# 0xCC ObjectDefinition (211 named) | data | Read-only (M) |
+| 0x16 | Stack Obj attribute [param] | param index holding attribute index | — | data | Indirect |
+| 0x17 | room [Temp 0] | room data field | STR# 0xDB Room Data | data | Room id in Temp 0 |
+| 0x18 | Neighbor in stack object | neighbor data field | STR# 0xDD NeighborData | data | Neighbor ID in stack object register (M) |
+| 0x19 | Local | local index | TPRP of the BHAV | pure | |
+| 0x1A | Const | packed BCON reference (below) | BCON + TRCN | pure | Constant read; resolves through instance ranges |
+| 0x1B | Unused | — | — | — | Sims 1: "Stack Object's Dynamic Sprite Flags [temp]" |
+| 0x1C | Check tree advert: Personality variance | motive index | STR# 0x86 | data | (L) |
+| 0x1D | Check tree advert: Minimum | motive index | STR# 0x86 | data | (L) |
+| 0x1E | My person data [temp] | temp index holding person data field | STR# 0xC8 | data | Indirect |
+| 0x1F | Stack Object's person data [temp] | temp index holding field | STR# 0xC8 | data | Indirect |
+| 0x20 | Neighbor's person data | person data field | STR# 0xC8 | data | Which neighbor: presumably the one in the stack object (L) |
+| 0x21 | Job data [Temp 0,1] | job data field | STR# 0xF3 Job Data | data | Job selected by Temp 0,1 (career GUID / level?) (L) |
+| 0x22 | Neighborhood data | field | STR# 0xF9 | data | |
+| 0x23 | Stack Object's function | OBJf entry index | STR# 0xF5 | data | (M: whether/which tree implements that object function) |
+| 0x24 | My type attribute | attribute index | — | data | Shared by all instances of the type (Sims 1 semantics, M) |
+| 0x25 | Stack Object's type attribute | attribute index | — | data | |
+| 0x26 | Neighbor's object definition | OBJD field | STR# 0xCC | data | PJSE: "Appears in DisaSim. Not in base objects.package" |
+| 0x27 | My temporary token | token data field | STR# 0xFC Inventory/Token Data | data | See 0x33 |
+| 0x28 | Stack Object's temporary token | token data field | STR# 0xFC | data | |
+| 0x29 | My object array [array] iterator Index | array ID | object STR# 0x118 ArrayName | data | |
+| 0x2A | Stack Object's object array [array] iterator Index | array ID | STR# 0x118 | data | |
+| 0x2B | My object array [array] iterator Data | array ID | STR# 0x118 | data | |
+| 0x2C | Stack Object's object array [array] iterator Data | array ID | STR# 0x118 | data | |
+| 0x2D | My object array [array] element at Temp0 | array ID | STR# 0x118 | data | Index in Temp 0 |
+| 0x2E | Stack Object's object array [array] element at Temp0 | array ID | STR# 0x118 | data | |
+| 0x2F | Const [temp] | packed BCON reference with temp-indexed entry (below) | BCON | pure | |
+| 0x30 | My slot [temp] | temp index holding slot | — | data | |
+| 0x31 | Stack Objects slot [temp] | temp index holding slot | — | data | |
+| 0x32 | Stack Object's [semi] attribute [param] | param index holding attribute index | — | data | |
+| 0x33 | Stack Object's master definition | OBJD field | STR# 0xCC | data | Master tile of a multi-tile object |
+
+PJSE's short display aliases: `03:000B` and `04:000B` are "my ID" / "stack object ID"; owners 0x12/0x13 render as "My"/"Stack Object's" + person data label; 0x20/0x26 as "Neighbor's …".
+
+Which fields are writable, what happens on out-of-range indices, and how many temps exist are not in SimPE (R3).
+
+### Constant references (owners 0x1A and 0x2F)
+
+The 16-bit value packs a BCON instance and an entry index. Bit layout (PJSE `ExpandBCON`, matching disaSim):
+
+```
+owner 0x1A:  x s s b b b b b  b c c c c c c c      x = instance bit 6 ("extended")
+              15 14 13 ........ 7 6 ......... 0     s = scope, b = instance bits 5..0, c = entry 0..127
+owner 0x2F:  x s s b b b b b  b b b b b t t t      x = instance bit 10
+                                                     b = instance bits 9..0, t = temp holding the entry index
+```
+
+Scope `s`: 0 → private (instance += 0x1000), 1 → semi-global (+= 0x2000), 2 → global (+= 0x0100), 3 → no offset (disaSim calls it "FUBAR" and substitutes 0xF5BA; PJSE leaves the raw number). So owner 0x1A can address BCON instances 0x1000–0x107F, 0x2000–0x207F and 0x0100–0x017F with up to 128 entries each; owner 0x2F reaches 0x1000–0x17FF etc. with the entry index taken from temp 0–7. The BCON's group follows the same private/semi-global/global rules as BHAV calls.
+
+### Expression operators (0x02, STR# 0x88)
+
+| ID | Op | Kind |
+|---|---|---|
+| 0x00 | `>` | compare |
+| 0x01 | `<` | compare |
+| 0x02 | `==` | compare |
+| 0x03 | `+=` | assign |
+| 0x04 | `-=` | assign |
+| 0x05 | `:=` | assign |
+| 0x06 | `*=` | assign |
+| 0x07 | `/=` | assign |
+| 0x08 | Flag Set? | compare — tests bit `rhs` (1-based) of lhs |
+| 0x09 | Set Flag | assign — sets bit `rhs` (1-based) |
+| 0x0A | Clear Flag | assign |
+| 0x0B | `++ and <` | lhs += 1, then compare lhs < rhs (M, loop counter idiom) |
+| 0x0C | `mod=` | assign |
+| 0x0D | `and=` | assign |
+| 0x0E | `>=` | compare |
+| 0x0F | `<=` | compare |
+| 0x10 | `!=` | compare |
+| 0x11 | `-- and >` | lhs -= 1, then compare lhs > rhs (M) |
+| 0x12 | `or=` | assign |
+| 0x13 | `xor=` | assign |
+| 0x14 | `abs(rhs)` | lhs := abs(rhs) (disaSim) |
+| 0x15 | Assign 32bit Value | lhs pair := rhs pair, both "contiguous 32-bit" (disaSim) — exact pairing rule per owner is unknown |
+
+disaSim's note: "non-comparison operators return false if error". Assignments therefore normally exit true. Overflow, division by zero and writes to read-only owners are R3 questions. Operand byte 4 is never read by PJSE or disaSim; in Sims 1 it is believed to be a signedness flag (FreeSO's Expression operand reads it as such, from memory, unverified). The disassembler must keep it.
+
+## Calling other BHAVs
+
+A node whose opcode is ≥ 0x0100 calls the BHAV whose instance equals the opcode.
+
+| Opcode range | Scope | Group searched (PJSE) |
+|---|---|---|
+| 0x0100–0x0FFF | global | `0x7FD46CD0` (objects.package globals) |
+| 0x1000–0x1FFF | private | the calling BHAV's own group |
+| 0x2000–0xFFFF | semi-global | `GLOB.SemiGlobalGroup` for the caller's group (falls back to the caller's group if no GLOB) |
+
+- Opcode 0x0000 in a tree-reference field (event trees etc.) means "none"; PJSE prints `---`.
+- PJSE's context rule: a **global** BHAV (instance < 0x1000) has no private or semi-global group, and a **semi-global** BHAV has no private group, so PJSE cannot resolve such calls. In the game, globals and semi-globals execute on behalf of an object, so these calls very likely resolve against the *running object's* private/semi-global groups. That makes call targets context-dependent, as the plan expects. Confirm in R3.
+- The same instance-range rule picks the group for BCON, TPRP and TRCN lookups.
+
+### Parameter passing
+
+The callee's arg count comes from the **callee's** header. The caller encodes values in the 16 operand bytes. PJSE (`BhavWizBhav.opFormat`) recognises four encodings, tested in this order (`nv` = node version, `b12` = operand byte 12):
+
+| # | Condition | Mode | Meaning |
+|---|---|---|---|
+| 1 | `nv > 0` and `b12 & 3 == 2` | **caller's params** | Callee param *i* = caller's param *i*, for *i* < caller's arg count; remaining params 0 |
+| 2 | `b12 & 1 == 1`, except `nv > 0 && b12 == 0xFF` | **data-owner args** ("new format") | Up to 4 args as owner-first triples at bytes 0–2, 3–5, 6–8, 9–11; args 4–7 are 0 |
+| 3 | any of bytes 0–7 ≠ 0xFF | **literal args** ("old format") | Up to 8 literal u16 values at bytes 0,2,…,14. With `nv == 0` PJSE shows arg 6's low byte (byte 12, the flag byte) as 0 |
+| 4 | bytes 0–7 all 0xFF | **temps** | Callee param *i* = caller's temp *i*, *i* < 8 |
+
+Unresolved details:
+- PJSE shows callees with ≥ 9 args as "all zeros" in modes 1 and 2 and "????" beyond the 8th arg otherwise; it doesn't know how params above 8 get values. The VM probably zero-fills.
+- For formats < 0x8003 only bytes 0–7 exist, so literal mode carries at most 4 args and the flag byte doesn't exist (modes 1 and 2 impossible).
+- Whether "temps" mode copies temps into params or aliases them is unknown. Temps themselves are shared between caller and callee by convention (callee writes temps, caller reads them back), which is how most Maxis trees return values.
+- Return value: the callee's exit (true/false) selects the caller's branch. An Error exit is believed to abort the whole thread with the in-game error dialog rather than take a branch (M; confirm in R3).
+
+PJSE's wizard writes: mode 4 sets bytes 0–7 to 0xFF; mode 2 writes the triples and sets `b12 |= 1` (and clears bit 1 when `nv > 0`); mode 1 sets `b12 = (b12 & ~1) | 2`; mode 3 clears bit 0 (`nv == 0`) or bits 0–1 (`nv > 0`, keeping 0xFF if `b12 & 0xFC == 0xFC`).
+
+Node-version usage in PJSE's test data: calls with `nv` 0 and 1, and all four modes occur.
+
+### Other code references inside primitives (for xrefs)
+
+| Primitive | Reference | Encoding |
+|---|---|---|
+| 0x1C Run Tree by Name | tree by name | STR# 0x12F index; scope/search flags (see row) — resolved at run time |
+| 0x14 Run Functional Tree, 0x0E Find Best Object | object function | function ID (STR# 0xC9) → object's function table |
+| 0x1E Gosub Action | found action | (M) the action chosen by an earlier find-best call |
+| 0x0D Push Interaction | TTAB interaction | interaction index in the target's TTAB |
+| 0x22 (types 4, 8), 0x69, 0x6A, 0x6B, 0x6E, 0x7A | event tree | u16 tree instance + scope byte (0 private, 1 semi-global, other = global). PJSE resolves the instance by range and only *displays* the scope byte; which one the game honours is unknown |
+| 0x7E Lua | Lua script | STR# instance + index (+ objLua resource) |
+| 0x1F (types 4, 7), 0x20, 0x2A, 0x32, 0x33, 0x79 | object GUID | `d0`/`d4`/`d5` |
+| 0x7C | want GUID | `d3` |
+
+String-table scope flags are encoded differently per primitive (e.g. 0x17 uses decimal offsets 10000/20000; 0x22 uses bits 0x04/0x08 and 0x01/0x02; 0x24 uses 0x01 semi / 0x40 global; 0x7E uses 0x02 private / 0x04 semi with global as default). The assembler should give each primitive a typed decoder instead of a generic one.
+
+## Catalogue
+
+Opcodes 0x00–0x7E have names in Maxis' primitive STR# (0x8B); 60 are live primitives with decoders, 67 are unused/obsolete. Nothing is known above 0x7E.
+
+| Op | Name | Operands | False exit | Yields? | World-dependent? |
+|---|---|---|---|---|---|
+| 0x00 | Sleep | param `w0` holds tick count | error | yes (H) | engine: scheduler/clock (H) |
+| 0x01 | Generic Sims Call | `b0` call ID (STR# 0xDC names, 0x1F2 descriptions; 0x00–0x91 listed, some from the console game Castaways). Inputs/outputs in temps/stack object per call | per call | maybe (L): some calls (lot transitions, save/reload) can't return normally | engine (H); a few calls are data-only |
+| 0x02 | Expression | `DO(b6,w0)` lhs, `b5` operator, `DO(b7,w2)` rhs, `b4` unread | compare → false; assign → error | no (H) | pure, or data via owners (H) |
+| 0x03 | Find Best Interaction | `w0` motive bitmask (bit n = STR# 0x86 motive n); `b2` 0 = "N current worst motives", else `b2.0` "with remaining motives from the worst"; `b3`: 0x02 only in room in Temp 0, 0x04 include out-of-world objects, 0x08 only nested, 0x10 only current interaction object, 0x20 use location of object in Temp 1 | none found | no (M) | engine: autonomy (H) |
+| 0x07 | Refresh | `w0` who (STR# 0xD3), `w2` what (STR# 0xD4) | error | no (M) | engine: render/UI; no-op stub (M) |
+| 0x08 | Random Number | `DO(b2,w0)` := random in [0, `DO(b6,w4)`) | error | no (H) | engine: RNG; seeded stub (H) |
+| 0x0B | Distance | result temp `w0`; from `DO(b3,w4)` if `b2.0` else Me; to Stack Object; `b6&0x02` units 1/100 tile | error | no (H) | engine: positions (data if positions are mocked) (H) |
+| 0x0C | Direction | result `DO(b2,w0)`; from `DO(b5,w6)` if `b4.0` else Me; to Stack Object; `b8&0x02` clear = degrees | error | no (H) | engine: positions (H) |
+| 0x0D | Push Interaction | target Stack Object; TTAB owner = param/local `b1` (`b3&0x02` local); interaction = literal `b0`, or `DO(b5,w6)` if `b3&0x10`, or "from last Find Best Action" if `b14&0x02`; priority `b2` (STR# 0xE0); `b3`: 0x01 icon object in local `b4`, 0x08 use name, 0x20 force run check tree, 0x40 link to interaction `DO(b8,w9)`, 0x80 return ID in `DO(b11,w12)`; `b14`: 0x01 pass caller's params 0–3, 0x04 icon object Temp 4,5, 0x08 icon index in Temp 6 else literal `b15` | push failed | no (M) | engine: action queue (H) |
+| 0x0E | Find Best Object for Function | `b0` function (STR# 0xC9); `b2` location flags (0x01, 0x02, 0x04, 0x10, 0x40 named by STR# 0x1F1; 0x08 = from `DO(b3,w4)` else Me) | none found | no (M) | engine: object search (H) |
+| 0x0F | Break Point | break if `DO(b2,w0)` ≠ 0; `b4.0` ignored in release | error | no (H) | pure (debug no-op) (M) |
+| 0x10 | Find Location For | `b2.0`: object = Stack Object, start at local `b1`; else object `DO(b4,w5)` relative to `DO(b7,w8)`; `b0` behaviour (STR# 0xEF; 5–8 take `b10`); `b2`: 0x02 clear = prefer empty, 0x04 user editable, 0x08 facing mask `b3` (N,NE,…,NW bits), 0x10 level ground, 0x20 empty border, 0x40 begin in front of refobj, 0x80 line of sight to center | no location | no (M) | engine: placement (H) |
+| 0x11 | Idle for Input | param `b0` = ticks; `w2` == 0 allow push; `b4.0` handle sub-queue interactions instead | (L) true/false = interrupted or timed out | yes (H) | engine: scheduler/queue (H) |
+| 0x12 | Remove Object Instance | `b0` 0 Me / else Stack Object; `b2.0` return immediately; `b2.1` clear = clean up all tiles | (L) | no (M); removing Me ends the thread | engine: object lifecycle (H) |
+| 0x13 | Make New Character | `b9.0` has parents: parent 1 `DO(b6,w7)` (`b9.1` = neighbor ID), parent 2 `DO(b3,w4)` (`b9.2` = NID); person data from GUID Temp 0,1 (`b9.3`) or temp token (`b9.4`); `b9.5` from bin; `b9.6` thumbnail outfit GUID from Temp 2,3 (`b9.7`) or `DO(b10,w11)`; skin/age/gender in locals `b0`,`b1`,`b2` unless `b0` ∈ {0, 0xFF} | (L) | maybe (L) | engine (H) |
+| 0x14 | Run Functional Tree | `b0` function (STR# 0xC9); `b2`: 0x01 change icon, 0x02 pass caller's params, 0x04 check tree only | callee's | call (H) | call; function-table lookup (M) |
+| 0x16 | Turn Body | `b0` mode (STR# 0xD8) | (L) | yes (M) | engine: animation (H) |
+| 0x17 | Play / Stop Sound Event | `w0` sound string in STR# 0x4132 (≥ 10000 global, ≥ 20000 semi-global — decimal offsets); `b4`: 0x40 stop, 0x02 source Stack Object (else Me), 0x10 auto vary; `w2` sample rate; `b5` volume | error | no (H) | engine: audio; no-op stub (H) |
+| 0x19 | Alter Budget | `b6` expense type (STR# 0xF0); `b4`: 0x01 test only, 0x02 subtract (else add), 0x04 multiplier from Temp 2, 0x08 (nv ≠ 0) amount is 32-bit in Temp 2,3; amount owner `b0` (0 literal, 1 param, 2 local, else `b1` is the owner) value `w2`; multiplier `w7` (0 = 1) | insufficient funds (test) (M) | no (H) | data: family funds (M) |
+| 0x1A | Relationship | nv 0: var `b0` (global STR# 0x102); value `DO(b4,w6)`; pair selector `b1&3` (STR# 0xAA); `b1.2` direction (set var vs read var); `b2.0` fail if too small, `b2.1` use neighbor IDs. nv ≥ 1: var `b0`; objects `DO(b2,w3)` → `DO(b5,w6)`; value `DO(b8,w9)`; `b1`: 0x01 fail if too small, 0x02 neighbor IDs, 0x04 direction, 0x08 don't check 2nd object | missing / too small | no (H) | data: relationships (H) |
+| 0x1B | Go To Relative Position | target Stack Object; `b2` location, signed, STR# 0x82 index − 2 (−2 on top of, −1 anywhere near, 0 in front of, …); `b3` direction, signed, STR# 0x83 index − 2; `b6`: 0x02 no failure trees, 0x04 allow different altitudes | route failed | yes (H) | engine: routing (H) |
+| 0x1C | Run Tree by Name | name = STR# 0x12F entry `(b4 \| b2.6<<8) − 1`; string scope `b2.0` global / `b2.1` semi / else private; search private always, semi unless `b2.3`, global unless `b2.2`; `b5` how (STR# 0xDE: run in my stack, run in stack object's stack, push onto my stack, push onto my stack by GUID in Temp 0,1); `b2.5` pass caller's params; `b2.4` 3 args `DO(b6,w7)`, `DO(b9,w10)`, `DO(b12,w13)` | callee's / not found (M) | call (H); "push" modes queue instead (M) | call; dynamic target (H) |
+| 0x1D | Set Motive Change | `b3.0` clear all; else my motive `b2` (STR# 0x86) changes by `DO(b0,w4)` per hour, stopping at `DO(b1,w6)`; `b3.1` auto clear | error | no (H) | data: motive deltas (M) |
+| 0x1E | Gosub Action | `b0` action (STR# 0x1FE) | callee's | call (M) | call (M) |
+| 0x1F | Set to Next | `b4&0x7F` search type (STR# 0xA4, 0x00–0x37); `b4.7` result into `DO(b5, b7)` (8-bit value) instead of Stack Object; GUID `d0` for types 0x04/0x07; local `b6` for types 0x09/0x22; nv ≠ 0: `b8.0` include disabled objects, `b8.1` require object data field `w9` (STR# 0x8D) == `w11` | no next found | no (H) | data/engine: object & neighbor enumeration (H) |
+| 0x20 | Test Object Type | object `DO(b6,w4)` is GUID `d0`; `b7`: 0x01 check original GUID, 0x02 incoming ID is neighbor ID, 0x04 return GUID in Temp 0,1 | not that type | no (H) | data: object registry (H) |
+| 0x21 | Find 5 Worst Motives | Temp 0–4 := result; whose `w4` (STR# 0x99: my / stack object's / target object's); type `w6` (STR# 0xA5) | error | no (H) | data: motives (M) |
+| 0x22 | UI Effect | `b0` type (STR# 0x1F0); types ∉ 5–8: effect string `w3` (object STR# 0x96, scope `b5` 0x04 global / 0x08 semi); window ID `w1` (STR# 0x96, scope `b5` 0x01 global / 0x02 semi) unless type 8; type 8: TNS ID `DO(b13,w11)`; type 3: `w6` ≠ 0 start effect else stop; types 4/8: event tree `w8`, scope `b10` | error | no (H) | engine: UI (H) |
+| 0x23 | Camera Control | `b4`: 0x01 stack object visible, 0x08 center, 0x20 timeout from Temp 0 (else `w0`), 0x40 clear = slow down; `b3` zoom (1 far, 2 mid, 3 near) | error | no (M) | engine: camera (H) |
+| 0x24 | Dialog | `b5` type (STR# 0xD9, descriptions 0xDA); strings from object STR# 0x12D, 1-based (0 = none), scope `b8` 0x01 semi / 0x40 global / else private: title `b6`, button 1 `b3`, button 2 `b4`, message `b2` (nv 0) or `w13` (nv ≥ 1), button 3/cancel `b0` (nv 0) or `b0 \| b2<<8` (nv ≥ 1); `b8` take index from temp: 0x02 message, 0x04 btn 1, 0x08 btn 2, 0x10 title, 0x20 btn 3; `b7`: bit 0 set = don't wait for user, bits 1–3 icon type (STR# 0xF4; 3 → BMP 5000+`b1`, 4 → string `b1`), bits 4–6 result/TNS-ID temp, bit 7 set = don't block simulation; TNS: style `b12` (STR# 0x1F3), priority `b9`+1, timeout `b10`; `b11` first local passed through | which button (M) | yes when waiting for the user (H) | engine: UI; scripted-answer stub (H) |
+| 0x25 | Test Sim Interacting With | none (Me vs Stack Object) | not interacting | no (H) | data: interaction state (M) |
+| 0x2A | Create New Object Instance | what: GUID `d0`, or `b5`: 0x04 neighbor in stack object (a Sim), 0x40 GUID from my temp token, 0x80 GUID in Temp 0,1; where `b4` (STR# 0xA7; 0x04 stack object's slot `b9`, 0x08/0x09 relative to local `b6`, 0x0A slot `b9`); how `b5&3` (STR# 0xA8); `b5`: 0x08 fail if tile occupied, 0x10 pass Temp 0 to main; `b10`: 0x01 move in a new Sim, 0x02 copy design-mode materials from object in Temp 5. New object → Stack Object (M) | creation failed | no (M); the new object's init runs (L) | engine: object lifecycle (H) |
+| 0x2D | Go To Routing Slot | if `b4.1`: slot in temp `w0`; else by `w2`: 0 param `w0`, 1 literal `w0`, 2 global slot `w0`, 3 local `w0`; `b4`: 0x01 no failure trees, 0x04 ignore destination footprint, 0x08 allow different altitudes | route failed | yes (H) | engine: routing (H) |
+| 0x2E | Snap | `w2` snap type (STR# 0xCF); `w0` = param index (type 0) or slot (types 3/4), Temp 0 if `b4&0x08`; `w8` == 1 slot from Temp 1; `b4`: 0x02 ask Sim to move, 0x10 test only | failed | no (M) | engine: placement (H) |
+| 0x30 | Stop ALL Sounds | `w0` 0 = Me, else Stack Object | error | no (H) | engine: audio; no-op stub (H) |
+| 0x31 | Notify the Stack Object out of Idle | none | error | no (H) | engine: wakes another thread (M) |
+| 0x32 | Add/Change the Action String | `b9` == 0 → string mode: object STR# 0x12E entry `b4`−1 (nv < 2) or `w14`−1 (nv ≥ 2), or Temp 0 if `b2&0x10`; scope `b2` 0x04 global / 0x08 semi; nv ≥ 1 `b3`: 0x01 disabled (propagating), 0x02 disabled (non-propagating); nv > 2 `b3&0x10` to sub-queue. `b9` ≠ 0 → icon mode: icon index `b10` or Temp 1 (`b2&0x80`); `b2&0x20` thumbnail outfit GUID `d5` (or Temp 2,3 if `b2&0x40`), else icon object `DO(b11,w12)` | error | no (H) | engine: UI/queue (H) |
+| 0x33 | Manage Inventory | see subsection below | not found / failed | no (M) | data: inventory tokens (M) |
+| 0x69 | Animate Object | object `DO(b6,w7)`; anim `w0` in object STR# 0x86 ObjectAnims (or param `w0` if `b2&0x04`); event tree `w4`, scope `b9`; `b2`: 0x01 flip, 0x02 speed Temp 2, 0x08 interruptible, 0x10 start at tag Temp 0, 0x20 loop count Temp 1, 0x40 set = no blend out, 0x80 set = no blend in; `b10`: 0x01 flip from Temp 3, 0x04 sync to caller, 0x08 align blend-out, 0x80 not hurryable | error | yes (M) | engine: animation (H) |
+| 0x6A | Animate Sim | anim `w0` in the object STR# named by `b6` (any *Anims table; 0x80 = global AdultAnims) or param `w0` if `b2&0x04`; event tree `w4`, scope `b7`; `b2` as 0x69 except 0x20 = transition to idle; `b8`: 0x01 flip from Temp 3, 0x02 sync to last anim, 0x10 controller is anim source, 0x20 not hurryable; IK object `DO(b9,w10)`; priority `b12` (0 low, 1 medium, 2 high) | (L) | yes (H) | engine: animation (H) |
+| 0x6B | Animate Overlay | object `DO(b6,w7)`; table `b9` (as 0x6A), anim `w0`/param; event tree `w4`, scope `b14`; `b2` as 0x69; `b15`: 0x01 flip from Temp 3, 0x10 sync, 0x20 align blend; priority `b12` (nv 0) or `b11` with `b12.0` not hurryable (nv ≠ 0) | error | no (L) | engine: animation (H) |
+| 0x6C | Animate Stop | object `DO(b3,w4)`; `b7` == 0: anim `w0` in table `b6` (or param), else stop type `b7` (STR# 0x1ED); `b2`: 0x02 blend out, 0x01 flip / 0x08 flip from Temp 3, 0x20 short blend out, 0x40 both normal and flipped; priority `b8` | error | no (L) | engine: animation (H) |
+| 0x6D | Change Material | target `DO(b5,w6)`; material `w0` in object STR# 0x88 (scope `b2` 0x02 global / 0x04 semi), Temp 0 if `b2&0x10`, from source object if `b2&0x08`; `b13`: 0x01 moving texture, 0x02 screenshot; mesh group `w3` in STR# 0x87 (scope `b2` 0x40 global / 0x80 semi), Temp 1 if `b2&0x20`; `b4.7` (w3 < 0) = whole model; `b2.0` mesh from source; source `DO(b8,w9)` | error | no (H) | engine: render (H) |
+| 0x6E | Look At | target `DO(b1,w2)` unless `b0&0x80` (camera); slot type `b14`, slot `b8`; `b0.0` stop; event tree `w9`, scope `b11`; `b0`: 0x02 clear = allow early exit, 0x04 include spine, 0x08 speed from Temp 1, 0x10 duration Temp 0, 0x20 ignore room, 0x40 ignore frustum; nv 0: speed `b4` deg/s; nv ≠ 0: toward 2×`b4`, away 2×`b5` (Temp 1/2 via `b15` 0x02/0x01), `b15&0x04` not hurryable | (L) | maybe (L) | engine: animation/IK (H) |
+| 0x6F | Change Light | target `DO(b2,w3)`; light `b8` (object STR# 0x8E; 0xFF = all on object); fade ticks `w5` or Temp 1 (`b1&0x01`); intensity `b7`% or Temp 0 (`b1&0x02`) | error | no (H) | engine: render (H) |
+| 0x70 | Effect Stop/Start | `b0` type (STR# 0x1EC); target `DO(b1,w2)`; slot type `b9`, slot `b6`; effect `b4` in object STR# 0x8F (0xFF = default), scope `b10` 0x01 global / 0x02 semi; effect ID Temp 1 if `b10&0x40`; icon: `b10` 0x04/0x10/0x20 → `DO(b12,w13)` (object / neighbor ID / conversation, sheet `b15` in STR# 0x95), `b11` 0x04 GUID Temp 4,5, 0x10 Temp 6; `b10&0x80` priority; `b11&0x08` model Temp 6 | error | no (H) | engine: effects (H) |
+| 0x71 | Snap Into | object `DO(b0,w1)` into `DO(b3,w4)` slot `b6` (Temp 0 if `b9.0`); `b9`: 0x02 test only, 0x04 reset root bones | failed | no (M) | engine: slots (H) |
+| 0x72 | Assign Locomotion Animations | `w0`: 0 pop all, 1 pop, else push object STR# 0x84 entry `w0`−2 (scope `b2` 0x04 global / 0x02 semi) | error | no (H) | engine: animation state (H) |
+| 0x73 | Debug | `b13` type (STR# 0x1EB); type 0: print object STR# 0x132 entry `b12` (scope `b14` 0x04 global / 0x02 semi) with args `DO(b0,w1)`, `DO(b3,w4)`, `DO(b6,w7)`, `DO(b9,w10)`; type 6: cheat string `b12`; others toggle debug windows | error | no (H) | pure (no-op stub); type 6 runs a cheat (L) |
+| 0x74 | Reach/Put | `b10`: 0 pick up `DO(b3,w4)`, 1 drop on floor, else drop onto `DO(b3,w4)`; slot `b6` or Temp 0 (`b9.0`); object anim `w13` (STR# 0x86, 0xFFFF none); grasp anim `w11` (STR# 0x81, 0xFFFF none); `b9`: 0x02 handedness Temp 3, 0x04 age-specific object anim | failed | yes (M) | engine: animation/slots (H) |
+| 0x75 | Age | new age `b0` (STR# 0x1F4) or Temp 0 (`b1.0`) | error | no (M) | engine: Sim age change (M) |
+| 0x76 | Array Operation | `b2` 0 my / non-zero stack object's array (PJSE writes 0x02); array ID `w3` (object STR# 0x118); `b1` op: 0 clear, 1 get size → V, 2 set size V, 3 set all V, 4 unshift V, 5 push V, 6 insert V at I, 7 shift (into V?), 8 pop (into V?), 9 remove at I (into V?), 0x0A "set I, to next V" (PJSE's wording; meaning unclear), 0x0B swap V, I, 0x0C sort high→low, 0x0D sort low→high; V = `DO(b5,w6)`, I = `DO(b8,w9)` | (L) empty / out of range | no (H) | data: object arrays (H) |
+| 0x77 | Message | message `DO(b15,w1)`; target `DO(b5,w6)` if `b4&0x04`, else group `b3` (0 selectable Sims, 1 +neighbors, 2 +NPCs, 3 neighbors, 4 NPCs, 5 all Sims, 6 objects, 7 everything); area `b0` (0 room: same or `DO(b5,w6)` if `b4&0x01`; 1 same level; 2 lot; 3 inside; 4 outside); priority `b8`; user data `DO(b9,w10)`, `DO(b12,w13)` | (L) | no (M) | engine: runs other objects' message handlers (M) |
+| 0x78 | RayTrace | from `DO(b1,w2)` slot type `b4` slot `b5` to `DO(b8,w9)` slot type `b11` slot `b12`; `b15.0` ignore windows; result Temp 0 | (L) blocked | no (M) | engine: world geometry (H) |
+| 0x79 | Change Outfit | target `DO(b9,w10)`; source `b0`: 0x01 stack object, 0x02 GUID `d4`, 0x40 GUID Temp 0,1, else own outfits; outfit `b8` (STR# 0xFA) or index `DO(b1,w2)` if `b0&0x04`; `b0`: 0x10 rebuild current, 0x20 clear GUID pointers in person data, 0x08 save | error | no (L) | engine: render + Sim data (M) |
+| 0x7A | On Timer | `b15` 0 start / 1 modify / 2 delete; ticks `w0` or Temp 1 (`b5&0x08`); event tree `w3`, scope `b14`; args: `b5.0` caller's params, else `DO(b6,w7)`, `DO(b9,w10)`, `DO(b12,w13)`; `b5`: 0x02 looping, 0x04 reset ticks (modify) | error | no (M) | engine: timers (H) |
+| 0x7B | Cinematic | scene `w0` in object STR# 0x97 (scope `b5` 0x20 global / 0x40 semi) or `DO(b6,w7)` if `b5&0x10`; array `DO(b9,w10)`; flip `b5.0` / Temp 0 if `b5&0x02`; `b5`: 0x04 start animations now, 0x08 show entire house | (L) | maybe (L) | engine: camera (H) |
+| 0x7C | Want Satisfy | target `DO(b7,w8)`; want GUID `d3`; optional level `DO(b10,w11)` | (L) | no (M) | data: wants (M) |
+| 0x7D | Follow Sim (PJSE/disaSim also call it "Influence (Uni)") | target `DO(b0,w1)`; result into my (`b5` = 0) / stack object's object array `w3` | (L) | no (L) | engine (L) |
+| 0x7E | Lua | `w0` STR# instance; `w2` entry + 1 (0 = none); `w4` flags: 0x01 script defined in an objLua resource (else the STR# entry's description holds the source), 0x02 private, 0x04 semi-global (neither = global), 0x08 pass 3 args `DO(b6,w7)`, `DO(b9,w10)`, `DO(b12,w13)` | (L) script result | no (M) | depends on the script; Lua API (H) |
+
+### 0x33 Manage Inventory
+
+The most irregular layout; PJSE has the only decoder.
+
+- Option byte: `b0` for nv ≥ 1; for nv 0 PJSE remaps it as `((b0 & 0x3C) << 1) | (b0 & 0x83)` first.
+  - bits 0–2: inventory type (STR# 0x1EF); types 1–3 take an ID `DO(b1,w2)`.
+  - bit 3: counted (operation names from STR# 0x1E4) vs singular (STR# 0x1E5).
+  - bits 4, 5: token-type modifiers (visible/memory) combined with category flags.
+  - bit 7: reversed search.
+- `b4`: operation. Counted 0x00–0x0B (add/remove/find… by GUID or index), singular 0x00–0x13 (find, add, remove, read into temp token, save temp token, get/set property, set-to-next, create object from token, …).
+- `d5`: token GUID (0 = stack object's GUID) for GUID-based operations.
+- `b9`: token category byte (nv ≥ 2; otherwise implied 0x0C), labels STR# 0x1EE.
+- Index `DO(b10,w11)`; second index `DO(b6,w7)` (overlaps the GUID; only for ops that don't use a GUID); property number `DO(b10,w11)`; value/count `DO(b13,w14)`; "from inventory" type `b6&7` with ID `DO(b13,w14)` for copy ops.
+
+Operand meaning depends on (`b0` bit 3, `b4`); the disassembler needs a per-operation table (see `WizPrim0x0033` and `BhavOperandWiz0x0033.cs`).
+
+### Node-version-dependent primitives
+
+| Op | nv 0 | nv ≥ 1 | nv ≥ 2 | nv ≥ 3 |
+|---|---|---|---|---|
+| 0x19 | no 32-bit amount | `b4&0x08` amount in Temp 2,3 | | |
+| 0x1A | old layout | new layout (objects/value as triples) | | |
+| 0x1F | bytes 8–12 unused | `b8` flags, `w9`/`w11` field filter | | |
+| 0x24 | 8-bit message/cancel | 16-bit message `w13`, cancel `b0\|b2<<8` | | |
+| 0x32 | — | disabled flags `b3` | string index `w14` | sub-queue flag |
+| 0x33 | option byte remapped | option byte raw | category `b9` | |
+| 0x6B | priority `b12` | priority `b11`, not-hurryable `b12.0` | | |
+| 0x6E | single speed `b4` | toward/away speeds, `b15` flags | | |
+| ≥ 0x100 | modes 2–4 | mode 1 (caller's params) enabled; `b12 == 0xFF` not mode 2 | | |
+
+PJSE's animate wizard also branches on node version for 0x69–0x6B; the display code above covers the same fields.
+
+### Unused / obsolete opcodes
+
+Names from STR# 0x8B; PJSE decodes none of them (`WizPrimUnused`, operands shown as "-").
+
+| Op | Name |
+|---|---|
+| 0x04, 0x05, 0x06 | ~(old)Grab, ~(old)Drop, ~(old)Change Suit |
+| 0x09 | ~(old)Burn |
+| 0x0A | Tutorial (no "~" but treated as unused) |
+| 0x15 | ~Show String (UNUSED) |
+| 0x18 | ~UNUSED (was old relationship) |
+| 0x26–0x28 | ~unused |
+| 0x29 | ~(old)Set Balloon/Headline |
+| 0x2B, 0x2C | ~(old)Drop Onto, ~(old)Animate Sim [old] |
+| 0x2F | ~(old)Reach |
+| 0x34–0x38 | ~unused (TSO) |
+| 0x39–0x63, 0x65–0x68 | ~unused |
+| 0x64 | ~reserved |
+| 0x7F–0xFF | no name |
+
+Whether the VM still dispatches any of these (e.g. as no-ops or as errors) is an R3 question; R2 should report any occurrences in the corpus.
+
+## Summary for the testability pass (R2)
+
+- **Pure** opcodes (given pure operands): 0x02 Expression, 0x0F Break Point, 0x73 Debug (except type 6), and calls whose callees are pure.
+- **Data-only** with a fake world: 0x19, 0x1A, 0x1D, 0x1F (object enumeration needs a fake object list), 0x20, 0x21, 0x25, 0x33, 0x76, 0x7C, plus Expression with data owners.
+- **Engine stubs needed**: everything else. Cheap stubs (no-op, return true): 0x07, 0x17, 0x30, 0x6D, 0x6F, 0x70, 0x72, 0x22, 0x23. Configurable-result stubs: 0x08 (RNG), 0x0B/0x0C (geometry), 0x03/0x0E/0x10 (search), 0x24 (dialog answers), routing and animation (0x16, 0x1B, 0x2D, 0x69–0x6C, 0x74).
+- **Yield points** (for the language's `await` tracking): high confidence 0x00, 0x11, 0x1B, 0x2D, 0x6A, 0x24 (when waiting); medium 0x16, 0x69, 0x74; low/maybe 0x01 (some calls), 0x13, 0x6B, 0x6E, 0x7B. Calls (≥ 0x100), 0x14, 0x1C and 0x1E yield iff their callee does. R3 should replace this list with the real one from the VM's handlers.
+
+## String tables used for decoding
+
+Instances in PJSE's `GlobalStrings.package` (group `0xFEEDF00D`, language 1). Maxis' originals sit in `objects.package` group `0x7FE59FD0`; PJSE added some ("PJSE: string number stolen"). Old SimPE's opcode provider reads primitive names from `objects.package` STR# 0x8B, data owners 0x84, operators 0x88, motives 0x86, OBJf names 0xF5 and OBJD field names 0xCC.
+
+| STR# | Content |
+|---|---|
+| 0x81 | Simulator globals (60) |
+| 0x82, 0x83 | Go To Relative Position locations / directions |
+| 0x84 | Data owners (0x00–0x33) |
+| 0x86 | Motives (16) |
+| 0x88 | Expression operators (0x00–0x15) |
+| 0x8B | Primitive names (0x00–0x7E) |
+| 0x8D | Object data fields (114) |
+| 0x8E, 0x8F, 0xB2, 0xCA, 0xCB, 0xCD, 0xCE, 0xD0, 0xD6, 0xE5, 0xFB, 0xFD, 0xFF, 0x10E, 0x200–0x206, 0x1DD–0x1E2 | Flag names for specific object/person/OBJD fields (bit = flag number − 1) |
+| 0x99 | Short owner list (0x21) |
+| 0x9D (in `UnusedBehaviourStrings.package`, group 0x7FE59FD0) | Tree types |
+| 0xA4 | Set To Next search types (0x00–0x37) |
+| 0xA5 | Motive search types (0x21) |
+| 0xA7, 0xA8 | Create Object where / how |
+| 0xAA | Relationship pair selector (0x1A nv 0) |
+| 0xC8 | Person data fields (231) |
+| 0xC9 | Function table (0x0E, 0x14) |
+| 0xCC | OBJD fields (211) |
+| 0xCF | Snap types |
+| 0xD3, 0xD4 | Refresh who / what |
+| 0xD8 | Turn Body modes |
+| 0xD9, 0xDA | Dialog types / descriptions |
+| 0xDB, 0xDD, 0xF3, 0xF9, 0xFC | Room, neighbor, job, neighborhood, token data fields |
+| 0xDC, 0x1F2 | Generic Sims Call names / descriptions (0x00–0x91) |
+| 0xDE | Run Tree By Name modes |
+| 0xE0 | Push Interaction priorities |
+| 0xEF | Find Location behaviours |
+| 0xF0 | Expense types |
+| 0xF4 | Dialog icon types |
+| 0xF5 | OBJf entry points (59) |
+| 0xFA | Outfit types |
+| 0x1E4, 0x1E5, 0x1EE, 0x1EF | Manage Inventory operations / token types / inventory types |
+| 0x1EB | Debug types |
+| 0x1EC | Effect types |
+| 0x1ED | Animate Stop types |
+| 0x1F0 | UI Effect types |
+| 0x1F1 | Find Best Object location flags |
+| 0x1F3 | TNS styles |
+| 0x1F4 | Ages for 0x75 (labelled "prim 0x74" in the package — a PJSE typo) |
+| 0x1FE | Gosub Action actions |

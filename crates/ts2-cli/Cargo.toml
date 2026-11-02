@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 ts2-core.workspace = true
+ts2-resources.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 serde.workspace = true

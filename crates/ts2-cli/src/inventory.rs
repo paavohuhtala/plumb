@@ -3,13 +3,14 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::Result;
 use rayon::prelude::*;
-use ts2_core::{Package, install, refpack};
+use ts2_core::{Package, refpack};
 
 use crate::config::Config;
+use crate::corpus;
 
 #[derive(Debug, Default, Clone, serde::Serialize)]
 pub struct TypeStats {
@@ -66,34 +67,9 @@ pub struct PackageReport {
     pub error: Option<String>,
 }
 
-struct Job {
-    source: String,
-    root: PathBuf,
-    path: PathBuf,
-}
-
 pub fn run(config: &Config, out_dir: &Path, recompress: bool) -> Result<()> {
-    let mut jobs = Vec::new();
-    let packs = install::find_uc_packs(&config.game_dir);
-    for installed in &packs {
-        for path in install::find_packages(&installed.data_dir) {
-            jobs.push(Job {
-                source: installed.pack.code.to_owned(),
-                root: installed.data_dir.clone(),
-                path,
-            });
-        }
-    }
-    if let Some(downloads) = config.downloads_dir().filter(|d| d.is_dir()) {
-        for path in install::find_packages(&downloads) {
-            jobs.push(Job {
-                source: "Downloads".to_owned(),
-                root: downloads.clone(),
-                path,
-            });
-        }
-    }
-    eprintln!("found {} packs, {} packages", packs.len(), jobs.len());
+    let jobs = corpus::collect(config);
+    eprintln!("found {} packages", jobs.len());
 
     let reports: Vec<PackageReport> = jobs.par_iter().map(|job| inspect(job, recompress)).collect();
 
@@ -106,16 +82,10 @@ pub fn run(config: &Config, out_dir: &Path, recompress: bool) -> Result<()> {
     Ok(())
 }
 
-fn inspect(job: &Job, recompress: bool) -> PackageReport {
+fn inspect(job: &corpus::PackageFile, recompress: bool) -> PackageReport {
     let mut report = PackageReport {
         source: job.source.clone(),
-        path: job
-            .path
-            .strip_prefix(&job.root)
-            .unwrap_or(&job.path)
-            .display()
-            .to_string()
-            .replace('\\', "/"),
+        path: job.relative_path(),
         file_len: std::fs::metadata(&job.path).map(|m| m.len()).unwrap_or(0),
         ..Default::default()
     };
