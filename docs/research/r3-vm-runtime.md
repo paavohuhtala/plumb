@@ -36,38 +36,48 @@ This matches the layout PJSE decodes ([primitives.md](primitives.md#calling-othe
 **Confirmed:**
 
 - A primitive handler returns one of four results:
-  - false: take the false branch
-  - true: take the true branch
-  - yield: suspend the thread until a later tick
-  - continue: the handler has already moved the thread, e.g. by pushing a frame
+  - 0 false: take the false branch
+  - 1 true: take the true branch
+  - 2 yield: suspend the thread; the same node runs again on a later tick
+  - 3 continue: the handler has already moved the thread, by pushing a frame
 
-  Anything else stops the step with a separate status, not yet identified.
-- Dispatch has two levels. Registered primitive modules are offered the node first; if none handles it, a built-in table executes it. An opcode neither handles raises 5 "Primitive not supported for this type of object."
-- The built-in table holds 46 primitives: `0x00`–`0x02`, `0x07`, `0x08`, `0x0A`–`0x10`, `0x12`, `0x14`, `0x17`, `0x19`, `0x1A`, `0x1C`, `0x1F`–`0x24`, `0x2A`, `0x2E`, `0x30`–`0x33`, `0x69`–`0x71`, `0x73`, `0x76`, `0x77`, `0x7A`–`0x7C`, `0x7E`. `0x69`–`0x6C`, `0x6E` and `0x6F` are handed to the object's 3D model; on an object without one they raise 71 (animation primitives) or 146 (`0x6F`, lights).
-- 18 primitives used by Maxis code come from the registered modules: `0x03`, `0x11`, `0x13`, `0x16`, `0x18`, `0x1B`, `0x1D`, `0x1E`, `0x25`, `0x29`, `0x2C`, `0x2D`, `0x72`, `0x74`, `0x75`, `0x78`, `0x79`, `0x7D`.
-- Sims register a chain of handlers, one per class level, each passing what it doesn't handle to the level below:
-  - Age (`0x75`)
-  - Assign Locomotion Animations (`0x72`)
-  - animation: `0x69`–`0x6E` and Reach/Put (`0x74`)
-  - model: `0x13`, `0x2E`, `0x6F`, `0x71`, RayTrace (`0x78`), Change Outfit (`0x79`), and some Expression (`0x02`) forms whose data owner needs the Sim's model
-- A routing module handles `0x16`, `0x1B`, `0x2D` and `0x7D`.
-- Sims also override the built-in table for `0x03`, `0x11`, `0x1D`, `0x1E` and `0x25`, then fall back to it.
-- Before running `0x6A`, `0x74`, `0x16`, `0x1B` or `0x2D`, the animation and routing modules return "yield" until an engine-wide flag is set. These primitives therefore yield at least while the engine isn't ready, independent of what the handler itself does.
-- Where `0x18`, `0x29` and `0x2C` are handled is not found yet; Maxis code uses them rarely (17, 63 and 84 nodes).
-- A separate classifier reports whether a node writes a variable: Expression assignments do and comparisons don't; Sleep, Random, Distance, Direction and others do. It probably backs error 102 "Trying to modify variable in const type tree", which would make the tree type field meaningful at run time. Not traced yet.
+  Any other value ends the step with a third status whose handling is not traced. The only handler seen to produce one is Gosub Action (`0x1E`), which returns −1 for actions 1–3.
+- Each frame keeps a per-node state word, zero when a node starts. Handlers that run over several ticks use it to tell a first run from a resumed one. It also decides what happens when a pushed callee returns: if the caller's state is 0, the caller's node takes its true or false branch with the callee's result, like an ordinary call; if it is non-zero, the caller's node runs again and its handler reads the callee's result. Run Functional Tree (`0x14`) uses the first form, Run Tree by Name (`0x1C`) the second.
+- Dispatch has two levels. Every registered primitive module is offered the node, and it counts as handled if any module accepts it; otherwise a built-in table executes it. An opcode neither handles raises 5 "Primitive not supported for this type of object."
+- The built-in table holds 46 primitives: `0x00`–`0x02`, `0x07`, `0x08`, `0x0A`–`0x10`, `0x12`, `0x14`, `0x17`, `0x19`, `0x1A`, `0x1C`, `0x1F`–`0x24`, `0x2A`, `0x2E`, `0x30`–`0x33`, `0x69`–`0x71`, `0x73`, `0x76`, `0x77`, `0x7A`–`0x7C`, `0x7E`. It discards the handler result of `0x07`, `0x08`, `0x0B`, `0x0C`, `0x0F`, `0x21`, `0x30`, `0x31`, `0x73` and `0x7A` and always takes the true branch; `0x0A` (Tutorial) has no handler and is just true.
+- On a non-Sim object the table hands `0x69`–`0x6C`, `0x6E` and `0x6F` to a related object (probably the lead tile of a multi-tile object) and runs that object's full dispatch; without one they raise 71 (animation primitives) or 146 (`0x6F`, lights).
+- Only two kinds of module exist, both on Sims, plus a Sim override of the built-in table:
+  - The person module, a chain of handlers, one per class level, each passing what it doesn't handle to the level below: Age (`0x75`); Assign Locomotion Animations (`0x72`); animation: `0x69`–`0x6E` and Reach/Put (`0x74`); model: `0x13`, `0x6F`, RayTrace (`0x78`), Change Outfit (`0x79`), plus side effects before the built-in `0x02`, `0x2E` and `0x71` run.
+  - The routing module: `0x16`, `0x1B`, `0x2D` and `0x7D`.
+  - The override handles `0x03`, `0x11`, `0x1D`, `0x1E` and `0x25`, then falls back to the built-in table.
+- `0x18`, `0x29` and `0x2C` have no handler anywhere, so executing one raises error 5. (Modules were found by their constructors' vtable stores; a module built some other way would be missed.)
+- Before running `0x6A`, `0x74`, `0x16`, `0x1B` or `0x2D`, the person and routing modules yield until an engine-wide flag is set.
+- Which primitives yield and when each takes its false branch is listed per opcode in the catalogue of [primitives.md](primitives.md#catalogue). In short: only `0x00`, `0x01` (three calls), `0x11`, `0x12`, `0x13`, `0x16`, `0x1B`, `0x23`, `0x24`, `0x2D`, `0x6A`, `0x6D`, `0x74` can yield; only `0x11`, `0x14`, `0x16`, `0x1B`, `0x1C`, `0x1E` and `0x2D` push frames. Routing pushes its failure trees as calls. Animate Sim and Reach/Put wait on an animation request whose completion the animation engine sets; their event trees are not run by the handlers.
+- 26 primitives never take their false branch: they return true (or yield) and raise a VM error on failure.
+- A per-tree flag pass walks every node and merges callees' flags: Expression assignments and Lua (`0x7E`) set one bit, `0x32` another, Run Functional Tree and Run Tree by Name (`0x14`, `0x1C`) both. A separate classifier reports whether a node writes a variable: Expression assignments do and comparisons don't; Sleep, Random, Distance, Direction and others do. Together they probably back error 102 "Trying to modify variable in const type tree", which would make the tree type field meaningful at run time. Not traced yet.
 - The executable also contains Edith's primitive disassembler: one display function per primitive, 61 in all. It can serve as a reference for operand meanings.
 
 ## Synchronous runs
 
 A second entry point runs a tree to completion within one call, for check (guard) trees and the like. **Confirmed:** it resets the iteration counter, runs steps until the pushed frame returns, and raises 1105 "Check tree primitive blocked completion." if any primitive yields. So a guard must not reach a yielding primitive, directly or through calls. **Inferred:** Lua's `RunTree` uses the same path; to be checked through the Lua bindings.
 
-## Lua surface (from strings)
+## Lua surface
 
-Lua 5.0 is linked in. The names the game registers include frame access for scripts run by primitive `0x7E` (`GetPrimitiveParameter`, `GetTreeParameter`/`SetTreeParameter`, `GetTemp`/`SetTemp`, `GetLocal`/`SetLocal`, `SetScriptReturnValue`), calls back into SimAntics (`RunTree`, `RunTreeWithGuid`), result caching (`SetCacheable`, `SetCacheableTemps`), a persistent key-value store (`nDataTable`, with game-wide, neighbourhood, family, lot and global scopes), messaging (`SubscribeMessage`, `PostMessage`) and many object, world, Sim and business accessors. Which table each name is registered in, and the argument conventions, come from the registration code (next step).
+Lua 5.0 is linked in. **Confirmed** from the registration code:
+
+- There are two Lua states. The one that runs primitive `0x7E` scripts gets the globals, the classes and frame access. A second one, set up in response to a message, gets only the globals and classes.
+- Both states remove `debug`, `dofile`, `loadfile`, `loadlib`, `loadstring` and `require`; scripts cannot load code. `print`, `DebugPrint`, `DebugPrintIf`, `printif` and `DumpLuaStack` exist but do nothing in this build.
+- Frame access (script state only): `SetScriptReturnValue`, `GetStackObjectId`, `GetRunningObjectId`, `GetRunningOnObjectId`, `SetCacheable`, `SetCacheableTemps`, `RunTree`, `RunTreeWithGuid`, `MultiplyAdValues`, `KissingPointsUnlock`, `KissingPointsNumLeft`, `Get`/`SetLocal`, `Get`/`SetTemp`, `Get`/`SetTreeParameter`, `GetPrimitiveParameter`, `IsFlagSet`/`SetFlag`/`ClearFlag` (aliases of `IsBitSet`/`SetBit`/`ClearBit`), `ObjectError`, `ObjectAssert`.
+- Globals: string lookup (`GetString`, `GetStringBySelector`), GUID and bit helpers, Sim, neighbour and object data access (`Get`/`SetPersonData`, `Get`/`SetPersonMotive`, `Get`/`SetObjectData`, attributes, semi-attributes, object definition fields, object arrays), relationships, constants (`GetConstant`, `GetConstantWithGuid`, `GetConstantsTableByGuid`, …), simulator globals, catalogue names, `OverrideTreeTable`, `GetObjectGroupID`, `GetCustomStationNames`, `StartSound`. 54 names in all, counting the no-op print functions.
+- Classes with methods: `CachedPerson` (16), `CachedNeighbor` (11), `CachedFamily` (13), `ObjectDefinition` (2), `ObjectManager` (17, with query and species constants), `Neighborhood` (27), `NeighborhoodManager` (9), `Inventory` (24, with scope constants), `BusinessInfo` (26), `WeatherInfo` (23), `ObjectDataTable` and `NeighborDataTable` (17 each), `LightingManager` (1), and namespaces `nWorld` (52), `nGameState` (8), `nMessaging` (3), `nBusiness` (3), `nDataTable` (2), plus a set of UI functions (`ShowTextNotification`, progress dialogs, `UpdateSimChooserUI`, …).
+- A `0x7E` script runs synchronously. The primitive returns the value set with `SetScriptReturnValue`, true if the script sets none; a script error raises a VM error (default 155) instead of returning false.
+
+Argument counts and conventions per function are not recorded yet.
 
 ## Next steps
 
-- Find the registered primitive modules and their handlers for the 18 primitives above; then go through every primitive handler and record which ones can yield.
 - Find where a normal thread's iteration counter resets.
-- Map the Lua registration tables to the full API with argument counts.
-- Tree type (`0x16` in 4,384 Maxis trees) and the format condition in argument passing.
+- Lua argument counts per function, and whether `RunTree` uses the synchronous-run path.
+- Tree type (`0x16` in 4,384 Maxis trees), the per-tree flag pass and the format condition in argument passing.
+- What the third step status (e.g. Gosub Action's −1) does to the thread.
+- Where animation event trees run, and whether Create New Object Instance runs the new object's init inline.

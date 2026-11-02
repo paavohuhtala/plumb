@@ -34,14 +34,14 @@ Error codes of the UC executable (`Sims2EP9.exe`, built Oct 11 2008), with the m
 | 27 | Slot number out of range. |
 | 28 | Object referred to must be a person. |
 | 29 | Balloon Type Is Invalid. Values are 0:thought, 1:scream, 2:speak. |
-| 30 | Tree table not found |
+| 30 | Search type is invalid. Types are 0: all motive, 1:mental motives, 2:physical motives. |
 | 31 | Tree table not found |
 | 32 | Bad target slot specified in routing slot. |
 | 33 | Person data field is out of range. |
 | 34 | Show hide parameter is out of expected range. |
 | 35 | Index into object definition out of range. |
 | 36 | Invalid snapping mode specified |
-| 37 | Divide by zero. |
+| 37 | Invalid routing slot specified |
 | 38 | Divide by zero. |
 | 39 | Bad parameter in look towards primitive. |
 | 40 | Bad room id specified |
@@ -92,7 +92,7 @@ Error codes of the UC executable (`Sims2EP9.exe`, built Oct 11 2008), with the m
 | 87 | Inventory doesn't exist for ID passed to Manage Inventory. |
 | 88 | Index passed to Manage Inventory out of bounds. |
 | 89 | Bad parameter value set in Manage Inventory Primitive. |
-| 90 | Hit Break Point Primitive. |
+| 90 | Trying to perform an animation from the Social Interaction list against a non person. |
 | 91 | Hit Break Point Primitive. |
 | 92 | Missing table for model bone names. |
 | 93 | Missing (or empty) model bone name. |
@@ -130,7 +130,7 @@ Error codes of the UC executable (`Sims2EP9.exe`, built Oct 11 2008), with the m
 | 126 | Animation speed cannot be zero |
 | 127 | Couldn't load memory icon |
 | 128 | Trying to route while in an pre route callback. |
-| 129 | Trying to route while in an pre route callback. |
+| 129 | Trying to route while in an along route callback. |
 | 130 | Trying to route while in an post route callback. |
 | 131 | Trying to run default effect - not supported anymore. |
 | 132 | Invalid Lot ID. |
@@ -149,7 +149,7 @@ Error codes of the UC executable (`Sims2EP9.exe`, built Oct 11 2008), with the m
 | 145 | Last Find Best Action was Not Successful. Quit trying to run gosub. |
 | 146 | Attempt to change light on object that has no model. |
 | 147 | Attempting to Save UI Mode to mode it's already saved at. |
-| 148 | Attempted too many look_at requests in one simulator turn on this Sim |
+| 148 | Attempting to create object type that's been unlinked (ie is dead, and has had data removed from it's .package file). |
 | 149 | Attempted too many look_at requests in one simulator turn on this Sim |
 | 150 | Target object out of world. |
 | 151 | Unknown cinematic error. |
