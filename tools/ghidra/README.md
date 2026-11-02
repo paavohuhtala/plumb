@@ -32,6 +32,7 @@ Runs are read-only unless `--write` is given. The log goes to `<project dir>/run
 | `Xrefs.java` | References to addresses, with the initial dword at each |
 | `FindScalars.java` | Instructions that use given constants |
 | `FindSymbols.java` | Symbols matching a regex, e.g. switch case labels |
+| `FuncListing.java` | Whole-function disassembly, one `address  instruction` line each, for grepping (e.g. every operand-byte read in a primitive handler) |
 | `InsnGrep.java` | Instructions whose listing text matches a regex, with the following few instructions (e.g. every call through a vtable slot, or every access to a field offset). The regex passes through cmd.exe, so it cannot use alternation (the pipe character) |
 | `Rename.java` | Apply `address name [comment]` lines (needs `--write`) |
 | `VbaseVtables.java` | Vtables stored into virtual-base subobjects, with the entry at a given slot resolved through adjustor thunks (finds interface implementations that Binary Ninja shows no references to) |

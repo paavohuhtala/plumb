@@ -21,9 +21,10 @@ Operand forms the disassembler prints, by share of nodes:
 | Call, literals | 3.1% | |
 | Call, caller's params | 0.01% | All 638 carry leftover bytes |
 | Call, raw | 0.03% | Byte 12 has flag bits besides bit 0 (e.g. `0xA9`, `0x0F`) |
-| Other primitives, raw | 22.4% | Most common: 0x6A Animate Sim, 0x1F Set to Next, 0x0F Break Point, 0x20 Test Object Type, 0x1C Run Tree by Name |
+| Primitives, decoded | 22.4% | 7.9% of nodes have operand bits outside every known field |
+| Primitives, raw | 0.004% | Obsolete opcodes 0x2C, 0x29, 0x18; `alter_budget` with a short amount mode |
 
-Leftover bytes are what an editor leaves behind when a node changes primitive or argument mode: the interpreter never reads them, and the assembly keeps them in an `unused [..]` clause.
+Leftover bytes are what an editor leaves behind when a node changes primitive or argument mode: the interpreter never reads them, and the assembly keeps them in an `unused(…)` clause.
 
 ## Header fields
 

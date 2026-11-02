@@ -1,5 +1,5 @@
-//! Decoded operand forms: Expression (primitive 0x02) and BHAV calls. Other primitives'
-//! operands are raw bytes until they get a decoder.
+//! Decoded operand forms: Expression (primitive 0x02), BHAV calls and the primitives that
+//! have a description in [`crate::prims`]. Other primitives' operands are raw bytes.
 //!
 //! A decoded form is only used when encoding it reproduces the stored bytes, so decoders can
 //! describe the common, canonical layout and leave unusual nodes to the raw form.
@@ -11,23 +11,29 @@ use ts2_resources::bhav::Node;
 use crate::asm::AsmError;
 use crate::cursor::Cursor;
 use crate::owner::DataRef;
+use crate::prim::Prim;
+use crate::prims;
 
 pub const EXPRESSION: u16 = 0x02;
 
 pub type Operands = [u8; 16];
 
+/// Per operand byte, the bits a form doesn't read.
+pub type Mask = [u8; 16];
+
 fn word(ops: &Operands, at: usize) -> u16 {
     u16::from_le_bytes([ops[at], ops[at + 1]])
 }
 
-/// The operands of a node in the form the assembly prints them. Decoded forms carry the bytes
-/// at positions their operands don't use (`unused [..]`, trailing zeros trimmed), so nodes with
-/// leftover bytes from an editor keep their decoded form.
+/// The operands of a node in the form the assembly prints them. Decoded forms carry the bits
+/// their fields don't cover (`unused(b3: 0x20)`), so nodes with leftover bytes from an editor
+/// keep their decoded form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Form {
     Raw(Operands),
-    Expr(Expr, Vec<u8>),
-    Call(CallArgs, Vec<u8>),
+    Expr(Expr, Unused),
+    Call(CallArgs, Unused),
+    Prim(Prim, Unused),
 }
 
 impl Form {
@@ -35,60 +41,133 @@ impl Form {
     pub fn decode(node: &Node, format: u16) -> Self {
         let ops = &node.operands;
         let decoded = if node.opcode == EXPRESSION {
-            Some(Self::Expr(Expr::decode(ops), take_unused(ops, EXPR_UNUSED)))
+            Some(Self::Expr(Expr::decode(ops), Unused::default()))
         } else if node.opcode >= 0x100 {
-            let args = CallArgs::decode(ops, format);
-            let unused = take_unused(ops, args.unused_positions());
-            Some(Self::Call(args, unused))
+            Some(Self::Call(CallArgs::decode(ops, format), Unused::default()))
         } else {
-            None
+            prims::spec(node.opcode as u8)
+                .map(|spec| Self::Prim(Prim::decode(spec, node.node_version, ops), Unused::default()))
         };
         match decoded {
-            Some(form) if form.encode() == *ops => form,
-            _ => Self::Raw(*ops),
+            Some(mut form) => {
+                let unused = take_unused(ops, &form.unused_mask());
+                form.set_unused(unused);
+                if form.encode() == *ops { form } else { Self::Raw(*ops) }
+            }
+            None => Self::Raw(*ops),
         }
     }
 
     pub fn encode(&self) -> Operands {
         match self {
             Self::Raw(ops) => *ops,
-            Self::Expr(e, unused) => with_unused(e.encode(), EXPR_UNUSED, unused),
-            Self::Call(args, unused) => with_unused(args.encode(), args.unused_positions(), unused),
+            Self::Expr(e, unused) => with_unused(e.encode(), &EXPR_UNUSED, unused),
+            Self::Call(args, unused) => with_unused(args.encode(), &args.unused_mask(), unused),
+            Self::Prim(p, unused) => with_unused(p.encode(), &p.unused_mask(), unused),
+        }
+    }
+
+    /// The bits the form doesn't read; all of them for raw operands.
+    pub fn unused_mask(&self) -> Mask {
+        match self {
+            Self::Raw(_) => [0xFF; 16],
+            Self::Expr(..) => EXPR_UNUSED,
+            Self::Call(args, _) => args.unused_mask(),
+            Self::Prim(p, _) => p.unused_mask(),
+        }
+    }
+
+    pub fn unused(&self) -> Unused {
+        match self {
+            Self::Raw(_) => Unused::default(),
+            Self::Expr(_, u) | Self::Call(_, u) | Self::Prim(_, u) => *u,
+        }
+    }
+
+    pub fn set_unused(&mut self, bytes: Unused) {
+        if let Self::Expr(_, u) | Self::Call(_, u) | Self::Prim(_, u) = self {
+            *u = bytes;
         }
     }
 }
 
-/// Positions Expression never reads. Byte 4 may be a signedness flag (Sims 1); nothing in TS2
-/// is known to read it.
-pub const EXPR_UNUSED: &[usize] = &[4, 8, 9, 10, 11, 12, 13, 14, 15];
-
-fn take_unused(ops: &Operands, positions: &[usize]) -> Vec<u8> {
-    let mut bytes: Vec<_> = positions.iter().map(|&p| ops[p]).collect();
-    while bytes.last() == Some(&0) {
-        bytes.pop();
+const fn mask_of(positions: &[usize]) -> Mask {
+    let mut mask = [0; 16];
+    let mut i = 0;
+    while i < positions.len() {
+        mask[positions[i]] = 0xFF;
+        i += 1;
     }
-    bytes
+    mask
 }
 
-fn with_unused(mut ops: Operands, positions: &[usize], unused: &[u8]) -> Operands {
-    for (&p, &b) in positions.iter().zip(unused) {
-        ops[p] = b;
+/// Positions Expression never reads. Byte 4 may be a signedness flag (Sims 1); nothing in TS2
+/// is known to read it.
+pub const EXPR_UNUSED: Mask = mask_of(&[4, 8, 9, 10, 11, 12, 13, 14, 15]);
+
+/// Operand bits outside a decoded form's fields, at their positions; zero elsewhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Unused(pub Operands);
+
+impl Unused {
+    pub fn is_empty(&self) -> bool {
+        self.0.iter().all(|&b| b == 0)
+    }
+}
+
+/// `unused(b3: 0x20, b13: 0xFF)`: the non-zero bytes.
+impl fmt::Display for Unused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let items: Vec<_> = (0..16)
+            .filter(|&p| self.0[p] != 0)
+            .map(|p| format!("b{p}: 0x{:02X}", self.0[p]))
+            .collect();
+        write!(f, "unused({})", items.join(", "))
+    }
+}
+
+fn take_unused(ops: &Operands, mask: &Mask) -> Unused {
+    Unused(std::array::from_fn(|p| ops[p] & mask[p]))
+}
+
+fn with_unused(mut ops: Operands, mask: &Mask, unused: &Unused) -> Operands {
+    for p in 0..16 {
+        ops[p] |= unused.0[p] & mask[p];
     }
     ops
 }
 
-/// Parses an optional `unused [..]` clause for a form with these unused positions.
-pub fn parse_unused(c: &mut Cursor, positions: &[usize]) -> Result<Vec<u8>, AsmError> {
-    if !c.eat_keyword("unused") {
-        return Ok(Vec::new());
+/// Parses an `unused(bN: value, …)` clause for a form with these unused bits.
+pub fn parse_unused(c: &mut Cursor, mask: &Mask) -> Result<Unused, AsmError> {
+    c.expect_keyword("unused")?;
+    c.expect("(")?;
+    let mut unused = Unused::default();
+    while !c.eat(")") {
+        if !unused.is_empty() {
+            c.expect(",")?;
+        }
+        c.skip_ws();
+        let at = c.pos();
+        let position = c
+            .ident()
+            .and_then(|id| id.strip_prefix('b'))
+            .and_then(|n| n.parse::<usize>().ok())
+            .filter(|&p| p < 16)
+            .ok_or_else(|| c.error_at(at, "expected an operand byte b0..b15"))?;
+        c.expect(":")?;
+        let value = c.u8()?;
+        if value & !mask[position] != 0 {
+            return Err(c.error_at(
+                at,
+                format!("a field covers bits 0x{:02X} of b{position}", !mask[position] & value),
+            ));
+        }
+        if value == 0 || unused.0[position] != 0 {
+            return Err(c.error_at(at, "give each byte once, and only non-zero ones"));
+        }
+        unused.0[position] = value;
     }
-    c.skip_ws();
-    let at = c.pos();
-    let bytes = c.bytes()?;
-    if bytes.len() > positions.len() {
-        return Err(c.error_at(at, format!("this form has {} unused bytes", positions.len())));
-    }
-    Ok(bytes)
+    Ok(unused)
 }
 
 /// Expression: `lhs op rhs`. Operand layout: lhs value `w0`, rhs value `w2`, byte 4 unread,
@@ -297,14 +376,14 @@ impl CallArgs {
         }
     }
 
-    /// Positions the mode doesn't read. The interpreter reads byte 12 in every mode except
-    /// temps, so it is never unused there.
-    pub fn unused_positions(&self) -> &'static [usize] {
+    /// Bits the mode doesn't read. The interpreter reads byte 12 in every mode except temps,
+    /// so it is never unused there.
+    pub fn unused_mask(&self) -> Mask {
         match self {
-            Self::Temps => &[8, 9, 10, 11, 12, 13, 14, 15],
-            Self::Params => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15],
-            Self::Values(_) => &[13, 14, 15],
-            Self::Literals(_) => &[],
+            Self::Temps => mask_of(&[8, 9, 10, 11, 12, 13, 14, 15]),
+            Self::Params => mask_of(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15]),
+            Self::Values(_) => mask_of(&[13, 14, 15]),
+            Self::Literals(_) => [0; 16],
         }
     }
 

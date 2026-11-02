@@ -131,6 +131,34 @@ impl<'a> Cursor<'a> {
         Ok(if negative { -value } else { value })
     }
 
+    /// A decimal like `-1`, `0.5` or `1.25`, times `den`; it must come out whole.
+    pub fn scaled(&mut self, den: i64) -> Result<i64, AsmError> {
+        self.skip_ws();
+        let start = self.pos;
+        let negative = self.eat_here("-");
+        let len = self
+            .rest()
+            .find(|c: char| !c.is_ascii_digit() && c != '.')
+            .unwrap_or(self.rest().len());
+        let text = &self.src[self.pos..self.pos + len];
+        self.pos += len;
+        let (whole, frac) = text.split_once('.').unwrap_or((text, ""));
+        let bad = || self.error_at(start, format!("expected a multiple of 1/{den}"));
+        let mut value: i64 = whole.parse().map_err(|_| bad())?;
+        value *= den;
+        let mut scale = 1i64;
+        let mut numer = 0i64;
+        for d in frac.bytes() {
+            numer = numer * 10 + (d - b'0') as i64;
+            scale = scale.checked_mul(10).ok_or_else(bad)?;
+        }
+        if numer * den % scale != 0 {
+            return Err(bad());
+        }
+        value += numer * den / scale;
+        Ok(if negative { -value } else { value })
+    }
+
     pub fn int_in(&mut self, min: i64, max: i64) -> Result<i64, AsmError> {
         let start = {
             self.skip_ws();

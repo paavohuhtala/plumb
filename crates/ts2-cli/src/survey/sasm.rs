@@ -32,8 +32,13 @@ pub struct SasmStats {
     pub examples: Vec<String>,
     /// "expr", "expr raw", "call temps", ..., "prim raw" → nodes.
     pub forms: BTreeMap<String, usize>,
+    /// Primitive opcode → nodes printed in decoded form.
+    pub prim_nodes: Histogram,
     /// Primitive opcode → nodes printed as raw bytes.
     pub raw_primitives: Histogram,
+    /// Decoded primitive opcode → operand byte → nodes with unused bits set there. Positions
+    /// that are set often are probably fields the decoder is missing.
+    pub prim_unused: BTreeMap<u32, BTreeMap<usize, usize>>,
     /// Operand bytes of raw Expression and call nodes, as examples for decoder work.
     pub raw_samples: BTreeMap<String, Vec<String>>,
 }
@@ -53,6 +58,10 @@ impl SasmStats {
         }
         merge_hist(&mut self.forms, other.forms);
         merge_hist(&mut self.raw_primitives, other.raw_primitives);
+        merge_hist(&mut self.prim_nodes, other.prim_nodes);
+        for (op, positions) in other.prim_unused {
+            merge_hist(self.prim_unused.entry(op).or_default(), positions);
+        }
         for (k, v) in other.raw_samples {
             let mine = self.raw_samples.entry(k).or_default();
             mine.extend(v.into_iter().take(MAX_SAMPLES.saturating_sub(mine.len())));
@@ -68,6 +77,10 @@ impl SasmStats {
                 Form::Call(CallArgs::Params, _) => "call params",
                 Form::Call(CallArgs::Values(_), _) => "call values",
                 Form::Call(CallArgs::Literals(_), _) => "call literals",
+                Form::Prim(..) => {
+                    *self.prim_nodes.entry(node.opcode as u32).or_default() += 1;
+                    "prim"
+                }
                 Form::Raw(_) if node.opcode == 0x02 => "expr raw",
                 Form::Raw(_) if node.opcode >= 0x100 => "call raw",
                 Form::Raw(_) => {
@@ -76,11 +89,18 @@ impl SasmStats {
                 }
             };
             *self.forms.entry(key.to_owned()).or_default() += 1;
-            if let Form::Expr(_, unused) | Form::Call(_, unused) = &form
+            if let Form::Prim(..) = &form {
+                let mask = form.unused_mask();
+                let positions = self.prim_unused.entry(node.opcode as u32).or_default();
+                for p in (0..16).filter(|&p| node.operands[p] & mask[p] != 0) {
+                    *positions.entry(p).or_default() += 1;
+                }
+            }
+            if let Form::Expr(_, unused) | Form::Call(_, unused) | Form::Prim(_, unused) = &form
                 && !unused.is_empty()
             {
                 *self.forms.entry(format!("{key} (with unused bytes)")).or_default() += 1;
-                if node.opcode == 0x02 && unused[0] != 0 {
+                if node.opcode == 0x02 && unused.0[4] != 0 {
                     *self.forms.entry("expr (byte 4 set)".to_owned()).or_default() += 1;
                 }
             }
@@ -189,6 +209,20 @@ fn report(install: &SasmStats, downloads: &SasmStats, seconds: f64) -> String {
         raw.sort_by_key(|(_, n)| std::cmp::Reverse(**n));
         let top: Vec<_> = raw.iter().take(20).map(|(op, n)| format!("0x{op:02X}: {n}")).collect();
         writeln!(w, "\nRaw primitives, most common first: {}", top.join(", ")).unwrap();
+        if !stats.prim_unused.is_empty() {
+            writeln!(
+                w,
+                "
+Unused bits in decoded primitives (operand byte: nodes):
+"
+            )
+            .unwrap();
+            for (op, positions) in &stats.prim_unused {
+                let total = stats.prim_nodes.get(op).copied().unwrap_or(0);
+                let items: Vec<_> = positions.iter().map(|(p, n)| format!("b{p}: {n}")).collect();
+                writeln!(w, "- 0x{op:02X} ({total} nodes): {}", items.join(", ")).unwrap();
+            }
+        }
         for (form, samples) in &stats.raw_samples {
             writeln!(w, "\n{form} samples:\n").unwrap();
             for s in samples {

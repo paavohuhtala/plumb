@@ -8,7 +8,9 @@ use ts2_resources::bhav::{Bhav, FILENAME_LEN, Layout, Node};
 use crate::cursor::Cursor;
 use crate::disasm::scope_name;
 use crate::mnemonic;
-use crate::operands::{CallArgs, CallMode, EXPR_UNUSED, EXPRESSION, Expr, Form, Operands, parse_unused};
+use crate::operands::{CallArgs, CallMode, EXPRESSION, Expr, Form, Operands, Unused, parse_unused};
+use crate::prim::Prim;
+use crate::prims;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error("{line}:{column}: {message}")]
@@ -242,15 +244,11 @@ fn node<'a>(c: &mut Cursor<'a>, format: u16, layout: Layout) -> Result<PendingNo
     };
 
     if c.peek_ident() == Some("unused") {
-        let positions = match &form {
-            Form::Raw(_) => return Err(c.error("raw operands have no unused bytes")),
-            Form::Expr(..) => EXPR_UNUSED,
-            Form::Call(args, _) => args.unused_positions(),
-        };
-        let bytes = parse_unused(c, positions)?;
-        if let Form::Expr(_, unused) | Form::Call(_, unused) = &mut form {
-            *unused = bytes;
+        if matches!(form, Form::Raw(_)) {
+            return Err(c.error("raw operands have no unused bytes"));
         }
+        let bytes = parse_unused(c, &form.unused_mask())?;
+        form.set_unused(bytes);
     }
     let operands = form.encode();
     if let Form::Call(args, _) = &form {
@@ -302,7 +300,7 @@ fn instruction(c: &mut Cursor, format: u16, layout: Layout) -> Result<(u16, u8, 
         .filter(|w| matches!(*w, "call" | "prim") || mnemonic::opcode(w).is_some())
     else {
         let at = c.pos();
-        return Ok((EXPRESSION, 0, Form::Expr(Expr::parse(c)?, Vec::new()), at));
+        return Ok((EXPRESSION, 0, Form::Expr(Expr::parse(c)?, Unused::default()), at));
     };
     c.ident();
     let version = if c.eat_here(".v") { c.u8()? } else { 0 };
@@ -341,16 +339,20 @@ fn instruction(c: &mut Cursor, format: u16, layout: Layout) -> Result<(u16, u8, 
             if c.peek() == Some('[') {
                 (opcode, raw(c)?)
             } else {
-                (opcode, Form::Call(CallArgs::parse(c)?, Vec::new()))
+                (opcode, Form::Call(CallArgs::parse(c)?, Unused::default()))
             }
         }
         "prim" => (c.u8()? as u16, raw(c)?),
         m => {
             let opcode = mnemonic::opcode(m).unwrap() as u16;
-            if opcode == EXPRESSION && c.peek() != Some('[') {
-                (opcode, Form::Expr(Expr::parse(c)?, Vec::new()))
-            } else {
+            if c.peek() == Some('[') {
                 (opcode, raw(c)?)
+            } else if opcode == EXPRESSION {
+                (opcode, Form::Expr(Expr::parse(c)?, Unused::default()))
+            } else {
+                let spec = prims::spec(opcode as u8)
+                    .ok_or_else(|| c.error(format!("`{m}` has no decoded form yet; give raw operands `[..]`")))?;
+                (opcode, Form::Prim(Prim::parse(c, spec, version)?, Unused::default()))
             }
         }
     };
@@ -377,8 +379,8 @@ bhav 0x1003 "Juggle - Can Juggle" {
     local[0] > 20                                   -> true else false
     dialog.v1 [04 00 1A]                            -> invalid(0xFFFF) else extra
 extra:
-    call.v1 private 0x1004 params                   -> true  unused [FF]
-    temp[0] += 1                                    -> extra  unused [00 01 02]
+    call.v1 private 0x1004 params                   -> true  unused(b0: 0xFF)
+    temp[0] += 1                                    -> extra  unused(b8: 0x01, b9: 0x02)
 }
 "#;
 

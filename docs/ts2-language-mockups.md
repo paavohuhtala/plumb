@@ -30,7 +30,7 @@ juggling-balls/
 
 ## 2. Assembly format (`.sasm`) — lossless
 
-Specified in [formats/sasm.md](formats/sasm.md) and implemented; every BHAV in the corpus round-trips through it byte for byte. One BHAV per block, one node per line. Execution falls through to the next line unless `->` names the true target; `else` names the false target, which is `error` when left out. Labels mark only the nodes something jumps to; `true`, `false` and `error` are the exits. Value spellings and operators follow Sima. Operands are decoded for Expression and calls so far; other primitives show raw bytes until they get decoders.
+Specified in [formats/sasm.md](formats/sasm.md) and implemented; every BHAV in the corpus round-trips through it byte for byte. One BHAV per block, one node per line. Execution falls through to the next line unless `->` names the true target; `else` names the false target, which is `error` when left out. Labels mark only the nodes something jumps to; `true`, `false` and `error` are the exits. Value spellings and operators follow Sima. Expression, calls and nearly every primitive are decoded, primitives with named arguments (`test_object_type(object: stack.id, guid: 0x6DC38A6C)`).
 
 ```
 bhav 0x1003 "Juggle - Can Juggle" {
@@ -47,7 +47,7 @@ bhav 0x1003 "Juggle - Can Juggle" {
 }
 ```
 
-Still to come: names from TPRP, TRCN and the behaviour string tables (`stack.person[Age]`, `const(global 0x0105 "Ages", 2)`), and typed operand decoders for the remaining primitives.
+Still to come: names from TPRP, TRCN and the behaviour string tables (`stack.person[Age]`, `const(global 0x0105 "Ages", 2)`), and the operand fields only the game's handlers reveal.
 
 ## 3. High-level language (`.sima`)
 

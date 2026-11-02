@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use ts2_resources::bhav::{Bhav, Node, Target};
 
 use crate::mnemonic;
-use crate::operands::Form;
+use crate::operands::{Form, Unused};
 
 /// Names the disassembler adds as comments. Resolving them needs context outside the BHAV
 /// (the package, the object's group and its semi-global), so callers supply it.
@@ -109,7 +109,7 @@ pub fn disassemble(instance: u32, bhav: &Bhav, names: &dyn Names) -> String {
             tail.push(format!("else {}", target(*t)));
         }
         if !unused.is_empty() {
-            tail.push(format!(" unused {}", bytes(unused)));
+            tail.push(format!(" {unused}"));
         }
         if node.opcode >= 0x100
             && let Some(name) = names.tree(node.opcode)
@@ -127,7 +127,7 @@ pub fn disassemble(instance: u32, bhav: &Bhav, names: &dyn Names) -> String {
 }
 
 /// The instruction text and its unused operand bytes.
-fn instruction(bhav: &Bhav, node: &Node) -> (String, Vec<u8>) {
+fn instruction(bhav: &Bhav, node: &Node) -> (String, Unused) {
     let version = match node.node_version {
         0 => String::new(),
         v => format!(".v{v}"),
@@ -138,13 +138,20 @@ fn instruction(bhav: &Bhav, node: &Node) -> (String, Vec<u8>) {
         Form::Expr(e, unused) if version.is_empty() => (e.to_string(), unused),
         Form::Expr(e, unused) => (format!("expr{version} {e}"), unused),
         Form::Call(args, unused) => (format!("call{version} {} {args}", callee(node.opcode)), unused),
+        Form::Prim(p, unused) => {
+            let m = mnemonic::name(node.opcode as u8).unwrap_or("prim");
+            (format!("{m}{version}{}", p.args()), unused)
+        }
         Form::Raw(ops) if node.opcode >= 0x100 => (
             format!("call{version} {} {}", callee(node.opcode), raw(&ops)),
-            Vec::new(),
+            Unused::default(),
         ),
         Form::Raw(ops) => match mnemonic::name(node.opcode as u8) {
-            Some(m) => (format!("{m}{version} {}", raw(&ops)), Vec::new()),
-            None => (format!("prim{version} 0x{:02X} {}", node.opcode, raw(&ops)), Vec::new()),
+            Some(m) => (format!("{m}{version} {}", raw(&ops)), Unused::default()),
+            None => (
+                format!("prim{version} 0x{:02X} {}", node.opcode, raw(&ops)),
+                Unused::default(),
+            ),
         },
     }
 }

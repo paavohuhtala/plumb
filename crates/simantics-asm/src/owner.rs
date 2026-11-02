@@ -8,6 +8,9 @@ use crate::asm::AsmError;
 use crate::cursor::Cursor;
 
 pub const LITERAL: u8 = 0x07;
+pub const TEMP: u8 = 0x08;
+pub const PARAM: u8 = 0x09;
+pub const LOCAL: u8 = 0x19;
 pub const STACK_ID: u8 = 0x0A;
 pub const CONST: u8 = 0x1A;
 pub const CONST_TEMP: u8 = 0x2F;

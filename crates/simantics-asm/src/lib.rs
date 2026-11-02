@@ -9,8 +9,11 @@ pub mod asm;
 mod cursor;
 pub mod disasm;
 pub mod mnemonic;
+pub mod names;
 pub mod operands;
 pub mod owner;
+pub mod prim;
+pub mod prims;
 
 pub use asm::{AsmError, Assembled, assemble};
 pub use disasm::{Names, NoNames, disassemble};
