@@ -77,6 +77,7 @@ core crates  →  analysis database  →  CLI · LSP server · MCP server  →  
     - Core refactorings, in priority order: rename local, rename parameter, retype local/parameter (Ghidra's Retype Variable). In Sima source these are LSP operations; in decompiled Maxis code they write to the annotation sidecar.
     - Views: resource browser with override stack, tree graph view (layered layout with back-edges), decompiled code view with clickable xrefs, xref panel, hex view, annotation editor, conflict report.
     - Creation tools: object cloning, catalog/string editing, packaging.
+    - Merged-mod builder: pick, per conflicting tree, which mod's version to keep (merge-tool style), chain wraps automatically, and emit one merged package for a player's set of tweak mods.
     - Code rendering: virtualized ListView of lines, each line a row of Text spans with per-token handlers. Graphs: layout computed in Rust, drawn with Slint Rectangles/Paths in a Flickable; wgpu texture import is the escape hatch for very large graphs.
     - No full code editor in scope; editing happens in VS Code or any LSP-capable editor.
 
@@ -89,7 +90,7 @@ core crates  →  analysis database  →  CLI · LSP server · MCP server  →  
 - **Lua as externs.** Lua functions are declared in Sima (`#[lua("scripts/attraction_bonus.lua")] extern lua fn …;`) with their source in plain `.lua` files, by convention or via the attribute. Lua editing uses LuaLS with generated annotation stubs for the engine API (base game plus TS2 Extender where installed). The game runs Lua 5.0 and LuaLS targets 5.1+, so the build adds a Lua 5.0 compile check to catch the differences (no `#` operator, `arg` table for varargs).
 - **Assembly is ground truth; the high-level language is a layer above it.** Compiled output doesn't need to match Maxis bytes; disassembly must.
 - **Decompiled Maxis code is a regenerable view.** The durable asset is the annotation layer (names, comments, notes) in sidecars keyed by (group, instance, node), shareable as a community database.
-- **`wrap` for overriding Maxis code.** The compiler copies the original BHAV to a new ID and overrides the original with code that calls the mod's logic and the copy. Packages are static and the last override of a resource wins, so separately built mods wrapping the same tree can't chain on their own; `ts2 merge` generates a package, loaded last, that chains every installed wrapper in load order. Wrap metadata ships inside the mod's package for this.
+- **`wrap` for overriding Maxis code.** The compiler copies the original BHAV to a new ID and overrides the original with code that calls the mod's logic and the copy. Every mod works standalone. Packages are static and the last override of a resource wins, so two installed mods wrapping the same tree behave like conflicting overrides do today; the compiler keeps the overridden set minimal and the conflict tools make overlaps visible. Merging is optional: `ts2 merge` generates a package, loaded last, that chains every installed wrapper in load order, using wrap metadata shipped inside each mod's package.
 - **Licensing:** GPL is acceptable; SimPE code may be ported where useful. Ghidra findings are documented as behaviour and notes; decompiled EA code stays out of the repository.
 
 ## Phase 0 — research
@@ -162,4 +163,5 @@ Ordered by dependency.
 - IDE design: the mockups have the right ideas and need iteration once research data is in.
 - How far Legacy Collection data differs from Ultimate Collection data: which stuff packs are missing, and whether any shared resources or executable behaviour differ.
 - Whether to read existing community metadata (Sims2Tools XML, SimPE descriptor files) to bootstrap annotations.
+- Whether wraps can chain at run time without merging, e.g. through Run Tree By Name lookups (R3).
 - Repository layout: one workspace for all crates, separate repos for the VS Code extension and IDE, or a single monorepo.

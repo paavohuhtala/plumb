@@ -232,7 +232,13 @@ wrap semiglobal "PersonGlobals"::0x2xyz "Social - Dance - Test" (actor: Person, 
 }
 ```
 
-Packages are static and a resource override replaces the whole resource, so two separately built mods that wrap the same tree can't chain each other: the last one loaded wins. `ts2 merge` resolves this over a Downloads folder. It finds every wrap of the same tree and generates a small package, loaded last, that chains the wrappers in load order and calls the original once. Wrap metadata travels in the mod's package so merging works on installed mods without their sources.
+A wrapped mod is an ordinary package and works on its own. Packages are static and a resource override replaces the whole resource, so when two installed mods wrap the same tree, the last one loaded wins, exactly as with hand-made overrides today. The toolchain keeps that surface small and visible:
+
+- The compiler overrides only the trees a mod actually wraps.
+- `ts2 conflicts` and the linter report other known mods that override the same trees.
+- Wrap metadata travels in the mod's package, so tools can reason about installed mods without their sources.
+
+Merging is an optional extra for players who want it. `ts2 merge` reads a Downloads folder, finds every tree wrapped by more than one mod, and generates a package, loaded last, that chains the wrappers in load order and calls the original once. Where mods replace a tree outright rather than wrapping it, the merge needs a choice of which version to keep; the IDE offers that choice per conflict, merge-tool style, so a player with many tweak mods can build one merged mod with exactly the tweaks they want.
 
 ### Lua
 
@@ -355,7 +361,8 @@ $ ts2 merge ~/Documents/EA\ Games/The\ Sims\ 2\ Ultimate\ Collection/Downloads
 1 tree wrapped by more than one mod:
   PersonGlobals 0x2xyz "Social - Dance - Test"
     juggling-balls.package → no-dancing.package → original
-  SomeHack.package replaces it outright; wrappers chain onto SomeHack's version
+1 tree replaced outright by more than one mod (choose with --pick or in the IDE):
+  PersonGlobals 0x2042  ModA.package, ModB.package          default: ModB (loads last)
 wrote Downloads/zzz-ts2-merged.package
 
 $ ts2 conflicts ~/Documents/EA\ Games/The\ Sims\ 2\ Ultimate\ Collection/Downloads
