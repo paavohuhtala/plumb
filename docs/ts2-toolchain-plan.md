@@ -36,7 +36,7 @@ Facts established so far; research should confirm or correct each.
 Layered so every user-facing tool is a client of the same core:
 
 ```
-core crates  →  analysis database  →  CLI · LSP server · MCP server  →  VS Code extension · Slint IDE
+core crates  →  analysis database  →  CLI · backend server (HTTP API · MCP · LSP)  →  web IDE · VS Code extension · agents
 ```
 
 ### Components
@@ -71,19 +71,25 @@ core crates  →  analysis database  →  CLI · LSP server · MCP server  →  
    - Identity data from `.meta` sidecars; annotation sidecars for decompiled code.
    - Keyed by game edition.
 7. **CLI** (`ts2`) — build, unpack, disassemble, decompile, query xrefs and overrides, conflict reports, lint, test.
-8. **LSP server** — go-to-definition across game + installed mods, find references, "who overrides this", hover with decoded operands, diagnostics from the linter.
-9. **MCP server** — the same queries for agents: decompile tree X, list xrefs, list overrides, read/write annotations, run lints over the corpus.
+8. **Backend server** (`ts2 serve`) — one long-running process that owns the project state and the analysis database. Its protocols are thin layers over one shared query and edit layer, which the CLI calls directly as well:
+    - HTTP JSON API for the web IDE, with server-sent events or websockets for live updates. API types are defined in Rust and the TypeScript types generated from them (ts-rs or specta).
+    - MCP server over HTTP (`/mcp`) with the same queries for agents: decompile tree X, list xrefs, list overrides, read/write annotations, run lints over the corpus. Agents and the IDE share one live session, so an agent's edit shows up in open views.
+    - The built frontend, embedded in the binary, so users need no Node toolchain.
+    - Local only: binds to 127.0.0.1, checks the `Host` header (DNS rebinding) and requires a per-session token, since it reads the install and writes mod files.
+    - Queries and paging happen on the server; views load on demand (the corpus has over half a million BHAVs).
+9. **LSP server** — go-to-definition across game + installed mods, find references, "who overrides this", hover with decoded operands, diagnostics from the linter. Served to VS Code and, over a websocket, to the web IDE's code editor.
 10. **VS Code extension** — thin LSP client plus a webview for tree graphs.
-11. **IDE (Slint)** — "Ghidra for The Sims 2" plus mod-creation tools.
+11. **Web IDE** — "Ghidra for The Sims 2" plus mod-creation tools; TypeScript + React (Vite) in `web/`, talking to the backend server. `ts2 browse` (static HTML pages per object) is the prototype of its first views. A desktop wrapper (Tauri) stays optional and can reuse the same frontend.
     - Core refactorings, in priority order: rename local, rename parameter, retype local/parameter (Ghidra's Retype Variable). In Sima source these are LSP operations; in decompiled Maxis code they write to the annotation sidecar.
     - Views: resource browser with override stack, tree graph view (layered layout with back-edges), decompiled code view with clickable xrefs, xref panel, hex view, annotation editor, conflict report.
     - Creation tools: object cloning, catalog/string editing, packaging.
     - Merged-mod builder: pick, per conflicting tree, which mod's version to keep (merge-tool style), chain wraps automatically, and emit one merged package for a player's set of tweak mods.
-    - Code rendering: virtualized ListView of lines, each line a row of Text spans with per-token handlers. Graphs: layout computed in Rust, drawn with Slint Rectangles/Paths in a Flickable; wgpu texture import is the escape hatch for very large graphs.
-    - No full code editor in scope; editing happens in VS Code or any LSP-capable editor.
+    - Building blocks: Monaco for code (with the LSP server behind it), React Flow with ELK layout for tree graphs, virtualised tables for large lists, three.js for models.
+    - Code editing in the IDE comes from Monaco plus the LSP server; VS Code and other LSP-capable editors keep working on the same sources.
 
 ## Key design decisions
 
+- **Web UI over a local backend.** The IDE needs many different views (code, graphs, tables, string editors, hex, model viewers), and the browser ecosystem makes those fastest to build and iterate on. A native UI might feel better in the end, but iteration speed matters more now. One backend serves the UI, MCP and LSP from the same query layer, so the CLI, the IDE and agents always see the same data.
 - **Byte-exact round-tripping is the foundation.** Disassemble → assemble every resource in every supported edition and compare bytes. This is a CI gate from the first milestone.
 - **Source tree grouped by meaning.** One directory per object/semi-global, with code, constants, strings and interactions together; the package layout (one resource per key) is a build artefact.
 - **Identity: author-chosen IDs in code, allocated IDs in `.meta` sidecars.** IDs the author decides are attributes in source: wrap targets, IDs pinned to match a previously released version of a mod, anything another mod depends on (`#[bhav(0x1003)]`, `#[guid(0x…)]`). Everything else is allocated and recorded in a sidecar in the style of Unity `.meta` files: allocated instance IDs, GUIDs and a stable UID per asset, surviving renames and moves. The compiler never rewrites source files. The allocator consults the database because instance ranges are small (e.g. ~4096 private slots per object). Lot saves store running stacks by BHAV instance ID and node index ([r3-save-stacks.md](research/r3-save-stacks.md)), so the sidecar also pins the ID and the stop-point node indices of every BHAV that can be on a stack when the game saves, and the build reports changes that would break saved games. Duplicate IDs (e.g. from copying a file with its sidecar) are a hard error with an offer to reassign.
@@ -141,12 +147,12 @@ Ordered by dependency.
 
 1. **Core + round trip.** `ts2-core` and `ts2-resources` read every package in the local Ultimate Collection install; BHAV disassemble → assemble and parse → serialize of every other coding resource (TTAB, STR#/TTAs/CTSS, OBJD, OBJf, BCON, GLOB, TPRP, TRCN) are byte-identical across the whole corpus.
 2. **Source trees.** Text forms for all coding resources; `ts2 unpack` / `ts2 build` round-trip whole packages; `.meta` sidecars and the ID allocator.
-3. **Analysis database + CLI queries.** Override stacks, xrefs, string index, conflict reports.
+3. **Analysis database + backend.** Override stacks, xrefs, string index, conflict reports; queries from the CLI, and from the start through `ts2 serve` (HTTP API and MCP).
 4. **Partial interpreter.** Test harness with stubbed world primitives; snapshot tests over selected Maxis trees.
 5. **Language read path.** Spec v0 and the structuring decompiler; the whole corpus renders in the new syntax.
 6. **Language write path.** Compiler, formatter, linter, source maps, `wrap`, interaction declarations.
-7. **Editor integration.** LSP server, VS Code extension, MCP server.
-8. **IDE.** Slint application with the views listed above, then mod-creation tools.
+7. **Editor integration.** LSP server, VS Code extension.
+8. **IDE.** The web IDE: first the read-only views (object overview, tree view, xrefs, growing out of `ts2 browse`), then editing with Monaco and the LSP server, then mod-creation tools.
 
 ## Testing strategy
 
@@ -165,4 +171,4 @@ Ordered by dependency.
 - How far Legacy Collection data differs from Ultimate Collection data: which stuff packs are missing, and whether any shared resources or executable behaviour differ.
 - Whether to read existing community metadata (Sims2Tools XML, SimPE descriptor files) to bootstrap annotations.
 - Whether wraps can chain at run time without merging, e.g. through Run Tree By Name lookups (R3).
-- Repository layout: one workspace for all crates, separate repos for the VS Code extension and IDE, or a single monorepo.
+- Repository layout: the crates and the web frontend (`web/`) share this repository; whether the VS Code extension joins them is open.
