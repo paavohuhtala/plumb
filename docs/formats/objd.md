@@ -77,7 +77,7 @@ The object GUID is the global identity of the object type: primitives refer to o
 
 What is **not** in the OBJD:
 
-- **Semi-global link.** Comes from the GLOB resource in the object's group, not from the OBJD. Private BHAVs (`0x1000–0x1FFF`) are found in the OBJD's group; semi-global ones (`≥ 0x2000`) in the group named by that GLOB.
+- **Semi-global link.** Comes from the GLOB resource in the object's group, not from the OBJD. Private BHAVs (`0x1000–0x1FFF`) are found in the OBJD's group; semi-global ones (`0x2000–0x2710`) in the group named by the first GLOB in the group. These are the groups of the object that runs a tree, also when the tree itself is global or semi-global.
 - **OBJf.** The event-hook table is a separate resource with the same group and instance.
 - **Tree-table text.** In the TTAs.
 

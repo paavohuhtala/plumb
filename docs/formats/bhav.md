@@ -80,8 +80,9 @@ New nodes created in PJSE get operands `FF FF FF FF FF FF FF FF` and a zeroed se
 
 - `0x0000`–`0x00FF`: primitive (see `docs/research/primitives.md`; known ones are 0x00–0x7E).
 - `0x0100`–`0x0FFF`: call to a **global** BHAV (group `0x7FD46CD0`, `objects.package`).
-- `0x1000`–`0x1FFF`: call to a **private** BHAV (same group as the calling object).
-- `0x2000`–`0xFFFF`: call to a **semi-global** BHAV (group named by the object's GLOB resource).
+- `0x1000`–`0x1FFF`: call to a **private** BHAV (the running object's group).
+- `0x2000`–`0x2710`: call to a **semi-global** BHAV (group named by the running object's GLOB resource).
+- `0x2711`–`0xFFFF`: never resolves; executing the node raises error 17. Maxis data has a few calls to `0x7FFF`.
 
 The callee's instance number *is* the opcode. Details of call resolution and parameter passing are in primitives.md, "Calling other BHAVs".
 

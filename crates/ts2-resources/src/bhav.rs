@@ -103,6 +103,8 @@ pub enum OpcodeKind {
     Global(u16),
     Private(u16),
     SemiGlobal(u16),
+    /// Above `0x2710`: the game resolves no tree for it, so executing the node raises error 17.
+    OutOfRange(u16),
 }
 
 impl Node {
@@ -111,7 +113,8 @@ impl Node {
             0x0000..=0x00FF => OpcodeKind::Primitive(self.opcode as u8),
             0x0100..=0x0FFF => OpcodeKind::Global(self.opcode),
             0x1000..=0x1FFF => OpcodeKind::Private(self.opcode),
-            _ => OpcodeKind::SemiGlobal(self.opcode),
+            0x2000..=0x2710 => OpcodeKind::SemiGlobal(self.opcode),
+            _ => OpcodeKind::OutOfRange(self.opcode),
         }
     }
 }

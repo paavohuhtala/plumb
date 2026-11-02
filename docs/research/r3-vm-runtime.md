@@ -17,7 +17,7 @@ A thread runs one node per interpreter step, on its top stack frame. **Confirmed
 - **Iteration limit.** Each executed node increments a per-thread counter; reaching the limit raises 1101 "Too many iterations." The counter is reset at the start of every tick, so the limit applies to the nodes run between two yields, not to the thread's lifetime: a long loop that sleeps now and then never reaches it. The limit is 100,000 nodes, raised to 300,000 while bit 0 of simulator global `0x33` ("Object Error Flags") is set. Synchronous runs (below) count separately.
 - **Stack depth.** Pushing a frame beyond 1,000 frames raises 1106 "Max stack depth exceeded."; a push that fails otherwise raises 1000 "Stack overflow." Returning or stepping with no frame left below raises 1001 "Stack underflow."
 - **Missing code.** A call whose BHAV can't be found raises 17 "Bad gosub tree number."; failing to resolve the running tree raises 1102/1103 ("Behavior not found" / "Tree not found. Probably a reset() problem.").
-- Errors are thrown as C++ exceptions carrying the code. The full code → message table is in [vm-errors.md](vm-errors.md).
+- Errors are thrown as C++ exceptions carrying the code. The full code → message table is in [vm-errors.md](vm-errors.md), and what the error dialog and log record is in [r3-error-reports.md](r3-error-reports.md).
 
 ## Values
 
@@ -52,6 +52,27 @@ This matches the layout PJSE decodes ([primitives.md](primitives.md#calling-othe
 
 - It starts at node 0, except in a tree of type 4 ("Switch" in Maxis' tree-type names): there the first argument selects the start node, clamped to the last node. With temps as arguments, that is Temp 0. Type 4 is the only tree type the interpreter tests, and no Maxis BHAV in the install has it (they have 0 or 22; see [r2-bhav-corpus.md](r2-bhav-corpus.md)), so type 22 behaves like 0.
 - Calling a BHAV with no nodes fails the push and raises 1000 "Stack overflow.", the same error as a failed push for other reasons.
+
+## Finding the callee
+
+**Confirmed:**
+
+- Every frame carries a tree table, which belongs to an object definition (one per OBJD, built when the definition loads). A call opcode pushes its callee with the caller's table, so the whole call chain resolves against the same object. Primitives that run another object's code push with that object's table instead: Run Functional Tree uses the stack object's, and Run Tree by Name uses the table of the definition it searched.
+- The table turns a tree ID into a resource key (BHAV, group, ID) and fetches it from the resource manager. The ID selects the group:
+
+  | ID | Group |
+  |---|---|
+  | `0x0100`–`0x0FFF` | the global group `0x7FD46CD0` |
+  | `0x1000`–`0x1FFF` | the group the object definition was loaded from |
+  | `0x2000`–`0x2710` | the object's semi-global group |
+  | anything else | none |
+
+  No call can reach an ID above `0x2710` (10,000), even though the BHAV format allows them; the call raises 17 "Bad gosub tree number." No BHAV in the install or the Downloads checked has an instance outside `0x0100`–`0x2710`. Maxis trees contain 138 calls to `0x7FFF`, which can't resolve; the groups seen include a family-editing debug object and Open for Business's salon chair. Whether those nodes are reachable is not checked.
+- So "private" and "semi-global" are relative to the running object, not to the tree that makes the call. A semi-global tree that calls a private ID calls the running object's own private tree; Maxis semi-globals do this 243 times. A global tree can do the same.
+- The semi-global group comes from the first GLOB resource in the object definition's group (any instance). Its name is read from offset `0x40`: as a length byte and that many characters, unless the resource's last byte is zero, in which case as a NUL-terminated string. That covers all three GLOB layouts in [small-resources.md](../formats/small-resources.md#glob). The name becomes a group through the resource manager; the executable's group-name hash is the CRC-24 `GroupHash` of [resource-types.md](../formats/resource-types.md#group-hash), and that's presumably what it uses (**inferred**). An object with no GLOB has no semi-global group, so its semi-global calls raise 17 (**inferred**: the lookup then asks for group 0, which holds no BHAVs).
+- A frame stores its tree's ID, not the tree. The interpreter looks the tree up again through the frame's table at every step and raises 1103 "Tree not found." if it's gone.
+- Which copy of a (BHAV, group, ID) key wins when several packages contain one is up to the resource manager: the last-registered package, with no merging ([r3-resource-loading.md](r3-resource-loading.md#which-copy-wins)).
+- Run Tree by Name reads the tree's name from STR# `0x12F` in the global, semi-global or private group (operand flags), then searches the target definition's groups by BHAV file name: private first, then semi-global, then global, skipping the last two when the operand says so ([primitives.md](primitives.md#catalogue)). A private tree with the same name shadows a semi-global or global one.
 
 ## Primitives
 

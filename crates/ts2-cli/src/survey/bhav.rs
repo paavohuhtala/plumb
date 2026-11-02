@@ -37,6 +37,11 @@ pub struct BhavStats {
     pub calls_global: usize,
     pub calls_private: usize,
     pub calls_semiglobal: usize,
+    /// Opcode → calls, for opcodes above `0x2710`, which never resolve.
+    pub calls_out_of_range: Histogram,
+    /// Calls to private trees from semi-global trees; the game resolves them in the running
+    /// object's private group.
+    pub semiglobal_to_private: usize,
     /// "True", "False", "Error", "Node", "Invalid:<value>" / "Invalid:past-end".
     pub targets: BTreeMap<String, usize>,
 }
@@ -61,6 +66,7 @@ impl BhavStats {
             (&mut self.arg_count, other.arg_count),
             (&mut self.local_count, other.local_count),
             (&mut self.primitives, other.primitives),
+            (&mut self.calls_out_of_range, other.calls_out_of_range),
         ] {
             merge_hist(mine, theirs);
         }
@@ -72,12 +78,13 @@ impl BhavStats {
         self.calls_global += other.calls_global;
         self.calls_private += other.calls_private;
         self.calls_semiglobal += other.calls_semiglobal;
+        self.semiglobal_to_private += other.semiglobal_to_private;
         for (k, v) in other.targets {
             *self.targets.entry(k).or_default() += v;
         }
     }
 
-    fn add(&mut self, bhav: &Bhav) {
+    fn add(&mut self, bhav: &Bhav, instance: u32) {
         self.bhavs += 1;
         *self.format.entry(bhav.format as u32).or_default() += 1;
         *self.tree_type.entry(bhav.tree_type as u32).or_default() += 1;
@@ -103,8 +110,12 @@ impl BhavStats {
                         .or_default() += 1;
                 }
                 OpcodeKind::Global(_) => self.calls_global += 1,
-                OpcodeKind::Private(_) => self.calls_private += 1,
+                OpcodeKind::Private(_) => {
+                    self.calls_private += 1;
+                    self.semiglobal_to_private += (instance >= 0x2000) as usize;
+                }
                 OpcodeKind::SemiGlobal(_) => self.calls_semiglobal += 1,
+                OpcodeKind::OutOfRange(op) => *self.calls_out_of_range.entry(op as u32).or_default() += 1,
             }
             for raw in [node.true_target, node.false_target] {
                 let key = match bhav.target(raw) {
@@ -168,7 +179,7 @@ fn survey_package(file: &PackageFile) -> BhavStats {
                 if !is_known_format(bhav.format) {
                     stats.examples.push(format!("format {:#X}: {}", bhav.format, context()));
                 }
-                stats.add(&bhav);
+                stats.add(&bhav, entry.key.instance);
             }
             Err(e) => {
                 stats.parse_errors += 1;
@@ -201,6 +212,11 @@ fn report(maxis: &BhavStats, downloads: &BhavStats, by_source: &BTreeMap<String,
         ("Global calls", maxis.calls_global, downloads.calls_global),
         ("Private calls", maxis.calls_private, downloads.calls_private),
         ("Semi-global calls", maxis.calls_semiglobal, downloads.calls_semiglobal),
+        (
+            "Private calls from semi-globals",
+            maxis.semiglobal_to_private,
+            downloads.semiglobal_to_private,
+        ),
     ] {
         writeln!(w, "| {label} | {a} | {b} |").unwrap();
     }
@@ -221,6 +237,7 @@ fn report(maxis: &BhavStats, downloads: &BhavStats, by_source: &BTreeMap<String,
         writeln!(w, "- local count: {}", hist(&stats.local_count)).unwrap();
         writeln!(w, "- node count: {}", summary(&stats.node_count)).unwrap();
         writeln!(w, "- targets: {}", fmt_map(&stats.targets)).unwrap();
+        writeln!(w, "- calls above 0x2710: {}", hex_hist(&stats.calls_out_of_range)).unwrap();
         writeln!(w, "\n| Primitive | Nodes | Node versions |\n|---|---:|---|").unwrap();
         for (op, n) in &stats.primitives {
             let versions = stats.node_versions.get(op).map(hist).unwrap_or_default();

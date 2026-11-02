@@ -142,14 +142,15 @@ disaSim's note: "non-comparison operators return false if error". In UC, assignm
 
 A node whose opcode is ≥ 0x0100 calls the BHAV whose instance equals the opcode.
 
-| Opcode range | Scope | Group searched (PJSE) |
+| Opcode range | Scope | Group searched (game) |
 |---|---|---|
 | 0x0100–0x0FFF | global | `0x7FD46CD0` (objects.package globals) |
-| 0x1000–0x1FFF | private | the calling BHAV's own group |
-| 0x2000–0xFFFF | semi-global | `GLOB.SemiGlobalGroup` for the caller's group (falls back to the caller's group if no GLOB) |
+| 0x1000–0x1FFF | private | the running object definition's group |
+| 0x2000–0x2710 | semi-global | the group named by the running object's GLOB; none without one |
+| 0x2711–0xFFFF | — | nothing; the call raises error 17 |
 
 - Opcode 0x0000 in a tree-reference field (event trees etc.) means "none"; PJSE prints `---`.
-- PJSE's context rule: a **global** BHAV (instance < 0x1000) has no private or semi-global group, and a **semi-global** BHAV has no private group, so PJSE cannot resolve such calls. In the game, globals and semi-globals execute on behalf of an object, so these calls very likely resolve against the *running object's* private/semi-global groups. That makes call targets context-dependent, as the plan expects. Confirm in R3.
+- The groups belong to the object whose tree table the thread runs on, not to the calling BHAV, so a call inside a global or semi-global tree reaches the running object's private and semi-global trees. Call targets are therefore context-dependent ([r3-vm-runtime.md](r3-vm-runtime.md#finding-the-callee)). PJSE resolves relative to the calling BHAV's own group instead, so it can't resolve such calls.
 - The same instance-range rule picks the group for BCON, TPRP and TRCN lookups.
 
 ### Parameter passing

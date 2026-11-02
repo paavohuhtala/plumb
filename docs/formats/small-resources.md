@@ -17,7 +17,7 @@ Type `0x42434F4E`. A constant table that BHAV instructions read through the "con
 - Values are 16-bit. PJSE stores them signed and shows them signed or hex; the VM sees 16-bit words.
 - **Flag (bit 15):** PJSE's editor shows it as a checkbox labelled just "Flag". Meaning unknown. UC: set in 69,987 of 195,669 BCONs (36%), so it is common and must round-trip.
 - UC: every BCON is exactly `0x42 + 2 × count` bytes.
-- Scope follows the BHAV instance rule: instance `< 0x1000` global (group `0x7FD46CD0`), `0x1000–0x1FFF` private, `≥ 0x2000` semi-global ([resource-types.md](resource-types.md#scope-by-instance-range-bhav-bcon-tprp-trcn)).
+- Scope follows the BHAV instance rule: instance `< 0x1000` global (group `0x7FD46CD0`), `0x1000–0x1FFF` private, `0x2000–0x2710` semi-global ([resource-types.md](resource-types.md#scope-by-instance-range-bhav-bcon-tprp-trcn)).
 - Labels for the values live in the TRCN with the same group and instance, matched **by position** (TRCN item *i* labels BCON value *i*).
 
 ## GLOB
@@ -30,8 +30,9 @@ Type `0x474C4F42`. Links an object group to its semi-global library.
 | 0x40 | 1 | name length *n* |
 | 0x41 | *n* | semi-global name, e.g. `PersonGlobals` |
 
-- The semi-global group is `GroupHash(name)` = CRC-24 of the lowercased name OR `0x7F000000` ([resource-types.md](resource-types.md#group-hash)). PJSE looks for a GLOB in the referring resource's group (any instance) and uses that group for instances `≥ 0x2000`.
-- If a group has no GLOB, PJSE falls back to the object's own group for semi-global lookups. What the game does then is unknown.
+- The semi-global group is `GroupHash(name)` = CRC-24 of the lowercased name OR `0x7F000000` ([resource-types.md](resource-types.md#group-hash)). The game uses the first GLOB in the object definition's group (any instance) for that object's calls to `0x2000–0x2710` ([r3-vm-runtime.md](../research/r3-vm-runtime.md#finding-the-callee)).
+- The game reads the name at `0x40` as length byte plus characters, unless the resource's last byte is zero, in which case as a NUL-terminated string.
+- If a group has no GLOB, the object has no semi-global group and its semi-global calls fail (error 17). PJSE falls back to the object's own group instead.
 - PJSE's test GLOB: instance 1, empty filename, name `FoobarBazGlobals` (`10 46 6F 6F …`).
 
 UC has three layouts. In the two packs checked for this (base game, Apartment Life), each group has exactly one GLOB, either at instance 1 or at instance `0x80`, never both:

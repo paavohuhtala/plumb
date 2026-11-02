@@ -169,7 +169,7 @@ Anomaly: 17 copies of one format-`0x48` TTAB ("Reaction Interaction Table") have
 
 - TTAs with the same group and instance holds the menu strings; `string index` indexes the strings of the wanted language (fallback to language 1). PJSE also uses the TTAs entry count to list available strings.
 - The object's OBJD field `0x07` "Interaction Table ID" is the TTAB/TTAs instance. Field `0x08` "interaction group" is related but undocumented.
-- Guard and action are BHAV instances resolved relative to the TTAB's group: `< 0x1000` global, `0x1000–0x1FFF` private (same group), `≥ 0x2000` semi-global (via the group's GLOB).
+- Guard and action are BHAV instances resolved relative to the TTAB's group: `< 0x1000` global, `0x1000–0x1FFF` private (same group), `0x2000–0x2710` semi-global (via the group's GLOB); see [resource-types.md](resource-types.md#scope-by-instance-range-bhav-bcon-tprp-trcn).
 - Pie-menu path syntax (`Sub/Item`) lives in the strings, not in the TTAB.
 
 ## Round-trip notes

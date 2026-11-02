@@ -222,27 +222,31 @@ One per package, listing every compressed resource and its uncompressed size. It
 
 ### How a package's local group is derived
 
-SimPE (`FileIndex.GetLocalGroup` → `GroupCache.GetItem`) looks the package's absolute path (lowercased) up in the game's `Groups.cache` file in the user data folder. That file is a DBPF holding one GROP resource (`0x54535053`, group 1, instance 1) with records of: `u32 length`, path bytes, `u32 unknown`, `u32 local group`, `u32 count`, `count × u32 unknown`. Paths use placeholders like `%userdatadir%` and `%gamedatadir1%`. Packages missing from the cache get `max(existing groups, 0x6F000000) + 1`, so local groups live in the `0x6Fxxxxxx` range.
+The game gives most packages' `0xFFFFFFFF` resources a per-session group `0x6F000000 | n`, one per lower-cased file name without extension, so packages with the same file name share it ([r3-resource-loading.md](../research/r3-resource-loading.md#local-group-0xffffffff-and-groupscache)). `objects.package` in `Objects/`, `SCObjects` and `*.bundle.package` files keep `0xFFFFFFFF`.
+
+`Groups.cache` in the user data folder records the assignment: a DBPF holding one resource of type `0x54535053` (group 1, instance 1), version 5, with per package a length-prefixed path (placeholders like `%userdatadir%` and `%gamedatadir1%`), a kind word, the local group, a count and that many group IDs (the groups the package contains). SimPE (`FileIndex.GetLocalGroup` → `GroupCache.GetItem`) reads local groups from it. The game reassigns the numbers each session by file name, so they aren't stable.
 
 Consequences for the toolchain:
 
-- A resource stored with group `0xFFFFFFFF` can only be resolved together with the package it lives in. The analysis database should key such resources by (package path, local) and record the effective group from `Groups.cache` when one is available.
-- The actual group the game assigns, and whether it matches SimPE's emulation, is an R3 question. `Groups.cache` is written by the game, so the game is the authority.
+- Key local-group resources by the lower-cased file stem: two packages with the same file name conflict on all their local resources, even in different folders.
 - Maxis object packages use real `0x7F…` groups, not `0xFFFFFFFF`.
 
 ## Instance conventions
 
 ### Scope by instance range (BHAV, BCON, TPRP, TRCN)
 
-PJSE (`ExtendedWrapper.Context` and `ResourceByInstance`) resolves these four types by instance range, relative to the resource that refers to them:
+These four types are resolved by instance range. For BHAV calls the game resolves the range relative to the **running object**, the object definition whose tree table the thread uses ([r3-vm-runtime.md](../research/r3-vm-runtime.md#finding-the-callee)):
 
 | Instance | Scope | Group searched |
 |---|---|---|
-| `0x0000–0x0FFF` | Global | `0x7FD46CD0` |
-| `0x1000–0x1FFF` | Private | The referring resource's own group |
-| `0x2000–0xFFFF` | Semi-global | The group named by the GLOB in the referring resource's group (`GroupHash(GLOB name)`); if there is no GLOB, PJSE falls back to the object's own group |
+| `0x0100–0x0FFF` | Global | `0x7FD46CD0` |
+| `0x1000–0x1FFF` | Private | The object definition's own group |
+| `0x2000–0x2710` | Semi-global | The group named by the first GLOB in the object definition's group (`GroupHash(GLOB name)`); none if there is no GLOB |
+| above `0x2710` | — | Nothing: a call raises error 17 |
 
-The same rule applies to BHAV IDs in TTAB guard/action fields and in OBJf entries, and to BCON references in instructions. PJSE treats a semi-global's own BHAVs with instance ≥ `0x2000` as living in the semi-global group itself.
+PJSE (`ExtendedWrapper.Context` and `ResourceByInstance`) resolves relative to the resource that refers to the ID instead: private means the referring resource's own group, the semi-global range is open-ended, and without a GLOB it falls back to the object's own group. That agrees with the game for an object's own trees and differs in two cases: a private ID in a semi-global (or global) tree, which the game resolves in the running object's group (Maxis semi-globals do this), and objects without a GLOB. Static analysis therefore has to resolve such calls once per object that can run the tree.
+
+The same ranges apply to BHAV IDs in TTAB guard/action fields and in OBJf entries, and to BCON references in instructions (for BCONs, the game's rule is not checked yet).
 
 TPRP shares the instance of the BHAV it labels and TRCN shares the instance of the BCON it labels, both in the same group (PJSE's `SiblingResource`).
 
