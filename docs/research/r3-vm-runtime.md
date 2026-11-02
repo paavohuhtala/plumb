@@ -13,7 +13,8 @@ Behaviour of the SimAntics interpreter in UC's `Sims2EP9.exe` (Mansion & Garden,
 A thread runs one node per interpreter step, on its top stack frame. **Confirmed:**
 
 - **Exits.** When a node's chosen target is True (`0xFFFD`) or False (`0xFFFE`), the frame is popped and the caller's current node takes its own true or false branch with that result. Any other target at or above `0xFFFB`, which includes Error (`0xFFFC`), `0xFFFB` and `0xFFFF`, raises error 1100 "Undefined Transition." (the interpreter works on 16-bit targets; how 8-bit formats map onto them, e.g. `0xFC`, is not checked yet) A target that names no node in the tree raises 1104 "Transition to node that does not exist." So the Error exit is literally a runtime error: it shows the error dialog and doesn't return to the caller.
-- **Iteration limit.** Each executed node increments a per-thread counter; reaching the limit raises 1101 "Too many iterations." The limit is 100,000 nodes, raised to 300,000 while bit 0 of simulator global `0x33` ("Object Error Flags") is set. Synchronous runs (below) reset the counter when they start. Where a normal thread's counter resets, presumably when it yields, is not confirmed yet.
+- **Ticks.** Each simulation tick runs a thread's steps in a loop until a step yields or ends with the third status (below).
+- **Iteration limit.** Each executed node increments a per-thread counter; reaching the limit raises 1101 "Too many iterations." The counter is reset at the start of every tick, so the limit applies to the nodes run between two yields, not to the thread's lifetime: a long loop that sleeps now and then never reaches it. The limit is 100,000 nodes, raised to 300,000 while bit 0 of simulator global `0x33` ("Object Error Flags") is set. Synchronous runs (below) count separately.
 - **Stack depth.** Pushing a frame beyond 1,000 frames raises 1106 "Max stack depth exceeded."; a push that fails otherwise raises 1000 "Stack overflow." Returning or stepping with no frame left below raises 1001 "Stack underflow."
 - **Missing code.** A call whose BHAV can't be found raises 17 "Bad gosub tree number."; failing to resolve the running tree raises 1102/1103 ("Behavior not found" / "Tree not found. Probably a reset() problem.").
 - Errors are thrown as C++ exceptions carrying the code. The full code → message table is in [vm-errors.md](vm-errors.md).
@@ -29,7 +30,12 @@ For opcodes ≥ `0x100` the interpreter looks up the callee and builds its argum
 | Caller's parameters | byte 12 bit 1 set, bit 0 clear | Parameter *i* of the caller, for *i* below both the callee's argument count and 8, and only if the caller has that parameter |
 | Literals | otherwise | The operand bytes as signed 16-bit words |
 
-This matches the layout PJSE decodes ([primitives.md](primitives.md#calling-other-bhavs)). The interpreter also checks the tree format when choosing between the data-owner and caller-parameter modes. The exact format condition isn't pinned down yet.
+This matches the layout PJSE decodes ([primitives.md](primitives.md#calling-other-bhavs)). The data-owner and caller-parameter modes apply only when the **calling** BHAV's format is `0x8003` or later; in older formats byte 12 is ignored and the arguments are literals (or temps).
+
+**Confirmed** for the pushed frame:
+
+- It starts at node 0, except in a tree of type 4 ("Switch" in Maxis' tree-type names): there the first argument selects the start node, clamped to the last node. With temps as arguments, that is Temp 0. Type 4 is the only tree type the interpreter tests, and no Maxis BHAV in the install has it (they have 0 or 22; see [r2-bhav-corpus.md](r2-bhav-corpus.md)), so type 22 behaves like 0.
+- Calling a BHAV with no nodes fails the push and raises 1000 "Stack overflow.", the same error as a failed push for other reasons.
 
 ## Primitives
 
@@ -41,7 +47,7 @@ This matches the layout PJSE decodes ([primitives.md](primitives.md#calling-othe
   - 2 yield: suspend the thread; the same node runs again on a later tick
   - 3 continue: the handler has already moved the thread, by pushing a frame
 
-  Any other value ends the step with a third status whose handling is not traced. The only handler seen to produce one is Gosub Action (`0x1E`), which returns −1 for actions 1–3.
+  Any other value ends the thread's tick without moving the thread, so the same node runs again next tick, like a yield. Unlike a yield, the tick reports failure to the object; for a Sim that skips the per-tick update that follows a successful tick (motive changes and similar; **inferred**, from the Sim's handler for that report). In a synchronous run it raises 1105 like a yield. The only handler seen to return such a value is Gosub Action (`0x1E`), which returns −1 for actions 1–3, so those actions stall the thread for good.
 - Each frame keeps a per-node state word, zero when a node starts. Handlers that run over several ticks use it to tell a first run from a resumed one. It also decides what happens when a pushed callee returns: if the caller's state is 0, the caller's node takes its true or false branch with the callee's result, like an ordinary call; if it is non-zero, the caller's node runs again and its handler reads the callee's result. Run Functional Tree (`0x14`) uses the first form, Run Tree by Name (`0x1C`) the second.
 - Dispatch has two levels. Every registered primitive module is offered the node, and it counts as handled if any module accepts it; otherwise a built-in table executes it. An opcode neither handles raises 5 "Primitive not supported for this type of object."
 - The built-in table holds 46 primitives: `0x00`–`0x02`, `0x07`, `0x08`, `0x0A`–`0x10`, `0x12`, `0x14`, `0x17`, `0x19`, `0x1A`, `0x1C`, `0x1F`–`0x24`, `0x2A`, `0x2E`, `0x30`–`0x33`, `0x69`–`0x71`, `0x73`, `0x76`, `0x77`, `0x7A`–`0x7C`, `0x7E`. It discards the handler result of `0x07`, `0x08`, `0x0B`, `0x0C`, `0x0F`, `0x21`, `0x30`, `0x31`, `0x73` and `0x7A` and always takes the true branch; `0x0A` (Tutorial) has no handler and is just true.
@@ -54,12 +60,14 @@ This matches the layout PJSE decodes ([primitives.md](primitives.md#calling-othe
 - Before running `0x6A`, `0x74`, `0x16`, `0x1B` or `0x2D`, the person and routing modules yield until an engine-wide flag is set.
 - Which primitives yield and when each takes its false branch is listed per opcode in the catalogue of [primitives.md](primitives.md#catalogue). In short: only `0x00`, `0x01` (three calls), `0x11`, `0x12`, `0x13`, `0x16`, `0x1B`, `0x23`, `0x24`, `0x2D`, `0x6A`, `0x6D`, `0x74` can yield; only `0x11`, `0x14`, `0x16`, `0x1B`, `0x1C`, `0x1E` and `0x2D` push frames. Routing pushes its failure trees as calls. Animate Sim and Reach/Put wait on an animation request whose completion the animation engine sets; their event trees are not run by the handlers.
 - 26 primitives never take their false branch: they return true (or yield) and raise a VM error on failure.
-- A per-tree flag pass walks every node and merges callees' flags: Expression assignments and Lua (`0x7E`) set one bit, `0x32` another, Run Functional Tree and Run Tree by Name (`0x14`, `0x1C`) both. A separate classifier reports whether a node writes a variable: Expression assignments do and comparisons don't; Sleep, Random, Distance, Direction and others do. Together they probably back error 102 "Trying to modify variable in const type tree", which would make the tree type field meaningful at run time. Not traced yet.
+- A per-tree flag pass walks every node, computing callees' flags on demand and merging them in. One bit marks trees that write check-tree advertisement data: an Expression whose operator writes its left side (every operator except the pure comparisons and Flag Set?) with a left owner of `0x0C`, `0x1C` or `0x1D`, and also any Lua (`0x7E`) node. The other bit marks Add/Change the Action String (`0x32`). Run Functional Tree and Run Tree by Name (`0x14`, `0x1C`) set both, since their callee isn't known in advance. This presumably tells interaction code whether a check tree has to run to produce advertisements or an action string; the code that reads the bits hasn't been found.
+- Error 102 "Trying to modify variable in const type tree" has no raise site: no code in the executable loads that code as a constant. The message is presumably a leftover, and tree type carries no "const" meaning.
+- A separate classifier reports whether a node writes a variable: Expression assignments do and comparisons don't; Sleep, Random, Distance, Direction and others do. Its users are not traced.
 - The executable also contains Edith's primitive disassembler: one display function per primitive, 61 in all. It can serve as a reference for operand meanings.
 
 ## Synchronous runs
 
-A second entry point runs a tree to completion within one call, for check (guard) trees and the like. **Confirmed:** it resets the iteration counter, runs steps until the pushed frame returns, and raises 1105 "Check tree primitive blocked completion." if any primitive yields. So a guard must not reach a yielding primitive, directly or through calls. **Inferred:** Lua's `RunTree` uses the same path; to be checked through the Lua bindings.
+A second entry point runs a tree to completion within one call, for check (guard) trees and the like. **Confirmed:** it saves the thread's iteration counter and starts its own from zero, restoring the thread's afterwards; it runs steps until the pushed frame returns, and raises 1105 "Check tree primitive blocked completion." if any primitive yields or returns an invalid result. So a guard must not reach a yielding primitive, directly or through calls. **Inferred:** Lua's `RunTree` uses the same path; to be checked through the Lua bindings.
 
 ## Lua surface
 
@@ -76,8 +84,6 @@ Argument counts and conventions per function are not recorded yet.
 
 ## Next steps
 
-- Find where a normal thread's iteration counter resets.
 - Lua argument counts per function, and whether `RunTree` uses the synchronous-run path.
-- Tree type (`0x16` in 4,384 Maxis trees), the per-tree flag pass and the format condition in argument passing.
-- What the third step status (e.g. Gosub Action's −1) does to the thread.
+- Who reads the per-tree flag bits and the write classifier.
 - Where animation event trees run, and whether Create New Object Instance runs the new object's init inline.

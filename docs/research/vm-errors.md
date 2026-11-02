@@ -1,6 +1,6 @@
 # SimAntics VM error codes
 
-Error codes of the UC executable (`Sims2EP9.exe`, built Oct 11 2008), with the message the in-game error dialog shows for each. Codes 0–161 are raised by primitives and data-owner access; 1000 and above by the interpreter itself. Codes missing from the table (63, 107, 162–999, 1002–1099) have no message. See [r3-vm-runtime.md](r3-vm-runtime.md) for when the interpreter raises its own codes.
+Error codes of the UC executable (`Sims2EP9.exe`, built Oct 11 2008), with the message the in-game error dialog shows for each. Codes 0–161 are raised by primitives and data-owner access; 1000 and above by the interpreter itself. Codes missing from the table (63, 107, 162–999, 1002–1099) have no message. Not every code is raised: 102 has no raise site in the executable. See [r3-vm-runtime.md](r3-vm-runtime.md) for when the interpreter raises its own codes.
 
 | Code | Message |
 |---:|---|

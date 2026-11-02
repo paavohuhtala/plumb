@@ -12,7 +12,7 @@ Produced by `ts2 survey bhav` over every package of a UC install (all 17 packs).
 | Field | Observed values | Notes |
 |---|---|---|
 | format | `0x8000`–`0x8009`, all ten | Mostly 0x8007 (279k) and 0x8009 (237k). Every pack carries the same small set of old trees (17 × 0x8000 … 1.7k × 0x8003). No value outside the known range. |
-| tree type | 0 (547,891), **22** (4,384) | PJSE only knows 0–4. The 22s need investigating: which trees, and whether the VM reads the field (R3). |
+| tree type | 0 (547,891), **22** (4,384) | PJSE only knows 0–4. The interpreter treats 22 like 0 (R3); which trees carry it is still open. |
 | header flag | 0x00–0xFF, wide spread (0: 72%, 6: 14%, 4: 4%, 1: 4%, 0x61: 2%) | Not a small flag set; looks like a bitfield or an unrelated counter. Unknown. |
 | tree version | mostly `0xFFFF8006`–`0xFFFF800F`, 237 distinct values | High word `0xFFFF`, low word in the same range as format numbers. Possibly a signed per-tree revision counter maintained by Maxis's editor. Mods often have small values (0, 2, 3). |
 | cache flags (0x8009 only) | 0 (236,881), 1 (272), 7 (59), 8 (15), 0xC (15) | |
@@ -55,6 +55,6 @@ Per-opcode counts are in the local survey output (`docs/local/survey/bhav.md`); 
 
 ## Follow-ups
 
-- Tree type 22 and zero-node trees: list examples by name and pack.
+- Tree type 22 (no effect at run time, see R3) and zero-node trees (calling one raises VM error 1000): list examples by name and pack.
 - Temp usage per tree requires operand decoding (Expression and data-owner fields); next survey step after the operand decoders exist.
 - Deduplicate by (group, instance) through the override stack to get unique-tree counts and per-pack deltas.

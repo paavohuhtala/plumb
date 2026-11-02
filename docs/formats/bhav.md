@@ -30,7 +30,7 @@ Header size is therefore **76 bytes (0x4C)** for formats up to 0x8008 and **77 b
 
 ### Tree type
 
-Values seen in PJSE: 0–4 with the names Generic, Portal, Check, Container, Switch (STR# `0x9D` "tree types", group `0x7FE59FD0`, shipped in PJSE's `UnusedBehaviourStrings.package`). PJSE's help says it "doesn't seem to make any difference in how it runs". Worth checking in R3 whether the VM reads it at all (e.g. Check trees may get special handling for "check tree advert" data owners 0x0C/0x1C/0x1D).
+Values seen in PJSE: 0–4 with the names Generic, Portal, Check, Container, Switch (STR# `0x9D` "tree types", group `0x7FE59FD0`, shipped in PJSE's `UnusedBehaviourStrings.package`). PJSE's help says it "doesn't seem to make any difference in how it runs". In UC's interpreter only type 4 (Switch) differs: a call into it starts at the node selected by its first argument instead of node 0 ([r3-vm-runtime.md](../research/r3-vm-runtime.md#calls-and-arguments)). All other values, including the 22 found in Maxis data, run the same.
 
 ### Header flag, tree version, cache flags
 
@@ -48,7 +48,7 @@ The format field selects target width, operand block size and whether the node-v
 | 0x8007, 0x8008 | 23 | 16-bit | yes | 16 | 76 | 32768 |
 | 0x8009 | 23 | 16-bit | yes | 16 | 77 (+cache flags) | 32768 |
 
-PJSE treats the format as a number and compares with `<`, so it effectively defines behaviour for any value: `< 0x8003`, `< 0x8005`, `< 0x8007` and `> 0x8008` are the only thresholds. No difference between 0x8000/0x8001/0x8002, 0x8003/0x8004, 0x8005/0x8006 or 0x8007/0x8008 is known. The VM may still treat them differently (e.g. operand semantics); this is an R3 question. PJSE defaults new BHAVs to 0x8007 and lists exactly 0x8000–0x8009 in its format drop-down.
+PJSE treats the format as a number and compares with `<`, so it effectively defines behaviour for any value: `< 0x8003`, `< 0x8005`, `< 0x8007` and `> 0x8008` are the only thresholds. UC's interpreter does tell the oldest formats apart when reading the header counts: from 0x8002 on it uses the stored argument and local counts; 0x8001 caps both at 4; 0x8000 has 8 arguments and no locals, whatever is stored. Argument passing from data owners or the caller's parameters needs a calling BHAV of 0x8003 or later. No other difference between 0x8003/0x8004, 0x8005/0x8006 or 0x8007/0x8008 is known. PJSE defaults new BHAVs to 0x8007 and lists exactly 0x8000–0x8009 in its format drop-down.
 
 R2 result: all ten formats occur in the UC install, overwhelmingly 0x8007 and 0x8009; tree type 22 occurs alongside 0, and Maxis data has no invalid targets. Every BHAV in the install round-trips byte-exactly with `crates/ts2-resources/src/bhav.rs`. See `docs/research/r2-bhav-corpus.md`.
 
