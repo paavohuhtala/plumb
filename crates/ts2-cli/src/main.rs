@@ -1,3 +1,4 @@
+mod browse;
 mod config;
 mod corpus;
 mod inventory;
@@ -72,6 +73,21 @@ enum Command {
         #[arg(short, long)]
         out: PathBuf,
     },
+    /// Write an HTML page per matching object: its interactions, entry points and every BHAV
+    /// they reach, disassembled with calls linked.
+    Browse {
+        /// Text to find in object names (catalog name or OBJD filename).
+        query: String,
+        /// Package to read (default: the newest pack's objects.package).
+        #[arg(long)]
+        package: Option<PathBuf>,
+        /// Only interactions whose menu text contains this, and the trees they reach.
+        #[arg(long)]
+        interaction: Option<String>,
+        /// Output folder.
+        #[arg(short, long, default_value = "docs/local/browse")]
+        out: PathBuf,
+    },
     /// Corpus-wide statistics for one resource kind.
     Survey {
         #[command(subcommand)]
@@ -111,6 +127,24 @@ fn main() -> Result<()> {
             out,
         } => sasm::disasm(&package, group, instance, out.as_deref()),
         Command::Asm { source, group, out } => sasm::asm(&source, group, &out),
+        Command::Browse {
+            query,
+            package,
+            interaction,
+            out,
+        } => {
+            let config = match &package {
+                Some(_) => None,
+                None => Some(Config::load(cli.config.as_deref())?),
+            };
+            browse::run(
+                config.as_ref(),
+                &query,
+                package.as_deref(),
+                interaction.as_deref(),
+                &out,
+            )
+        }
         Command::Inventory { out, recompress } => {
             let config = Config::load(cli.config.as_deref())?;
             inventory::run(&config, &out, recompress)
