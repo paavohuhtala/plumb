@@ -168,6 +168,8 @@ enum SurveyKind {
     Resources,
     /// Disassemble and reassemble every BHAV as `.sasm`; count operand forms.
     Sasm,
+    /// Control flow, data flow and call-graph measurements over unique trees.
+    Flow,
     /// Repack every package with the DBPF writer and check that every resource survives.
     Packages,
     /// Unpack every package with BHAVs into a source tree in memory, build it again and
@@ -257,6 +259,7 @@ fn main() -> Result<()> {
                 SurveyKind::Bhav => survey::bhav::run(&config, &out),
                 SurveyKind::Resources => survey::resources::run(&config, &out),
                 SurveyKind::Sasm => survey::sasm::run(&config, &out),
+                SurveyKind::Flow => survey::flow::run(&config, &out),
                 SurveyKind::Packages => survey::packages::run(&config, &out),
                 SurveyKind::Unpack { all } => survey::unpack::run(&config, &out, all),
             }
