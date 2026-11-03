@@ -43,6 +43,31 @@ pub fn assemble_with(src: &str, symbols: impl Fn(u32) -> Symbols) -> Result<Vec<
     Ok(out)
 }
 
+/// The instance and name of every `bhav` block, read without assembling the bodies: what other
+/// trees need in order to call these by name before they are assembled.
+pub fn declared_trees(src: &str) -> Result<Vec<(u32, Vec<u8>)>, AsmError> {
+    let mut c = Cursor::new(src);
+    let mut out = Vec::new();
+    while !c.at_end() {
+        c.expect_keyword("bhav")?;
+        let instance = c.u32()?;
+        out.push((instance, c.string()?));
+        c.expect("{")?;
+        let mut depth = 1;
+        while depth > 0 {
+            match c.peek() {
+                None => return Err(c.error("unclosed `{`")),
+                Some('"') => drop(c.string()?),
+                Some(ch) => {
+                    depth += (ch == '{') as i32 - (ch == '}') as i32;
+                    c.set_pos(c.pos() + ch.len_utf8());
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 const DEFAULT_FORMAT: u16 = 0x8009;
 
 /// Exit names and the keywords that can follow an instruction, which can't be labels.

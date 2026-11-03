@@ -3,12 +3,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use simantics_asm::{Context as NameContext, Frame, Symbols, disassemble, mnemonic, names::ENTRY_POINTS};
 use ts2_core::dbpf::Entry;
-use ts2_core::install::find_uc_packs;
 use ts2_core::{Package, ResourceKey, TypeId};
 use ts2_resources::bin::filename_text;
 use ts2_resources::objd::field;
@@ -103,16 +102,6 @@ fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-/// The newest pack's `objects.package`, the only copy the game reads (R3).
-fn default_package(config: &Config) -> Result<PathBuf> {
-    let pack = find_uc_packs(&config.game_dir)
-        .into_iter()
-        .rev()
-        .map(|p| p.data_dir.join("Res/Objects/objects.package"))
-        .find(|p| p.is_file());
-    pack.context("no objects.package found under the game folder")
-}
-
 struct ObjectInfo {
     group: u32,
     instance: u32,
@@ -140,7 +129,9 @@ pub fn run(
 ) -> Result<()> {
     let path = match package {
         Some(p) => p.to_path_buf(),
-        None => default_package(config.context("--package or a config file is needed")?)?,
+        None => config
+            .context("--package or a config file is needed")?
+            .objects_package()?,
     };
     let package = Package::open(&path).with_context(|| format!("opening {}", path.display()))?;
     let index = Index {

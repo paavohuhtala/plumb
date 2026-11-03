@@ -46,7 +46,7 @@ pub fn disasm(package: &Path, group: Option<u32>, instance: Option<u32>, out: Op
 pub fn asm(source: &Path, group: u32, context: Option<&Path>, out: &Path) -> Result<()> {
     let text = std::fs::read_to_string(source)?;
     let context = context.map(Package::open).transpose()?;
-    let symbols = context.as_ref().map(PackageSymbols::new);
+    let symbols = context.as_ref().map(|p| PackageSymbols::new(p));
     let assembled = assemble_with(&text, |instance| {
         symbols
             .as_ref()

@@ -71,6 +71,8 @@ core crates  →  analysis database  →  CLI · backend server (HTTP API · MCP
    - Identity data from `.meta` sidecars; annotation sidecars for decompiled code.
    - Keyed by game edition.
 7. **CLI** (`ts2`) — build, unpack, disassemble, decompile, query xrefs and overrides, conflict reports, lint, test.
+    - Source trees ([formats/source-tree.md](formats/source-tree.md)): `ts2 unpack` / `ts2 build` between a package and a folder per group, with BHAVs as `.sasm` and other resources as text forms or raw files.
+    - Object workshop, the SimPE features modders use most, in the CLI first and the IDE later: extract a game object into a source tree to modify it as an override (same keys), and clone one into a standalone object (new GUIDs, the package's own group, new names and catalog strings, GUID references fixed up). Strings and behaviour come first; meshes and textures stay references to the Maxis resources until mesh and texture editing is in scope.
 8. **Backend server** (`ts2 serve`) — one long-running process that owns the project state and the analysis database. Its protocols are thin layers over one shared query and edit layer, which the CLI calls directly as well:
     - HTTP JSON API for the web IDE, with server-sent events or websockets for live updates. API types are defined in Rust and the TypeScript types generated from them (ts-rs or specta).
     - MCP server over HTTP (`/mcp`) with the same queries for agents: decompile tree X, list xrefs, list overrides, read/write annotations, run lints over the corpus. Agents and the IDE share one live session, so an agent's edit shows up in open views.
@@ -146,7 +148,7 @@ Each task produces Markdown findings under `docs/research/` and, where applicabl
 Ordered by dependency.
 
 1. **Core + round trip.** `ts2-core` and `ts2-resources` read every package in the local Ultimate Collection install; BHAV disassemble → assemble and parse → serialize of every other coding resource (TTAB, STR#/TTAs/CTSS, OBJD, OBJf, BCON, GLOB, TPRP, TRCN) are byte-identical across the whole corpus.
-2. **Source trees.** Text forms for all coding resources; `ts2 unpack` / `ts2 build` round-trip whole packages; `.meta` sidecars and the ID allocator.
+2. **Source trees.** `ts2 unpack` / `ts2 build` round-trip whole packages; text forms for all coding resources (STR#/TTAs/CTSS and BCON first, then OBJD and TTAB); object extract and clone; `.meta` sidecars and the ID allocator.
 3. **Analysis database + backend.** Override stacks, xrefs, string index, conflict reports; queries from the CLI, and from the start through `ts2 serve` (HTTP API and MCP).
 4. **Partial interpreter.** Test harness with stubbed world primitives; snapshot tests over selected Maxis trees.
 5. **Language read path.** Spec v0 and the structuring decompiler; the whole corpus renders in the new syntax.

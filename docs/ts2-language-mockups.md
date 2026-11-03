@@ -26,7 +26,7 @@ juggling-balls/
     └── en.toml                  # STR#/CTSS text per language
 ```
 
-`ts2 build` produces `juggling-balls.package`. `ts2 unpack some.package` produces the same layout from an existing package, using assembly (`.sasm`) for code until the decompiler can structure it.
+`ts2 build` produces `juggling-balls.package`. Until the decompiler can structure code, `ts2 unpack some.package` writes the lower-level layout of [formats/source-tree.md](formats/source-tree.md): a folder per group with `.sasm` for code.
 
 ## 2. Assembly format (`.sasm`) — lossless
 

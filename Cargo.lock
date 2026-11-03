@@ -385,6 +385,7 @@ dependencies = [
  "toml",
  "ts2-core",
  "ts2-resources",
+ "walkdir",
 ]
 
 [[package]]

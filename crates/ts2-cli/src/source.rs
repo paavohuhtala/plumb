@@ -1,0 +1,497 @@
+//! Source trees: `ts2 unpack` turns a package into one and `ts2 build` turns one back into a
+//! package. The layout is specified in `docs/formats/source-tree.md`.
+
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashSet};
+use std::path::Path;
+
+use anyhow::{Context as _, Result, anyhow, bail};
+use simantics_asm::{Context, assemble_with, declared_trees, disassemble};
+use ts2_core::dbpf::{Anomaly, Compression, IndexFormat, PackageWriter};
+use ts2_core::{Package, ResourceKey, TypeId};
+use ts2_resources::bin::filename_text;
+use ts2_resources::{Bhav, Objd};
+
+use crate::symbols::{GLOBAL_GROUP, PackageSymbols, Resources, tree_name};
+
+pub const MANIFEST: &str = "package.toml";
+const GROUP_FILE: &str = "group.toml";
+/// The group a package's own resources use; the game gives every package a group of its own.
+const LOCAL_GROUP: u32 = 0xFFFF_FFFF;
+const SLUG_LEN: usize = 48;
+
+/// Types no Maxis package stores compressed; `ts2 build` doesn't compress them either.
+const NEVER_COMPRESSED: [TypeId; 15] = [
+    TypeId::fourcc(b"NREF"),
+    TypeId::fourcc(b"PTBP"),
+    TypeId::fourcc(b"EXPi"),
+    TypeId(0x7B1A_CFCD),
+    TypeId(0xEBFE_E342),
+    TypeId(0xB182_7A47),
+    TypeId(0xCD8B_6498),
+    TypeId(0x0F9F_0C21),
+    TypeId(0xCC2A_6A34),
+    TypeId(0xAC8A_7A2E),
+    TypeId(0x8DB8_AD90),
+    TypeId(0x2DB5_C0F4),
+    TypeId(0x6DB6_F410),
+    TypeId(0xCC8A_6A69),
+    TypeId(0x0ABA_73AF),
+];
+
+/// A source tree in memory: paths relative to its root, separated by `/`, to file contents.
+#[derive(Debug, Default)]
+pub struct SourceTree {
+    pub files: BTreeMap<String, Vec<u8>>,
+}
+
+impl SourceTree {
+    /// Reads every file under `dir`, skipping files and folders whose names start with `.`.
+    pub fn read(dir: &Path) -> Result<Self> {
+        let mut files = BTreeMap::new();
+        let walk = walkdir::WalkDir::new(dir)
+            .into_iter()
+            .filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.'));
+        for entry in walk {
+            let entry = entry?;
+            if entry.file_type().is_file() {
+                let relative = entry.path().strip_prefix(dir)?.to_string_lossy().replace('\\', "/");
+                files.insert(relative, std::fs::read(entry.path())?);
+            }
+        }
+        if !files.contains_key(MANIFEST) {
+            bail!("{} has no {MANIFEST}", dir.display());
+        }
+        Ok(Self { files })
+    }
+
+    /// Writes the tree into `dir`, which must not exist or be empty.
+    pub fn write(&self, dir: &Path) -> Result<()> {
+        if dir.read_dir().is_ok_and(|mut d| d.next().is_some()) {
+            bail!("{} is not empty", dir.display());
+        }
+        for (path, data) in &self.files {
+            let path = dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap())?;
+            std::fs::write(&path, data).with_context(|| format!("writing {}", path.display()))?;
+        }
+        Ok(())
+    }
+}
+
+/// Where the names in `.sasm` files come from besides the tree's own resources.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Names {
+    /// Also the game's `objects.package`: global and semi-global trees, constants and objects.
+    Game,
+    /// Only the tree's own resources.
+    Package,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Manifest {
+    pub index: IndexFormat,
+    pub names: Names,
+}
+
+impl Manifest {
+    fn to_toml(self) -> String {
+        let index = match self.index {
+            IndexFormat::Short => "short",
+            IndexFormat::Long => "long",
+        };
+        let names = match self.names {
+            Names::Game => "game",
+            Names::Package => "package",
+        };
+        format!(
+            "# A ts2 source tree: `ts2 build` turns it into a package.\n\
+             \n\
+             # DBPF index format: \"long\" stores a resource word in every key, \"short\" doesn't.\n\
+             index = \"{index}\"\n\
+             # Names in .sasm resolve against this tree and, with \"game\", the game's objects.package.\n\
+             names = \"{names}\"\n"
+        )
+    }
+
+    pub fn of(tree: &SourceTree) -> Result<Self> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Raw {
+            index: String,
+            names: String,
+        }
+        let text = std::str::from_utf8(&tree.files[MANIFEST])?;
+        let raw: Raw = toml::from_str(text).context(MANIFEST)?;
+        let index = match raw.index.as_str() {
+            "short" => IndexFormat::Short,
+            "long" => IndexFormat::Long,
+            other => bail!("{MANIFEST}: unknown index format {other:?}"),
+        };
+        let names = match raw.names.as_str() {
+            "game" => Names::Game,
+            "package" => Names::Package,
+            other => bail!("{MANIFEST}: unknown names {other:?}"),
+        };
+        Ok(Self { index, names })
+    }
+}
+
+/// What [`unpack`] wrote.
+#[derive(Debug, Default)]
+pub struct Unpacked {
+    pub tree: SourceTree,
+    /// BHAVs written as `.sasm`.
+    pub sasm: usize,
+    /// BHAVs kept raw because their text didn't assemble back to the same bytes, with why.
+    pub raw_bhavs: Vec<(ResourceKey, String)>,
+}
+
+/// Unpacks `package`. With a `base`, names resolve against it too and the manifest says so.
+pub fn unpack(package: &Package, base: Option<&PackageSymbols>) -> Result<Unpacked> {
+    if let Some(Anomaly::DuplicateKey(key)) = package.anomalies.iter().find(|a| matches!(a, Anomaly::DuplicateKey(_))) {
+        bail!("{key} occurs twice; a source tree holds one resource per key");
+    }
+    let symbols = PackageSymbols::layered(package, base);
+    let mut groups: BTreeMap<u32, Vec<_>> = BTreeMap::new();
+    for e in package.entries.iter().filter(|e| e.key.type_id != TypeId::DIR) {
+        groups.entry(e.key.group).or_default().push(e);
+    }
+
+    let mut out = Unpacked::default();
+    let manifest = Manifest {
+        index: package.header.index_format(),
+        names: if base.is_some() { Names::Game } else { Names::Package },
+    };
+    out.tree
+        .files
+        .insert(MANIFEST.to_owned(), manifest.to_toml().into_bytes());
+    let mut folders = HashSet::new();
+    for (&group, entries) in &groups {
+        let (folder, name) = group_folder(package, &symbols, group, entries);
+        let folder = if folders.insert(folder.clone()) {
+            folder
+        } else {
+            let unique = format!("{folder}-{group:08x}");
+            folders.insert(unique.clone());
+            unique
+        };
+        out.tree.files.insert(
+            format!("{folder}/{GROUP_FILE}"),
+            group_toml(group, name.as_deref()).into_bytes(),
+        );
+
+        let mut raw_names = HashSet::new();
+        for entry in entries {
+            let key = entry.key;
+            let data = package.read(entry)?;
+            if key.type_id == TypeId::BHAV && key.resource == 0 {
+                match bhav_text(&symbols, key, &data) {
+                    Ok((name, text)) => {
+                        let instance = if key.instance <= 0xFFFF {
+                            format!("{:04X}", key.instance)
+                        } else {
+                            format!("{:08X}", key.instance)
+                        };
+                        let file = match name.map(|n| slug(&n)).filter(|s| !s.is_empty()) {
+                            Some(s) => format!("{folder}/bhav/{instance} {s}.sasm"),
+                            None => format!("{folder}/bhav/{instance}.sasm"),
+                        };
+                        out.tree.files.insert(file, text.into_bytes());
+                        out.sasm += 1;
+                        continue;
+                    }
+                    Err(why) => out.raw_bhavs.push((key, why)),
+                }
+            }
+            let mut file = raw_name(key, false);
+            if !raw_names.insert(file.to_ascii_lowercase()) {
+                // Two FourCCs that differ only in case would share a file on Windows.
+                file = raw_name(key, true);
+                raw_names.insert(file.to_ascii_lowercase());
+            }
+            out.tree.files.insert(format!("{folder}/raw/{file}"), data.into_owned());
+        }
+    }
+    Ok(out)
+}
+
+/// The folder a group unpacks into, and the name it was given for.
+fn group_folder(
+    package: &Package,
+    symbols: &PackageSymbols,
+    group: u32,
+    entries: &[&ts2_core::dbpf::Entry],
+) -> (String, Option<String>) {
+    let mut objds: Vec<_> = entries.iter().filter(|e| e.key.type_id == TypeId::OBJD).collect();
+    objds.sort_by_key(|e| (e.key.instance, e.key.resource));
+    let named = |role: &str, name: Option<String>| {
+        let folder = match name.as_deref().map(slug).filter(|s| !s.is_empty()) {
+            Some(s) => format!("{role}/{s}"),
+            None => format!("{role}/{}", group_token(group)),
+        };
+        (folder, name)
+    };
+    if let Some(first) = objds.first() {
+        let name = package
+            .read(first)
+            .ok()
+            .and_then(|d| Objd::parse(&d).ok())
+            .map(|o| filename_text(&o.filename));
+        named("objects", name)
+    } else if group == GLOBAL_GROUP {
+        ("global".to_owned(), Some("Global".to_owned()))
+    } else if let Some(name) = symbols.semiglobal_name(group) {
+        named("semiglobals", Some(name.to_owned()))
+    } else {
+        (format!("other/{}", group_token(group)), None)
+    }
+}
+
+fn group_token(group: u32) -> String {
+    if group == LOCAL_GROUP {
+        "local".to_owned()
+    } else {
+        format!("{group:08x}")
+    }
+}
+
+fn group_toml(group: u32, name: Option<&str>) -> String {
+    let comment = match (group, name) {
+        (LOCAL_GROUP, _) => "  # the package's own group".to_owned(),
+        (_, Some(name)) => format!("  # {name}"),
+        _ => String::new(),
+    };
+    format!("group = 0x{group:08X}{comment}\n")
+}
+
+/// A BHAV's name and `.sasm` text, if the text assembles back to the same bytes.
+fn bhav_text(symbols: &PackageSymbols, key: ResourceKey, data: &[u8]) -> Result<(Option<String>, String), String> {
+    let bhav = Bhav::parse(data).map_err(|e| format!("doesn't parse: {e}"))?;
+    let names = symbols.for_tree(key.group, key.instance);
+    let frame = symbols.frame(key.group, key.instance);
+    let text = disassemble(
+        key.instance,
+        &bhav,
+        Context {
+            symbols: &names,
+            frame: &frame,
+        },
+    );
+    let assembled =
+        assemble_with(&text, |i| symbols.for_tree(key.group, i)).map_err(|e| format!("doesn't assemble: {e}"))?;
+    match assembled.as_slice() {
+        [a] if a.instance == key.instance && a.bhav.to_bytes() == data => {
+            Ok((data.get(..64).and_then(tree_name), text))
+        }
+        _ => Err("assembles to different bytes".to_owned()),
+    }
+}
+
+/// `TYPE-INSTANCE[-RESOURCE].bin`, TYPE being the FourCC or, if that isn't a safe file name
+/// (or `hex` is set), 8 hex digits.
+fn raw_name(key: ResourceKey, hex: bool) -> String {
+    let type_token = match key.type_id.as_fourcc() {
+        Some(s) if !hex && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '#' || c == '_') => s,
+        _ => format!("{:08X}", key.type_id.0),
+    };
+    let mut name = format!("{type_token}-{:08X}", key.instance);
+    if key.resource != 0 {
+        name += &format!("-{:08X}", key.resource);
+    }
+    name + ".bin"
+}
+
+fn parse_raw_name(file: &str, group: u32) -> Option<ResourceKey> {
+    let stem = file.strip_suffix(".bin")?;
+    let mut parts = stem.split('-');
+    let type_token = parts.next()?;
+    let type_id = match type_token.len() {
+        4 => TypeId::fourcc(type_token.as_bytes().try_into().ok()?),
+        8 => TypeId(u32::from_str_radix(type_token, 16).ok()?),
+        _ => return None,
+    };
+    let hex8 = |s: &str| (s.len() == 8).then(|| u32::from_str_radix(s, 16).ok()).flatten();
+    let instance = hex8(parts.next()?)?;
+    let resource = match parts.next() {
+        Some(r) => hex8(r)?,
+        None => 0,
+    };
+    parts
+        .next()
+        .is_none()
+        .then_some(ResourceKey::new(type_id, group, instance, resource))
+}
+
+/// Lowercase ASCII letters and digits, other runs replaced by `-`, at most [`SLUG_LEN`] long.
+fn slug(name: &str) -> String {
+    let mut s = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() {
+            s.push(c.to_ascii_lowercase());
+        } else if !s.is_empty() && !s.ends_with('-') {
+            s.push('-');
+        }
+    }
+    s.truncate(SLUG_LEN);
+    s.trim_end_matches('-').to_owned()
+}
+
+/// The resources of a tree being built: raw files, and the names of the trees its `.sasm`
+/// files declare.
+struct SourceResources<'t> {
+    resources: BTreeMap<ResourceKey, &'t [u8]>,
+    trees: BTreeMap<ResourceKey, Vec<u8>>,
+}
+
+impl Resources for SourceResources<'_> {
+    fn keys(&self) -> Vec<ResourceKey> {
+        self.resources.keys().chain(self.trees.keys()).copied().collect()
+    }
+
+    fn get(&self, key: &ResourceKey) -> Option<Cow<'_, [u8]>> {
+        self.resources.get(key).map(|&d| Cow::Borrowed(d))
+    }
+
+    fn tree_name(&self, key: &ResourceKey) -> Option<String> {
+        match self.trees.get(key) {
+            Some(name) => tree_name(name),
+            None => tree_name(self.get(key)?.get(..64)?),
+        }
+    }
+}
+
+/// Builds a tree into a package. `base` must be given when the manifest asks for game names.
+pub fn build(tree: &SourceTree, base: Option<&PackageSymbols>) -> Result<PackageWriter> {
+    let (manifest, resources) = build_resources(tree, base)?;
+    let mut writer = PackageWriter::new(manifest.index);
+    for (key, data) in &resources {
+        let compression = if NEVER_COMPRESSED.contains(&key.type_id) {
+            Compression::None
+        } else {
+            Compression::RefPack
+        };
+        writer.add(*key, data, compression)?;
+    }
+    Ok(writer)
+}
+
+/// The resources a tree builds into, uncompressed: raw files as they are, `.sasm` assembled.
+pub fn build_resources<'t>(
+    tree: &'t SourceTree,
+    base: Option<&PackageSymbols>,
+) -> Result<(Manifest, BTreeMap<ResourceKey, Cow<'t, [u8]>>)> {
+    let manifest = Manifest::of(tree)?;
+    let base = match manifest.names {
+        Names::Game => Some(base.ok_or_else(|| anyhow!("{MANIFEST} asks for game names; the game is needed"))?),
+        Names::Package => None,
+    };
+
+    let mut groups = BTreeMap::new();
+    for (path, data) in &tree.files {
+        if let Some(folder) = path.strip_suffix(GROUP_FILE)
+            && (folder.is_empty() || folder.ends_with('/'))
+        {
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Group {
+                group: u32,
+            }
+            let g: Group = toml::from_str(std::str::from_utf8(data)?).with_context(|| path.clone())?;
+            groups.insert(folder.to_owned(), g.group);
+        }
+    }
+
+    let mut source = SourceResources {
+        resources: BTreeMap::new(),
+        trees: BTreeMap::new(),
+    };
+    let mut origin: BTreeMap<ResourceKey, &str> = BTreeMap::new();
+    let mut sasm = Vec::new();
+    for (path, data) in &tree.files {
+        if path == MANIFEST || groups.contains_key(path.strip_suffix(GROUP_FILE).unwrap_or("\0")) {
+            continue;
+        }
+        let (folder, group) = groups
+            .iter()
+            .filter(|(f, _)| path.starts_with(f.as_str()))
+            .max_by_key(|(f, _)| f.len())
+            .ok_or_else(|| anyhow!("{path} is not in a group folder (one with a {GROUP_FILE})"))?;
+        let rest = &path[folder.len()..];
+        let mut claim = |key: ResourceKey| -> Result<()> {
+            if let Some(other) = origin.insert(key, path) {
+                bail!("{path} and {other} are both {key}");
+            }
+            Ok(())
+        };
+        if let Some(file) = rest.strip_prefix("raw/") {
+            let key = parse_raw_name(file, *group).ok_or_else(|| anyhow!("{path}: not a TYPE-INSTANCE.bin name"))?;
+            claim(key)?;
+            source.resources.insert(key, data);
+        } else if rest.starts_with("bhav/") && rest.ends_with(".sasm") {
+            let text = std::str::from_utf8(data).with_context(|| format!("{path} is not UTF-8"))?;
+            let declared = declared_trees(text).map_err(|e| anyhow!("{path}:{e}"))?;
+            for (instance, name) in declared {
+                let key = ResourceKey::new(TypeId::BHAV, *group, instance, 0);
+                claim(key)?;
+                source.trees.insert(key, name);
+            }
+            sasm.push((path, *group, text));
+        } else {
+            bail!("{path}: unknown file; group folders hold bhav/*.sasm and raw/*.bin");
+        }
+    }
+
+    let symbols = PackageSymbols::layered(&source, base);
+    let mut resources: BTreeMap<_, _> = source.resources.iter().map(|(&k, &d)| (k, Cow::Borrowed(d))).collect();
+    for (path, group, text) in sasm {
+        let assembled = assemble_with(text, |i| symbols.for_tree(group, i)).map_err(|e| anyhow!("{path}:{e}"))?;
+        for a in assembled {
+            resources.insert(
+                ResourceKey::new(TypeId::BHAV, group, a.instance, 0),
+                Cow::Owned(a.bhav.to_bytes()),
+            );
+        }
+    }
+    Ok((manifest, resources))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raw_names_round_trip() {
+        let keys = [
+            ResourceKey::new(TypeId::STR, 0xFFFF_FFFF, 0x12E, 0),
+            ResourceKey::new(TypeId(0x7B1A_CFCD), 0x7F00_0001, 0xFF00_1234, 0x1C05_0000),
+            ResourceKey::new(TypeId::fourcc(b"Li~Z"), 1, 2, 0),
+        ];
+        for key in keys {
+            for hex in [false, true] {
+                let name = raw_name(key, hex);
+                assert_eq!(parse_raw_name(&name, key.group), Some(key), "{name}");
+            }
+        }
+        assert_eq!(raw_name(keys[0], false), "STR#-0000012E.bin");
+        assert_eq!(raw_name(keys[2], false), "4C697E5A-00000002.bin");
+        assert_eq!(parse_raw_name("STR#-12E.bin", 0), None);
+    }
+
+    #[test]
+    fn slugs() {
+        assert_eq!(
+            slug("Interaction - Gender Pref - Adjust Bi %"),
+            "interaction-gender-pref-adjust-bi"
+        );
+        assert_eq!(slug("  --  "), "");
+        assert!(slug(&"word ".repeat(20)).len() <= SLUG_LEN);
+    }
+
+    #[test]
+    fn declared_trees_skip_bodies() {
+        let src = "bhav 0x1001 \"A {\" {\n    call private \"B }\" () // }\n}\nbhav 0x1002 \"B }\" {\n}\n";
+        let trees = declared_trees(src).unwrap();
+        assert_eq!(trees, vec![(0x1001, b"A {".to_vec()), (0x1002, b"B }".to_vec())]);
+    }
+}

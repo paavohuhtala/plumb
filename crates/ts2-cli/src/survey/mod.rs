@@ -7,6 +7,7 @@ pub mod bhav;
 pub mod packages;
 pub mod resources;
 pub mod sasm;
+pub mod unpack;
 
 pub type Histogram = BTreeMap<u32, usize>;
 

@@ -1,13 +1,16 @@
-//! `.sasm` names from a package: attribute labels (STR# 0x100), constant tables (BCON with
-//! TRCN labels), tree names, the string tables primitives refer to, parameter and local names
-//! (TPRP) and object names by GUID.
+//! `.sasm` names from a set of resources: attribute labels (STR# 0x100), constant tables (BCON
+//! with TRCN labels), tree names, the string tables primitives refer to, parameter and local
+//! names (TPRP) and object names by GUID.
+//!
+//! The resources are a package or a source tree being built, optionally layered over a base
+//! such as the game's `objects.package`: a key the top set holds replaces the base's, and a
+//! group's names are those of both sets.
 
-use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 use simantics_asm::{Frame, Layer, Scope, Symbols, Table};
-use ts2_core::dbpf::Entry;
 use ts2_core::{Package, ResourceKey, TypeId};
 use ts2_resources::bin::filename_text;
 use ts2_resources::tprp::TprpBody;
@@ -26,57 +29,145 @@ fn is_referenced_strings(instance: u32) -> bool {
     matches!(instance, 0x80..=0x9F | 0x12D | 0x12F)
 }
 
+/// Resources names are read from.
+pub trait Resources: Sync {
+    fn keys(&self) -> Vec<ResourceKey>;
+    /// The decompressed contents, or `None` if they are missing or unreadable.
+    fn get(&self, key: &ResourceKey) -> Option<Cow<'_, [u8]>>;
+    /// A BHAV's name, which a source tree knows before its trees are assembled.
+    fn tree_name(&self, key: &ResourceKey) -> Option<String> {
+        tree_name(self.get(key)?.get(..64)?)
+    }
+}
+
+/// The name a BHAV's filename gives, if it survives quoting in `.sasm`: the bytes up to the
+/// first NUL, printable and not empty.
+pub fn tree_name(filename: &[u8]) -> Option<String> {
+    let name = &filename[..filename.iter().position(|&b| b == 0).unwrap_or(filename.len())];
+    (!name.is_empty() && name.iter().all(|b| (0x20..0x7F).contains(b)))
+        .then(|| String::from_utf8_lossy(name).into_owned())
+}
+
+impl Resources for Package {
+    fn keys(&self) -> Vec<ResourceKey> {
+        self.entries.iter().map(|e| e.key).collect()
+    }
+
+    fn get(&self, key: &ResourceKey) -> Option<Cow<'_, [u8]>> {
+        self.read(self.find(key)?).ok()
+    }
+}
+
 pub struct PackageSymbols<'a> {
-    package: &'a Package,
-    entries: HashMap<ResourceKey, &'a Entry>,
-    by_group: HashMap<u32, Vec<&'a Entry>>,
+    resources: &'a dyn Resources,
+    base: Option<&'a PackageSymbols<'a>>,
+    keys: HashSet<ResourceKey>,
+    by_group: HashMap<u32, Vec<ResourceKey>>,
     /// Object group → its semi-global's group.
     semiglobals: HashMap<u32, u32>,
+    /// Semi-global group → its name, from the GLOBs that link to it.
+    semiglobal_names: HashMap<u32, String>,
     objects: Arc<BTreeMap<u32, String>>,
-    layers: RefCell<HashMap<u32, Arc<Layer>>>,
+    layers: Mutex<HashMap<u32, Arc<Layer>>>,
 }
 
 impl<'a> PackageSymbols<'a> {
-    pub fn new(package: &'a Package) -> Self {
-        let mut by_group: HashMap<u32, Vec<&Entry>> = HashMap::new();
-        for e in &package.entries {
-            by_group.entry(e.key.group).or_default().push(e);
+    pub fn new(resources: &'a dyn Resources) -> Self {
+        Self::layered(resources, None)
+    }
+
+    /// Names from `resources` over those of `base`.
+    pub fn layered(resources: &'a dyn Resources, base: Option<&'a PackageSymbols<'a>>) -> Self {
+        let keys = resources.keys();
+        let mut by_group: HashMap<u32, Vec<ResourceKey>> = HashMap::new();
+        for &k in &keys {
+            by_group.entry(k.group).or_default().push(k);
         }
-        let mut s = Self {
-            package,
-            entries: package.entries.iter().map(|e| (e.key, e)).collect(),
-            by_group,
-            semiglobals: HashMap::new(),
-            objects: Arc::default(),
-            layers: RefCell::default(),
-        };
-        for e in package.entries_of_type(TypeId::GLOB) {
-            if let Some(g) = s.read(e).and_then(|d| Glob::parse(&d).ok()?.semiglobal_group()) {
-                s.semiglobals.insert(e.key.group, g);
-            }
-        }
+        let mut semiglobals = base.map(|b| b.semiglobals.clone()).unwrap_or_default();
+        let mut semiglobal_names = base.map(|b| b.semiglobal_names.clone()).unwrap_or_default();
         let mut objects = BTreeMap::new();
-        for e in package.entries_of_type(TypeId::OBJD) {
-            if let Some(objd) = s.read(e).and_then(|d| Objd::parse(&d).ok()) {
-                objects
-                    .entry(objd.guid())
-                    .or_insert_with(|| filename_text(&objd.filename));
+        for k in &keys {
+            match k.type_id {
+                TypeId::GLOB => {
+                    let Some(glob) = resources.get(k).and_then(|d| Glob::parse(&d).ok()) else {
+                        continue;
+                    };
+                    if let (Some(group), Some(name)) = (glob.semiglobal_group(), glob.semiglobal_name()) {
+                        semiglobals.insert(k.group, group);
+                        semiglobal_names.insert(group, String::from_utf8_lossy(name).trim().to_owned());
+                    }
+                }
+                TypeId::OBJD => {
+                    if let Some(objd) = resources.get(k).and_then(|d| Objd::parse(&d).ok()) {
+                        objects
+                            .entry(objd.guid())
+                            .or_insert_with(|| filename_text(&objd.filename));
+                    }
+                }
+                _ => {}
             }
         }
-        s.objects = Arc::new(objects);
-        s
+        let objects = match base {
+            Some(b) if objects.is_empty() => b.objects.clone(),
+            Some(b) => {
+                let mut all = (*b.objects).clone();
+                all.extend(objects);
+                Arc::new(all)
+            }
+            None => Arc::new(objects),
+        };
+        Self {
+            resources,
+            base,
+            keys: keys.into_iter().collect(),
+            by_group,
+            semiglobals,
+            semiglobal_names,
+            objects,
+            layers: Mutex::default(),
+        }
     }
 
-    fn read(&self, entry: &Entry) -> Option<Vec<u8>> {
-        self.package.read(entry).ok().map(|d| d.into_owned())
+    /// The contents of `key`, from the top set if it holds the key.
+    pub fn get(&self, key: &ResourceKey) -> Option<Cow<'_, [u8]>> {
+        if self.keys.contains(key) {
+            self.resources.get(key)
+        } else {
+            self.base?.get(key)
+        }
     }
 
-    fn find(&self, type_id: TypeId, group: u32, instance: u32) -> Option<Vec<u8>> {
-        self.read(self.entries.get(&ResourceKey::new(type_id, group, instance, 0))?)
+    fn find(&self, type_id: TypeId, group: u32, instance: u32) -> Option<Cow<'_, [u8]>> {
+        self.get(&ResourceKey::new(type_id, group, instance, 0))
+    }
+
+    fn tree_name_of(&self, key: &ResourceKey) -> Option<String> {
+        if self.keys.contains(key) {
+            self.resources.tree_name(key)
+        } else {
+            self.base?.tree_name_of(key)
+        }
+    }
+
+    /// Every key of a group, from both sets.
+    fn group_keys(&self, group: u32) -> Vec<ResourceKey> {
+        let mut keys = self.base.map(|b| b.group_keys(group)).unwrap_or_default();
+        keys.retain(|k| !self.keys.contains(k));
+        keys.extend(self.by_group.get(&group).into_iter().flatten());
+        keys
+    }
+
+    fn has_group(&self, group: u32) -> bool {
+        self.by_group.contains_key(&group) || self.base.is_some_and(|b| b.has_group(group))
     }
 
     pub fn semiglobal_of(&self, group: u32) -> Option<u32> {
         self.semiglobals.get(&group).copied()
+    }
+
+    /// The name of a semi-global group, if a GLOB links to it.
+    pub fn semiglobal_name(&self, group: u32) -> Option<&str> {
+        self.semiglobal_names.get(&group).map(String::as_str)
     }
 
     fn strings(&self, group: u32, instance: u32) -> Option<Vec<String>> {
@@ -95,31 +186,33 @@ impl<'a> PackageSymbols<'a> {
         )
     }
 
-    /// The names one group contributes, read once.
+    /// The names one group contributes, read once. A group the top set doesn't touch is the
+    /// base's, cached there.
     fn layer(&self, group: u32) -> Arc<Layer> {
-        if let Some(l) = self.layers.borrow().get(&group) {
+        if !self.by_group.contains_key(&group)
+            && let Some(base) = self.base
+        {
+            return base.layer(group);
+        }
+        if let Some(l) = self.layers.lock().unwrap().get(&group) {
             return l.clone();
         }
         let mut layer = Layer::default();
         if let Some(labels) = self.strings(group, ATTR_LABELS) {
             layer.attrs = Table::from_labels(&labels);
         }
-        for &e in self.by_group.get(&group).into_iter().flatten() {
-            let instance = e.key.instance;
-            match e.key.type_id {
+        let mut keys = self.group_keys(group);
+        keys.sort();
+        for key in &keys {
+            let instance = key.instance;
+            match key.type_id {
                 TypeId::BHAV => {
-                    // The name is the first field; only names that survive quoting are used.
-                    if let Some(data) = self.read(e)
-                        && let Some(filename) = data.get(..64)
-                    {
-                        let name = &filename[..filename.iter().position(|&b| b == 0).unwrap_or(64)];
-                        if name.iter().all(|b| (0x20..0x7F).contains(b)) && !name.is_empty() {
-                            layer.add_tree(instance as u16, String::from_utf8_lossy(name).into_owned());
-                        }
+                    if let Some(name) = self.tree_name_of(key) {
+                        layer.add_tree(instance as u16, name);
                     }
                 }
                 TypeId::BCON => {
-                    let Some(bcon) = self.read(e).and_then(|d| Bcon::parse(&d).ok()) else {
+                    let Some(bcon) = self.get(key).and_then(|d| Bcon::parse(&d).ok()) else {
                         continue;
                     };
                     let labels: Vec<String> = self
@@ -145,21 +238,21 @@ impl<'a> PackageSymbols<'a> {
             }
         }
         let layer = Arc::new(layer);
-        self.layers.borrow_mut().insert(group, layer.clone());
+        self.layers.lock().unwrap().insert(group, layer.clone());
         layer
     }
 
     fn symbols(&self, private: Option<u32>, semiglobal: Option<u32>) -> Symbols {
-        let global = self.by_group.contains_key(&GLOBAL_GROUP).then_some(GLOBAL_GROUP);
+        let global = self.has_group(GLOBAL_GROUP).then_some(GLOBAL_GROUP);
         Symbols {
             layers: [private, semiglobal, global].map(|g| g.map(|g| self.layer(g))),
             objects: Some(self.objects.clone()),
         }
     }
 
-    /// The names for a tree of this package: a private tree runs for its group's object, so
-    /// all three scopes resolve; a semi-global or global tree runs for objects not known here,
-    /// so only the scopes it belongs to do.
+    /// The names for a tree of this set: a private tree runs for its group's object, so all
+    /// three scopes resolve; a semi-global or global tree runs for objects not known here, so
+    /// only the scopes it belongs to do.
     pub fn for_tree(&self, group: u32, instance: u32) -> Symbols {
         match Scope::of_tree(instance) {
             Some(Scope::Global) => self.symbols(None, None),

@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use ts2_core::install::find_uc_packs;
 
 /// Machine-specific settings, read from `ts2.local.toml` (gitignored) unless `--config` or
 /// `TS2_CONFIG` names another file.
@@ -25,5 +26,15 @@ impl Config {
 
     pub fn downloads_dir(&self) -> Option<PathBuf> {
         self.user_dir.as_ref().map(|d| d.join("Downloads"))
+    }
+
+    /// The newest pack's `objects.package`, the only copy the game reads (R3).
+    pub fn objects_package(&self) -> Result<PathBuf> {
+        let pack = find_uc_packs(&self.game_dir)
+            .into_iter()
+            .rev()
+            .map(|p| p.data_dir.join("Res/Objects/objects.package"))
+            .find(|p| p.is_file());
+        pack.context("no objects.package found under the game folder")
     }
 }

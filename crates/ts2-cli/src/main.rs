@@ -3,6 +3,7 @@ mod config;
 mod corpus;
 mod inventory;
 mod sasm;
+mod source;
 mod survey;
 mod symbols;
 
@@ -14,6 +15,7 @@ use ts2_core::{Package, TypeId};
 use ts2_resources::StrTable;
 
 use crate::config::Config;
+use crate::symbols::PackageSymbols;
 
 #[derive(Parser)]
 #[command(name = "ts2", about = "The Sims 2 modding toolchain")]
@@ -78,6 +80,24 @@ enum Command {
         #[arg(short, long)]
         out: PathBuf,
     },
+    /// Unpack a package into a source tree: a folder per group, BHAVs as `.sasm`, other
+    /// resources as raw files.
+    Unpack {
+        package: PathBuf,
+        /// Folder to create (must not exist or be empty).
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Resolve names against the package only, not also the game's objects.package.
+        #[arg(long)]
+        no_game_names: bool,
+    },
+    /// Build a package from a source tree.
+    Build {
+        source: PathBuf,
+        /// Package to write.
+        #[arg(short, long)]
+        out: PathBuf,
+    },
     /// Write an HTML page per matching object: its interactions, entry points and every BHAV
     /// they reach, disassembled with calls linked.
     Browse {
@@ -113,6 +133,13 @@ enum SurveyKind {
     Sasm,
     /// Repack every package with the DBPF writer and check that every resource survives.
     Packages,
+    /// Unpack every package with BHAVs into a source tree in memory, build it again and
+    /// compare.
+    Unpack {
+        /// Also packages without BHAVs (meshes, textures, neighbourhoods): much slower.
+        #[arg(long)]
+        all: bool,
+    },
 }
 
 fn main() -> Result<()> {
@@ -137,6 +164,12 @@ fn main() -> Result<()> {
             context,
             out,
         } => sasm::asm(&source, group, context.as_deref(), &out),
+        Command::Unpack {
+            package,
+            out,
+            no_game_names,
+        } => unpack(cli.config.as_deref(), &package, &out, no_game_names),
+        Command::Build { source, out } => build(cli.config.as_deref(), &source, &out),
         Command::Browse {
             query,
             package,
@@ -166,6 +199,7 @@ fn main() -> Result<()> {
                 SurveyKind::Resources => survey::resources::run(&config, &out),
                 SurveyKind::Sasm => survey::sasm::run(&config, &out),
                 SurveyKind::Packages => survey::packages::run(&config, &out),
+                SurveyKind::Unpack { all } => survey::unpack::run(&config, &out, all),
             }
         }
     }
@@ -194,6 +228,46 @@ fn ls(path: &std::path::Path) -> Result<()> {
         };
         println!("{:<34} {size}", entry.key.to_string());
     }
+    Ok(())
+}
+
+fn unpack(
+    config: Option<&std::path::Path>,
+    path: &std::path::Path,
+    out: &std::path::Path,
+    no_game_names: bool,
+) -> Result<()> {
+    let package = Package::open(path)?;
+    let game = if no_game_names {
+        None
+    } else {
+        Some(Package::open(Config::load(config)?.objects_package()?)?)
+    };
+    let base = game.as_ref().map(|g| PackageSymbols::new(g));
+    let unpacked = source::unpack(&package, base.as_ref())?;
+    unpacked.tree.write(out)?;
+    println!(
+        "wrote {} files to {}: {} BHAVs as .sasm",
+        unpacked.tree.files.len(),
+        out.display(),
+        unpacked.sasm
+    );
+    for (key, why) in &unpacked.raw_bhavs {
+        println!("kept {key} raw: {why}");
+    }
+    Ok(())
+}
+
+fn build(config: Option<&std::path::Path>, dir: &std::path::Path, out: &std::path::Path) -> Result<()> {
+    let tree = source::SourceTree::read(dir)?;
+    let game = match source::Manifest::of(&tree)?.names {
+        source::Names::Game => Some(Package::open(Config::load(config)?.objects_package()?)?),
+        source::Names::Package => None,
+    };
+    let base = game.as_ref().map(|g| PackageSymbols::new(g));
+    let writer = source::build(&tree, base.as_ref())?;
+    std::fs::write(out, writer.write()?)?;
+    println!("wrote {}", out.display());
     Ok(())
 }
 
