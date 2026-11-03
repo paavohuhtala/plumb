@@ -6,11 +6,11 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use simantics_asm::{Context, assemble_with, declared_trees, disassemble};
+use simantics_asm::{Context, assemble_with, declared_trees, disassemble, forms};
 use ts2_core::dbpf::{Anomaly, Compression, IndexFormat, PackageWriter};
 use ts2_core::{Package, ResourceKey, TypeId};
 use ts2_resources::bin::filename_text;
-use ts2_resources::{Bhav, Objd};
+use ts2_resources::{Bhav, Objd, StrTable};
 
 use crate::symbols::{GLOBAL_GROUP, PackageSymbols, Resources, tree_name};
 
@@ -137,14 +137,20 @@ impl Manifest {
     }
 }
 
+/// Resource types with a TOML form, and the folder their files go in.
+const TOML_FORMS: [(TypeId, &str); 3] = [(TypeId::STR, "str"), (TypeId::TTAS, "ttas"), (TypeId::CTSS, "ctss")];
+
 /// What [`unpack`] wrote.
 #[derive(Debug, Default)]
 pub struct Unpacked {
     pub tree: SourceTree,
     /// BHAVs written as `.sasm`.
     pub sasm: usize,
-    /// BHAVs kept raw because their text didn't assemble back to the same bytes, with why.
-    pub raw_bhavs: Vec<(ResourceKey, String)>,
+    /// Resources written in a TOML form.
+    pub toml: usize,
+    /// Resources with a text form kept raw because their text didn't read back to the same
+    /// bytes, with why.
+    pub kept_raw: Vec<(ResourceKey, String)>,
 }
 
 /// Unpacks `package`. With a `base`, names resolve against it too and the manifest says so.
@@ -188,20 +194,33 @@ pub fn unpack(package: &Package, base: Option<&PackageSymbols>) -> Result<Unpack
             if key.type_id == TypeId::BHAV && key.resource == 0 {
                 match bhav_text(&symbols, key, &data) {
                     Ok((name, text)) => {
-                        let instance = if key.instance <= 0xFFFF {
-                            format!("{:04X}", key.instance)
-                        } else {
-                            format!("{:08X}", key.instance)
-                        };
-                        let file = match name.map(|n| slug(&n)).filter(|s| !s.is_empty()) {
-                            Some(s) => format!("{folder}/bhav/{instance} {s}.sasm"),
-                            None => format!("{folder}/bhav/{instance}.sasm"),
-                        };
+                        let file = text_file(&folder, "bhav", key.instance, &name.unwrap_or_default(), "sasm");
                         out.tree.files.insert(file, text.into_bytes());
                         out.sasm += 1;
                         continue;
                     }
-                    Err(why) => out.raw_bhavs.push((key, why)),
+                    Err(why) => out.kept_raw.push((key, why)),
+                }
+            }
+            if let Some((_, dir)) = TOML_FORMS.iter().find(|(t, _)| *t == key.type_id)
+                && key.resource == 0
+            {
+                match forms::str::to_toml(&data) {
+                    Some(text) => {
+                        let name = StrTable::parse(&data)
+                            .map(|t| filename_text(&t.filename))
+                            .unwrap_or_default();
+                        let file = text_file(folder.as_str(), dir, key.instance, &name, "toml");
+                        let text = format!(
+                            "instance = 0x{}
+{text}",
+                            instance_token(key.instance)
+                        );
+                        out.tree.files.insert(file, text.into_bytes());
+                        out.toml += 1;
+                        continue;
+                    }
+                    None => out.kept_raw.push((key, "no exact TOML form".to_owned())),
                 }
             }
             let mut file = raw_name(key, false);
@@ -214,6 +233,24 @@ pub fn unpack(package: &Package, base: Option<&PackageSymbols>) -> Result<Unpack
         }
     }
     Ok(out)
+}
+
+/// Instances below 0x10000 as 4 hex digits, others as 8.
+fn instance_token(instance: u32) -> String {
+    if instance <= 0xFFFF {
+        format!("{instance:04X}")
+    } else {
+        format!("{instance:08X}")
+    }
+}
+
+/// `<folder>/<dir>/<instance> <name>.<ext>`, without the name if it gives no slug.
+fn text_file(folder: &str, dir: &str, instance: u32, name: &str, ext: &str) -> String {
+    let instance = instance_token(instance);
+    match slug(name) {
+        s if s.is_empty() => format!("{folder}/{dir}/{instance}.{ext}"),
+        s => format!("{folder}/{dir}/{instance} {s}.{ext}"),
+    }
 }
 
 /// The folder a group unpacks into, and the name it was given for.
@@ -323,6 +360,18 @@ fn parse_raw_name(file: &str, group: u32) -> Option<ResourceKey> {
         .then_some(ResourceKey::new(type_id, group, instance, resource))
 }
 
+/// A TOML form file: its `instance` and the resource it stands for.
+fn read_toml_form(data: &[u8]) -> Result<(u32, Vec<u8>)> {
+    let text = std::str::from_utf8(data).context("not UTF-8")?;
+    let mut table: toml::Table = toml::from_str(&forms::normalize_newlines(text))?;
+    let instance = table
+        .remove("instance")
+        .and_then(|i| i.as_integer())
+        .and_then(|i| u32::try_from(i).ok())
+        .context("needs `instance`, a 32-bit number")?;
+    Ok((instance, forms::str::from_table(table)?))
+}
+
 /// Lowercase ASCII letters and digits, other runs replaced by `-`, at most [`SLUG_LEN`] long.
 fn slug(name: &str) -> String {
     let mut s = String::new();
@@ -340,7 +389,7 @@ fn slug(name: &str) -> String {
 /// The resources of a tree being built: raw files, and the names of the trees its `.sasm`
 /// files declare.
 struct SourceResources<'t> {
-    resources: BTreeMap<ResourceKey, &'t [u8]>,
+    resources: BTreeMap<ResourceKey, Cow<'t, [u8]>>,
     trees: BTreeMap<ResourceKey, Vec<u8>>,
 }
 
@@ -350,7 +399,7 @@ impl Resources for SourceResources<'_> {
     }
 
     fn get(&self, key: &ResourceKey) -> Option<Cow<'_, [u8]>> {
-        self.resources.get(key).map(|&d| Cow::Borrowed(d))
+        self.resources.get(key).map(|d| Cow::Borrowed(&**d))
     }
 
     fn tree_name(&self, key: &ResourceKey) -> Option<String> {
@@ -427,7 +476,7 @@ pub fn build_resources<'t>(
         if let Some(file) = rest.strip_prefix("raw/") {
             let key = parse_raw_name(file, *group).ok_or_else(|| anyhow!("{path}: not a TYPE-INSTANCE.bin name"))?;
             claim(key)?;
-            source.resources.insert(key, data);
+            source.resources.insert(key, Cow::Borrowed(data));
         } else if rest.starts_with("bhav/") && rest.ends_with(".sasm") {
             let text = std::str::from_utf8(data).with_context(|| format!("{path} is not UTF-8"))?;
             let declared = declared_trees(text).map_err(|e| anyhow!("{path}:{e}"))?;
@@ -437,13 +486,22 @@ pub fn build_resources<'t>(
                 source.trees.insert(key, name);
             }
             sasm.push((path, *group, text));
+        } else if let Some((type_id, _)) = TOML_FORMS
+            .iter()
+            .find(|(_, dir)| rest.strip_prefix(dir).is_some_and(|r| r.starts_with('/')))
+            && rest.ends_with(".toml")
+        {
+            let (instance, data) = read_toml_form(data).map_err(|e| anyhow!("{path}: {e}"))?;
+            let key = ResourceKey::new(*type_id, *group, instance, 0);
+            claim(key)?;
+            source.resources.insert(key, Cow::Owned(data));
         } else {
-            bail!("{path}: unknown file; group folders hold bhav/*.sasm and raw/*.bin");
+            bail!("{path}: unknown file; group folders hold bhav/*.sasm, str/, ttas/ and ctss/*.toml and raw/*.bin");
         }
     }
 
     let symbols = PackageSymbols::layered(&source, base);
-    let mut resources: BTreeMap<_, _> = source.resources.iter().map(|(&k, &d)| (k, Cow::Borrowed(d))).collect();
+    let mut resources: BTreeMap<_, _> = source.resources.iter().map(|(&k, d)| (k, d.clone())).collect();
     for (path, group, text) in sasm {
         let assembled = assemble_with(text, |i| symbols.for_tree(group, i)).map_err(|e| anyhow!("{path}:{e}"))?;
         for a in assembled {

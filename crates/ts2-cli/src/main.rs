@@ -247,12 +247,13 @@ fn unpack(
     let unpacked = source::unpack(&package, base.as_ref())?;
     unpacked.tree.write(out)?;
     println!(
-        "wrote {} files to {}: {} BHAVs as .sasm",
+        "wrote {} files to {}: {} BHAVs as .sasm, {} resources as TOML",
         unpacked.tree.files.len(),
         out.display(),
-        unpacked.sasm
+        unpacked.sasm,
+        unpacked.toml
     );
-    for (key, why) in &unpacked.raw_bhavs {
+    for (key, why) in &unpacked.kept_raw {
         println!("kept {key} raw: {why}");
     }
     Ok(())

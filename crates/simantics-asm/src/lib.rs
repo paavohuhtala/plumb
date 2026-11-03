@@ -1,5 +1,6 @@
 //! SimAntics assembly (`.sasm`): a lossless text form of BHAV resources. The syntax is
-//! specified in `docs/formats/sasm.md`.
+//! specified in `docs/formats/sasm.md`. [`forms`] holds the TOML forms of the other coding
+//! resources.
 //!
 //! [`disassemble`] followed by [`assemble`] reproduces every stored byte of a BHAV. Operands
 //! the disassembler decodes are printed in decoded form only when re-encoding them gives back
@@ -9,6 +10,7 @@ pub mod asm;
 mod cursor;
 pub mod disasm;
 pub mod fields;
+pub mod forms;
 pub mod mnemonic;
 pub mod names;
 pub mod operands;

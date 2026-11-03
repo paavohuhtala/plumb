@@ -32,8 +32,10 @@ pub struct UnpackStats {
     pub resources: usize,
     pub files: usize,
     pub sasm: usize,
-    /// BHAVs kept raw because their text doesn't assemble back to the same bytes.
-    pub raw_bhavs: usize,
+    pub toml: usize,
+    /// Resources with a text form kept raw because their text doesn't read back to the same
+    /// bytes, by type.
+    pub kept_raw: BTreeMap<String, usize>,
     pub examples: Vec<String>,
 }
 
@@ -47,7 +49,8 @@ impl UnpackStats {
         self.resources += other.resources;
         self.files += other.files;
         self.sasm += other.sasm;
-        self.raw_bhavs += other.raw_bhavs;
+        self.toml += other.toml;
+        super::merge_hist(&mut self.kept_raw, other.kept_raw);
         for e in other.examples {
             if self.examples.len() < MAX_EXAMPLES {
                 self.examples.push(e);
@@ -104,8 +107,11 @@ fn survey_package(file: &PackageFile, base: &PackageSymbols, all: bool) -> Unpac
     stats.resources = original.entries.len();
     stats.files = unpacked.tree.files.len();
     stats.sasm = unpacked.sasm;
-    stats.raw_bhavs = unpacked.raw_bhavs.len();
-    for (key, why) in unpacked.raw_bhavs.iter().take(MAX_EXAMPLES) {
+    stats.toml = unpacked.toml;
+    for (key, _) in &unpacked.kept_raw {
+        *stats.kept_raw.entry(key.type_id.name()).or_default() += 1;
+    }
+    for (key, why) in unpacked.kept_raw.iter().take(MAX_EXAMPLES) {
         stats.examples.push(format!("raw {key}: {why}: {context}"));
     }
     if let Err(problem) = rebuild_matches(&original, &unpacked.tree, base) {
@@ -145,15 +151,28 @@ fn report(by_source: &BTreeMap<String, UnpackStats>, seconds: f64) -> String {
     .unwrap();
     writeln!(
         w,
-        "| Source | Packages | Skipped | Resources | Files | .sasm | Raw BHAVs | Unreadable | Refused | Mismatches |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
+        "| Source | Packages | Skipped | Resources | Files | .sasm | TOML | Unreadable | Refused | Mismatches | Kept raw |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
     )
     .unwrap();
     let mut total = UnpackStats::default();
     let row = |w: &mut String, source: &str, s: &UnpackStats| {
         writeln!(
             w,
-            "| {source} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
-            s.packages, s.skipped, s.resources, s.files, s.sasm, s.raw_bhavs, s.unreadable, s.refused, s.mismatches
+            "| {source} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+            s.packages,
+            s.skipped,
+            s.resources,
+            s.files,
+            s.sasm,
+            s.toml,
+            s.unreadable,
+            s.refused,
+            s.mismatches,
+            s.kept_raw
+                .iter()
+                .map(|(t, n)| format!("{t}: {n}"))
+                .collect::<Vec<_>>()
+                .join(", ")
         )
         .unwrap();
     };
@@ -161,6 +180,7 @@ fn report(by_source: &BTreeMap<String, UnpackStats>, seconds: f64) -> String {
         row(w, source, s);
         total.merge(UnpackStats {
             examples: Vec::new(),
+            kept_raw: s.kept_raw.clone(),
             ..*s
         });
     }

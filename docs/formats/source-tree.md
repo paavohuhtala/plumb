@@ -16,9 +16,13 @@ simblender/
 │       │   ├── 1000 function-init.sasm
 │       │   ├── 1001 function-main.sasm
 │       │   └── …
+│       ├── str/
+│       │   ├── 012D dialog-prim-string-set.toml
+│       │   └── …
+│       ├── ttas/0081 pie-menu-strings.toml
+│       ├── ctss/07D0.toml
 │       └── raw/
 │           ├── OBJD-000041A7.bin
-│           ├── STR#-0000012E.bin
 │           ├── TTAB-00000081.bin
 │           └── …
 └── other/
@@ -52,9 +56,38 @@ Names become lowercase ASCII with other characters replaced by `-`, at most 48 c
 Inside a group folder:
 
 - `bhav/<instance> <name>.sasm`: one BHAV in [`.sasm`](sasm.md). The instance and name in the file name are informational; the `bhav` header inside the file decides. A file may hold several `bhav` blocks.
+- `str/`, `ttas/`, `ctss/<instance> <name>.toml`: string tables in TOML ([below](#string-tables)). The `instance` key inside the file decides; the file name is informational.
 - `raw/<TYPE>-<INSTANCE>[-<RESOURCE>].bin`: any other resource, decompressed. `TYPE` is the FourCC when it is letters, digits, `#` and `_` only, otherwise 8 hex digits (also used when two FourCCs differ only in case). `INSTANCE` and `RESOURCE` are 8 hex digits; the resource word appears only when it is non-zero. Text forms for the coding resources will replace raw files type by type.
 
-Files and folders whose names start with `.` are ignored. Any other file in a group folder is an error, as is a key that two files define.
+Files and folders whose names start with `.` are ignored.
+
+## String tables
+
+STR#, TTAs and CTSS ([str.md](str.md)) share one TOML form:
+
+```toml
+instance = 0x012D
+name = "Dialog prim string set"
+
+en-us = [
+    "Change First Name of Which Sim?",                       # 0
+    { value = "Eat", description = "a comment" },           # 1
+    """
+$Object is pregnant.
+
+The father is $fullnamelocal:1.""",                          # 2
+]
+sv = [
+    { value = "Gå hit", encoding = "windows-1252" },         # 0
+]
+```
+
+- One array per language, keyed by language code: `en-us` (1), `en-gb`, `fr`, `de`, `it`, `es`, `nl`, `da`, `sv`, `no`, `fi`, `he`, `ru`, `pt`, `ja` (15), `pl`, `zh-hans`, `zh-hant`, `th`, `ko` (20), `hi`, `ar`, `bg`, `uk` (25), `cs`, `el`, `hu`, `is`, `ro` (30), `pt-br` (35); other IDs as `lang-N`. The position in the array is the string index the game uses; the `# N` comments are written by unpack and ignored by build.
+- A string is a TOML string, or a table with `value`, `description` (a comment in most tables, Lua source in Lua tables), `encoding` and the hex fallbacks `value_hex` / `description_hex`. Text with line breaks is written as a multi-line string; every other control character is escaped, so a CRLF line-ending conversion of the file doesn't change the strings.
+- Strings are UTF-8. A string in a legacy code page ([str.md](str.md#text-encoding)) is decoded with its language's code page (`windows-1252` for Western languages, `shift_jis` for Japanese, …) and `encoding` names it; bytes no code page reproduces exactly are written as hex.
+- Tables whose entries are not grouped by ascending language (a few hundred Maxis tables) use one `entries` array in stored order, each entry with a `language` key.
+- Table keys: `name` (or `name_hex`) and `name_tail` (bytes after the name's NUL) for the 64-byte filename; `format` when not the usual language-coded one: `value-comment`, `plain` or `pascal`; `trailing` for padding after the last entry (hex). Build rejects strings a format can't store (other languages, descriptions, NUL bytes, more than 255 Pascal strings).
+- Format `0xFFF6` (141 Maxis "Suit primitive strings" tables) has no TOML form and stays raw. Any other file in a group folder is an error, as is a key that two files define.
 
 ## Unpack
 
