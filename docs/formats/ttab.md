@@ -124,6 +124,8 @@ After the last item, formats ≥ `0x46` usually carry a name for the whole table
 
 Typical values: `untitled tree table`, `Interactions`, `semiglobal methods`, the object name. No NUL terminator. Since the prefix width is not fully determined by the format, read it like this: nothing left → no name; first u32 equals remaining − 4 → u32 form; first byte equals remaining − 1 → u8 form; otherwise keep the bytes opaque. Keep the original form for round-tripping.
 
+Open question: the order of the fields after `ui display type`. The table above is PJSE's order. In formats `0x46`–`0x49` the u32 read as `model table id` is 2 or 3, but in every `0x4A` and `0x4B` copy (UC and Downloads) it is `0x3F000000`, the f32 0.5 that later formats store as `memory iterative multiplier`; 81 format-`0x54` items in Downloads (mod-written) show the same pattern. So either the `0x4A`/`0x4B` layout differs from PJSE's or those fields are mislabelled. Byte round-trips are unaffected; the names need the game's TTAB reader (R3).
+
 Anomaly: 17 copies of one format-`0x48` TTAB ("Reaction Interaction Table") have counts `[16,0,0,0,0,0,0]` but 96 extra zero bytes before the u8 name, as if a second group of 16 entries were present. Treat unparsed bytes as opaque until R3 shows how the game reads this format.
 
 ## Flags

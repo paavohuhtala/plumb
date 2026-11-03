@@ -17,14 +17,16 @@ simblender/
 │       │   ├── 1001 function-main.sasm
 │       │   └── …
 │       ├── bcon/1007 gender-preference-hood-setup-defaults.toml
+│       ├── objd/41A7 twojeffs-sim-blender.toml
+│       ├── ttab/0081 sim-blender-interactions.toml
 │       ├── str/
 │       │   ├── 012D dialog-prim-string-set.toml
 │       │   └── …
 │       ├── ttas/0081 pie-menu-strings.toml
 │       ├── ctss/07D0.toml
 │       └── raw/
-│           ├── OBJD-000041A7.bin
-│           ├── TTAB-00000081.bin
+│           ├── NREF-000041A7.bin
+│           ├── OBJf-000041A7.bin
 │           └── …
 └── other/
     └── 7f1d0f49/
@@ -57,12 +59,67 @@ Names become lowercase ASCII with other characters replaced by `-`, at most 48 c
 Inside a group folder:
 
 - `bhav/<instance> <name>.sasm`: one BHAV in [`.sasm`](sasm.md). The instance and name in the file name are informational; the `bhav` header inside the file decides. A file may hold several `bhav` blocks.
+- `objd/<instance> <name>.toml`: object definitions ([below](#object-definitions)).
+- `ttab/<instance> <name>.toml`: interaction tables ([below](#interaction-tables)).
 - `bcon/<instance> <name>.toml`: constant tables with their TRCN labels ([below](#constant-tables)).
 - `str/`, `ttas/`, `ctss/<instance> <name>.toml`: string tables ([below](#string-tables)).
 - In every TOML form the `instance` key inside the file decides which resource it is; the file name is informational.
 - `raw/<TYPE>-<INSTANCE>[-<RESOURCE>].bin`: any other resource, decompressed. `TYPE` is the FourCC when it is letters, digits, `#` and `_` only, otherwise 8 hex digits (also used when two FourCCs differ only in case). `INSTANCE` and `RESOURCE` are 8 hex digits; the resource word appears only when it is non-zero. Text forms for the coding resources will replace raw files type by type.
 
 Files and folders whose names start with `.` are ignored.
+
+## Object definitions
+
+An OBJD ([objd.md](objd.md)) is its 108 data fields by name, in field order:
+
+```toml
+instance = 0x41A7
+name = "Twojeffs - Sim Blender"
+version = 0x8C
+type = "normal"
+guid = 0x00006F3B
+interaction_table_id = 0x81
+price = 10
+catalog_strings_id = 0x7D0
+original_guid = 0xECC4FD04
+```
+
+- Field names are [objd.md](objd.md#all-fields)'s labels in snake case; fields without a known use are `unused_NN` by field number. A field that is zero is left out, except `version`, `type` and `guid`.
+- The 32-bit fields stored as two words (`guid`, `diagonal_selector_guid`, `grid_aligned_selector_guid`, `proxy_guid`, `job_object_guid`, `original_guid`, `default_graphic`, `unused_5c`) are one hex number each.
+- `type` is a name (`normal`, `person`, `door`, `window`, `stairs`, `vehicle`, `outfit`, `memory`, `template`, `tiles`, …) or a number. IDs and flag words are written in hex, counts and prices in decimal, ratings and a few other fields signed; build accepts any 16-bit spelling for any field.
+- The name stored after the fields normally repeats the filename and is left out; `stored_name` gives a different one and `has_stored_name = false` marks the copies without one. `trailing` holds any bytes after it (hex).
+
+## Interaction tables
+
+A TTAB ([ttab.md](ttab.md)) is its header keys and one `[[interaction]]` table per pie-menu entry, in order:
+
+```toml
+instance = 0x0081
+name = "Sim Blender Interactions"
+format = 0x54
+table_name = "Arch Interactions"
+
+[[interaction]]  # 1: Temperature.../Normalize (MA)
+action = 0x102E  # Interaction - Temperature - Normalize
+guard = 0x102D  # Interaction - Temperature - Normalize - Test
+string = 36
+flags = ["visitor", "run_immediately", "children", "two_way", "adults", "toddlers", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 100
+facial_animation_id = 2
+memory_iterative_multiplier = 0.5
+model_table_id = 1
+human.adult = { fun = { min = 45, delta = 25, type = 35 }, social = { min = 10, delta = 20 } }
+human.child = {}
+animal.animal_0 = { count = 16, scratch_chew = [{}, { min = 20, delta = 50, type = 35 }] }
+```
+
+- Header: `format` (the TTAB layout version, required), `table_name` (the trailer; `table_name_length = "u8"` for the one-byte length prefix of formats `0x46`–`0x4B`), `unknown` when non-zero, `trailing` (hex).
+- `action` and `guard` are BHAV instances; `guard` is left out when 0 (none). `string` indexes the TTAs strings. The comments, menu text and tree names, are written by unpack and ignored by build.
+- `flags` and `flags2` are lists of bit names ([ttab.md](ttab.md#flags)). The names depend on the format: from `0x54` bits 4–6 are `children`, `two_way`, `adults`; below it they are `not_children`, `not_demo_child`, `not_adults`, because the bits mean the opposite there. Bits without a name are `bit_N`.
+- `attenuation` is `custom`, `none`, `low`, `moderate` or `high`; `attenuation_value`, `autonomy`, `join` (left out when none), `ui_display_type`, `facial_animation_id`, `memory_iterative_multiplier`, `object_type` and `model_table_id` are left out when zero. Build rejects fields the format doesn't have.
+- Motive advertisements: one line per group. Formats below `0x54` have `motives.<group>` (one group `all` below `0x44`; `adult`, `child`, `toddler`, `teen`, `elder`, `cat`, `dog`, plus `group_7`–`group_10` in `0x53`). Later formats have `human.<group>` (`adult` … `elder`, then `group_N`) and `animal.animal_N`. A group names its non-zero entries by motive (`shopping`, `scratch_chew`, `mood`, `mood_memory`, `energy`, `comfort`, `hunger`, `hygiene`, `bladder`, `sleep_state`, `environment`, `social`, `fun`, others `motive_N`), each `{ min, delta, type }` with zeros left out; animal groups give a list of entries per motive. `count` is written when the group declares more entries than its last non-zero one needs.
+- The 68 Maxis TTABs that are 4-byte stubs without a table stay raw.
 
 ## Constant tables
 

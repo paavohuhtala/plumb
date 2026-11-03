@@ -10,7 +10,7 @@ use simantics_asm::{Context, assemble_with, declared_trees, disassemble, forms};
 use ts2_core::dbpf::{Anomaly, Compression, Entry, IndexFormat, PackageWriter};
 use ts2_core::{Package, ResourceKey, TypeId};
 use ts2_resources::bin::filename_text;
-use ts2_resources::{Bhav, Objd};
+use ts2_resources::{Bhav, Objd, StrTable};
 
 use crate::symbols::{GLOBAL_GROUP, PackageSymbols, Resources, tree_name};
 
@@ -138,11 +138,13 @@ impl Manifest {
 }
 
 /// Resource types with a TOML form, and the folder their files go in.
-const TOML_FORMS: [(TypeId, &str); 4] = [
+const TOML_FORMS: [(TypeId, &str); 6] = [
     (TypeId::STR, "str"),
     (TypeId::TTAS, "ttas"),
     (TypeId::CTSS, "ctss"),
     (TypeId::BCON, "bcon"),
+    (TypeId::OBJD, "objd"),
+    (TypeId::TTAB, "ttab"),
 ];
 
 /// What [`unpack`] wrote.
@@ -229,6 +231,16 @@ pub fn unpack(package: &Package, base: Option<&PackageSymbols>) -> Result<Unpack
                         }
                         text
                     })
+                } else if key.type_id == TypeId::OBJD {
+                    forms::objd::to_toml(&data)
+                } else if key.type_id == TypeId::TTAB {
+                    let names = symbols.for_object(group);
+                    let menu = menu_strings(package, ResourceKey::new(TypeId::TTAS, group, key.instance, 0));
+                    let notes = forms::ttab::Notes {
+                        menu: &|i| menu.get(i as usize).cloned(),
+                        tree: &|i| names.tree(i).map(str::to_owned),
+                    };
+                    forms::ttab::to_toml(&data, &notes)
                 } else {
                     forms::str::to_toml(&data)
                 };
@@ -258,6 +270,20 @@ pub fn unpack(package: &Package, base: Option<&PackageSymbols>) -> Result<Unpack
         }
     }
     Ok(out)
+}
+
+/// The US English strings of a TTAs, for comments.
+fn menu_strings(package: &Package, key: ResourceKey) -> Vec<String> {
+    package
+        .find(&key)
+        .and_then(|e| package.read(e).ok())
+        .and_then(|d| StrTable::parse(&d).ok())
+        .map(|t| {
+            t.language(ts2_resources::str::DEFAULT_LANGUAGE)
+                .map(|e| String::from_utf8_lossy(&e.value).into_owned())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Instances below 0x10000 as 4 hex digits, others as 8.
@@ -522,6 +548,10 @@ pub fn build_resources<'t>(
                     let (bcon, trcn) = forms::bcon::from_table(table)?;
                     let trcn = trcn.map(|t| (ResourceKey::new(TypeId::TRCN, *group, instance, 0), t));
                     [Some((key, bcon)), trcn]
+                } else if *type_id == TypeId::OBJD {
+                    [Some((key, forms::objd::from_table(table)?)), None]
+                } else if *type_id == TypeId::TTAB {
+                    [Some((key, forms::ttab::from_table(table)?)), None]
                 } else {
                     [Some((key, forms::str::from_table(table)?)), None]
                 })
@@ -532,7 +562,7 @@ pub fn build_resources<'t>(
             }
         } else {
             bail!(
-                "{path}: unknown file; group folders hold bhav/*.sasm, bcon/, str/, ttas/ and ctss/*.toml and raw/*.bin"
+                "{path}: unknown file; group folders hold bhav/*.sasm, bcon/, objd/, ttab/, str/, ttas/ and ctss/*.toml and raw/*.bin"
             );
         }
     }

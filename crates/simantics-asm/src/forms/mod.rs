@@ -2,7 +2,9 @@
 //! into the identical bytes; a resource a form can't represent exactly stays raw.
 
 pub mod bcon;
+pub mod objd;
 pub mod str;
+pub mod ttab;
 
 use std::fmt::Write as _;
 
