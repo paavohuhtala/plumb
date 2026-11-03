@@ -17,10 +17,9 @@ use std::fmt::Write as _;
 
 use encoding_rs::Encoding;
 use toml::{Table, Value};
-use ts2_resources::bin::FILENAME_LEN;
 use ts2_resources::str::{DEFAULT_LANGUAGE, StrEntry, StrFormat, StrTable};
 
-use super::{FormError, Result, hex, parse_hex, quote};
+use super::{FormError, Result, array, filename_fields, hex, parse_hex, quote, string, take_filename};
 
 /// Language codes by ID; IDs PJSE only guesses at are written `lang-N`.
 const LANGUAGES: &[(u8, &str)] = &[
@@ -116,16 +115,8 @@ pub fn to_toml(data: &[u8]) -> Option<String> {
     let format = format_name(table.format)?;
     let mut o = String::new();
 
-    let name_len = table.filename.iter().position(|&b| b == 0).unwrap_or(FILENAME_LEN);
-    let (name, tail) = table.filename.split_at(name_len);
-    match std::str::from_utf8(name) {
-        Ok("") => {}
-        Ok(text) => writeln!(o, "name = {}", quote(text)).unwrap(),
-        Err(_) => writeln!(o, "name_hex = \"{}\"", hex(name)).unwrap(),
-    }
-    let tail = trim_zeros(tail.get(1..).unwrap_or_default());
-    if !tail.is_empty() {
-        writeln!(o, "name_tail = \"{}\"", hex(tail)).unwrap();
+    for field in filename_fields(&table.filename) {
+        writeln!(o, "{field}").unwrap();
     }
     if table.format != StrFormat::LanguageCoded {
         writeln!(o, "format = \"{format}\"").unwrap();
@@ -155,10 +146,6 @@ pub fn to_toml(data: &[u8]) -> Option<String> {
     }
 
     (from_toml(&o).ok()? == data).then_some(o)
-}
-
-fn trim_zeros(b: &[u8]) -> &[u8] {
-    &b[..b.iter().rposition(|&x| x != 0).map_or(0, |i| i + 1)]
 }
 
 fn entry(e: &StrEntry, with_language: bool) -> String {
@@ -202,31 +189,7 @@ pub fn from_toml(text: &str) -> Result<Vec<u8>> {
 
 /// Like [`from_toml`], from parsed TOML.
 pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
-    let mut filename = [0u8; FILENAME_LEN];
-    let name = match (t.remove("name"), t.remove("name_hex")) {
-        (Some(n), None) => string(&n, "name")?.as_bytes().to_vec(),
-        (None, Some(h)) => parse_hex(string(&h, "name_hex")?)?,
-        (None, None) => Vec::new(),
-        (Some(_), Some(_)) => return Err(FormError::new("both name and name_hex")),
-    };
-    let tail = match t.remove("name_tail") {
-        Some(h) => parse_hex(string(&h, "name_tail")?)?,
-        None => Vec::new(),
-    };
-    let stored = if tail.is_empty() {
-        name.len()
-    } else {
-        name.len() + 1 + tail.len()
-    };
-    if name.contains(&0) || stored > FILENAME_LEN {
-        return Err(FormError::new(format!(
-            "name and name_tail must fit {FILENAME_LEN} bytes without NUL"
-        )));
-    }
-    filename[..name.len()].copy_from_slice(&name);
-    if !tail.is_empty() {
-        filename[name.len() + 1..stored].copy_from_slice(&tail);
-    }
+    let filename = take_filename(&mut t)?;
 
     let format = match t.remove("format") {
         None => StrFormat::LanguageCoded,
@@ -273,16 +236,6 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
         trailing,
     }
     .to_bytes())
-}
-
-fn string<'v>(v: &'v Value, what: &str) -> Result<&'v str> {
-    v.as_str()
-        .ok_or_else(|| FormError::new(format!("{what} must be a string")))
-}
-
-fn array<'v>(v: &'v Value, what: &str) -> Result<&'v Vec<Value>> {
-    v.as_array()
-        .ok_or_else(|| FormError::new(format!("{what} must be an array")))
 }
 
 fn parse_entry(item: &Value, language: Option<u8>, at: &str) -> Result<StrEntry> {
@@ -386,7 +339,7 @@ mod tests {
     use super::*;
 
     fn bytes(format: StrFormat, entries: &[(u8, &[u8], &[u8])], trailing: &[u8]) -> Vec<u8> {
-        let mut filename = [0; FILENAME_LEN];
+        let mut filename = [0; ts2_resources::bin::FILENAME_LEN];
         filename[..7].copy_from_slice(b"Dialogs");
         StrTable {
             filename,

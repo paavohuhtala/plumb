@@ -7,10 +7,10 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use simantics_asm::{Context, assemble_with, declared_trees, disassemble, forms};
-use ts2_core::dbpf::{Anomaly, Compression, IndexFormat, PackageWriter};
+use ts2_core::dbpf::{Anomaly, Compression, Entry, IndexFormat, PackageWriter};
 use ts2_core::{Package, ResourceKey, TypeId};
 use ts2_resources::bin::filename_text;
-use ts2_resources::{Bhav, Objd, StrTable};
+use ts2_resources::{Bhav, Objd};
 
 use crate::symbols::{GLOBAL_GROUP, PackageSymbols, Resources, tree_name};
 
@@ -138,7 +138,12 @@ impl Manifest {
 }
 
 /// Resource types with a TOML form, and the folder their files go in.
-const TOML_FORMS: [(TypeId, &str); 3] = [(TypeId::STR, "str"), (TypeId::TTAS, "ttas"), (TypeId::CTSS, "ctss")];
+const TOML_FORMS: [(TypeId, &str); 4] = [
+    (TypeId::STR, "str"),
+    (TypeId::TTAS, "ttas"),
+    (TypeId::CTSS, "ctss"),
+    (TypeId::BCON, "bcon"),
+];
 
 /// What [`unpack`] wrote.
 #[derive(Debug, Default)]
@@ -188,8 +193,18 @@ pub fn unpack(package: &Package, base: Option<&PackageSymbols>) -> Result<Unpack
         );
 
         let mut raw_names = HashSet::new();
-        for entry in entries {
+        // TRCNs last, so the BCON forms that hold them are known.
+        let mut absorbed = HashSet::new();
+        let is_trcn = |e: &&&Entry| e.key.type_id == TypeId::TRCN;
+        let ordered = entries
+            .iter()
+            .filter(|e| !is_trcn(e))
+            .chain(entries.iter().filter(is_trcn));
+        for entry in ordered {
             let key = entry.key;
+            if absorbed.contains(&key) {
+                continue;
+            }
             let data = package.read(entry)?;
             if key.type_id == TypeId::BHAV && key.resource == 0 {
                 match bhav_text(&symbols, key, &data) {
@@ -205,12 +220,22 @@ pub fn unpack(package: &Package, base: Option<&PackageSymbols>) -> Result<Unpack
             if let Some((_, dir)) = TOML_FORMS.iter().find(|(t, _)| *t == key.type_id)
                 && key.resource == 0
             {
-                match forms::str::to_toml(&data) {
+                let form = if key.type_id == TypeId::BCON {
+                    let trcn_key = ResourceKey::new(TypeId::TRCN, key.group, key.instance, 0);
+                    let trcn = package.find(&trcn_key).map(|e| package.read(e)).transpose()?;
+                    forms::bcon::to_toml(&data, trcn.as_deref()).map(|(text, holds_trcn)| {
+                        if holds_trcn {
+                            absorbed.insert(trcn_key);
+                        }
+                        text
+                    })
+                } else {
+                    forms::str::to_toml(&data)
+                };
+                match form {
                     Some(text) => {
-                        let name = StrTable::parse(&data)
-                            .map(|t| filename_text(&t.filename))
-                            .unwrap_or_default();
-                        let file = text_file(folder.as_str(), dir, key.instance, &name, "toml");
+                        let name = data.first_chunk().map(filename_text).unwrap_or_default();
+                        let file = text_file(&folder, dir, key.instance, &name, "toml");
                         let text = format!(
                             "instance = 0x{}
 {text}",
@@ -360,8 +385,8 @@ fn parse_raw_name(file: &str, group: u32) -> Option<ResourceKey> {
         .then_some(ResourceKey::new(type_id, group, instance, resource))
 }
 
-/// A TOML form file: its `instance` and the resource it stands for.
-fn read_toml_form(data: &[u8]) -> Result<(u32, Vec<u8>)> {
+/// A TOML form file: its `instance` and the rest of its keys.
+fn read_toml_form(data: &[u8]) -> Result<(u32, toml::Table)> {
     let text = std::str::from_utf8(data).context("not UTF-8")?;
     let mut table: toml::Table = toml::from_str(&forms::normalize_newlines(text))?;
     let instance = table
@@ -369,7 +394,7 @@ fn read_toml_form(data: &[u8]) -> Result<(u32, Vec<u8>)> {
         .and_then(|i| i.as_integer())
         .and_then(|i| u32::try_from(i).ok())
         .context("needs `instance`, a 32-bit number")?;
-    Ok((instance, forms::str::from_table(table)?))
+    Ok((instance, table))
 }
 
 /// Lowercase ASCII letters and digits, other runs replaced by `-`, at most [`SLUG_LEN`] long.
@@ -491,12 +516,24 @@ pub fn build_resources<'t>(
             .find(|(_, dir)| rest.strip_prefix(dir).is_some_and(|r| r.starts_with('/')))
             && rest.ends_with(".toml")
         {
-            let (instance, data) = read_toml_form(data).map_err(|e| anyhow!("{path}: {e}"))?;
-            let key = ResourceKey::new(*type_id, *group, instance, 0);
-            claim(key)?;
-            source.resources.insert(key, Cow::Owned(data));
+            let built = read_toml_form(data).and_then(|(instance, table)| {
+                let key = ResourceKey::new(*type_id, *group, instance, 0);
+                Ok(if *type_id == TypeId::BCON {
+                    let (bcon, trcn) = forms::bcon::from_table(table)?;
+                    let trcn = trcn.map(|t| (ResourceKey::new(TypeId::TRCN, *group, instance, 0), t));
+                    [Some((key, bcon)), trcn]
+                } else {
+                    [Some((key, forms::str::from_table(table)?)), None]
+                })
+            });
+            for (key, data) in built.map_err(|e| anyhow!("{path}: {e}"))?.into_iter().flatten() {
+                claim(key)?;
+                source.resources.insert(key, Cow::Owned(data));
+            }
         } else {
-            bail!("{path}: unknown file; group folders hold bhav/*.sasm, str/, ttas/ and ctss/*.toml and raw/*.bin");
+            bail!(
+                "{path}: unknown file; group folders hold bhav/*.sasm, bcon/, str/, ttas/ and ctss/*.toml and raw/*.bin"
+            );
         }
     }
 

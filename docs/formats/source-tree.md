@@ -16,6 +16,7 @@ simblender/
 │       │   ├── 1000 function-init.sasm
 │       │   ├── 1001 function-main.sasm
 │       │   └── …
+│       ├── bcon/1007 gender-preference-hood-setup-defaults.toml
 │       ├── str/
 │       │   ├── 012D dialog-prim-string-set.toml
 │       │   └── …
@@ -56,10 +57,33 @@ Names become lowercase ASCII with other characters replaced by `-`, at most 48 c
 Inside a group folder:
 
 - `bhav/<instance> <name>.sasm`: one BHAV in [`.sasm`](sasm.md). The instance and name in the file name are informational; the `bhav` header inside the file decides. A file may hold several `bhav` blocks.
-- `str/`, `ttas/`, `ctss/<instance> <name>.toml`: string tables in TOML ([below](#string-tables)). The `instance` key inside the file decides; the file name is informational.
+- `bcon/<instance> <name>.toml`: constant tables with their TRCN labels ([below](#constant-tables)).
+- `str/`, `ttas/`, `ctss/<instance> <name>.toml`: string tables ([below](#string-tables)).
+- In every TOML form the `instance` key inside the file decides which resource it is; the file name is informational.
 - `raw/<TYPE>-<INSTANCE>[-<RESOURCE>].bin`: any other resource, decompressed. `TYPE` is the FourCC when it is letters, digits, `#` and `_` only, otherwise 8 hex digits (also used when two FourCCs differ only in case). `INSTANCE` and `RESOURCE` are 8 hex digits; the resource word appears only when it is non-zero. Text forms for the coding resources will replace raw files type by type.
 
 Files and folders whose names start with `.` are ignored.
+
+## Constant tables
+
+A BCON ([small-resources.md](small-resources.md#bcon)) and the TRCN with the same group and instance, which labels its values, share one file:
+
+```toml
+instance = 0x1004
+name = "SG - Tuning - Play"
+labels = { version = 0x4E }
+values = [
+    { value = 25, label = "W-0-A-Good" },             # 0
+    { value = -12, label = "W-S-A-Bad", max = 0 },    # 1
+    35,                                               # 2
+]
+```
+
+- `values` lists the constants in order; the `# N` comments are the entry numbers BHAVs read. An entry is a number (−32768…32767), or a table with `value` and the TRCN label of that entry. Entries past the last value carry only a label, entries past the last label only a value.
+- Label fields: `label` (or `label_hex`), and only where they differ from what the editors write by default: `description`, `used` (1), `id` (entry number + 1), `default` (0), `min` (0), `max` (100). `.sasm` writes constants by the identifier derived from the label.
+- `flag = true` sets bit 15 of the count word (meaning unknown, set in about a third of Maxis BCONs); `trailing` holds bytes after the values (hex).
+- `labels` holds the TRCN's own fields: `version`, `name` / `name_tail`, `zero` when non-zero, `trailing`. A file without `labels` and without labels builds no TRCN; labels without `labels` build a version `0x4E` TRCN. Version `0x53` and below store no descriptions, later versions only one-byte defaults.
+- A TRCN in the legacy layout ([small-resources.md](small-resources.md#trcn)), or one without a BCON, stays raw. The game's own packages have no TRCNs; they come from mods and PJSE label packages.
 
 ## String tables
 

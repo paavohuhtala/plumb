@@ -1,11 +1,14 @@
 //! TOML text forms for the supporting resources. Each form turns a resource into TOML and back
 //! into the identical bytes; a resource a form can't represent exactly stays raw.
 
+pub mod bcon;
 pub mod str;
 
 use std::fmt::Write as _;
 
 use thiserror::Error;
+use toml::{Table, Value};
+use ts2_resources::bin::{FILENAME_LEN, Filename};
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error("{0}")]
@@ -71,4 +74,92 @@ pub fn parse_hex(text: &str) -> Result<Vec<u8>> {
                 .ok_or_else(|| FormError::new(format!("not hex: {text:?}")))
         })
         .collect()
+}
+
+pub fn string<'v>(v: &'v Value, what: &str) -> Result<&'v str> {
+    v.as_str()
+        .ok_or_else(|| FormError::new(format!("{what} must be a string")))
+}
+
+pub fn array<'v>(v: &'v Value, what: &str) -> Result<&'v Vec<Value>> {
+    v.as_array()
+        .ok_or_else(|| FormError::new(format!("{what} must be an array")))
+}
+
+pub fn integer(v: &Value, what: &str, min: i64, max: i64) -> Result<i64> {
+    v.as_integer()
+        .filter(|i| (min..=max).contains(i))
+        .ok_or_else(|| FormError::new(format!("{what} must be a number from {min} to {max}")))
+}
+
+fn trim_zeros(b: &[u8]) -> &[u8] {
+    &b[..b.iter().rposition(|&x| x != 0).map_or(0, |i| i + 1)]
+}
+
+/// `key = "text"` if the bytes are UTF-8, else `key_hex = "…"`.
+pub fn text_field(key: &str, bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => format!("{key} = {}", quote(text)),
+        Err(_) => format!("{key}_hex = \"{}\"", hex(bytes)),
+    }
+}
+
+/// Removes `key` or `key_hex` from `t`: the bytes, or `None` if neither is there.
+pub fn take_text(t: &mut Table, key: &str) -> Result<Option<Vec<u8>>> {
+    let hex_key = format!("{key}_hex");
+    match (t.remove(key), t.remove(&hex_key)) {
+        (Some(v), None) => Ok(Some(string(&v, key)?.as_bytes().to_vec())),
+        (None, Some(h)) => Ok(Some(parse_hex(string(&h, &hex_key)?)?)),
+        (None, None) => Ok(None),
+        (Some(_), Some(_)) => Err(FormError::new(format!("both {key} and {hex_key}"))),
+    }
+}
+
+/// The fields of a 64-byte filename: `name` up to the first NUL (omitted when empty) and
+/// `name_tail`, any non-zero bytes after it.
+pub fn filename_fields(filename: &Filename) -> Vec<String> {
+    let len = filename.iter().position(|&b| b == 0).unwrap_or(FILENAME_LEN);
+    let (name, tail) = filename.split_at(len);
+    let mut fields = Vec::new();
+    if !name.is_empty() {
+        fields.push(text_field("name", name));
+    }
+    let tail = trim_zeros(tail.get(1..).unwrap_or_default());
+    if !tail.is_empty() {
+        fields.push(format!("name_tail = \"{}\"", hex(tail)));
+    }
+    fields
+}
+
+/// Removes the [`filename_fields`] from `t` and rebuilds the filename.
+pub fn take_filename(t: &mut Table) -> Result<Filename> {
+    let name = take_text(t, "name")?.unwrap_or_default();
+    let tail = match t.remove("name_tail") {
+        Some(h) => parse_hex(string(&h, "name_tail")?)?,
+        None => Vec::new(),
+    };
+    let stored = if tail.is_empty() {
+        name.len()
+    } else {
+        name.len() + 1 + tail.len()
+    };
+    if name.contains(&0) || stored > FILENAME_LEN {
+        return Err(FormError::new(format!(
+            "name and name_tail must fit {FILENAME_LEN} bytes without NUL"
+        )));
+    }
+    let mut filename = [0; FILENAME_LEN];
+    filename[..name.len()].copy_from_slice(&name);
+    if !tail.is_empty() {
+        filename[name.len() + 1..stored].copy_from_slice(&tail);
+    }
+    Ok(filename)
+}
+
+/// Fails on the first key left in `t`.
+pub fn no_more_keys(t: &Table, at: &str) -> Result<()> {
+    match t.keys().next() {
+        Some(key) => Err(FormError::new(format!("{at}unknown key `{key}`"))),
+        None => Ok(()),
+    }
 }

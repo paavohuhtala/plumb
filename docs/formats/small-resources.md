@@ -141,7 +141,7 @@ Item:
 | min value | u16 | all |
 | max value | u16 | all |
 
-- PJSE matches TRCN item *i* to BCON value *i* by position. `const id` usually equals *i* but not always (PJSE's semi-global sample uses ids 1 and 2 for items 0 and 1).
+- PJSE matches TRCN item *i* to BCON value *i* by position. `const id` is not the position: of 2,652 items in Downloads TRCNs, 1,917 have *i* + 1 and only 50 have *i* (PJSE's semi-global sample uses ids 1 and 2 for items 0 and 1). The same items mostly hold the editor defaults: used 1, default 0, range 0–100, empty description, and an empty TRCN filename.
 - PJSE marks a TRCN "text only" (unparsed, read-only) when: version < `0x3F`; or version `0x41`–`0x45` in a global or semi-global (non-private) instance; or the magic or zero word is wrong; or count ≥ `0x8000`.
 - PJSE trims trailing items with blank names on save.
 
