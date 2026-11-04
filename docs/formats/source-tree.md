@@ -18,6 +18,7 @@ simblender/
 │       │   └── …
 │       ├── bcon/1007 gender-preference-hood-setup-defaults.toml
 │       ├── objd/41A7 twojeffs-sim-blender.toml
+│       ├── objf/41A7.toml
 │       ├── ttab/0081 sim-blender-interactions.toml
 │       ├── str/
 │       │   ├── 012D dialog-prim-string-set.toml
@@ -25,9 +26,7 @@ simblender/
 │       ├── ttas/0081 pie-menu-strings.toml
 │       ├── ctss/07D0.toml
 │       └── raw/
-│           ├── NREF-000041A7.bin
-│           ├── OBJf-000041A7.bin
-│           └── …
+│           └── TPRP-00001058.bin
 └── other/
     └── 7f1d0f49/
         ├── group.toml                   # group = 0x7F1D0F49
@@ -47,7 +46,16 @@ names = "game"    # names in .sasm resolve against the tree and the game's objec
 
 ## Group folders
 
-Every group of the package is one folder holding a `group.toml` with its group ID. The folder name is derived from the group's role:
+Every group of the package is one folder holding a `group.toml` with its group ID and, if the group has one, its GLOB: the semi-global library its objects call ([small-resources.md](small-resources.md#glob)).
+
+```toml
+group = 0x7F03B3AF  # Lamp - Table - Art Nouveau
+semiglobal = "LampGlobals"
+```
+
+`semiglobal` is the library's name when the GLOB has the usual layout (instance 1, filename `semi global file`, the name as a length byte and characters, 40,483 of 43,032 in the game). The other two Maxis layouts are a table: `{ name = "DoorGlobals", instance = 0x80, filename = "Semi-global file", padding = 244 }` for the name followed by `0xA3` filler, and `{ name = "CurtainGlobals", instance = 0x80, filename = "", layout = "c-string" }` for a NUL-terminated name; `trailing` (hex) holds bytes after a C-string name. A group with more than one GLOB, or one in no known layout, keeps them raw.
+
+The folder name is derived from the group's role:
 
 | Folder | Group |
 |---|---|
@@ -61,7 +69,8 @@ Names become lowercase ASCII with other characters replaced by `-`, at most 48 c
 Inside a group folder:
 
 - `bhav/<instance> <name>.sasm`: one BHAV in [`.sasm`](sasm.md). The instance and name in the file name are informational; the `bhav` header inside the file decides. A file may hold several `bhav` blocks.
-- `objd/<instance> <name>.toml`: object definitions ([below](#object-definitions)).
+- `objd/<instance> <name>.toml`: object definitions with their name references ([below](#object-definitions)).
+- `objf/<instance> <name>.toml`: function tables ([below](#function-tables)).
 - `ttab/<instance> <name>.toml`: interaction tables ([below](#interaction-tables)).
 - `bcon/<instance> <name>.toml`: constant tables with their TRCN labels ([below](#constant-tables)).
 - `str/`, `ttas/`, `ctss/<instance> <name>.toml`: string tables ([below](#string-tables)).
@@ -90,6 +99,23 @@ original_guid = 0xECC4FD04
 - The 32-bit fields stored as two words (`guid`, `diagonal_selector_guid`, `grid_aligned_selector_guid`, `proxy_guid`, `job_object_guid`, `original_guid`, `default_graphic`, `unused_5c`) are one hex number each.
 - `type` is a name (`normal`, `person`, `door`, `window`, `stairs`, `vehicle`, `outfit`, `memory`, `template`, `tiles`, …) or a number. IDs and flag words are written in hex, counts and prices in decimal, ratings and a few other fields signed; build accepts any 16-bit spelling for any field.
 - The name stored after the fields normally repeats the filename and is left out; `stored_name` gives a different one and `has_stored_name = false` marks the copies without one. `trailing` holds any bytes after it (hex).
+- `name_reference` is the object's NREF, the plain name stored under the OBJD's own key (`lamp_table_ArtNouveau`). Every NREF in the corpus has one.
+
+## Function tables
+
+An OBJf ([small-resources.md](small-resources.md#objf)) names the trees the game runs for an object's events, by event:
+
+```toml
+instance = 0x41A7
+init = 0x1000  # Function - Init
+main = 0x2007  # Function - Main
+clean = { action = 0x2015, guard = 0x2016 }  # Interaction - Dispose; guard: Interaction - Dispose - TEST
+utility_state_change = 0x201A  # Function - Utility Change
+```
+
+- Event names are Maxis' (STR# `0xF5`) in snake case, `init` (0) to `on_click` (`0x3A`); later events are `event_N`. A hook is the action tree's instance, or a table with `action` and `guard` when it has a guard. Unpack writes the trees' names as comments.
+- `events` is the number of event slots the table stores, when that is more than the last hook needs: Maxis tables end at the last event their pack knew, so most carry empty slots after the last hook.
+- `magic` (when not `OBJf`), `unknown` (the two words before it, when not zero) and `trailing` (hex) cover the odd copies, e.g. the 232 all-zero ones.
 
 ## Interaction tables
 
@@ -196,7 +222,7 @@ The object workshop, the SimPE features for modifying and cloning objects, works
 
 - The object's group folder moves to `objects/<name>/` with group `0xFFFFFFFF`, the package's own group. The GLOB stays, so semi-global calls keep working; private trees, strings and constants keep their instances.
 - Every OBJD gets a new GUID, derived from the name and the tile's position (FNV-1a) and checked against every OBJD GUID in the game and in Downloads, so cloning again under the same name gives the same GUIDs. A GUID held in Downloads by an object with the tile's own new filename counts as an earlier build of the same clone and is reused, so rebuilding an installed clone keeps the objects placed in saved lots. `--guid` sets the first tile's. Selector, proxy and job-object GUIDs that name one of the object's own tiles follow; `original_guid`, when zero, becomes the source's GUID.
-- The lead OBJD's filename becomes the name; other tiles whose filename starts with the lead's old filename get the new name as prefix. The catalog strings (the CTSS named by `catalog_strings_id`) get the name as string 0 and the description as string 1 in every language. NREF holds the name with underscores.
+- The lead OBJD's filename becomes the name; other tiles whose filename starts with the lead's old filename get the new name as prefix. The catalog strings (the CTSS named by `catalog_strings_id`) get the name as string 0 and the description as string 1 in every language. `name_reference` (the NREF) becomes the name with underscores.
 - The object's colour options come along: every game MMAT ([small-resources.md](small-resources.md#mmat)) naming one of the source tiles' GUIDs is copied into `raw/` with the new GUID, in the package's own group so it doesn't replace the original's. The materials and textures they name stay in the game. Downloads are not searched, so other creators' recolours are not copied. `--no-recolors` skips this.
 - `omit_unchanged` is removed: a clone builds every resource.
 - `.sasm` code that names one of the original GUIDs is reported and left unchanged, so it keeps referring to the original object. Other group folders in the tree (an extracted semi-global) are kept and reported.

@@ -223,6 +223,7 @@ struct ObjdFile {
     path: String,
     instance: u32,
     objd: Objd,
+    has_name_reference: bool,
 }
 
 pub fn clone(
@@ -263,11 +264,12 @@ pub fn clone(
             break;
         }
         let (instance, table) = source::read_toml_form(data).with_context(|| path.clone())?;
-        let bytes = forms::objd::from_table(table).with_context(|| path.clone())?;
+        let (bytes, nref) = forms::objd::from_table(table).with_context(|| path.clone())?;
         objds.push(ObjdFile {
             path: path.clone(),
             instance,
             objd: Objd::parse(&bytes)?,
+            has_name_reference: nref.is_some(),
         });
     }
     objds.sort_by_key(|o| o.instance);
@@ -315,9 +317,14 @@ pub fn clone(
         }
         files.insert(format!("{new_folder}{rest}"), data.clone());
     }
+    // The group moves to the package's own; the semi-global stays.
+    let group_file = format!("{folder}{GROUP_FILE}");
+    let old: toml::Table =
+        toml::from_str(std::str::from_utf8(&tree.files[&group_file])?).with_context(|| group_file.clone())?;
+    let semiglobal = old.get("semiglobal").map(|v| v.to_string());
     files.insert(
         format!("{new_folder}{GROUP_FILE}"),
-        format!("group = 0x{LOCAL_GROUP:08X}  # the package's own group\n").into_bytes(),
+        source::group_toml(LOCAL_GROUP, None, semiglobal.as_deref()).into_bytes(),
     );
 
     let mut catalog = HashSet::new();
@@ -344,7 +351,9 @@ pub fn clone(
             objd.name = Some(new_name.as_bytes().to_vec());
         }
         catalog.insert(objd.fields[field::CATALOG_STRINGS_ID] as u32);
-        let text = forms::objd::to_toml(&objd.to_bytes()).context("cloned OBJD has no TOML form")?;
+        // The name reference (NREF), a plain name in Maxis' underscore style.
+        let nref = o.has_name_reference.then(|| name.replace(' ', "_").into_bytes());
+        let text = forms::objd::to_toml(&objd.to_bytes(), nref.as_deref()).context("cloned OBJD has no TOML form")?;
         let file = source::text_file(new_folder.trim_end_matches('/'), "objd", o.instance, &new_name, "toml");
         files.insert(
             file,
@@ -353,7 +362,7 @@ pub fn clone(
         println!("{} 0x{old_guid:08X} → 0x{:08X} {new_name}", o.path, objd.guid());
     }
 
-    // The name reference (NREF), a plain name in Maxis' underscore style.
+    // Name references kept raw.
     for (path, data) in files.iter_mut() {
         if path.starts_with(&format!("{new_folder}raw/NREF-")) {
             *data = name.replace(' ', "_").into_bytes();

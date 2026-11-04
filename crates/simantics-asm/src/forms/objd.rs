@@ -164,14 +164,18 @@ fn always_written(index: usize) -> bool {
     matches!(index, 0x00 | 0x09 | 0x0E)
 }
 
-/// The TOML form of an OBJD's bytes, or `None` if it doesn't parse or wouldn't read back to the
-/// same bytes.
-pub fn to_toml(data: &[u8]) -> Option<String> {
+/// The TOML form of an OBJD's bytes and, if it has one, its name reference (NREF, the plain
+/// name stored under the OBJD's key), or `None` if the OBJD doesn't parse or the form wouldn't
+/// read back to the same bytes.
+pub fn to_toml(data: &[u8], nref: Option<&[u8]>) -> Option<String> {
     let objd = Objd::parse(data).ok()?;
     let f = &objd.fields;
     let mut o = String::new();
     for field in filename_fields(&objd.filename) {
         writeln!(o, "{field}").unwrap();
+    }
+    if let Some(nref) = nref {
+        writeln!(o, "{}", text_field("name_reference", nref)).unwrap();
     }
     let filename_name = &objd.filename[..objd.filename.iter().position(|&b| b == 0).unwrap_or(64)];
     match &objd.name {
@@ -202,18 +206,20 @@ pub fn to_toml(data: &[u8]) -> Option<String> {
         };
         writeln!(o, "{name} = {text}").unwrap();
     }
-    (from_toml(&o).ok()? == data).then_some(o)
+    let (objd, name_reference) = from_toml(&o).ok()?;
+    (objd == data && name_reference.as_deref() == nref).then_some(o)
 }
 
-/// Reads the TOML form back into the OBJD's bytes.
-pub fn from_toml(text: &str) -> Result<Vec<u8>> {
+/// Reads the TOML form back into the OBJD's bytes and its NREF's, if it names one.
+pub fn from_toml(text: &str) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
     let table: Table = toml::from_str(&super::normalize_newlines(text)).map_err(|e| FormError::new(e.to_string()))?;
     from_table(table)
 }
 
 /// Like [`from_toml`], from parsed TOML.
-pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
+pub fn from_table(mut t: Table) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
     let filename = take_filename(&mut t)?;
+    let name_reference = take_text(&mut t, "name_reference")?;
     let stored_name = take_text(&mut t, "stored_name")?;
     let has_stored_name = match t.remove("has_stored_name") {
         Some(v) => v
@@ -255,13 +261,13 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
         (true, Some(n)) => Some(n),
         (true, None) => Some(filename[..filename.iter().position(|&b| b == 0).unwrap_or(64)].to_vec()),
     };
-    Ok(Objd {
+    let objd = Objd {
         filename,
         fields,
         name,
         trailing,
-    }
-    .to_bytes())
+    };
+    Ok((objd.to_bytes(), name_reference))
 }
 
 #[cfg(test)]
@@ -287,10 +293,10 @@ mod tests {
             trailing: vec![],
         }
         .to_bytes();
-        let text = to_toml(&data).unwrap();
+        let text = to_toml(&data, Some(b"Chair_Ref")).unwrap();
         assert_eq!(
             text,
-            "name = \"Chair\"\nversion = 0x8C\ntype = \"normal\"\nmulti_tile_sub_index = -1\nguid = 0x12345678\nprice = 350\n"
+            "name = \"Chair\"\nname_reference = \"Chair_Ref\"\nversion = 0x8C\ntype = \"normal\"\nmulti_tile_sub_index = -1\nguid = 0x12345678\nprice = 350\n"
         );
     }
 
@@ -304,14 +310,14 @@ mod tests {
         };
         objd.fields[field::TYPE] = 99;
         let data = objd.to_bytes();
-        let text = to_toml(&data).unwrap();
+        let text = to_toml(&data, None).unwrap();
         assert!(
             text.contains("stored_name = \"Other\"") && text.contains("type = 99"),
             "{text}"
         );
         objd.name = None;
         let data = objd.to_bytes();
-        assert_eq!(from_toml(&to_toml(&data).unwrap()).unwrap(), data);
+        assert_eq!(from_toml(&to_toml(&data, None).unwrap()).unwrap(), (data, None));
     }
 
     #[test]

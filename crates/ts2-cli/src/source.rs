@@ -20,10 +20,11 @@ pub(crate) const GROUP_FILE: &str = "group.toml";
 /// The group a package's own resources use; the game gives every package a group of its own.
 pub(crate) const LOCAL_GROUP: u32 = 0xFFFF_FFFF;
 const SLUG_LEN: usize = 48;
+const NREF: TypeId = TypeId::fourcc(b"NREF");
 
 /// Types no Maxis package stores compressed; `ts2 build` doesn't compress them either.
 const NEVER_COMPRESSED: [TypeId; 15] = [
-    TypeId::fourcc(b"NREF"),
+    NREF,
     TypeId::fourcc(b"PTBP"),
     TypeId::fourcc(b"EXPi"),
     TypeId(0x7B1A_CFCD),
@@ -159,13 +160,14 @@ impl Manifest {
 }
 
 /// Resource types with a TOML form, and the folder their files go in.
-const TOML_FORMS: [(TypeId, &str); 6] = [
+const TOML_FORMS: [(TypeId, &str); 7] = [
     (TypeId::STR, "str"),
     (TypeId::TTAS, "ttas"),
     (TypeId::CTSS, "ctss"),
     (TypeId::BCON, "bcon"),
     (TypeId::OBJD, "objd"),
     (TypeId::TTAB, "ttab"),
+    (TypeId::OBJF, "objf"),
 ];
 
 /// What [`unpack`] wrote.
@@ -223,20 +225,29 @@ pub fn unpack_groups(package: &Package, base: Option<&PackageSymbols>, only: Opt
             folders.insert(unique.clone());
             unique
         };
+        // The group's GLOB goes in its group.toml.
+        let mut absorbed = HashSet::new();
+        let globs: Vec<_> = entries.iter().filter(|e| e.key.type_id == TypeId::GLOB).collect();
+        let semiglobal = match globs.as_slice() {
+            [glob] if glob.key.resource == 0 => {
+                let value = forms::glob::to_value(glob.key.instance, &package.read(glob)?);
+                if value.is_some() {
+                    absorbed.insert(glob.key);
+                }
+                value
+            }
+            _ => None,
+        };
         out.tree.files.insert(
             format!("{folder}/{GROUP_FILE}"),
-            group_toml(group, name.as_deref()).into_bytes(),
+            group_toml(group, name.as_deref(), semiglobal.as_deref()).into_bytes(),
         );
 
         let mut raw_names = HashSet::new();
         let object_group = entries.iter().any(|e| e.key.type_id == TypeId::OBJD);
-        // TRCNs last, so the BCON forms that hold them are known.
-        let mut absorbed = HashSet::new();
-        let is_trcn = |e: &&&Entry| e.key.type_id == TypeId::TRCN;
-        let ordered = entries
-            .iter()
-            .filter(|e| !is_trcn(e))
-            .chain(entries.iter().filter(is_trcn));
+        // TRCNs and NREFs last, so the BCON and OBJD forms that hold them are known.
+        let held = |e: &&&Entry| e.key.type_id == TypeId::TRCN || e.key.type_id == NREF;
+        let ordered = entries.iter().filter(|e| !held(e)).chain(entries.iter().filter(held));
         for entry in ordered {
             let key = entry.key;
             if absorbed.contains(&key) {
@@ -273,7 +284,16 @@ pub fn unpack_groups(package: &Package, base: Option<&PackageSymbols>, only: Opt
                         text
                     })
                 } else if key.type_id == TypeId::OBJD {
-                    forms::objd::to_toml(&data)
+                    let nref_key = ResourceKey::new(NREF, key.group, key.instance, 0);
+                    let nref = package.find(&nref_key).map(|e| package.read(e)).transpose()?;
+                    forms::objd::to_toml(&data, nref.as_deref()).inspect(|_| {
+                        if nref.is_some() {
+                            absorbed.insert(nref_key);
+                        }
+                    })
+                } else if key.type_id == TypeId::OBJF {
+                    let names = symbols.for_object(group);
+                    forms::objf::to_toml(&data, &|i| names.tree(i).map(str::to_owned))
                 } else if key.type_id == TypeId::TTAB {
                     let names = symbols.for_object(group);
                     let menu = menu_strings(package, ResourceKey::new(TypeId::TTAS, group, key.instance, 0));
@@ -395,13 +415,17 @@ fn group_token(group: u32) -> String {
     }
 }
 
-fn group_toml(group: u32, name: Option<&str>) -> String {
+pub(crate) fn group_toml(group: u32, name: Option<&str>, semiglobal: Option<&str>) -> String {
     let comment = match (group, name) {
         (LOCAL_GROUP, _) => "  # the package's own group".to_owned(),
         (_, Some(name)) => format!("  # {name}"),
         _ => String::new(),
     };
-    format!("group = 0x{group:08X}{comment}\n")
+    let mut text = format!("group = 0x{group:08X}{comment}\n");
+    if let Some(semiglobal) = semiglobal {
+        text.push_str(&format!("semiglobal = {semiglobal}\n"));
+    }
+    text
 }
 
 /// A BHAV's name and `.sasm` text, if the text assembles back to the same bytes.
@@ -556,6 +580,7 @@ pub fn build_resources<'t>(
     };
 
     let mut groups = BTreeMap::new();
+    let mut semiglobals = Vec::new();
     for (path, data) in &tree.files {
         if let Some(folder) = path.strip_suffix(GROUP_FILE)
             && (folder.is_empty() || folder.ends_with('/'))
@@ -564,9 +589,14 @@ pub fn build_resources<'t>(
             #[serde(deny_unknown_fields)]
             struct Group {
                 group: u32,
+                semiglobal: Option<toml::Value>,
             }
             let g: Group = toml::from_str(std::str::from_utf8(data)?).with_context(|| path.clone())?;
             groups.insert(folder.to_owned(), g.group);
+            if let Some(v) = g.semiglobal {
+                let (instance, glob) = forms::glob::from_value(&v).map_err(|e| anyhow!("{path}: {e}"))?;
+                semiglobals.push((path, ResourceKey::new(TypeId::GLOB, g.group, instance, 0), glob));
+            }
         }
     }
 
@@ -575,6 +605,10 @@ pub fn build_resources<'t>(
         trees: BTreeMap::new(),
     };
     let mut origin: BTreeMap<ResourceKey, &str> = BTreeMap::new();
+    for (path, key, glob) in semiglobals {
+        origin.insert(key, path);
+        source.resources.insert(key, Cow::Owned(glob));
+    }
     let mut sasm = Vec::new();
     for (path, data) in &tree.files {
         if path == MANIFEST || groups.contains_key(path.strip_suffix(GROUP_FILE).unwrap_or("\0")) {
@@ -617,9 +651,13 @@ pub fn build_resources<'t>(
                     let trcn = trcn.map(|t| (ResourceKey::new(TypeId::TRCN, *group, instance, 0), t));
                     [Some((key, bcon)), trcn]
                 } else if *type_id == TypeId::OBJD {
-                    [Some((key, forms::objd::from_table(table)?)), None]
+                    let (objd, nref) = forms::objd::from_table(table)?;
+                    let nref = nref.map(|n| (ResourceKey::new(NREF, *group, instance, 0), n));
+                    [Some((key, objd)), nref]
                 } else if *type_id == TypeId::TTAB {
                     [Some((key, forms::ttab::from_table(table)?)), None]
+                } else if *type_id == TypeId::OBJF {
+                    [Some((key, forms::objf::from_table(table)?)), None]
                 } else {
                     [Some((key, forms::str::from_table(table)?)), None]
                 })
@@ -630,7 +668,7 @@ pub fn build_resources<'t>(
             }
         } else {
             bail!(
-                "{path}: unknown file; group folders hold bhav/*.sasm, bcon/, objd/, ttab/, str/, ttas/ and ctss/*.toml and raw/*.bin"
+                "{path}: unknown file; group folders hold bhav/*.sasm, bcon/, objd/, objf/, ttab/, str/, ttas/ and ctss/*.toml and raw/*.bin"
             );
         }
     }
