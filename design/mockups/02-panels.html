@@ -1,0 +1,1030 @@
+<title>PlumbEd Panels and Sidebars</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Unbounded:wght@500;600&family=Martian+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: the page is the IDE. A short header, the working app frame, then the rules for each region. Pearl: frosted pearl plastic, soft bevels, tangerine accent, lime for live state. */
+:root {
+  --bg: #f4f5f9; --chrome: #e3e5ee; --panel: #eceef5; --panel2: #e6e8f0; --line: #c6cada; --line-soft: #d8dbe6;
+  --text: #241f3a; --muted: #5e5878; --accent: #f2640f; --on-accent: #ffffff; --sel: rgba(242, 100, 15, .1); --sel-strong: rgba(242, 100, 15, .18);
+  --link: #4a3fc0; --ok: #4c8a00; --err: #c8284a; --warn: #b26d00; --warn-bg: rgba(178, 109, 0, .07);
+  --gloss: rgba(255, 255, 255, .85); --shade: rgba(36, 31, 58, .12); --scrim: rgba(36, 31, 58, .28);
+  --s-kw: #6a3fd1; --s-fn: #0a7682; --s-num: #c9520a; --s-str: #4c8a00; --s-cmt: #78728f; --s-lbl: #f2640f; --s-ex: #bb2a77; --s-var: #3b4fb8;
+  --page: #dfe2ec;
+  --ui: "Figtree", system-ui, sans-serif; --label: "Unbounded", "Figtree", sans-serif; --code: "Martian Mono", ui-monospace, monospace;
+  --r: 9px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1d1931; --chrome: #17142a; --panel: #252040; --panel2: #1a1630; --line: #3c3660; --line-soft: #302a50;
+    --text: #eeedf7; --muted: #a9a4c8; --accent: #ff8a3d; --on-accent: #1d1931; --sel: rgba(255, 138, 61, .13); --sel-strong: rgba(255, 138, 61, .22);
+    --link: #b6a8ff; --ok: #a6e22e; --err: #ff6b86; --warn: #ffc14d; --warn-bg: rgba(255, 193, 77, .08);
+    --gloss: rgba(255, 255, 255, .07); --shade: rgba(0, 0, 0, .4); --scrim: rgba(8, 6, 18, .55);
+    --s-kw: #c6aaff; --s-fn: #72e0e8; --s-num: #ffae6e; --s-str: #b9e86c; --s-cmt: #8680aa; --s-lbl: #ff8a3d; --s-ex: #ff7fbb; --s-var: #a3b3ff;
+    --page: #120f22; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1d1931; --chrome: #17142a; --panel: #252040; --panel2: #1a1630; --line: #3c3660; --line-soft: #302a50;
+  --text: #eeedf7; --muted: #a9a4c8; --accent: #ff8a3d; --on-accent: #1d1931; --sel: rgba(255, 138, 61, .13); --sel-strong: rgba(255, 138, 61, .22);
+  --link: #b6a8ff; --ok: #a6e22e; --err: #ff6b86; --warn: #ffc14d; --warn-bg: rgba(255, 193, 77, .08);
+  --gloss: rgba(255, 255, 255, .07); --shade: rgba(0, 0, 0, .4); --scrim: rgba(8, 6, 18, .55);
+  --s-kw: #c6aaff; --s-fn: #72e0e8; --s-num: #ffae6e; --s-str: #b9e86c; --s-cmt: #8680aa; --s-lbl: #ff8a3d; --s-ex: #ff7fbb; --s-var: #a3b3ff;
+  --page: #120f22; color-scheme: dark;
+}
+
+body { background: var(--page); color: var(--text); font-family: var(--ui); font-size: 14px; line-height: 1.45; }
+.page { display: flex; flex-direction: column; gap: 18px; padding-block: 20px 60px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.page-head { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: flex-end; justify-content: space-between; max-width: 1600px; width: 100%; margin: 0 auto; }
+.page-head h1 { margin: 0; font-family: var(--label); font-size: 20px; font-weight: 600; letter-spacing: .01em; }
+.page-head p { margin: 4px 0 0; color: var(--muted); max-width: 80ch; }
+.page-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.pbtn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--text); cursor: pointer; box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); }
+.pbtn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.scroller { overflow-x: auto; max-width: 1600px; width: 100%; margin: 0 auto; border-radius: 12px; }
+
+/* ---------------- App frame ---------------- */
+.app { position: relative; min-width: 1180px; height: clamp(700px, calc(100vh - 120px), 980px); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; font-size: 13px; box-shadow: 0 8px 30px var(--shade); }
+.app button { font: inherit; color: inherit; cursor: pointer; }
+.app :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ico { width: 16px; height: 16px; flex: none; }
+.ibtn { display: inline-grid; place-items: center; width: 28px; height: 26px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
+.ibtn:hover { background: var(--sel); color: var(--text); }
+.ibtn[aria-pressed="true"] { color: var(--text); }
+.ibtn[aria-pressed="false"] { opacity: .6; }
+
+.titlebar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 520px) minmax(0, 1fr); align-items: center; gap: 12px; padding: 6px 10px; background: var(--chrome); border-bottom: 1px solid var(--line); box-shadow: inset 0 1px 0 var(--gloss); }
+.tb-left, .tb-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tb-right { justify-content: flex-end; }
+.picker { display: inline-flex; align-items: center; gap: 7px; padding: 4px 9px 4px 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; white-space: nowrap; }
+.picker:hover { background: var(--bg); border-color: var(--line); }
+.picker .k { color: var(--muted); }
+.picker .chev { width: 10px; height: 10px; color: var(--muted); }
+.vsep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
+.command { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--muted); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); text-align: left; }
+.command span { flex: 1; }
+kbd { font-family: var(--code); font-size: 10px; padding: 1px 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; color: var(--muted); background: var(--panel); }
+
+.main { display: grid; grid-template-columns: 46px var(--lw, 264px) minmax(0, 1fr) var(--rw, 284px); min-height: 0; }
+.app.no-left .main { --lw: 0px; }
+.app.no-right .main { --rw: 0px; }
+.app.no-left .side.left, .app.no-right .side.right { border: 0; }
+.app.no-left .side.left > *, .app.no-right .side.right > * { display: none; }
+
+.activity { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; background: var(--chrome); border-right: 1px solid var(--line); }
+.activity .ibtn { width: 34px; height: 34px; border-radius: 10px; }
+.activity .ibtn .ico { width: 19px; height: 19px; }
+.activity .ibtn.on { color: var(--accent); background: var(--sel); box-shadow: inset 0 1px 0 var(--gloss); }
+.activity .grow { flex: 1; }
+.badge-dot { position: relative; }
+.badge-dot::after { content: ""; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px var(--chrome); }
+
+.side { background: var(--panel2); display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+.side.left { border-right: 1px solid var(--line); }
+.side.right { border-left: 1px solid var(--line); background: var(--panel); }
+.side-title { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 9px 10px 7px 12px; }
+.lbl { font-family: var(--label); text-transform: uppercase; letter-spacing: .1em; font-size: 9.5px; font-weight: 600; color: var(--muted); }
+.side-body { overflow: auto; min-height: 0; flex: 1; padding-bottom: 12px; }
+.sec-h { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 10px; border: 0; border-top: 1px solid var(--line-soft); background: transparent; text-align: left; font-weight: 600; }
+.sec-h .tw { width: 10px; color: var(--muted); }
+.sec-h .count { margin-left: auto; font-weight: 400; color: var(--muted); font-size: 12px; }
+.tree { list-style: none; margin: 0; padding: 2px 6px 6px; }
+.tree li > .row { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 6px; border: 0; border-radius: 7px; background: transparent; text-align: left; white-space: nowrap; overflow: hidden; }
+.tree .row:hover { background: var(--sel); }
+.tree .row.on { background: var(--sel-strong); }
+.tree .row .t { overflow: hidden; text-overflow: ellipsis; }
+.tree .row .id { font-family: var(--code); font-size: 10.5px; color: var(--muted); flex: none; }
+.tree .row .n { margin-left: auto; color: var(--muted); font-size: 12px; padding-left: 6px; }
+.tree .row .tw { width: 10px; color: var(--muted); flex: none; font-size: 10px; }
+.tree .row .ico { width: 14px; height: 14px; color: var(--muted); }
+.ind1 { padding-left: 18px !important; } .ind2 { padding-left: 30px !important; } .ind3 { padding-left: 42px !important; } .ind4 { padding-left: 54px !important; }
+.mod { color: var(--warn); font-size: 11px; margin-left: auto; font-family: var(--code); }
+.field { margin: 0 10px 8px; display: flex; align-items: center; gap: 6px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.field input { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; color: var(--text); outline: none; }
+.explain { margin: 0 12px 6px; color: var(--muted); font-size: 12.5px; }
+.menu { position: absolute; z-index: 28; min-width: 280px; padding: 5px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: inset 0 1px 0 var(--gloss), 0 14px 40px var(--shade); }
+.menu button, .menu label { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; }
+.menu button:hover, .menu label:hover { background: var(--sel); }
+.menu .ico { grid-row: span 2; color: var(--accent); margin-top: 1px; }
+.menu [aria-checked="false"] .ico { visibility: hidden; }
+.menu small { color: var(--muted); }
+.menu input { accent-color: var(--accent); margin: 2px 0 0; }
+.menu .sep { height: 1px; background: var(--line-soft); margin: 4px 6px; }
+.notloaded { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: auto; }
+.sec-h.off { color: var(--muted); }
+.banner { display: flex; gap: 8px; align-items: flex-start; margin: 8px 12px 0; padding: 7px 10px; border-radius: 9px; background: var(--warn-bg); border: 1px solid var(--warn); font-size: 12.5px; }
+.banner .ico { color: var(--warn); margin-top: 1px; }
+.banner a { color: var(--link); text-decoration: none; margin-left: 6px; }
+.dep { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 1px 8px; padding: 6px 12px; }
+.dep .ico { width: 15px; height: 15px; margin-top: 1px; grid-row: span 2; color: var(--ok); }
+.dep small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dep.missing .ico { color: var(--err); }
+.dep.missing small { color: var(--err); }
+.outsel { font: inherit; font-size: 12px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--text); margin-right: 4px; }
+.sopts2 { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 8px; align-items: center; margin: 0 12px 4px 36px; font-size: 12px; color: var(--muted); }
+.sopts2 .outsel { margin: 0; min-width: 0; }
+.cmdline { margin: 0 12px 10px; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); font-family: var(--code); font-size: 10.5px; overflow-x: auto; white-space: nowrap; }
+.empty { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 6px 12px; }
+.empty p { margin: 0 0 4px; color: var(--muted); }
+.empty button { font-size: 12.5px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); text-align: left; box-shadow: inset 0 1px 0 var(--gloss); }
+.hist { list-style: none; margin: 0; padding: 0 0 0 10px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 5px; }
+.hist li { display: flex; flex-direction: column; }
+.hist .s { color: var(--muted); font-size: 12px; }
+.hist a { color: var(--link); text-decoration: none; }
+.dep-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.linkbtn { border: 0; background: transparent; padding: 0; color: var(--link); font-size: 12px; }
+.linkbtn:hover { text-decoration: underline; }
+.packgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 8px; margin: 0 12px 8px 36px; font-size: 12px; }
+.packgrid .lbl { grid-column: 1 / -1; padding: 6px 0 2px; }
+.packgrid label { display: flex; gap: 5px; align-items: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.packgrid input { accent-color: var(--accent); margin: 0; }
+.fix { display: flex; flex-direction: column; gap: 4px; margin: 2px 12px 8px 36px; }
+.fix button { font-size: 12px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); text-align: left; box-shadow: inset 0 1px 0 var(--gloss); }
+.addbtn { margin: 4px 12px 8px; font-size: 12.5px; padding: 4px 10px; border-radius: 999px; border: 1px dashed var(--line); background: transparent; color: var(--muted); }
+.srow { display: flex; align-items: center; gap: 4px; margin: -2px 10px 8px; }
+.srow .seg { margin-left: 0; flex: 1; }
+.srow .seg button { flex: 1; padding: 2px 4px; }
+.radios { display: flex; flex-direction: column; gap: 2px; padding: 4px 10px 8px; }
+.radios label { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 6px; padding: 5px 6px; border-radius: 8px; cursor: pointer; }
+.radios label:hover { background: var(--sel); }
+.radios input { accent-color: var(--accent); margin: 2px 0 0; grid-row: span 2; }
+.radios small { color: var(--muted); }
+.pkg { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 6px; align-items: center; padding: 3px 12px 3px 16px; }
+.pkg input { accent-color: var(--accent); margin: 0; }
+.pkg .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pkg .w { color: var(--muted); font-size: 12px; }
+.callout { margin: 8px 10px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); display: flex; gap: 8px; align-items: flex-start; box-shadow: inset 0 1px 0 var(--gloss); }
+.callout .ico { color: var(--ok); margin-top: 1px; }
+.callout small { display: block; color: var(--muted); }
+.feed { list-style: none; margin: 0; padding: 2px 10px; display: flex; flex-direction: column; gap: 2px; }
+.feed li { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 6px; padding: 4px 4px; border-radius: 7px; }
+.feed time { font-family: var(--code); font-size: 10.5px; color: var(--muted); padding-top: 2px; }
+.feed a { color: var(--link); text-decoration: none; }
+
+.center { display: grid; grid-template-rows: minmax(0, 1fr) var(--bh, 210px); min-width: 0; min-height: 0; }
+.app.no-bottom .center { --bh: 0px; }
+.app.no-bottom .bottom { display: none; }
+.app.bottom-max .center { --bh: 1fr; grid-template-rows: 0 minmax(0, 1fr); }
+.app.bottom-max .editors { display: none; }
+
+.editors { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; min-width: 0; }
+.editors.split-right { grid-template-columns: minmax(0, 1fr) minmax(0, .8fr); }
+.editors.split-bottom { grid-template-rows: minmax(0, 1fr) minmax(0, .9fr); }
+.group { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+.group + .group { border-left: 1px solid var(--line); }
+.editors.split-bottom .group + .group { border-left: 0; border-top: 1px solid var(--line); }
+.group.focus .tabs { box-shadow: inset 0 -2px 0 var(--accent); }
+.tabs { display: flex; align-items: center; gap: 3px; padding: 5px 6px; background: var(--chrome); border-bottom: 1px solid var(--line); min-height: 37px; }
+.tab { display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 11px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--muted); white-space: nowrap; max-width: 260px; }
+.tab .t { overflow: hidden; text-overflow: ellipsis; }
+.tab:hover { background: var(--bg); }
+.tab.on { background: var(--bg); color: var(--text); border-color: var(--line); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); }
+.tab.preview .t { font-style: italic; }
+.tab .x { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: var(--muted); }
+.tab .x:hover { background: var(--sel-strong); color: var(--text); }
+.tab .kind { width: 14px; height: 14px; color: var(--muted); }
+.tabs .grow { flex: 1; }
+.crumbbar { display: flex; align-items: center; gap: 10px; padding: 5px 12px; border-bottom: 1px solid var(--line-soft); min-height: 33px; }
+.crumbs { display: flex; align-items: center; gap: 4px; color: var(--muted); white-space: nowrap; overflow: hidden; min-width: 0; font-size: 12.5px; }
+.crumbs button { border: 0; background: transparent; padding: 1px 4px; border-radius: 5px; color: var(--muted); }
+.crumbs button:hover { background: var(--sel); color: var(--text); }
+.crumbs button:last-child { color: var(--text); font-weight: 500; }
+.crumbs .sep { width: 9px; height: 9px; color: var(--muted); opacity: .7; }
+.seg { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); margin-left: auto; flex: none; }
+.seg button { border: 0; background: transparent; padding: 2px 10px; border-radius: 999px; color: var(--muted); font-size: 12px; }
+.seg button.on { background: var(--bg); color: var(--text); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); }
+.content { flex: 1; min-height: 0; overflow: auto; }
+
+.code { display: grid; grid-template-columns: auto minmax(0, 1fr); font-family: var(--code); font-size: 11.5px; line-height: 21px; padding: 6px 0 24px; min-width: max-content; }
+.gutter { padding: 0 12px 0 14px; text-align: right; color: var(--muted); opacity: .7; user-select: none; font-variant-numeric: tabular-nums; }
+.gutter div, .lines > div { height: 21px; white-space: pre; }
+.lines { padding-right: 24px; }
+.lines > div[data-node] { cursor: pointer; border-radius: 0 6px 6px 0; }
+.lines > div[data-node]:hover { background: var(--sel); }
+.lines > div.sel { background: var(--sel-strong); box-shadow: inset 2px 0 0 var(--accent); }
+.lens { font-family: var(--ui); font-size: 11.5px; color: var(--muted); display: flex; gap: 14px; }
+.lens a { color: var(--link); text-decoration: none; }
+.lens a:hover { text-decoration: underline; }
+.hint { font-family: var(--ui); font-size: 10.5px; color: var(--muted); background: var(--panel); border: 1px solid var(--line-soft); border-radius: 5px; padding: 0 5px; margin-left: 4px; }
+.c-kw { color: var(--s-kw); font-weight: 500; } .c-fn { color: var(--s-fn); } .c-num { color: var(--s-num); } .c-str { color: var(--s-str); }
+.c-cmt { color: var(--s-cmt); font-style: italic; } .c-lbl { color: var(--s-lbl); font-weight: 500; } .c-ex { color: var(--s-ex); } .c-var { color: var(--s-var); }
+.c-ref { text-decoration: underline dotted; text-underline-offset: 3px; }
+
+.graph { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.graph svg { width: 100%; max-width: 420px; height: auto; align-self: center; }
+.graph .g-node rect { fill: var(--panel); stroke: var(--line); stroke-width: 1; }
+.graph .g-node text { fill: var(--text); font-family: var(--code); font-size: 10px; }
+.graph .g-node .lab { fill: var(--s-lbl); font-weight: 500; }
+.graph .g-node { cursor: pointer; }
+.graph .g-node.sel rect { fill: var(--sel-strong); stroke: var(--accent); stroke-width: 1.5; }
+.graph .g-exit rect { fill: var(--bg); stroke: var(--line); }
+.graph .g-exit text { fill: var(--s-ex); font-family: var(--code); font-size: 10px; }
+.graph .e { fill: none; stroke-width: 1.4; }
+.graph .e.t { stroke: var(--ok); }
+.graph .e.f { stroke: var(--err); stroke-dasharray: 4 3; }
+.graph .e.x { stroke: var(--muted); stroke-dasharray: 2 3; opacity: .7; }
+.legend { display: flex; gap: 16px; justify-content: center; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
+.legend i { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--ok); vertical-align: middle; margin-right: 6px; }
+.legend i.f { border-top: 2px dashed var(--err); }
+.legend i.x { border-top: 2px dotted var(--muted); }
+
+.entity { padding: 18px 22px 30px; display: flex; flex-direction: column; gap: 16px; max-width: 900px; }
+.entity h2 { margin: 0; font-size: 19px; font-weight: 600; text-wrap: balance; }
+.entity .sub { color: var(--muted); margin-top: 2px; }
+.kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px 18px; }
+.kv div { display: flex; flex-direction: column; gap: 1px; }
+.kv span:first-child { color: var(--muted); font-size: 12px; }
+.kv span:last-child { font-family: var(--code); font-size: 11.5px; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.tbl th { text-align: left; font-weight: 500; color: var(--muted); padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line); }
+.tbl td { padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+.tbl a { color: var(--link); text-decoration: none; }
+.tbl .num { font-variant-numeric: tabular-nums; text-align: right; }
+
+.insp { padding: 0 12px 14px; display: flex; flex-direction: column; gap: 14px; }
+.insp h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.insp .sub { color: var(--muted); font-size: 12px; margin-top: 1px; }
+.props { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 12px; margin: 0; }
+.props dt { color: var(--muted); font-size: 12px; padding-top: 1px; }
+.props dd { margin: 0; font-family: var(--code); font-size: 11px; overflow-wrap: anywhere; }
+.props dd a { color: var(--link); text-decoration: none; }
+.stack { display: flex; flex-direction: column; gap: 5px; }
+.lrow { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 8px; padding: 7px 9px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); box-shadow: inset 0 1px 0 var(--gloss); }
+.lrow .ico { color: var(--muted); grid-row: span 2; margin-top: 1px; }
+.lrow.eff .ico { color: var(--ok); }
+.lrow .s { color: var(--muted); font-size: 12px; }
+.lrow .s a { color: var(--link); text-decoration: none; }
+.lrow.shadow { background: transparent; box-shadow: none; border-style: dashed; }
+.sechead { display: flex; justify-content: space-between; align-items: center; }
+
+.bottom { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); background: var(--panel); }
+.btabs { display: flex; align-items: center; gap: 2px; padding: 4px 6px 0 8px; border-bottom: 1px solid var(--line); }
+.btab { border: 0; background: transparent; padding: 5px 10px 6px; color: var(--muted); border-radius: 7px 7px 0 0; display: inline-flex; gap: 6px; align-items: center; }
+.btab.on { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+.btab .n { font-size: 11.5px; color: var(--muted); }
+.btabs .grow { flex: 1; }
+.bbody { flex: 1; min-height: 0; overflow: auto; padding: 6px 0 10px; }
+.refhead { padding: 2px 14px 6px; color: var(--muted); font-size: 12.5px; }
+.refhead b { color: var(--text); font-weight: 600; }
+.refs { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.refs td { padding: 3px 14px 3px 0; white-space: nowrap; }
+.refs td:first-child { padding-left: 14px; }
+.refs tr:hover td { background: var(--sel); }
+.refs a { color: var(--link); text-decoration: none; }
+.refs .code-s { font-family: var(--code); font-size: 11px; color: var(--muted); }
+.refs .grp { color: var(--muted); }
+.log { font-family: var(--code); font-size: 11px; line-height: 1.7; padding: 0 14px; white-space: pre; color: var(--muted); }
+.log .ok { color: var(--ok); }
+
+.status { display: flex; align-items: stretch; background: var(--chrome); border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.status > * { display: flex; align-items: center; gap: 6px; padding: 3px 10px; border: 0; background: transparent; border-right: 1px solid var(--line-soft); white-space: nowrap; }
+.status button:hover { background: var(--sel); color: var(--text); }
+.status .grow { flex: 1; border-right: 0; }
+.status .r { border-right: 0; border-left: 1px solid var(--line-soft); }
+.status .ico { width: 13px; height: 13px; }
+.status .live { color: var(--ok); }
+.status span.live { display: inline-flex; padding: 0; border: 0; }
+
+.palette-scrim { position: absolute; inset: 0; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding-top: 56px; z-index: 30; }
+.palette { width: 600px; max-width: calc(100% - 40px); background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: inset 0 1px 0 var(--gloss), 0 18px 50px var(--shade); overflow: hidden; }
+.palette .field { margin: 10px; border-radius: 10px; }
+.palette .scopes { display: flex; gap: 4px; padding: 0 10px 8px; }
+.palette .scopes button { border: 1px solid transparent; background: transparent; border-radius: 999px; padding: 2px 10px; color: var(--muted); font-size: 12px; }
+.palette .scopes button.on { border-color: var(--line); color: var(--text); background: var(--panel); }
+.presults { max-height: 360px; overflow: auto; padding: 0 6px 8px; border-top: 1px solid var(--line-soft); }
+.presults .grp { padding: 8px 8px 3px; }
+.presults button { display: flex; width: 100%; align-items: center; gap: 8px; padding: 5px 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; }
+.presults button.on, .presults button:hover { background: var(--sel); }
+.presults .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.presults .w { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; padding-left: 10px; }
+.presults .ico { color: var(--muted); }
+.presults mark { background: transparent; color: var(--accent); font-weight: 600; }
+.pfoot { display: flex; gap: 14px; padding: 7px 12px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 11.5px; background: var(--panel); }
+
+.dock { position: absolute; inset: 0; z-index: 20; display: none; }
+.dock.show { display: block; }
+.dock div { position: absolute; border-radius: 10px; border: 2px dashed transparent; transition: background-color .1s; }
+.dock .z-left { left: 8px; top: 8px; bottom: 8px; width: calc(33% - 12px); }
+.dock .z-right { right: 8px; top: 8px; bottom: 8px; width: calc(33% - 12px); }
+.dock .z-bottom { left: 33%; right: 33%; bottom: 8px; height: calc(40% - 12px); }
+.dock .z-center { left: 33%; right: 33%; top: 8px; height: calc(60% - 12px); }
+.dock div.hot { background: var(--sel-strong); border-color: var(--accent); }
+.dock div span { position: absolute; inset: auto 0 10px; text-align: center; font-size: 12px; color: var(--text); opacity: 0; }
+.dock div.hot span { opacity: 1; }
+
+.region { position: absolute; z-index: 25; display: none; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-family: var(--label); font-size: 11px; font-weight: 600; box-shadow: 0 2px 8px var(--shade); pointer-events: none; }
+.app.show-regions .region { display: grid; }
+
+/* ---------------- Notes ---------------- */
+.notes { max-width: 1600px; width: 100%; margin: 12px auto 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; }
+.note { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; box-shadow: inset 0 1px 0 var(--gloss); }
+.note h2 { margin: 0; font-size: 15px; display: flex; gap: 10px; align-items: center; }
+.note h2 .region-k { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-family: var(--label); font-size: 10.5px; flex: none; }
+.note ul { margin: 0; padding-left: 18px; color: var(--text); }
+.note li { margin: 2px 0; }
+.note li::marker { color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .dock div { transition: none; } }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-files" viewBox="0 0 24 24"><path d="M3.5 6.5h6l2 2h9v10.5h-17z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l8.5 4.2L12 12.4 3.5 8.2zM3.5 12.2l8.5 4.2 8.5-4.2M3.5 16.2l8.5 4.2 8.5-4.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-agent" viewBox="0 0 24 24"><path d="M4.5 5h15v10.5H10l-4.5 4v-4h-1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 10.3h.01M12 10.3h.01M15 10.3h.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M4 7.5L12 4l8 3.5v9L12 20l-8-3.5z M4 7.5l8 3.5 8-3.5 M12 11v9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 20 20"><path d="M3.5 5h13M6 10h8M8.5 15h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 20 20"><path d="M10 3l7.5 13.5h-15z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 8.5v3.5M10 14.3v.01" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-right" viewBox="0 0 12 12"><path d="M4.5 3l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pl" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7.5 3.5v13" stroke="currentColor" stroke-width="1.4"/><rect x="3.4" y="4.4" width="3.2" height="11.2" fill="currentColor" opacity=".35"/></symbol>
+    <symbol id="i-pb" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2.5 12h15" stroke="currentColor" stroke-width="1.4"/><rect x="3.4" y="12.9" width="13.2" height="2.7" fill="currentColor" opacity=".35"/></symbol>
+    <symbol id="i-pr" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M12.5 3.5v13" stroke="currentColor" stroke-width="1.4"/><rect x="13.4" y="4.4" width="3.2" height="11.2" fill="currentColor" opacity=".35"/></symbol>
+    <symbol id="i-split" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 3.5v13" stroke="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="i-max" viewBox="0 0 20 20"><path d="M5 12l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-x" viewBox="0 0 12 12"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 20 20"><path d="M12 3l5 5-2.5.8-3 3 .3 3.7-1.3 1.3-3.2-3.2L4 16.9l-.9-.9 3.3-3.3-3.2-3.2 1.3-1.3 3.7.3 3-3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-obj" viewBox="0 0 20 20"><path d="M10 2.8l6.5 3.6v7.2L10 17.2l-6.5-3.6V6.4z M3.5 6.4L10 10l6.5-3.6M10 10v7.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-code" viewBox="0 0 20 20"><path d="M7 6l-4 4 4 4M13 6l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-text" viewBox="0 0 20 20"><path d="M4 5h12M10 5v11M7 16h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-cmd" viewBox="0 0 20 20"><path d="M5 7l3 3-3 3M10 14h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.8 10.2l2.2 2.2 4.2-4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-shadow" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.5 2.5"/></symbol>
+    <symbol id="i-file" viewBox="0 0 20 20"><path d="M5 2.8h6.5L15 6.3v10.9H5z M11.5 2.8v3.5H15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 20 20"><path d="M2.8 5.5h5l1.6 1.6h7.8v8.4H2.8z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 20 20"><path d="M7 2.8v4M13 2.8v4M5 6.8h10v2.5a5 5 0 0 1-10 0z M10 14.3v3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <marker id="ar-t" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill: var(--ok)"/></marker>
+    <marker id="ar-f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill: var(--err)"/></marker>
+    <marker id="ar-x" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill: var(--muted)"/></marker>
+  </defs>
+</svg>
+
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>PlumbEd panels and sidebars</h1>
+      <p>A working layout mockup in the Pearl style. Click around: the activity bar switches the left sidebar, selecting a node updates the inspector and the references panel, dragging a tab shows where it can dock, and <kbd>Ctrl</kbd> <kbd>P</kbd> opens Go to anything. Object and tree names and the code are from the game; cross-references and agent activity are illustrative.</p>
+    </div>
+    <div class="page-tools">
+      <button type="button" class="pbtn" id="btn-regions" aria-pressed="false">Show regions</button>
+      <button type="button" class="pbtn" id="btn-reset">Reset layout</button>
+    </div>
+  </div>
+
+  <div class="scroller">
+    <div class="app" id="app">
+      <header class="titlebar">
+        <div class="tb-left">
+          <button type="button" class="picker" id="tb-layers" aria-haspopup="menu" aria-expanded="false" title="Switch workspace"><svg class="ico"><use href="#i-folder"/></svg><span id="tb-layers-v">juggling-balls</span><svg class="chev"><use href="#i-chev"/></svg></button>
+        </div>
+        <button type="button" class="command" id="cmd"><svg class="ico"><use href="#i-search"/></svg><span>Go to object, tree, string or GUID</span><kbd>Ctrl P</kbd></button>
+        <div class="tb-right">
+          <button type="button" class="ibtn" id="t-left" aria-pressed="true" aria-label="Toggle left sidebar"><svg class="ico"><use href="#i-pl"/></svg></button>
+          <button type="button" class="ibtn" id="t-bottom" aria-pressed="true" aria-label="Toggle bottom panel"><svg class="ico"><use href="#i-pb"/></svg></button>
+          <button type="button" class="ibtn" id="t-right" aria-pressed="true" aria-label="Toggle inspector"><svg class="ico"><use href="#i-pr"/></svg></button>
+          <span class="vsep" aria-hidden="true"></span>
+          <button type="button" class="ibtn" id="t-theme" aria-label="Switch light and dark"><svg class="ico"><use href="#i-sun"/></svg></button>
+        </div>
+      </header>
+
+      <div class="main">
+        <nav class="activity" aria-label="Sidebar views">
+          <button type="button" class="ibtn on" data-view="browser" aria-label="Browser" title="Browser"><svg class="ico"><use href="#i-files"/></svg></button>
+          <button type="button" class="ibtn" data-view="search" aria-label="Search" title="Search"><svg class="ico"><use href="#i-search"/></svg></button>
+          <button type="button" class="ibtn" data-view="project" aria-label="Project" title="Project"><svg class="ico"><use href="#i-box"/></svg></button>
+          <button type="button" class="ibtn badge-dot" data-view="agents" aria-label="Agents, one connected" title="Agents"><svg class="ico"><use href="#i-agent"/></svg></button>
+          <span class="grow"></span>
+          <button type="button" class="ibtn" aria-label="Settings" title="Settings"><svg class="ico"><use href="#i-gear"/></svg></button>
+        </nav>
+        <aside class="side left" id="left" aria-label="Left sidebar"></aside>
+        <div class="center">
+          <div class="editors" id="editors">
+            <section class="group focus" id="g1" aria-label="Editor"></section>
+            <section class="group" id="g2" aria-label="Second editor" hidden></section>
+            <div class="dock" id="dock" aria-hidden="true">
+              <div class="z-left" data-zone="left"><span>Split left</span></div>
+              <div class="z-right" data-zone="right"><span>Split right</span></div>
+              <div class="z-bottom" data-zone="bottom"><span>Split down</span></div>
+              <div class="z-center" data-zone="center"><span>Keep here</span></div>
+            </div>
+          </div>
+          <section class="bottom" id="bottom" aria-label="Bottom panel"></section>
+        </div>
+        <aside class="side right" id="right" aria-label="Inspector"></aside>
+      </div>
+
+      <footer class="status" id="status"></footer>
+
+      <span class="region" data-r="A">A</span><span class="region" data-r="B">B</span><span class="region" data-r="C">C</span><span class="region" data-r="D">D</span><span class="region" data-r="E">E</span><span class="region" data-r="F">F</span><span class="region" data-r="G">G</span><span class="region" data-r="H">H</span>
+      <div class="menu" id="pop" role="menu" hidden></div>
+      <div class="palette-scrim" id="pal" hidden></div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <article class="note"><h2><span class="region-k">A</span>Activity bar</h2><ul><li>Chooses what the left sidebar shows: Browser, Search, Project, Agents.</li><li>Clicking the active icon collapses the sidebar; clicking it again brings it back.</li><li>A small lime light marks live state, such as a connected agent. No counters or tags.</li></ul></article>
+    <article class="note"><h2><span class="region-k">B</span>Left sidebar</h2><ul><li>One view at a time, each made of collapsible sections (Project, Game, User content in the browser).</li><li>Single click opens in a preview tab (italic) that the next single click replaces; double click or editing keeps it.</li><li>The browser shows entities first: an object expands into interactions, code, strings and tuning, not into resource types.</li></ul></article>
+    <article class="note"><h2><span class="region-k">C</span>Editor area</h2><ul><li>Tabs of entity views. Each tab has a breadcrumb for its place in the game and a view switch (Overview, Assembly, Sima, Graph, Text).</li><li>Drag a tab to an edge to split. Split views of the same tree stay linked: selecting a node selects it in both.</li><li>Code is read-only here. Project files open in VS Code from the code lens or the inspector.</li></ul></article>
+    <article class="note"><h2><span class="region-k">D</span>Inspector</h2><ul><li>Follows the selection: a node shows its decoded operands and exits, a tree its signature and owners, an object its identity.</li><li>Overrides appear when more than one package has a copy: which one is shown and what it shadows. History appears when Maxis changed the record between packs.</li><li>The pin keeps the current item while you navigate elsewhere.</li></ul></article>
+    <article class="note"><h2><span class="region-k">E</span>Bottom panel</h2><ul><li>References follow the symbol under the selection, so clicking a call lists every caller.</li><li>Problems and Output share the panel. Output has one channel per source (Build, Agent activity, Language server), picked from a dropdown, as in VS Code.</li><li>Any panel tab can move to the inspector side by dragging, like VS Code's secondary sidebar.</li></ul></article>
+    <article class="note"><h2><span class="region-k">F</span>Status bar</h2><ul><li>Deployment, the language server and agents, as plain text segments separated by thin rules. The game setup appears only when it needs attention, such as a missing game folder.</li><li>Every segment is a button that opens the matching view.</li></ul></article>
+    <article class="note"><h2><span class="region-k">H</span>Workspace</h2><ul><li>A project, or Your game. It decides which copy wins when several packages define a resource.</li><li>A project resolves against its dependencies; Your game resolves like the game, with everything installed. Try Your game with CT - Report Noise Level open, which a mod overrides.</li><li>Older packs' copies are history, not overrides: the inspector lists where a record was introduced and changed.</li></ul></article>
+    <article class="note"><h2><span class="region-k">G</span>Go to anything</h2><ul><li>One box for objects, trees, string text, GUIDs, hex instances and commands, with scopes to narrow it.</li><li>Results name where each item lives (pack, library, object), so two trees with the same name are told apart.</li></ul></article>
+  </div>
+</div>
+
+<script>
+(() => {
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const app = $("#app");
+const ico = (id, cls = "ico") => `<svg class="${cls}"><use href="#i-${id}"/></svg>`;
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+const OBJ = { name: "Television - Floor - Moderate", catalog: "Trottco 27\" MultiVid IV Television", group: "0x7F2785FB", guid: "0x3738A2E9", objd: "0x41A9", semi: "TelevisionGlobals", semiGroup: "0x7F92832C" };
+
+// Trees, with the code as written by ts2 disasm and a node table for the inspector and graph.
+const TREES = {
+  "1003": {
+    title: "CT - Report Noise Level", inst: "0x1003", scope: "Private", owner: OBJ.name, args: 0, locals: 0,
+    lens: [["2 callers", "refs"], ["Open in VS Code", "vscode"]],
+    lines: [
+      ['<span class="c-kw">bhav</span> <span class="c-num">0x1003</span> <span class="c-str">"CT - Report Noise Level"</span> {'],
+      ['    <span class="c-kw">args</span> <span class="c-num">0</span>'],
+      ['    <span class="c-kw">locals</span> <span class="c-num">0</span>'],
+      [''],
+      ['    <span class="c-var">global</span>.hour &gt;= <span class="c-num">22</span>                       <span class="c-kw">else</span> <span class="c-lbl c-ref">n4</span>', 0],
+      ['<span class="c-lbl">n1:</span>'],
+      ['    <span class="c-kw">call.v1</span> <span class="c-kw">semiglobal</span> <span class="c-fn c-ref">"TV - Is TV on?"</span> temps <span class="c-kw">else</span> <span class="c-lbl c-ref">n3</span>', 1],
+      ['    <span class="c-var">temp</span>[<span class="c-num">0</span>] = <span class="c-ref">tuning_apartment_noise</span>[<span class="c-num">0</span>]<span class="hint">250</span>   -&gt; <span class="c-ex">true</span>', 2],
+      ['<span class="c-lbl">n3:</span>'],
+      ['    <span class="c-var">temp</span>[<span class="c-num">0</span>] = <span class="c-num">0</span>                             -&gt; <span class="c-ex">true</span>', 3],
+      ['<span class="c-lbl">n4:</span>'],
+      ['    <span class="c-var">global</span>.hour &lt; <span class="c-num">8</span>                         -&gt; <span class="c-lbl c-ref">n1</span> <span class="c-kw">else</span> <span class="c-ex">false</span>', 4],
+      ['}'],
+    ],
+    nodes: [
+      { prim: "Expression", ops: [["Left", "global.hour"], ["Operator", ">="], ["Right", "literal 22"]], t: "n1", f: "n4", ref: "global.hour" },
+      { prim: "Call semi-global tree", ops: [["Tree", '<a href="#">TV - Is TV on?</a>'], ["Library", "TelevisionGlobals"], ["Arguments", "temps"]], t: "n2", f: "n3", ref: "TV - Is TV on?" },
+      { prim: "Expression", ops: [["Left", "temp[0]"], ["Operator", "="], ["Right", '<a href="#">tuning_apartment_noise[0]</a>'], ["Constant value", "250"]], t: "true", f: "never false", ref: "tuning_apartment_noise[0]" },
+      { prim: "Expression", ops: [["Left", "temp[0]"], ["Operator", "="], ["Right", "literal 0"]], t: "true", f: "never false", ref: "temp[0]" },
+      { prim: "Expression", ops: [["Left", "global.hour"], ["Operator", "<"], ["Right", "literal 8"]], t: "n1", f: "false", ref: "global.hour" },
+    ],
+    graph: {
+      vb: "0 0 370 320",
+      nodes: [[0, 115, 16, 150, "global.hour >= 22"], [1, 14, 104, 178, "TV - Is TV on?"], [4, 222, 104, 138, "global.hour < 8"], [2, 6, 194, 160, "temp[0] = noise[0]"], [3, 178, 194, 118, "temp[0] = 0"]],
+      exits: [["true", 100, 278, 74], ["false", 304, 194, 58]],
+      edges: [["t", "M170 52 L118 104"], ["f", "M210 52 L282 104"], ["t", "M76 140 L80 194"], ["f", "M150 140 L232 194"], ["t", "M86 230 L122 278"], ["t", "M236 230 L156 278"], ["t", "M222 122 L194 122"], ["f", "M333 140 L333 194"]],
+    },
+  },
+  "2006": {
+    title: "Visual - Switch Off", inst: "0x2006", scope: "Semi-global", owner: OBJ.semi, args: 0, locals: 0,
+    lens: [["3 callers", "refs"], ["Wrap in project", "wrap"]],
+    lines: [
+      ['<span class="c-kw">bhav</span> <span class="c-num">0x2006</span> <span class="c-str">"Visual - Switch Off"</span> {'],
+      ['    <span class="c-kw">args</span> <span class="c-num">0</span>'],
+      ['    <span class="c-kw">locals</span> <span class="c-num">0</span>'],
+      [''],
+      ['    <span class="c-var">stack</span>.id == <span class="c-var">stack</span>.data.lead_tile_object_id   <span class="c-kw">else</span> <span class="c-ex">true</span>', 0],
+      ['    <span class="c-fn">change_light</span>(object: <span class="c-var">stack</span>.id, light: <span class="c-num">255</span>, intensity: <span class="c-num">0</span>, fade_ticks: <span class="c-num">5</span>)', 1],
+      ['    <span class="c-fn">change_material.v3</span>(object: <span class="c-var">stack</span>.id, material: <span class="c-num">1</span>, mesh_group: <span class="c-num">0</span>, source: <span class="c-var">stack</span>.id, semiglobal_material) -&gt; <span class="c-ex">true</span>', 2],
+      ['}'],
+    ],
+    nodes: [
+      { prim: "Expression", ops: [["Left", "stack.id"], ["Operator", "=="], ["Right", "stack.data.lead_tile_object_id"]], t: "n1", f: "true", ref: "stack.data.lead_tile_object_id" },
+      { prim: "Change Light", ops: [["Object", "stack.id"], ["Light", "255"], ["Intensity", "0"], ["Fade ticks", "5"]], t: "n2", f: "error", ref: "change_light" },
+      { prim: "Change Material", ops: [["Object", "stack.id"], ["Material", "1"], ["Mesh group", "0"], ["Source", "stack.id"], ["Flags", "semiglobal_material"]], t: "true", f: "error", ref: "change_material" },
+    ],
+    graph: {
+      vb: "0 0 370 310",
+      nodes: [[0, 80, 16, 210, "stack.id == lead tile"], [1, 80, 100, 210, "change_light"], [2, 80, 184, 210, "change_material.v3"]],
+      exits: [["true", 148, 266, 74], ["error", 306, 142, 56]],
+      edges: [["t", "M185 52 L185 100"], ["f", "M80 34 C 30 34, 30 284, 148 284"], ["t", "M185 136 L185 184"], ["x", "M290 118 L322 142"], ["t", "M185 220 L185 266"], ["x", "M290 202 L322 178"]],
+    },
+  },
+};
+
+const REFS = {
+  "TV - Is TV on?": { kind: "Callers of", rows: [["CT - Report Noise Level", OBJ.name, "n1"], ["TV - Should I Turn Off?", "TelevisionGlobals", "n3"], ["TV - Change Channel If Needed", "TelevisionGlobals", "n0"], ["Interaction - Turn Off - TEST", "TelevisionGlobals", "n1"], ["Function - Main - TV", "TelevisionGlobals", "n7"]], code: 'call.v1 semiglobal "TV - Is TV on?" temps' },
+  "global.hour": { kind: "Reads of", rows: [["CT - Report Noise Level", OBJ.name, "n0, n4"], ["TV - Should I Turn Off?", "TelevisionGlobals", "n1"], ["Channel - Pick Random Channel", "TelevisionGlobals", "n2"]], code: "global.hour" },
+  "tuning_apartment_noise[0]": { kind: "Reads of", rows: [["CT - Report Noise Level", OBJ.name, "n2"]], code: "tuning_apartment_noise[0]" },
+  "temp[0]": { kind: "Writes of", rows: [["CT - Report Noise Level", OBJ.name, "n2, n3"]], code: "temp[0] = …" },
+  "stack.data.lead_tile_object_id": { kind: "Reads of", rows: [["Visual - Switch Off", "TelevisionGlobals", "n0"], ["Standard Entry - Multi-Tile", "Global", "n2"], ["Standard Exit - Multi-Tile", "Global", "n1"]], code: "stack.data.lead_tile_object_id" },
+  "change_light": { kind: "Uses of primitive", rows: [["Visual - Switch Off", "TelevisionGlobals", "n1"], ["Visual - Switch On", "TelevisionGlobals", "n1"]], code: "change_light(…)" },
+  "change_material": { kind: "Uses of primitive", rows: [["Visual - Switch Off", "TelevisionGlobals", "n2"], ["Static Test", OBJ.name, "n0, n3"]], code: "change_material.v3(…)" },
+  "tree:1003": { kind: "Callers of", rows: [["Function - Main - TV", "TelevisionGlobals", "n12"], ["Interaction - Watch", "TelevisionGlobals", "n31"]], code: "run_tree_by_name(…)" },
+  "tree:2006": { kind: "Callers of", rows: [["TV - Do Break?", "TelevisionGlobals", "n4"], ["Function - Init - Television", "TelevisionGlobals", "n9"], ["Function - Main - TV", "TelevisionGlobals", "n15"]], code: 'call.v1 semiglobal "Visual - Switch Off"' },
+};
+
+const INTERACTIONS = [
+  ["Watch", "Interaction - Watch", "0x2010", "Interaction - Watch - TEST", "0x2011", 50],
+  ["Change To", "Interaction - Change Channel", "0x201B", "Interaction - Change Channel - TEST", "0x2017", 100],
+  ["Join", "Interaction - Watch", "0x2010", "Interaction - Join Watch - TEST", "0x2002", 50],
+  ["Turn Off", "Interaction - Turn Off", "0x2029", "Interaction - Turn Off - TEST", "0x2028", 50],
+  ["Repair", "Interaction - Repair", "0x2034", "Interaction - Repair - TEST", "0x2035", 100],
+  ["Work Out", "Interaction - Work Out", "0x2053", "Interaction - Work Out - TEST", "0x2052", 100],
+  ["Watch Movie", "Interaction - Watch - Movie", "0x2073", "Interaction - Watch - Movie - TEST", "0x2072", 50],
+  ["Tinker", "Interaction - Tinker", "0x2075", "Interaction - Tinker - TEST", "0x2076", 100],
+];
+
+const LOADED = {
+  all: ["Your game", "Everything installed, as the game loads it"],
+  project: ["juggling-balls", "The project and its dependencies"],
+};
+const PACKS = [
+  ["uni", "University", "ep"], ["nl", "Nightlife", "ep"], ["ofb", "Open for Business", "ep"], ["pets", "Pets", "ep"],
+  ["seasons", "Seasons", "ep"], ["bv", "Bon Voyage", "ep"], ["ft", "FreeTime", "ep"], ["al", "Apartment Life", "ep"],
+  ["ff", "Family Fun", "sp"], ["gl", "Glamour Life", "sp"], ["hh", "Happy Holiday", "sp"], ["cel", "Celebration!", "sp"],
+  ["hm", "H&M Fashion", "sp"], ["ts", "Teen Style", "sp"], ["kb", "Kitchen & Bath", "sp"], ["ikea", "IKEA Home", "sp"], ["mg", "Mansion & Garden", "sp"],
+];
+const layersLabel = () => LOADED[S.loaded][0];
+const isLoaded = src => S.loaded === "all" ? true : S.loaded === "maxis" ? src === "maxis" : src !== "mods";
+
+const INITIAL = () => ({
+  view: "browser", left: true, right: true, bottom: true, bottomMax: false, btab: "refs", out: "build",
+  tabs: [{ id: "obj", kind: "obj" }, { id: "1003", kind: "tree" }], preview: null, active: "1003",
+  split: null, splitView: "graph", sel: { tree: "1003", node: 1 }, pinned: null, packs: ["seasons"], packsOpen: false, loaded: "project", pop: null, filt: { maxis: true, mods: true, project: true },
+  open: { project: true, game: true, user: false }, searchIn: 0, palOpen: false, palQ: "", palScope: "all", palIdx: 0, theme: null,
+});
+let S = INITIAL();
+
+// ---------- Left sidebar ----------
+function renderLeft() {
+  const el = $("#left");
+  const titles = { browser: "Browser", search: "Search", project: "Project", agents: "Agents" };
+  const nl = src => isLoaded(src) ? "" : `<span class="notloaded">Not loaded</span>`;
+  let body = "";
+  if (S.view === "browser") {
+    const tw = k => S.open[k] ? "▾" : "▸";
+    const row = (html, cls = "", attrs = "") => `<li><button type="button" class="row ${cls}" ${attrs}>${html}</button></li>`;
+    const isOn = id => (S.active === id ? "on" : "");
+
+    body = `
+      ${!S.filt.project || S.loaded !== "project" ? "" : `<button type="button" class="sec-h" data-sec="project"><span class="tw">${tw("project")}</span>Project<span class="count">juggling-balls</span></button>
+      ${S.open.project ? `<ul class="tree">
+        ${row(`${ico("file")}<span class="t">mod.toml</span>`)}
+        ${row(`<span class="tw">▾</span>${ico("obj")}<span class="t">Juggling Balls</span>`)}
+        ${row(`${ico("code")}<span class="t">Function - Init</span><span class="mod">M</span>`, "ind1")}
+        ${row(`${ico("code")}<span class="t">Function - Main</span>`, "ind1")}
+        ${row(`${ico("code")}<span class="t">Interaction - Juggle</span><span class="mod">A</span>`, "ind1")}
+        ${row(`<span class="tw">▸</span><span class="t">Interactions</span><span class="n">3</span>`, "ind1")}
+        ${row(`<span class="tw">▸</span><span class="t">Strings</span><span class="n">4</span>`, "ind1")}
+      </ul>` : ""}`}
+      ${!S.filt.maxis ? "" : `<button type="button" class="sec-h" data-sec="game"><span class="tw">${tw("game")}</span>Maxis content<span class="count">${S.loaded === "project" ? ["Base game", ...PACKS.filter(p => S.packs.includes(p[0])).map(p => p[1])].join(", ") : "Ultimate Collection"}</span></button>
+      ${S.open.game ? `<ul class="tree">
+        ${row(`<span class="tw">▾</span><span class="t">Objects</span><span class="n">3,912</span>`)}
+        ${row(`<span class="tw">▸</span><span class="t">Electronics</span><span class="n">412</span>`, "ind1")}
+        ${row(`<span class="tw">▾</span><span class="t">Televisions</span><span class="n">30</span>`, "ind1")}
+        ${row(`<span class="tw">▾</span>${ico("obj")}<span class="t">Trottco 27" MultiVid IV</span>`, `ind2 ${isOn("obj")}`, `data-open="obj"`)}
+        ${row(`<span class="tw">▸</span><span class="t">Interactions</span><span class="n">16</span>`, "ind3")}
+        ${row(`<span class="tw">▾</span><span class="t">Private code</span><span class="n">5</span>`, "ind3")}
+        ${row(`<span class="id">1000</span><span class="t">Function - Main</span>`, "ind4")}
+        ${row(`<span class="id">1001</span><span class="t">Static Test</span>`, "ind4")}
+        ${row(`<span class="id">1003</span><span class="t">CT - Report Noise Level</span>`, `ind4 ${isOn("1003")}`, `data-open="1003"`)}
+        ${row(`<span class="id">102F</span><span class="t">Function - Init</span>`, "ind4")}
+        ${row(`<span class="tw">▾</span><span class="t">TelevisionGlobals</span><span class="n">91</span>`, "ind3")}
+        ${row(`<span class="id">2002</span><span class="t">Interaction - Join Watch - TEST</span>`, "ind4")}
+        ${row(`<span class="id">2006</span><span class="t">Visual - Switch Off</span>`, `ind4 ${isOn("2006")}`, `data-open="2006"`)}
+        ${row(`<span class="id">2007</span><span class="t">Work Out - Find good Spot</span>`, "ind4")}
+        ${row(`<span class="tw">▸</span><span class="t">Strings and tuning</span>`, "ind3")}
+        ${row(`<span class="tw">▸</span>${ico("obj")}<span class="t">Smitty Classy's TV Shrine</span>`, "ind2")}
+        ${row(`<span class="tw">▸</span>${ico("obj")}<span class="t">SoMa Wall-Eye Flat Panel</span>`, "ind2")}
+        ${row(`<span class="tw">▸</span><span class="t">Libraries</span><span class="n">286</span>`)}
+        ${row(`<span class="tw">▸</span><span class="t">Global code</span><span class="n">226</span>`)}
+      </ul>` : ""}`}
+      ${!S.filt.mods ? "" : `<button type="button" class="sec-h ${S.loaded === "all" ? "" : "off"}" data-sec="user"><span class="tw">${tw("user")}</span>Mods${S.loaded === "all" ? `<span class="count">41 packages</span>` : `<span class="notloaded">1 of 41 used by the project</span>`}</button>
+      ${S.open.user ? `<ul class="tree">
+        ${row(`${ico("box")}<span class="t">Juggling Base</span><span class="n">${S.loaded === "all" ? "Downloads" : "Dependency"}</span>`)}
+        ${row(`${ico("box")}<span class="t">zz_override_noise</span><span class="n">${S.loaded === "all" ? "zz_overrides" : "Not a dependency"}</span>`)}
+        ${row(`${ico("box")}<span class="t">Twojeffs SimBlender</span><span class="n">${S.loaded === "all" ? "Downloads" : "Not a dependency"}</span>`)}
+        ${row(`<span class="t" style="color:var(--muted)">38 more</span>`)}
+      </ul>` : ""}`}
+      `;
+  } else if (S.view === "search") {
+    body = `
+      <label class="field">${ico("search")}<input id="side-q" type="text" value="Is TV on" aria-label="Search"></label>
+      <div class="srow">
+        <div class="seg" role="group" aria-label="Search in">${[["Names", "Objects, trees and constants"], ["Strings", "Text in string tables"], ["Instructions", "Primitives and their operands"]].map(([n, d], i) => `<button type="button" data-sin="${i}" class="${S.searchIn === i ? "on" : ""}" title="${d}" aria-pressed="${S.searchIn === i}">${n}</button>`).join("")}</div>
+      </div>
+      <button type="button" class="sec-h"><span class="tw">▾</span>Trees<span class="count">2</span></button>
+      <ul class="tree">
+        <li><button type="button" class="row">${ico("code")}<span class="t">TV - Is TV on?</span><span class="n">TelevisionGlobals</span></button></li>
+        <li><button type="button" class="row">${ico("code")}<span class="t">TV - Is TV on?</span><span class="n">Aquarium globals</span></button></li>
+      </ul>
+      <button type="button" class="sec-h"><span class="tw">▾</span>Calls by name<span class="count">14</span></button>
+      <ul class="tree">
+        <li><button type="button" class="row ind1"><span class="t">CT - Report Noise Level</span><span class="n">n1</span></button></li>
+        <li><button type="button" class="row ind1"><span class="t">TV - Should I Turn Off?</span><span class="n">n3</span></button></li>
+        <li><button type="button" class="row ind1"><span class="t">Function - Main - TV</span><span class="n">n7</span></button></li>
+        <li><button type="button" class="row ind1"><span class="t">11 more</span></button></li>
+      </ul>`;
+  } else if (S.view === "project" && S.loaded !== "project") {
+    body = `<div class="empty"><p>No project open.</p><button type="button" data-loaded="project">Open juggling-balls</button><button type="button">Open project…</button><button type="button">New project…</button></div>`;
+  } else if (S.view === "project") {
+    body = `
+      <p class="explain">Juggling Balls 1.0.0</p>
+      <button type="button" class="sec-h"><span class="tw">▾</span>Dependencies</button>
+      <div class="dep">${ico("check")}<span class="dep-h">Packs<button type="button" class="linkbtn" data-act="packs" aria-expanded="${S.packsOpen}">${S.packsOpen ? "Done" : "Change"}</button></span><small>${PACKS.filter(p => S.packs.includes(p[0])).map(p => p[1]).join(", ") || "Base game only"}</small></div>
+      ${S.packsOpen ? `<div class="packgrid">${[["ep", "Expansions"], ["sp", "Stuff packs"]].map(([g, n]) => `<span class="lbl">${n}</span>${PACKS.filter(p => p[2] === g).map(([id, name]) => `<label><input type="checkbox" data-pack="${id}" ${S.packs.includes(id) ? "checked" : ""}>${esc(name)}</label>`).join("")}`).join("")}</div>` : ""}
+      <div class="dep">${ico("check")}<span>Juggling Base 1.2</span><small>Downloads/Juggling/JugglingBase.package</small></div>
+      <div class="dep missing">${ico("alert")}<span>Better Toddlers 3.0</span><small>Not found in the user folder</small></div>
+      <div class="fix"><button type="button">Install into Downloads…</button><button type="button">Locate a copy…</button><button type="button">Remove dependency</button></div>
+      <button type="button" class="addbtn">Add dependency…</button>
+      <button type="button" class="sec-h"><span class="tw">▾</span>Build</button>
+      <div class="dep">${ico("check")}<span>Deployed 14:02</span><small>Downloads/Juggling Balls</small></div>
+      <div class="fix" style="flex-direction:row"><button type="button">Build</button><button type="button">Deploy</button></div>`;
+  } else {
+    body = `
+      <button type="button" class="sec-h"><span class="tw">▾</span>Connected</button>
+      <div class="dep">${ico("plug")}<span class="dep-h">Claude Code<button type="button" class="linkbtn" data-act="agent-log">Activity</button></span><small>Since 13:40</small></div>
+      <div class="sopts2">
+        <label for="ag-access">Access</label>
+        <select id="ag-access" class="outsel"><option>Read the game</option><option selected>Read, and edit project files</option></select>
+      </div>
+      <div class="fix" style="flex-direction:row"><button type="button">Disconnect</button></div>
+      <button type="button" class="sec-h"><span class="tw">▾</span>Connect an agent</button>
+      <p class="explain">Add the MCP server to your agent with this command:</p>
+      <div class="cmdline">claude mcp add plumb -- plumb mcp</div>`;
+  }
+  const tools = S.view === "browser" ? `<button type="button" class="ibtn" data-act="filter" id="filter-btn" aria-haspopup="menu" aria-expanded="${S.pop === "filter"}" aria-label="Filter" title="Filter">${ico("filter")}</button>` : "";
+  el.innerHTML = `<div class="side-title"><span class="lbl">${titles[S.view]}</span>${tools}</div><div class="side-body">${body}</div>`;
+}
+
+// ---------- Editor groups ----------
+function tabLabel(t) { return t.kind === "obj" ? OBJ.catalog : TREES[t.id].title; }
+function renderGroup(g) {
+  const el = $("#" + g);
+  if (g === "g2") {
+    el.hidden = !S.split;
+    if (!S.split) return;
+    const tree = TREES[S.sel.tree] ? S.sel.tree : "1003";
+    el.innerHTML = `
+      <div class="tabs"><button type="button" class="tab on"><svg class="kind"><use href="#i-code"/></svg><span class="t">${esc(TREES[tree].title)}</span><span class="x" data-act="close-split" role="button" aria-label="Close split">${ico("x", "ico")}</span></button><span class="grow"></span></div>
+      <div class="crumbbar"><div class="crumbs"><span>Linked to the editor on the ${S.split === "bottom" ? "top" : "left"}</span></div>
+        <div class="seg" role="group" aria-label="View"><button type="button" data-sv="graph" class="${S.splitView === "graph" ? "on" : ""}">Graph</button><button type="button" data-sv="sima" class="${S.splitView === "sima" ? "on" : ""}">Sima</button></div></div>
+      <div class="content">${S.splitView === "graph" ? graphHtml(tree) : simaHtml(tree)}</div>`;
+    return;
+  }
+  const all = [...S.tabs, ...(S.preview ? [{ id: S.preview, kind: "tree", preview: true }] : [])];
+  const act = all.find(t => t.id === S.active) || all[0];
+  const tabsHtml = all.map(t => `<button type="button" class="tab ${t.id === act.id ? "on" : ""} ${t.preview ? "preview" : ""}" draggable="true" data-tab="${t.id}" title="${t.preview ? "Preview: double-click to keep open" : ""}">
+      <svg class="kind"><use href="#i-${t.kind === "obj" ? "obj" : "code"}"/></svg><span class="t">${esc(tabLabel(t))}</span><span class="x" data-close="${t.id}" role="button" aria-label="Close tab">${ico("x")}</span></button>`).join("");
+  let crumbs, seg, content;
+  if (act.kind === "obj") {
+    crumbs = ["Game", "Objects", "Electronics", "Televisions", OBJ.catalog];
+    seg = ["Overview", "Interactions", "Code", "Text"];
+    content = objHtml();
+  } else {
+    const T = TREES[act.id];
+    crumbs = T.scope === "Private" ? ["Game", "Televisions", OBJ.catalog, "Private code", T.title] : ["Game", "Libraries", "TelevisionGlobals", T.title];
+    seg = ["Assembly", "Sima", "Graph"];
+    content = codeHtml(act.id);
+  }
+  el.innerHTML = `
+    <div class="tabs" role="tablist">${tabsHtml}<span class="grow"></span>
+      <button type="button" class="ibtn" data-act="split" aria-label="Split editor right" title="Split editor right">${ico("split")}</button></div>
+    <div class="crumbbar"><nav class="crumbs" aria-label="Location">${crumbs.map((c, i) => `${i ? `<svg class="sep"><use href="#i-right"/></svg>` : ""}<button type="button">${esc(c)}</button>`).join("")}</nav>
+      <div class="seg" role="group" aria-label="View">${seg.map((s, i) => `<button type="button" class="${i === 0 ? "on" : ""}">${s}</button>`).join("")}</div></div>
+    <div class="content">${content}</div>`;
+}
+function codeHtml(id) {
+  const T = TREES[id];
+  const lens = `<div class="lens">${T.lens.map(([t, a]) => `<a href="#" data-lens="${a}">${t}</a>`).join("")}</div>`;
+  const gut = ['<div></div>', ...T.lines.map((_, i) => `<div>${i + 1}</div>`)].join("");
+  const modCopy = id === "1003" && S.loaded === "all";
+  const fix = h => modCopy ? h.replace('&gt;= <span class="c-num">22</span>', '&gt;= <span class="c-num">23</span>') : h;
+  const lines = [lens, ...T.lines.map(([h, n]) => n === undefined ? `<div>${h || " "}</div>` : `<div data-node="${n}" class="${S.sel.tree === id && S.sel.node === n ? "sel" : ""}">${fix(h)}</div>`)].join("");
+  const banner = modCopy ? `<div class="banner">${ico("alert")}<span>Showing the copy from zz_override_noise.package, which overrides the Maxis copy.<a href="#">Compare</a></span></div>` : "";
+  return `${banner}<div class="code"><div class="gutter">${gut}</div><div class="lines" data-tree="${id}">${lines}</div></div>`;
+}
+function graphHtml(id) {
+  const G = TREES[id].graph;
+  const nodes = G.nodes.map(([n, x, y, w, t]) => `<g class="g-node ${S.sel.tree === id && S.sel.node === n ? "sel" : ""}" data-gnode="${n}" tabindex="0" role="button" aria-label="Node n${n}">
+      <rect x="${x}" y="${y}" width="${w}" height="36" rx="9"/><text x="${x + 10}" y="${y + 22}"><tspan class="lab">n${n}</tspan>  ${esc(t)}</text></g>`).join("");
+  const exits = G.exits.map(([t, x, y, w]) => `<g class="g-exit"><rect x="${x}" y="${y}" width="${w}" height="36" rx="18"/><text x="${x + w / 2}" y="${y + 22}" text-anchor="middle">${t}</text></g>`).join("");
+  const edges = G.edges.map(([k, d]) => `<path class="e ${k}" d="${d}" marker-end="url(#ar-${k})"/>`).join("");
+  return `<div class="graph"><svg viewBox="${G.vb}" role="img" aria-label="Control flow graph of ${esc(TREES[id].title)}">${edges}${nodes}${exits}</svg>
+    <div class="legend"><span><i></i>true</span><span><i class="f"></i>false</span><span><i class="x"></i>error</span></div></div>`;
+}
+function simaHtml(id) {
+  const src = id === "1003" ? [
+    '<span class="c-cmt">// Decompiled view, regenerated from the assembly</span>',
+    '<span class="c-kw">fn</span> <span class="c-fn">report_noise_level</span>() {',
+    '    <span class="c-kw">let</span> night = <span class="c-var">global</span>.hour &gt;= <span class="c-num">22</span> || <span class="c-var">global</span>.hour &lt; <span class="c-num">8</span>',
+    '    <span class="c-kw">if</span> !night { <span class="c-kw">return</span> <span class="c-ex">false</span> }',
+    '    <span class="c-var">temp</span>[<span class="c-num">0</span>] = <span class="c-kw">if</span> <span class="c-fn">is_tv_on</span>() { tuning_apartment_noise[<span class="c-num">0</span>] } <span class="c-kw">else</span> { <span class="c-num">0</span> }',
+    '}'] : [
+    '<span class="c-cmt">// Decompiled view, regenerated from the assembly</span>',
+    '<span class="c-kw">fn</span> <span class="c-fn">visual_switch_off</span>(tv: <span class="c-var">Object</span>) {',
+    '    <span class="c-kw">if</span> tv != tv.lead_tile { <span class="c-kw">return</span> }',
+    '    <span class="c-fn">change_light</span>(tv, light: <span class="c-num">255</span>, intensity: <span class="c-num">0</span>, fade_ticks: <span class="c-num">5</span>)?',
+    '    <span class="c-fn">change_material</span>(tv, material: <span class="c-num">1</span>, mesh_group: <span class="c-num">0</span>)?',
+    '}'];
+  return `<div class="code"><div class="gutter">${src.map((_, i) => `<div>${i + 1}</div>`).join("")}</div><div class="lines">${src.map(l => `<div>${l}</div>`).join("")}</div></div>`;
+}
+function objHtml() {
+  return `<div class="entity">
+    <div><h2>${esc(OBJ.catalog)}</h2><div class="sub">${esc(OBJ.name)}</div></div>
+    <div class="kv"><div><span>GUID</span><span>${OBJ.guid}</span></div><div><span>Object definition</span><span>${OBJ.objd}</span></div><div><span>Group</span><span>${OBJ.group}</span></div><div><span>Library</span><span>${OBJ.semi} ${OBJ.semiGroup}</span></div></div>
+    <table class="tbl"><thead><tr><th>Menu</th><th>Action</th><th>Guard</th><th class="num">Autonomy</th></tr></thead><tbody>
+      ${INTERACTIONS.map(([m, a, ai, g, gi, au]) => `<tr><td>${esc(m)}</td><td><a href="#">${esc(a)}</a></td><td><a href="#">${esc(g)}</a></td><td class="num">${au}</td></tr>`).join("")}
+    </tbody></table></div>`;
+}
+
+// ---------- Inspector ----------
+function renderRight() {
+  const el = $("#right");
+  const focus = S.pinned || S.sel;
+  const act = S.active;
+  let head, props;
+  if (act === "obj" && !S.pinned) {
+    head = `<h3>${esc(OBJ.catalog)}</h3><div class="sub">Object</div>`;
+    props = [["GUID", OBJ.guid], ["Definition", OBJ.objd], ["Group", OBJ.group], ["Library", `<a href="#">${OBJ.semi}</a>`], ["Tiles", "1"], ["Interactions", "16"]];
+  } else if (focus.node !== null && focus.node !== undefined) {
+    const T = TREES[focus.tree], N = T.nodes[focus.node];
+    head = `<h3>Node n${focus.node}</h3><div class="sub">${N.prim} in ${esc(T.title)}</div>`;
+    const ops = S.loaded === "all" && focus.tree === "1003" && focus.node === 0 ? N.ops.map(([k, v]) => k === "Right" ? [k, "literal 23"] : [k, v]) : N.ops;
+    props = [...ops, ["True", N.t.startsWith("n") ? `<a href="#">${N.t}</a>` : N.t], ["False", N.f.startsWith("n") ? `<a href="#">${N.f}</a>` : N.f]];
+  } else {
+    const T = TREES[focus.tree];
+    head = `<h3>${esc(T.title)}</h3><div class="sub">${T.scope} tree</div>`;
+    props = [["Instance", T.inst], ["Owner", esc(T.owner)], ["Arguments", T.args], ["Locals", T.locals], ["Nodes", T.nodes.length]];
+  }
+  const tree = act === "obj" && !S.pinned ? null : TREES[focus.tree];
+  const maxis = ["eff", "Maxis", "Mansion & Garden objects.package, shown"];
+  const stack = tree && focus.tree === "1003"
+    ? (S.loaded === "all"
+      ? [["eff", "zz_override_noise", "Downloads/zz_overrides, shown"], ["shadow", "Maxis", 'shadowed, <a href="#">compare</a>']]
+      : [["shadow", "zz_override_noise", 'installed, not a dependency, <a href="#">compare</a>'], maxis])
+    : [maxis];
+  const history = !tree ? [["Mansion & Garden", "current"], ["Base game", "introduced, unchanged since"]]
+    : focus.tree === "2006" ? [["Mansion & Garden", "current"], ["Seasons", 'changed, <a href="#">compare</a>'], ["Base game", 'introduced, <a href="#">compare</a>']]
+    : [["Mansion & Garden", "current"], ["Base game", "introduced, unchanged since"]];
+  el.innerHTML = `
+    <div class="side-title"><span class="lbl">Inspector</span><span>
+      <button type="button" class="ibtn" data-act="pin" aria-pressed="${!!S.pinned}" aria-label="Pin inspector" title="${S.pinned ? "Unpin" : "Pin to this item"}">${ico("pin")}</button>
+      <button type="button" class="ibtn" data-act="collapse-right" aria-label="Close inspector">${ico("pr")}</button></span></div>
+    <div class="side-body"><div class="insp">
+      <div>${head}</div>
+      <dl class="props">${props.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
+      ${stack.length > 1 ? `<div class="sechead"><span class="lbl">Overrides</span></div>
+      <div class="stack">${stack.map(([c, n, s]) => `<div class="lrow ${c}">${ico(c === "eff" ? "check" : "shadow")}<span>${n}</span><span class="s">${s}</span></div>`).join("")}</div>` : ""}
+      ${history.length > 2 ? `<div class="sechead"><span class="lbl">History</span></div>
+      <ul class="hist">${history.map(([p, s]) => `<li><span>${p}</span><span class="s">${s}</span></li>`).join("")}</ul>` : ""}
+      ${act !== "obj" || S.pinned ? `<div class="sechead"><span class="lbl">Annotations</span></div><div class="sub">No notes yet.</div>` : ""}
+    </div></div>`;
+}
+
+// ---------- Bottom panel ----------
+function renderBottom() {
+  const el = $("#bottom");
+  const tabs = [["refs", "References"], ["problems", "Problems", "2"], ["output", "Output"]];
+  let body = "";
+  if (S.btab === "refs") {
+    let key, sym;
+    if (S.active === "obj") { key = null; }
+    else if (S.sel.node != null && S.sel.tree === S.active) { key = TREES[S.sel.tree].nodes[S.sel.node].ref; sym = key; }
+    else { key = "tree:" + S.active; sym = TREES[S.active].title; }
+    const R = key && REFS[key];
+    body = R ? `<div class="refhead">${R.kind} <b>${esc(sym)}</b>, ${R.rows.length} ${R.rows.length === 1 ? "place" : "places"} in ${S.loaded === "all" ? "your game" : "juggling-balls and its dependencies"}</div>
+      <table class="refs"><tbody>${R.rows.map(([t, g, n]) => `<tr><td><a href="#">${esc(t)}</a></td><td class="grp">${esc(g)}</td><td class="code-s">${n}</td><td class="code-s">${esc(R.code)}</td></tr>`).join("")}</tbody></table>`
+      : `<div class="refhead">Select something to see its references.</div>`;
+  } else if (S.btab === "problems") {
+    body = `<table class="refs"><tbody><tr><td style="color:var(--err)">Error</td><td>mod.toml</td><td class="grp">Dependency Better Toddlers 3.0 is not in the user folder</td></tr><tr><td style="color:var(--warn)">Warning</td><td>interaction-juggle.sasm, line 14</td><td class="grp">Object ID in local[0] is held across a yield at n6</td></tr></tbody></table>`;
+  } else if (S.out === "build") {
+    body = `<div class="log">14:02:11  Building juggling-balls
+14:02:11  package: 23 resources, 6 omitted as unchanged from the game
+14:02:12  <span class="ok">Wrote build/JugglingBalls.package (18.4 KB)</span>
+14:02:12  <span class="ok">Deployed to Downloads/Juggling Balls</span></div>`;
+  } else if (S.out === "lsp") {
+    body = `<div class="log">13:40:02  Language server started for juggling-balls
+13:40:03  Indexed 23 project files
+14:03:56  Rechecked function-init.sasm, no problems</div>`;
+  } else {
+    body = `<div class="log">14:06:02  read        plumb:BHAV/7F2785FB/1003
+14:05:40  search      strings "noise"  (12 results)
+14:05:12  xrefs       callers of "TV - Is TV on?"  (5 results)
+14:03:55  edit        package/objects/juggling-balls/bhav/1000 function-init.sasm
+14:02:10  build       juggling-balls  (deployed)</div>`;
+  }
+  el.innerHTML = `<div class="btabs" role="tablist">${tabs.map(([k, n, c]) => `<button type="button" class="btab ${S.btab === k ? "on" : ""}" data-btab="${k}" role="tab">${n}${c ? `<span class="n">${c}</span>` : ""}</button>`).join("")}
+    <span class="grow"></span>
+    ${S.btab === "output" ? `<select class="outsel" id="out-sel" aria-label="Output channel">${[["build", "Build"], ["agent", "Agent activity"], ["lsp", "Language server"]].map(([k, n]) => `<option value="${k}" ${S.out === k ? "selected" : ""}>${n}</option>`).join("")}</select>` : ""}
+    <button type="button" class="ibtn" data-act="bottom-max" aria-label="${S.bottomMax ? "Restore panel" : "Maximise panel"}" style="${S.bottomMax ? "transform:rotate(180deg)" : ""}">${ico("max")}</button>
+    <button type="button" class="ibtn" data-act="bottom-close" aria-label="Close panel">${ico("x")}</button></div>
+    <div class="bbody">${body}</div>`;
+}
+
+function renderStatus() {
+  const prof = layersLabel();
+  const selTxt = S.active === "obj" ? "Object overview" : (S.sel.node != null ? `n${S.sel.node} selected` : "No selection");
+  $("#status").innerHTML = `
+    ${S.loaded === "project" ? `<button type="button" data-act="view-build" title="Build in Downloads/Juggling Balls matches the project files"><span class="live">${ico("check")}</span>Deployed 14:02</button>` : ""}
+    <span class="grow"></span>
+    <span class="r">${selTxt}</span>
+    <button type="button" class="r">Language server ready</button>
+    <button type="button" class="r live" data-act="view-agents">${ico("plug")}Claude Code connected</button>`;
+  $("#tb-layers-v").textContent = prof;
+}
+
+function renderPop() {
+  const m = $("#pop");
+  const anchor = S.pop === "loaded" ? $("#tb-layers") : S.pop === "filter" ? $("#filter-btn") : null;
+  $("#tb-layers").setAttribute("aria-expanded", S.pop === "loaded");
+  m.hidden = !anchor;
+  if (!anchor) return;
+  if (S.pop === "loaded") {
+    const item = (k, n, d) => `<button type="button" role="menuitemradio" aria-checked="${S.loaded === k}" data-loaded="${k}">${ico("check")}<span>${n}</span><small>${d}</small></button>`;
+    m.innerHTML = `<div class="lbl" style="padding:5px 8px 3px">Projects</div>`
+      + item("project", "juggling-balls", "I:/mods/juggling-balls")
+      + `<button type="button" role="menuitem" aria-checked="false">${ico("check")}<span>Open project…</span></button>`
+      + `<button type="button" role="menuitem" aria-checked="false">${ico("check")}<span>New project…</span></button>`
+      + `<div class="sep"></div>`
+      + item("all", "Your game", "Ultimate Collection");
+  } else {
+    m.innerHTML = `<div class="lbl" style="padding:5px 8px 3px">Show in the browser</div>` + [["maxis", "Maxis content"], ["mods", "Mods"], ["project", "Project"]].map(([k, n]) => `<label><input type="checkbox" data-filt="${k}" ${S.filt[k] ? "checked" : ""}><span>${n}</span></label>`).join("");
+  }
+  const a = app.getBoundingClientRect(), b = anchor.getBoundingClientRect();
+  m.style.left = Math.max(8, b.left - a.left) + "px";
+  m.style.top = (b.bottom - a.top + 6) + "px";
+}
+
+// ---------- Palette ----------
+const PAL = [
+  ["Objects", "obj", 'Trottco 27" MultiVid IV Television', "Televisions, Base game", "obj"],
+  ["Objects", "obj", "Smitty Classy's TV Shrine", "Televisions", null],
+  ["Objects", "obj", "SoMa Wall-Eye Large Screen Flat Panel Television", "Televisions", null],
+  ["Trees", "code", "TV - Is TV on?", "TelevisionGlobals", null],
+  ["Trees", "code", "Visual - Switch Off", "TelevisionGlobals 0x2006", "2006"],
+  ["Trees", "code", "CT - Report Noise Level", "Trottco 27\" MultiVid IV, 0x1003", "1003"],
+  ["Trees", "code", "Wait For Notify", "Global 0x0119", null],
+  ["Strings", "text", "Watch Movie", "Pie menu, Trottco 27\" MultiVid IV", null],
+  ["Strings", "text", "Turn Off", "Pie menu, 30 objects", null],
+  ["Commands", "cmd", "Split editor right", "", "cmd:split"],
+  ["Commands", "cmd", "Toggle bottom panel", "Ctrl J", "cmd:bottom"],
+  ["Commands", "cmd", "Switch to your game", "", "cmd:installed"],
+];
+function renderPalette() {
+  const scrim = $("#pal");
+  scrim.hidden = !S.palOpen;
+  if (!S.palOpen) return;
+  const q = S.palQ.trim().toLowerCase();
+  const scopeMap = { all: null, obj: "Objects", tree: "Trees", str: "Strings", cmd: "Commands" };
+  const items = PAL.filter(p => (!scopeMap[S.palScope] || p[0] === scopeMap[S.palScope]) && (!q || p[2].toLowerCase().includes(q) || p[3].toLowerCase().includes(q)));
+  S.palIdx = Math.min(S.palIdx, Math.max(0, items.length - 1));
+  const hl = s => { if (!q) return esc(s); const i = s.toLowerCase().indexOf(q); return i < 0 ? esc(s) : esc(s.slice(0, i)) + "<mark>" + esc(s.slice(i, i + q.length)) + "</mark>" + esc(s.slice(i + q.length)); };
+  let html = "", grp = "";
+  items.forEach((p, i) => { if (p[0] !== grp) { grp = p[0]; html += `<div class="grp lbl">${grp}</div>`; } html += `<button type="button" class="${i === S.palIdx ? "on" : ""}" data-pal="${i}">${ico(p[1])}<span class="t">${hl(p[2])}</span><span class="w">${esc(p[3])}</span></button>`; });
+  if (!items.length) html = `<div class="grp" style="color:var(--muted)">Nothing matches “${esc(S.palQ)}” in this scope.</div>`;
+  scrim.innerHTML = `<div class="palette" role="dialog" aria-label="Go to anything">
+    <label class="field">${ico("search")}<input id="pal-q" type="text" value="${esc(S.palQ)}" placeholder="Name, hex instance, GUID or string text" aria-label="Go to"></label>
+    <div class="scopes">${[["all", "Everything"], ["obj", "Objects"], ["tree", "Trees"], ["str", "Strings"], ["cmd", "Commands"]].map(([k, n]) => `<button type="button" data-scope="${k}" class="${S.palScope === k ? "on" : ""}">${n}</button>`).join("")}</div>
+    <div class="presults">${html}</div>
+    <div class="pfoot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Ctrl Enter</kbd> open to the side</span><span><kbd>Esc</kbd> close</span></div></div>`;
+  scrim._items = items;
+  const inp = $("#pal-q");
+  inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
+}
+
+// ---------- Layout ----------
+function applyLayout() {
+  app.classList.toggle("no-left", !S.left);
+  app.classList.toggle("no-right", !S.right);
+  app.classList.toggle("no-bottom", !S.bottom);
+  app.classList.toggle("bottom-max", S.bottom && S.bottomMax);
+  $("#t-left").setAttribute("aria-pressed", S.left);
+  $("#t-right").setAttribute("aria-pressed", S.right);
+  $("#t-bottom").setAttribute("aria-pressed", S.bottom);
+  $$(".activity [data-view]").forEach(b => b.classList.toggle("on", S.left && b.dataset.view === S.view));
+  const ed = $("#editors");
+  ed.classList.toggle("split-right", S.split === "right" || S.split === "left");
+  ed.classList.toggle("split-bottom", S.split === "bottom");
+  ed.style.direction = "";
+  if (S.split === "left") { ed.prepend($("#g2")); } else { ed.prepend($("#g1")); }
+  placeRegions();
+}
+function render() { applyLayout(); renderLeft(); renderGroup("g1"); renderGroup("g2"); renderRight(); renderBottom(); renderStatus(); renderPalette(); renderPop(); placeRegions(); }
+
+function placeRegions() {
+  if (!app.classList.contains("show-regions")) return;
+  const a = app.getBoundingClientRect();
+  const put = (r, el, dx = 8, dy = 8) => { const b = el && el.getBoundingClientRect(); const m = $(`.region[data-r="${r}"]`); if (!b || !b.width) { m.style.display = "none"; return; } m.style.display = ""; m.style.left = (b.left - a.left + dx) + "px"; m.style.top = (b.top - a.top + dy) + "px"; };
+  put("A", $(".activity"), 10, 200); put("B", $("#left"), 200, 6); put("C", $("#g1"), 40, 80); put("D", $("#right"), 210, 6);
+  put("E", $("#bottom"), 360, 4); put("F", $("#status"), 220, -30); put("G", $("#cmd"), -34, 2); put("H", $("#tb-layers"), -10, 18);
+}
+
+// ---------- Events ----------
+function openTree(id, keep) {
+  if (S.tabs.some(t => t.id === id)) { S.active = id; }
+  else if (keep) { S.tabs.push({ id, kind: id === "obj" ? "obj" : "tree" }); if (S.preview === id) S.preview = null; S.active = id; }
+  else if (id === "obj") { S.tabs.push({ id, kind: "obj" }); S.active = id; }
+  else { S.preview = id; S.active = id; }
+  if (id !== "obj") S.sel = { tree: id, node: null };
+}
+app.addEventListener("click", e => {
+  if (e.target.closest('a[href="#"]')) e.preventDefault();
+  if (S.pop && !e.target.closest("#pop,#tb-layers,#filter-btn")) { S.pop = null; renderPop(); }
+  const t = e.target.closest("[data-loaded],[data-view],[data-act],[data-sec],[data-sin],[data-open],[data-tab],[data-close],[data-node],[data-gnode],[data-btab],[data-sv],[data-lens],[data-pal],[data-scope],#cmd,#tb-layers,#t-left,#t-right,#t-bottom,#t-theme,.palette-scrim");
+  if (!t) return;
+  if (t.matches(".palette-scrim")) { if (e.target === t) { S.palOpen = false; renderPalette(); } return; }
+  if (t.closest(".palette")) {
+    if (t.dataset.scope) { S.palScope = t.dataset.scope; S.palIdx = 0; renderPalette(); }
+    if (t.dataset.pal) { runPal($("#pal")._items[+t.dataset.pal]); }
+    return;
+  }
+  if (t.dataset.lens || (t.tagName === "A" && t.closest(".content,.side,.bottom"))) e.preventDefault();
+  if (t.dataset.close) { e.stopPropagation(); if (S.preview === t.dataset.close) S.preview = null; else S.tabs = S.tabs.filter(x => x.id !== t.dataset.close); const rest = [...S.tabs, ...(S.preview ? [{ id: S.preview }] : [])]; if (S.active === t.dataset.close) S.active = rest.length ? rest[rest.length - 1].id : "obj"; if (!rest.length) S.tabs = [{ id: "obj", kind: "obj" }]; render(); return; }
+  if (t.dataset.view) { if (S.left && S.view === t.dataset.view) S.left = false; else { S.left = true; S.view = t.dataset.view; } render(); return; }
+  if (t.dataset.sec) { S.open[t.dataset.sec] = !S.open[t.dataset.sec]; renderLeft(); return; }
+  if (t.dataset.sin) { S.searchIn = +t.dataset.sin; renderLeft(); return; }
+  if (t.dataset.open) { openTree(t.dataset.open, false); render(); return; }
+  if (t.dataset.tab) { S.active = t.dataset.tab; if (S.active !== "obj") S.sel = { tree: S.active, node: S.sel.tree === S.active ? S.sel.node : null }; render(); return; }
+  if (t.dataset.node !== undefined) { const tree = t.closest("[data-tree]").dataset.tree; S.sel = { tree, node: +t.dataset.node }; render(); return; }
+  if (t.dataset.gnode !== undefined) { S.sel = { tree: S.sel.tree, node: +t.dataset.gnode }; render(); return; }
+  if (t.dataset.btab) { S.btab = t.dataset.btab; renderBottom(); return; }
+  if (t.dataset.sv) { S.splitView = t.dataset.sv; renderGroup("g2"); return; }
+  if (t.dataset.lens === "refs") { S.bottom = true; S.btab = "refs"; S.sel = { tree: S.active, node: null }; render(); return; }
+  if (t.dataset.lens) return;
+  if (t.id === "cmd") { S.palOpen = true; S.palQ = ""; S.palIdx = 0; renderPalette(); return; }
+  if (t.id === "tb-layers") { S.pop = S.pop === "loaded" ? null : "loaded"; renderPop(); return; }
+  if (t.dataset.loaded) { S.loaded = t.dataset.loaded; S.pop = null; render(); return; }
+  if (t.dataset.act === "packs") { S.packsOpen = !S.packsOpen; renderLeft(); return; }
+  if (t.dataset.act === "filter") { S.pop = S.pop === "filter" ? null : "filter"; renderLeft(); renderPop(); return; }
+  if (t.id === "t-left") { S.left = !S.left; render(); return; }
+  if (t.id === "t-right") { S.right = !S.right; render(); return; }
+  if (t.id === "t-bottom") { S.bottom = !S.bottom; S.bottomMax = false; render(); return; }
+  if (t.id === "t-theme") { const dark = getComputedStyle(document.documentElement).colorScheme.includes("dark"); document.documentElement.dataset.theme = dark ? "light" : "dark"; return; }
+  const a = t.dataset.act;
+  if (a === "collapse-left") S.left = false;
+  else if (a === "collapse-right") S.right = false;
+  else if (a === "split") { S.split = S.split ? null : "right"; }
+  else if (a === "close-split") { S.split = null; }
+  else if (a === "pin") { S.pinned = S.pinned ? null : { ...S.sel }; }
+  else if (a === "bottom-max") S.bottomMax = !S.bottomMax;
+  else if (a === "bottom-close") { S.bottom = false; S.bottomMax = false; }
+  else if (a === "view-layers") { S.left = true; S.view = "layers"; }
+  else if (a === "view-agents") { S.left = true; S.view = "agents"; }
+  else if (a === "view-build") { S.bottom = true; S.bottomMax = false; S.btab = "output"; S.out = "build"; }
+  else if (a === "agent-log") { S.bottom = true; S.bottomMax = false; S.btab = "output"; S.out = "agent"; }
+  render();
+});
+app.addEventListener("dblclick", e => {
+  const t = e.target.closest("[data-tab],[data-open]");
+  if (!t) return;
+  const id = t.dataset.tab || t.dataset.open;
+  if (S.preview === id) { S.preview = null; S.tabs.push({ id, kind: "tree" }); S.active = id; render(); }
+});
+app.addEventListener("change", e => {
+  if (e.target.id === "out-sel") { S.out = e.target.value; renderBottom(); }
+  if (e.target.dataset.pack) { const id = e.target.dataset.pack; S.packs = e.target.checked ? [...S.packs, id] : S.packs.filter(p => p !== id); renderLeft(); }
+  if (e.target.dataset.filt) { S.filt[e.target.dataset.filt] = e.target.checked; renderLeft(); }
+});
+app.addEventListener("input", e => {
+  if (e.target.id === "pal-q") { S.palQ = e.target.value; S.palIdx = 0; renderPalette(); }
+});
+function runPal(p) {
+  if (!p) return;
+  S.palOpen = false;
+  const go = p[4];
+  if (go === "cmd:split") S.split = "right";
+  else if (go === "cmd:bottom") S.bottom = !S.bottom;
+  else if (go === "cmd:installed") S.loaded = "all";
+  else if (go) openTree(go, true);
+  render();
+}
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && (e.key === "p" || e.key === "P" || e.key === "k" || e.key === "K") && app.isConnected) { e.preventDefault(); S.palOpen = true; S.palQ = ""; S.palIdx = 0; renderPalette(); return; }
+  if (!S.palOpen) return;
+  const items = $("#pal")._items || [];
+  if (e.key === "Escape") { S.palOpen = false; renderPalette(); $("#cmd").focus(); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); S.palIdx = Math.min(items.length - 1, S.palIdx + 1); renderPalette(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); S.palIdx = Math.max(0, S.palIdx - 1); renderPalette(); }
+  else if (e.key === "Enter") { e.preventDefault(); const p = items[S.palIdx]; if (p && e.ctrlKey && p[4] && !p[4].startsWith("cmd:")) { S.palOpen = false; openTree(p[4], true); S.split = "right"; render(); } else runPal(p); }
+});
+
+// Drag a tab to dock it.
+const dock = $("#dock");
+let dragging = null;
+app.addEventListener("dragstart", e => { const t = e.target.closest("[data-tab]"); if (!t) return; dragging = t.dataset.tab; e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", dragging); } catch (_) {} dock.classList.add("show"); });
+app.addEventListener("dragend", () => { dragging = null; dock.classList.remove("show"); $$(".dock div").forEach(z => z.classList.remove("hot")); });
+dock.addEventListener("dragover", e => { e.preventDefault(); const z = e.target.closest("[data-zone]"); $$(".dock div").forEach(d => d.classList.toggle("hot", d === z)); });
+dock.addEventListener("drop", e => {
+  e.preventDefault();
+  const z = e.target.closest("[data-zone]");
+  dock.classList.remove("show");
+  if (!z || z.dataset.zone === "center" || !dragging) return;
+  if (dragging !== "obj") S.sel = { tree: dragging, node: S.sel.tree === dragging ? S.sel.node : null };
+  S.split = z.dataset.zone;
+  render();
+});
+
+$("#btn-regions").addEventListener("click", e => { const on = !app.classList.contains("show-regions"); app.classList.toggle("show-regions", on); e.currentTarget.setAttribute("aria-pressed", on); placeRegions(); });
+$("#btn-reset").addEventListener("click", () => { const regions = app.classList.contains("show-regions"); S = INITIAL(); render(); app.classList.toggle("show-regions", regions); placeRegions(); });
+window.addEventListener("resize", placeRegions);
+
+render();
+})();
+</script>
