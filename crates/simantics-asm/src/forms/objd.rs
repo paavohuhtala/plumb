@@ -13,13 +13,12 @@
 
 use std::fmt::Write as _;
 
-use toml::{Table, Value};
 use plumb_resources::Objd;
 use plumb_resources::objd::FIELD_COUNT;
+use toml::{Table, Value};
 
 use super::{
-    FormError, Result, filename_fields, hex, integer, no_more_keys, parse_hex, string, take_filename, take_text,
-    text_field,
+    FormError, Result, filename_fields, hex, hex_value, integer, no_more_keys, take_filename, take_text, text_field,
 };
 
 /// How a field is written.
@@ -224,11 +223,11 @@ pub fn from_table(mut t: Table) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
     let has_stored_name = match t.remove("has_stored_name") {
         Some(v) => v
             .as_bool()
-            .ok_or_else(|| FormError::new("has_stored_name must be true or false"))?,
+            .ok_or_else(|| FormError::at("has_stored_name", "has_stored_name must be true or false"))?,
         None => true,
     };
     let trailing = match t.remove("trailing") {
-        Some(h) => parse_hex(string(&h, "trailing")?)?,
+        Some(h) => hex_value(&h, "trailing")?,
         None => Vec::new(),
     };
     let mut fields = [0u16; FIELD_COUNT];
@@ -246,7 +245,7 @@ pub fn from_table(mut t: Table) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
                         .iter()
                         .find(|(_, t)| t == s)
                         .map(|(v, _)| *v)
-                        .ok_or_else(|| FormError::new(format!("unknown object type {s:?}")))?,
+                        .ok_or_else(|| FormError::at(name, format!("unknown object type {s:?}")))?,
                     _ => integer(&v, name, 0, u16::MAX as i64)? as u16,
                 };
             }
@@ -257,7 +256,12 @@ pub fn from_table(mut t: Table) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
     no_more_keys(&t, "")?;
     let name = match (has_stored_name, stored_name) {
         (false, None) => None,
-        (false, Some(_)) => return Err(FormError::new("stored_name given with has_stored_name = false")),
+        (false, Some(_)) => {
+            return Err(FormError::at(
+                "stored_name",
+                "stored_name given with has_stored_name = false",
+            ));
+        }
         (true, Some(n)) => Some(n),
         (true, None) => Some(filename[..filename.iter().position(|&b| b == 0).unwrap_or(64)].to_vec()),
     };

@@ -11,11 +11,11 @@
 
 use std::fmt::Write as _;
 
-use toml::{Table, Value};
 use plumb_resources::Objf;
 use plumb_resources::objf::{Hook, MAGIC};
+use toml::{Table, Value};
 
-use super::{FormError, Result, filename_fields, hex, integer, parse_hex, string, take_filename};
+use super::{FormError, Result, filename_fields, hex, hex_value, integer, take_filename};
 
 /// Event names by number, from Maxis' STR# 0xF5.
 const EVENTS: [&str; 59] = [
@@ -147,7 +147,7 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
     let word = |v: &Value, what: &str| integer(v, what, 0, u32::MAX as i64).map(|i| i as u32);
     let unknown = match t.remove("unknown") {
         Some(Value::Array(a)) if a.len() == 2 => [word(&a[0], "unknown")?, word(&a[1], "unknown")?],
-        Some(_) => return Err(FormError::new("unknown must be two numbers")),
+        Some(_) => return Err(FormError::at("unknown", "unknown must be two numbers")),
         None => [0, 0],
     };
     let magic = t
@@ -156,7 +156,7 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
         .transpose()?
         .unwrap_or(MAGIC);
     let trailing = match t.remove("trailing") {
-        Some(h) => parse_hex(string(&h, "trailing")?)?,
+        Some(h) => hex_value(&h, "trailing")?,
         None => Vec::new(),
     };
     let events = t
@@ -166,12 +166,15 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
 
     let mut hooks = Vec::new();
     for (key, value) in t {
-        let i = event_number(&key).ok_or_else(|| FormError::new(format!("unknown event `{key}`")))?;
+        let i = event_number(&key).ok_or_else(|| FormError::at(&key, format!("unknown event `{key}`")))?;
         let instance = |v: &Value, what: &str| integer(v, &format!("{key}.{what}"), 0, 0xFFFF).map(|i| i as u16);
         let hook = match &value {
             Value::Table(h) => {
                 if let Some(k) = h.keys().find(|k| *k != "action" && *k != "guard") {
-                    return Err(FormError::new(format!("{key}: unknown key `{k}`")));
+                    return Err(FormError::at(
+                        &format!("{key}.{k}"),
+                        format!("{key}: unknown key `{k}`"),
+                    ));
                 }
                 Hook {
                     action: h.get("action").map(|v| instance(v, "action")).transpose()?.unwrap_or(0),

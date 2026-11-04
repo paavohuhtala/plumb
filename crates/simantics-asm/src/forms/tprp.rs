@@ -10,12 +10,13 @@
 
 use std::fmt::Write as _;
 
-use toml::{Table, Value};
 use plumb_resources::Tprp;
 use plumb_resources::tprp::{Labels, TprpBody};
+use toml::{Table, Value};
 
 use super::{
-    FormError, Result, array, filename_fields, hex, integer, no_more_keys, parse_hex, quote, string, take_filename,
+    FormError, Result, array, filename_fields, hex, hex_value, integer, no_more_keys, parse_hex, quote, string,
+    take_filename,
 };
 
 /// The trailer words nearly every TPRP has (PJSE's "display code" 5, then 0).
@@ -96,7 +97,7 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
         None => vec![1; params.len()],
     };
     if param_data.len() != params.len() {
-        return Err(FormError::new("param_data needs one number per parameter"));
+        return Err(FormError::at("param_data", "param_data needs one number per parameter"));
     }
     let trailer = match t.remove("trailer") {
         Some(v) => match array(&v, "trailer")?.as_slice() {
@@ -104,12 +105,12 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
                 integer(a, "trailer", 0, u32::MAX as i64)? as u32,
                 integer(b, "trailer", 0, u32::MAX as i64)? as u32,
             ],
-            _ => return Err(FormError::new("trailer must be two numbers")),
+            _ => return Err(FormError::at("trailer", "trailer must be two numbers")),
         },
         None => TRAILER,
     };
     let trailing = match t.remove("trailing") {
-        Some(h) => parse_hex(string(&h, "trailing")?)?,
+        Some(h) => hex_value(&h, "trailing")?,
         None => Vec::new(),
     };
     no_more_keys(&t, "")?;
@@ -137,10 +138,13 @@ fn label_list(v: Option<Value>, what: &str) -> Result<Vec<Vec<u8>>> {
         .map(|item| match item {
             Value::String(s) => Ok(s.as_bytes().to_vec()),
             Value::Table(t) if t.len() == 1 && t.contains_key("hex") => parse_hex(string(&t["hex"], what)?),
-            _ => Err(FormError::new(format!("{what} holds strings or {{ hex = \"…\" }}"))),
+            _ => Err(FormError::at(
+                what,
+                format!("{what} holds strings or {{ hex = \"…\" }}"),
+            )),
         })
         .map(|l| match l {
-            Ok(l) if l.len() > 255 => Err(FormError::new(format!("{what}: labels are at most 255 bytes"))),
+            Ok(l) if l.len() > 255 => Err(FormError::at(what, format!("{what}: labels are at most 255 bytes"))),
             l => l,
         })
         .collect()

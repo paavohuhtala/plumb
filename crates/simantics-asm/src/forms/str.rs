@@ -17,10 +17,10 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use encoding_rs::Encoding;
-use toml::{Table, Value};
 use plumb_resources::str::{DEFAULT_LANGUAGE, StrEntry, StrFormat, StrTable};
+use toml::{Table, Value};
 
-use super::{FormError, Result, array, filename_fields, hex, parse_hex, quote, string, take_filename};
+use super::{FormError, Result, array, filename_fields, hex, hex_value, quote, string, take_filename};
 
 /// Language codes by ID; IDs PJSE only guesses at are written `lang-N`.
 const LANGUAGES: &[(u8, &str)] = &[
@@ -229,18 +229,21 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
             "value-comment" => StrFormat::ValueComment,
             "plain" => StrFormat::Plain,
             "pascal" => StrFormat::Pascal,
-            other => return Err(FormError::new(format!("unknown format {other:?}"))),
+            other => return Err(FormError::at("format", format!("unknown format {other:?}"))),
         },
     };
     let trailing = match t.remove("trailing") {
-        Some(h) => parse_hex(string(&h, "trailing")?)?,
+        Some(h) => hex_value(&h, "trailing")?,
         None => Vec::new(),
     };
 
     let mut entries = Vec::new();
     if let Some(list) = t.remove("entries") {
         if !t.is_empty() {
-            return Err(FormError::new("`entries` can't be combined with per-language arrays"));
+            return Err(FormError::at(
+                "entries",
+                "`entries` can't be combined with per-language arrays",
+            ));
         }
         for (i, item) in array(&list, "entries")?.iter().enumerate() {
             entries.push(parse_entry(item, None, &format!("entries[{i}]"))?);
@@ -248,19 +251,20 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
     } else {
         let all = t.remove("all");
         let listed = match t.remove("languages") {
-            Some(_) if all.is_none() => return Err(FormError::new("`languages` needs `all`")),
+            Some(_) if all.is_none() => return Err(FormError::at("languages", "`languages` needs `all`")),
             Some(list) => array(&list, "languages")?
                 .iter()
                 .map(|v| {
                     let code = string(v, "languages")?;
-                    language_id(code).ok_or_else(|| FormError::new(format!("unknown language {code:?}")))
+                    language_id(code).ok_or_else(|| FormError::at("languages", format!("unknown language {code:?}")))
                 })
                 .collect::<Result<Vec<_>>>()?,
             None => EVERY_LANGUAGE.collect(),
         };
         let mut languages = BTreeMap::new();
         for (key, value) in t {
-            let id = language_id(&key).ok_or_else(|| FormError::new(format!("unknown key or language `{key}`")))?;
+            let id =
+                language_id(&key).ok_or_else(|| FormError::at(&key, format!("unknown key or language `{key}`")))?;
             languages.insert(id, (key, value));
         }
         if let Some(all) = &all {
@@ -286,7 +290,7 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
 }
 
 fn parse_entry(item: &Value, language: Option<u8>, at: &str) -> Result<StrEntry> {
-    let err = |m: &str| FormError::new(format!("{at}: {m}"));
+    let err = |m: &str| FormError::at(at, format!("{at}: {m}"));
     if let (Value::String(s), Some(language)) = (item, language) {
         return Ok(StrEntry {
             language,
@@ -330,7 +334,7 @@ fn parse_entry(item: &Value, language: Option<u8>, at: &str) -> Result<StrEntry>
                     None => s.as_bytes().to_vec(),
                 })
             }
-            (None, Some(h)) => parse_hex(string(&h, at)?),
+            (None, Some(h)) => hex_value(&h, at),
             (None, None) => Ok(Vec::new()),
             (Some(_), Some(_)) => Err(err(&format!("both {field} and {hex_field}"))),
         }

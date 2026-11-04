@@ -18,12 +18,12 @@
 
 use std::fmt::Write as _;
 
-use toml::{Table, Value};
 use plumb_resources::Ttab;
 use plumb_resources::ttab::{Interaction, MotiveEntry, Motives, TableName, TtabBody, fixed_group_count};
+use toml::{Table, Value};
 
 use super::{
-    FormError, Result, array, filename_fields, hex, integer, no_more_keys, parse_hex, string, take_filename, take_text,
+    FormError, Result, array, filename_fields, hex, hex_value, integer, no_more_keys, string, take_filename, take_text,
     text_field,
 };
 
@@ -368,7 +368,7 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
         return Err(FormError::new("a u8-length table name is at most 255 bytes"));
     }
     let trailing = match t.remove("trailing") {
-        Some(h) => parse_hex(string(&h, "trailing")?)?,
+        Some(h) => hex_value(&h, "trailing")?,
         None => Vec::new(),
     };
     let items = t.remove("interaction").unwrap_or(Value::Array(Vec::new()));
@@ -380,7 +380,7 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
             let at = format!("interaction[{i}]: ");
             let table = v
                 .as_table()
-                .ok_or_else(|| FormError::new(format!("{at}must be a table")))?;
+                .ok_or_else(|| FormError::at(&at, format!("{at}must be a table")))?;
             parse_interaction(table.clone(), format, &at)
         })
         .collect::<Result<Vec<_>>>()?;
@@ -401,7 +401,7 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
 }
 
 fn parse_interaction(mut t: Table, format: u32, at: &str) -> Result<Interaction> {
-    let err = |m: String| FormError::new(format!("{at}{m}"));
+    let err = |m: String| FormError::at(at, format!("{at}{m}"));
     let mut num = |key: &str, max: i64, default: i64| -> Result<i64> {
         match t.remove(key) {
             Some(v) => integer(&v, &format!("{at}{key}"), 0, max),
@@ -529,10 +529,15 @@ fn groups<T: Default + Clone>(
     let Some(v) = v else { return Ok(Vec::new()) };
     let t = v
         .as_table()
-        .ok_or_else(|| FormError::new(format!("{at}{key} must be a table of groups")))?;
+        .ok_or_else(|| FormError::at(&format!("{at}{key}"), format!("{at}{key} must be a table of groups")))?;
     let mut out = Vec::new();
     for (name, g) in t {
-        let i = group_index(format, name).ok_or_else(|| FormError::new(format!("{at}unknown {key} group `{name}`")))?;
+        let i = group_index(format, name).ok_or_else(|| {
+            FormError::at(
+                &format!("{at}{key}.{name}"),
+                format!("{at}unknown {key} group `{name}`"),
+            )
+        })?;
         if out.len() <= i {
             out.resize(i + 1, T::default());
         }
@@ -545,13 +550,18 @@ fn animal_groups(v: Option<Value>, at: &str) -> Result<Vec<Vec<Vec<MotiveEntry>>
     let Some(v) = v else { return Ok(Vec::new()) };
     let t = v
         .as_table()
-        .ok_or_else(|| FormError::new(format!("{at}animal must be a table of groups")))?;
+        .ok_or_else(|| FormError::at(&format!("{at}animal"), format!("{at}animal must be a table of groups")))?;
     let mut out = Vec::new();
     for (name, g) in t {
         let i: usize = name
             .strip_prefix("animal_")
             .and_then(|n| n.parse().ok())
-            .ok_or_else(|| FormError::new(format!("{at}unknown animal group `{name}`")))?;
+            .ok_or_else(|| {
+                FormError::at(
+                    &format!("{at}animal.{name}"),
+                    format!("{at}unknown animal group `{name}`"),
+                )
+            })?;
         if out.len() <= i {
             out.resize(i + 1, Vec::new());
         }
@@ -569,7 +579,7 @@ fn motive_table<T: Default + Clone>(
 ) -> Result<Vec<T>> {
     let t = v
         .as_table()
-        .ok_or_else(|| FormError::new(format!("{at}must be a table")))?;
+        .ok_or_else(|| FormError::at(at, format!("{at}must be a table")))?;
     let mut out: Vec<T> = Vec::new();
     let mut count = None;
     for (key, value) in t {
@@ -577,7 +587,8 @@ fn motive_table<T: Default + Clone>(
             count = Some(integer(value, &format!("{at}count"), 0, i32::MAX as i64)? as usize);
             continue;
         }
-        let m = motive_index(key).ok_or_else(|| FormError::new(format!("{at}unknown motive `{key}`")))?;
+        let m = motive_index(key)
+            .ok_or_else(|| FormError::at(&format!("{at}{key}"), format!("{at}unknown motive `{key}`")))?;
         if out.len() <= m {
             out.resize(m + 1, T::default());
         }
@@ -585,7 +596,7 @@ fn motive_table<T: Default + Clone>(
     }
     if let Some(n) = count {
         if out.iter().skip(n).any(&used) {
-            return Err(FormError::new(format!("{at}an entry lies past count = {n}")));
+            return Err(FormError::at(at, format!("{at}an entry lies past count = {n}")));
         }
         out.resize(n, T::default());
     }
@@ -614,7 +625,7 @@ fn slot_list(v: &Value, at: &str) -> Result<Vec<Vec<MotiveEntry>>> {
 fn parse_entry(v: &Value, at: &str) -> Result<MotiveEntry> {
     let t = v
         .as_table()
-        .ok_or_else(|| FormError::new(format!("{at}must be {{ min, delta, type }}")))?;
+        .ok_or_else(|| FormError::at(at, format!("{at}must be {{ min, delta, type }}")))?;
     let mut t = t.clone();
     let mut field = |key: &str| -> Result<i16> {
         match t.remove(key) {

@@ -13,11 +13,11 @@
 
 use std::fmt::Write as _;
 
-use toml::{Table, Value};
 use plumb_resources::Slot;
 use plumb_resources::slot::{Item, Items, SlotBody, word_count};
+use toml::{Table, Value};
 
-use super::{FormError, Result, array, filename_fields, hex, integer, no_more_keys, parse_hex, string, take_filename};
+use super::{FormError, Result, array, filename_fields, hex, hex_value, integer, no_more_keys, string, take_filename};
 
 const TYPES: [(u16, &str); 4] = [(0, "container"), (1, "location"), (3, "routing"), (4, "target")];
 
@@ -174,11 +174,11 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
     let legacy = match t.remove("legacy_header") {
         Some(v) => v
             .as_bool()
-            .ok_or_else(|| FormError::new("legacy_header must be true or false"))?,
+            .ok_or_else(|| FormError::at("legacy_header", "legacy_header must be true or false"))?,
         None => version < 0x40,
     };
     let trailing = match t.remove("trailing") {
-        Some(h) => parse_hex(string(&h, "trailing")?)?,
+        Some(h) => hex_value(&h, "trailing")?,
         None => Vec::new(),
     };
     let slots = match t.remove("slot") {
@@ -192,16 +192,16 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
         let at = format!("slot[{i}]");
         let mut s = s
             .as_table()
-            .ok_or_else(|| FormError::new(format!("{at} must be a table")))?
+            .ok_or_else(|| FormError::at(&at, format!("{at} must be a table")))?
             .clone();
         let kind = match s.remove("type") {
             Some(Value::String(name)) => TYPES
                 .iter()
                 .find(|(_, n)| *n == name)
                 .map(|(k, _)| *k)
-                .ok_or_else(|| FormError::new(format!("{at}: unknown slot type {name:?}")))?,
+                .ok_or_else(|| FormError::at(&format!("{at}.type"), format!("{at}: unknown slot type {name:?}")))?,
             Some(v) => integer(&v, &format!("{at}.type"), 0, u16::MAX as i64)? as u16,
-            None => return Err(FormError::new(format!("{at} needs a type"))),
+            None => return Err(FormError::at(&at, format!("{at} needs a type"))),
         };
         let mut words = vec![0; count];
         if let Some(v) = s.remove("offset") {
@@ -211,7 +211,12 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
                         words[j] = word(c, &format!("{at}.offset"))?;
                     }
                 }
-                _ => return Err(FormError::new(format!("{at}.offset must be [x, y, z]"))),
+                _ => {
+                    return Err(FormError::at(
+                        &format!("{at}.offset"),
+                        format!("{at}.offset must be [x, y, z]"),
+                    ));
+                }
             }
         }
         for &(index, name, kind, default) in &FIELDS {
@@ -232,7 +237,7 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
                     .iter()
                     .find(|(_, n)| *n == name)
                     .map(|(f, _)| *f as u32)
-                    .ok_or_else(|| FormError::new(format!("{what}: unknown facing {name:?}")))?,
+                    .ok_or_else(|| FormError::at(&what, format!("{what}: unknown facing {name:?}")))?,
                 (Some(v), _) => word(&v, &what)?,
             };
         }
@@ -264,7 +269,7 @@ fn flags(v: &Value, what: &str) -> Result<u32> {
                     .ok()
                     .filter(|&b: &usize| (FLAGS.len()..32).contains(&b))
             })
-            .ok_or_else(|| FormError::new(format!("{what}: unknown flag {name:?}")))?;
+            .ok_or_else(|| FormError::at(what, format!("{what}: unknown flag {name:?}")))?;
         bits |= 1 << bit;
     }
     Ok(bits)

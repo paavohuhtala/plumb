@@ -7,12 +7,10 @@
 
 use std::fmt::Write as _;
 
-use toml::Table;
 use plumb_resources::bin::FILENAME_LEN;
+use toml::Table;
 
-use super::{
-    FormError, Result, filename_fields, hex, no_more_keys, parse_hex, string, take_filename, take_text, text_field,
-};
+use super::{FormError, Result, filename_fields, hex, hex_value, no_more_keys, take_filename, take_text, text_field};
 
 /// The TOML form of an FWAV's bytes: a filename, then the sound's name up to a NUL. `None` if the
 /// resource has no NUL after the filename.
@@ -41,10 +39,10 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
     let filename = take_filename(&mut t)?;
     let sound = take_text(&mut t, "sound")?.ok_or_else(|| FormError::new("needs `sound`"))?;
     if sound.contains(&0) {
-        return Err(FormError::new("sound can't contain NUL"));
+        return Err(FormError::at("sound", "sound can't contain NUL"));
     }
     let trailing = match t.remove("trailing") {
-        Some(h) => parse_hex(string(&h, "trailing")?)?,
+        Some(h) => hex_value(&h, "trailing")?,
         None => Vec::new(),
     };
     no_more_keys(&t, "")?;

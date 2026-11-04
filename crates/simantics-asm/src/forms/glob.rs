@@ -7,12 +7,12 @@
 //! semiglobal = { name = "CurtainGlobals", instance = 0x80, filename = "", layout = "c-string" }
 //! ```
 
-use toml::Value;
 use plumb_resources::Glob;
 use plumb_resources::bin::FILENAME_LEN;
 use plumb_resources::glob::GlobName;
+use toml::Value;
 
-use super::{FormError, Result, hex, integer, parse_hex, quote, string, take_text, text_field};
+use super::{FormError, Result, hex, hex_value, integer, quote, string, take_text, text_field};
 
 /// The usual GLOB, which the plain-string form stands for: instance 1, this filename, and the
 /// name as a length byte and characters.
@@ -85,7 +85,12 @@ pub fn from_value(v: &Value) -> Result<(u32, Vec<u8>)> {
         None => false,
         Some(l) => match string(&l, "semiglobal.layout")? {
             "c-string" => true,
-            other => return Err(FormError::new(format!("unknown semiglobal layout {other:?}"))),
+            other => {
+                return Err(FormError::at(
+                    "semiglobal.layout",
+                    format!("unknown semiglobal layout {other:?}"),
+                ));
+            }
         },
     };
     let padding = t
@@ -93,11 +98,14 @@ pub fn from_value(v: &Value) -> Result<(u32, Vec<u8>)> {
         .map(|p| integer(&p, "semiglobal.padding", 0, 0xFFFF).map(|p| p as usize))
         .transpose()?;
     let trailing = match t.remove("trailing") {
-        Some(h) => parse_hex(string(&h, "semiglobal.trailing")?)?,
+        Some(h) => hex_value(&h, "semiglobal.trailing")?,
         None => Vec::new(),
     };
     if let Some(key) = t.keys().next() {
-        return Err(FormError::new(format!("semiglobal: unknown key `{key}`")));
+        return Err(FormError::at(
+            &format!("semiglobal.{key}"),
+            format!("semiglobal: unknown key `{key}`"),
+        ));
     }
     let name = if c_string {
         if padding.is_some() || name.contains(&0) {

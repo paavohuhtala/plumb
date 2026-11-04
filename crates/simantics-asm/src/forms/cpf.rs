@@ -12,11 +12,11 @@
 
 use std::fmt::Write as _;
 
-use toml::{Table, Value};
 use plumb_resources::Cpf;
 use plumb_resources::cpf::{Property, PropertySet, Value as CpfValue};
+use toml::{Table, Value};
 
-use super::{FormError, Result, hex, integer, parse_hex, quote, string};
+use super::{FormError, Result, hex, hex_value, integer, parse_hex, quote, string};
 
 /// The binary layout version every Maxis property set uses.
 const VERSION: u16 = 2;
@@ -95,12 +95,12 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
         None => VERSION,
     };
     let trailing = match t.remove("trailing") {
-        Some(h) => parse_hex(string(&h, "trailing")?)?,
+        Some(h) => hex_value(&h, "trailing")?,
         None => Vec::new(),
     };
     let properties = match t.remove("properties") {
         Some(Value::Table(p)) => p,
-        Some(_) => return Err(FormError::new("properties must be a table")),
+        Some(_) => return Err(FormError::at("properties", "properties must be a table")),
         None => Table::new(),
     };
     super::no_more_keys(&t, "")?;
@@ -154,10 +154,10 @@ fn typed_value(t: &Table, at: &str) -> Result<CpfValue> {
                 type_code: integer(get("type"), at, 0, u32::MAX as i64)? as u32,
                 bytes: bytes
                     .try_into()
-                    .map_err(|_| FormError::new(format!("{at}: bytes must be 4 bytes")))?,
+                    .map_err(|_| FormError::at(at, format!("{at}: bytes must be 4 bytes")))?,
             }
         }
-        _ => return Err(FormError::new(format!("{at}: not a typed value"))),
+        _ => return Err(FormError::at(at, format!("{at}: not a typed value"))),
     })
 }
 

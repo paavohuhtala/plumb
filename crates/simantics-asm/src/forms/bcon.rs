@@ -12,12 +12,12 @@
 
 use std::fmt::Write as _;
 
-use toml::{Table, Value};
 use plumb_resources::Bcon;
 use plumb_resources::trcn::{Label, Labels, Trcn, TrcnBody};
+use toml::{Table, Value};
 
 use super::{
-    FormError, Result, array, filename_fields, hex, integer, no_more_keys, parse_hex, string, take_filename, take_text,
+    FormError, Result, array, filename_fields, hex, hex_value, integer, no_more_keys, take_filename, take_text,
     text_field,
 };
 
@@ -124,7 +124,7 @@ pub fn from_table(mut t: Table) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
         None => false,
     };
     let trailing = match t.remove("trailing") {
-        Some(h) => parse_hex(string(&h, "trailing")?)?,
+        Some(h) => hex_value(&h, "trailing")?,
         None => Vec::new(),
     };
     let mut labels = match t.remove("labels") {
@@ -139,7 +139,7 @@ pub fn from_table(mut t: Table) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
                 None => 0,
             };
             let trailing = match l.remove("trailing") {
-                Some(h) => parse_hex(string(&h, "labels.trailing")?)?,
+                Some(h) => hex_value(&h, "labels.trailing")?,
                 None => Vec::new(),
             };
             no_more_keys(&l, "labels: ")?;
@@ -153,7 +153,7 @@ pub fn from_table(mut t: Table) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
                 },
             ))
         }
-        Some(_) => return Err(FormError::new("labels must be a table")),
+        Some(_) => return Err(FormError::at("labels", "labels must be a table")),
         None => None,
     };
     let list = t.remove("values").unwrap_or(Value::Array(Vec::new()));
@@ -163,7 +163,7 @@ pub fn from_table(mut t: Table) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
     let mut items = Vec::new();
     for (i, item) in array(&list, "values")?.iter().enumerate() {
         let at = format!("values[{i}]: ");
-        let err = |m: &str| FormError::new(format!("{at}{m}"));
+        let err = |m: &str| FormError::at(&at, format!("{at}{m}"));
         let (value, label) = match item {
             Value::Integer(_) => (Some(item.clone()), None),
             Value::Table(e) => {

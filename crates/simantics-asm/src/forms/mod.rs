@@ -14,17 +14,35 @@ pub mod ttab;
 
 use std::fmt::Write as _;
 
+use plumb_resources::bin::{FILENAME_LEN, Filename};
 use thiserror::Error;
 use toml::{Table, Value};
-use plumb_resources::bin::{FILENAME_LEN, Filename};
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("{0}")]
-pub struct FormError(pub String);
+#[error("{message}")]
+pub struct FormError {
+    pub message: String,
+    /// The key the problem is at, as a TOML path such as `interaction[2].flags`, when it has
+    /// one.
+    pub key: Option<String>,
+}
 
 impl FormError {
     pub fn new(message: impl Into<String>) -> Self {
-        Self(message.into())
+        Self {
+            message: message.into(),
+            key: None,
+        }
+    }
+
+    /// A problem at `key`, a TOML path; the `interaction[2]: ` prefixes forms put before
+    /// messages are accepted too.
+    pub fn at(key: &str, message: impl Into<String>) -> Self {
+        let key = key.trim_end_matches([':', ' ', '.']).replace(": ", ".");
+        Self {
+            message: message.into(),
+            key: (!key.is_empty()).then_some(key),
+        }
     }
 }
 
@@ -86,18 +104,23 @@ pub fn parse_hex(text: &str) -> Result<Vec<u8>> {
 
 pub fn string<'v>(v: &'v Value, what: &str) -> Result<&'v str> {
     v.as_str()
-        .ok_or_else(|| FormError::new(format!("{what} must be a string")))
+        .ok_or_else(|| FormError::at(what, format!("{what} must be a string")))
 }
 
 pub fn array<'v>(v: &'v Value, what: &str) -> Result<&'v Vec<Value>> {
     v.as_array()
-        .ok_or_else(|| FormError::new(format!("{what} must be an array")))
+        .ok_or_else(|| FormError::at(what, format!("{what} must be an array")))
 }
 
 pub fn integer(v: &Value, what: &str, min: i64, max: i64) -> Result<i64> {
     v.as_integer()
         .filter(|i| (min..=max).contains(i))
-        .ok_or_else(|| FormError::new(format!("{what} must be a number from {min} to {max}")))
+        .ok_or_else(|| FormError::at(what, format!("{what} must be a number from {min} to {max}")))
+}
+
+/// The bytes a hex string `v` holds.
+pub fn hex_value(v: &Value, what: &str) -> Result<Vec<u8>> {
+    parse_hex(string(v, what)?).map_err(|e| FormError::at(what, e.message))
 }
 
 fn trim_zeros(b: &[u8]) -> &[u8] {
@@ -117,9 +140,9 @@ pub fn take_text(t: &mut Table, key: &str) -> Result<Option<Vec<u8>>> {
     let hex_key = format!("{key}_hex");
     match (t.remove(key), t.remove(&hex_key)) {
         (Some(v), None) => Ok(Some(string(&v, key)?.as_bytes().to_vec())),
-        (None, Some(h)) => Ok(Some(parse_hex(string(&h, &hex_key)?)?)),
+        (None, Some(h)) => Ok(Some(hex_value(&h, &hex_key)?)),
         (None, None) => Ok(None),
-        (Some(_), Some(_)) => Err(FormError::new(format!("both {key} and {hex_key}"))),
+        (Some(_), Some(_)) => Err(FormError::at(&hex_key, format!("both {key} and {hex_key}"))),
     }
 }
 
@@ -143,7 +166,7 @@ pub fn filename_fields(filename: &Filename) -> Vec<String> {
 pub fn take_filename(t: &mut Table) -> Result<Filename> {
     let name = take_text(t, "name")?.unwrap_or_default();
     let tail = match t.remove("name_tail") {
-        Some(h) => parse_hex(string(&h, "name_tail")?)?,
+        Some(h) => hex_value(&h, "name_tail")?,
         None => Vec::new(),
     };
     let stored = if tail.is_empty() {
@@ -167,7 +190,7 @@ pub fn take_filename(t: &mut Table) -> Result<Filename> {
 /// Fails on the first key left in `t`.
 pub fn no_more_keys(t: &Table, at: &str) -> Result<()> {
     match t.keys().next() {
-        Some(key) => Err(FormError::new(format!("{at}unknown key `{key}`"))),
+        Some(key) => Err(FormError::at(&format!("{at}{key}"), format!("{at}unknown key `{key}`"))),
         None => Ok(()),
     }
 }

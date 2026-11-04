@@ -35,6 +35,11 @@ const NEVER_COMPRESSED: [TypeId; 15] = [
     TypeId(0x0ABA_73AF),
 ];
 
+/// A text file the build has read already.
+fn text_of(data: &[u8]) -> &str {
+    std::str::from_utf8(data).unwrap_or_default()
+}
+
 /// A resource's key and contents.
 type Resource = (ResourceKey, Vec<u8>);
 
@@ -220,7 +225,7 @@ impl<'t> Gathered<'t> {
                 let (instance, table) = read_toml_form(path, data)?;
                 (
                     instance,
-                    forms::cpf::from_table(table).map_err(|e| Diagnostic::file(path, e))?,
+                    forms::cpf::from_table(table).map_err(|e| Diagnostic::form(path, text_of(data), &e))?,
                 )
             } else if file.ends_with(".xml") {
                 // The XML can't hold the instance, so the file name does.
@@ -247,7 +252,7 @@ impl<'t> Gathered<'t> {
                 self.naming_trees.push((path, key, table));
                 return Ok(());
             }
-            for (key, data) in toml_resources(key, table).map_err(|e| Diagnostic::file(path, e))? {
+            for (key, data) in toml_resources(key, table).map_err(|e| Diagnostic::form(path, text_of(data), &e))? {
                 self.claim(key, path)?;
                 self.source.resources.insert(key, Cow::Owned(data));
             }
@@ -285,7 +290,8 @@ fn read_group(path: &str, data: &[u8]) -> Result<(u32, Option<Resource>), Diagno
     let g: Group = read_toml(path, data)?;
     let glob = match g.semiglobal {
         Some(v) => {
-            let (instance, glob) = forms::glob::from_value(&v).map_err(|e| Diagnostic::file(path, e))?;
+            let (instance, glob) =
+                forms::glob::from_value(&v).map_err(|e| Diagnostic::form(path, text_of(data), &e))?;
             Some((ResourceKey::new(TypeId::GLOB, g.group, instance, 0), glob))
         }
         None => None,
@@ -393,7 +399,7 @@ pub fn build_resources<'t>(tree: &'t SourceTree, base: Option<&PackageSymbols>) 
         let built = name_trees(&mut table, key, &names).and_then(|()| toml_resources(key, table));
         named.extend(
             problems
-                .take(built.map_err(|e| Diagnostic::file(path, e)))
+                .take(built.map_err(|e| Diagnostic::form(path, text_of(&tree.files[path]), &e)))
                 .unwrap_or_default(),
         );
     }
@@ -474,47 +480,48 @@ fn name_trees(
     key: ResourceKey,
     names: &HashMap<(u32, &[u8]), Option<u32>>,
 ) -> Result<(), forms::FormError> {
-    let resolve = |v: &mut toml::Value| -> Result<(), forms::FormError> {
+    let resolve = |v: &mut toml::Value, at: &str| -> Result<(), forms::FormError> {
         if let toml::Value::String(name) = v {
+            let group = group_token(key.group);
             *v = match names.get(&(key.group, name.as_bytes())) {
                 Some(Some(instance)) => toml::Value::Integer((*instance).into()),
                 Some(None) => {
-                    return Err(forms::FormError::new(format!(
-                        "several trees in group {} are named {name:?}",
-                        group_token(key.group)
-                    )));
+                    let message = format!("several trees in group {group} are named {name:?}");
+                    return Err(forms::FormError::at(at, message));
                 }
                 None => {
-                    return Err(forms::FormError::new(format!(
-                        "no tree in group {} is named {name:?}",
-                        group_token(key.group)
-                    )));
+                    let message = format!("no tree in group {group} is named {name:?}");
+                    return Err(forms::FormError::at(at, message));
                 }
             };
         }
         Ok(())
     };
-    let hooks: Vec<&mut toml::Value> = match key.type_id {
+    let hooks: Vec<(String, &mut toml::Value)> = match key.type_id {
         TypeId::TTAB => match table.get_mut("interaction") {
-            Some(toml::Value::Array(list)) => list.iter_mut().collect(),
+            Some(toml::Value::Array(list)) => list
+                .iter_mut()
+                .enumerate()
+                .map(|(i, v)| (format!("interaction[{i}]"), v))
+                .collect(),
             _ => Vec::new(),
         },
         _ => table
             .iter_mut()
             .filter(|(k, _)| forms::objf::event_number(k).is_some())
-            .map(|(_, v)| v)
+            .map(|(k, v)| (k.clone(), v))
             .collect(),
     };
-    for hook in hooks {
+    for (at, hook) in hooks {
         match hook {
             toml::Value::Table(t) => {
                 for k in ["action", "guard"] {
                     if let Some(v) = t.get_mut(k) {
-                        resolve(v)?;
+                        resolve(v, &format!("{at}.{k}"))?;
                     }
                 }
             }
-            v => resolve(v)?,
+            v => resolve(v, &at)?,
         }
     }
     Ok(())
@@ -766,6 +773,22 @@ mod tests {
         assert_eq!(err.0[0].file, "o/bhav/1001 b.sasm");
 
         assert_eq!(built_origin(&tree(&[])), [("o/objd/1.toml", TypeId::OBJD)]);
+    }
+
+    #[test]
+    fn form_problems_point_at_their_key() {
+        let ttab =
+            "instance = 0x81\nformat = 0x54\n[[interaction]]\naction = 0x1000\n[[interaction]]\naction = \"Nope\"\n";
+        let mut t = tree(&[("ttab/81.toml", ttab)]);
+        let err = build_resources(&t, None).err().unwrap();
+        let at = err.0[0].at.as_ref().expect("located");
+        assert_eq!(&ttab[at.span.clone()], "\"Nope\"", "{err}");
+
+        let objd = "instance = 0x41A7\nversion = 0x8C\ntype = \"normal\"\nguid = 1\nprice = \"cheap\"\n";
+        t.files.insert("o/objd/1.toml".into(), objd.as_bytes().to_vec());
+        let err = build_resources(&t, None).err().unwrap();
+        let at = err.0[0].at.as_ref().expect("located");
+        assert_eq!((at.line, &objd[at.span.clone()]), (5, "\"cheap\""), "{err}");
     }
 
     fn built_origin(t: &SourceTree) -> Vec<(&str, TypeId)> {

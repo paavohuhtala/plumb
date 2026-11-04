@@ -80,10 +80,44 @@ impl Diagnostic {
         Self::at(file, text, span, message)
     }
 
+    /// A TOML form's error, at its key in `text` if it names one that is there.
+    pub(crate) fn form(file: &str, text: &str, e: &simantics_asm::forms::FormError) -> Self {
+        let normalized = simantics_asm::forms::normalize_newlines(text);
+        match e.key.as_deref().and_then(|key| key_span(&normalized, key)) {
+            Some(span) => Self::in_toml(file, text, span, &e.message),
+            None => Self::file(file, &e.message),
+        }
+    }
+
     /// An assembler error in `text`.
     pub(crate) fn asm(file: &str, text: &str, e: &simantics_asm::AsmError) -> Self {
         Self::at(file, text, e.offset..e.offset, &e.message)
     }
+}
+
+/// Where in the TOML `text` the item at `path` (`interaction[2].flags`) is, or else the
+/// innermost item on the way to it that is there: a key that isn't there is usually the problem.
+fn key_span(text: &str, path: &str) -> Option<Range<usize>> {
+    let doc = toml_edit::ImDocument::parse(text).ok()?;
+    let mut item = doc.as_item();
+    let mut span = None;
+    for segment in path.split('.') {
+        let (name, indices) = segment.split_once('[').unwrap_or((segment, ""));
+        let indices = indices
+            .split('[')
+            .filter_map(|i| i.trim_end_matches(']').parse::<usize>().ok());
+        let steps = std::iter::once(None).chain(indices.map(Some));
+        for step in steps {
+            let next = match step {
+                None => item.get(name),
+                Some(index) => item.get(index),
+            };
+            let Some(next) = next else { return span };
+            item = next;
+            span = item.span().or(span);
+        }
+    }
+    span
 }
 
 /// The offset in `text` of `offset` in `text` with its CRLFs turned into LFs.
@@ -156,5 +190,15 @@ mod tests {
         let at = d.at.clone().unwrap();
         assert_eq!(at.line, 2, "{d}");
         assert!(text[at.span.start..].starts_with(['\r', '\n']), "{:?}", at.span);
+    }
+
+    #[test]
+    fn key_spans() {
+        let text = "a = { b = [1, 22] }\n[[i]]\nx = 1\n[[i]]\ny = \"z\"\n";
+        let at = |path| key_span(text, path).map(|s| &text[s]);
+        assert_eq!(at("a.b[1]"), Some("22"));
+        assert_eq!(at("i[1].y"), Some("\"z\""));
+        assert_eq!(at("a.c"), at("a"), "a missing key is shown at its table");
+        assert_eq!(at("q"), None);
     }
 }

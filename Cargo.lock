@@ -264,6 +264,7 @@ dependencies = [
  "serde",
  "simantics-asm",
  "toml",
+ "toml_edit",
  "walkdir",
 ]
 
