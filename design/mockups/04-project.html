@@ -1,0 +1,1322 @@
+<title>PlumbEd Project Management</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Unbounded:wght@500;600&family=Martian+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: the page is the IDE with a mod project open. Shell styles are shared with 02-panels.html and 03-objects.html; project styles follow them. Pearl: frosted pearl plastic, soft bevels, tangerine accent, lime for live state. */
+:root {
+  --bg: #f4f5f9; --chrome: #e3e5ee; --panel: #eceef5; --panel2: #e6e8f0; --line: #c6cada; --line-soft: #d8dbe6;
+  --text: #241f3a; --muted: #5e5878; --accent: #f2640f; --on-accent: #ffffff; --sel: rgba(242, 100, 15, .1); --sel-strong: rgba(242, 100, 15, .18);
+  --link: #4a3fc0; --ok: #4c8a00; --err: #c8284a; --warn: #b26d00; --warn-bg: rgba(178, 109, 0, .07);
+  --gloss: rgba(255, 255, 255, .85); --shade: rgba(36, 31, 58, .12); --scrim: rgba(36, 31, 58, .28);
+  --s-kw: #6a3fd1; --s-fn: #0a7682; --s-num: #c9520a; --s-str: #4c8a00; --s-cmt: #78728f; --s-lbl: #f2640f; --s-ex: #bb2a77; --s-var: #3b4fb8;
+  --page: #dfe2ec;
+  --ui: "Figtree", system-ui, sans-serif; --label: "Unbounded", "Figtree", sans-serif; --code: "Martian Mono", ui-monospace, monospace;
+  --r: 9px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1d1931; --chrome: #17142a; --panel: #252040; --panel2: #1a1630; --line: #3c3660; --line-soft: #302a50;
+    --text: #eeedf7; --muted: #a9a4c8; --accent: #ff8a3d; --on-accent: #1d1931; --sel: rgba(255, 138, 61, .13); --sel-strong: rgba(255, 138, 61, .22);
+    --link: #b6a8ff; --ok: #a6e22e; --err: #ff6b86; --warn: #ffc14d; --warn-bg: rgba(255, 193, 77, .08);
+    --gloss: rgba(255, 255, 255, .07); --shade: rgba(0, 0, 0, .4); --scrim: rgba(8, 6, 18, .55);
+    --s-kw: #c6aaff; --s-fn: #72e0e8; --s-num: #ffae6e; --s-str: #b9e86c; --s-cmt: #8680aa; --s-lbl: #ff8a3d; --s-ex: #ff7fbb; --s-var: #a3b3ff;
+    --page: #120f22; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1d1931; --chrome: #17142a; --panel: #252040; --panel2: #1a1630; --line: #3c3660; --line-soft: #302a50;
+  --text: #eeedf7; --muted: #a9a4c8; --accent: #ff8a3d; --on-accent: #1d1931; --sel: rgba(255, 138, 61, .13); --sel-strong: rgba(255, 138, 61, .22);
+  --link: #b6a8ff; --ok: #a6e22e; --err: #ff6b86; --warn: #ffc14d; --warn-bg: rgba(255, 193, 77, .08);
+  --gloss: rgba(255, 255, 255, .07); --shade: rgba(0, 0, 0, .4); --scrim: rgba(8, 6, 18, .55);
+  --s-kw: #c6aaff; --s-fn: #72e0e8; --s-num: #ffae6e; --s-str: #b9e86c; --s-cmt: #8680aa; --s-lbl: #ff8a3d; --s-ex: #ff7fbb; --s-var: #a3b3ff;
+  --page: #120f22; color-scheme: dark;
+}
+
+body { background: var(--page); color: var(--text); font-family: var(--ui); font-size: 14px; line-height: 1.45; }
+.page { display: flex; flex-direction: column; gap: 18px; padding-block: 20px 60px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.page-head { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: flex-end; justify-content: space-between; max-width: 1600px; width: 100%; margin: 0 auto; }
+.page-head h1 { margin: 0; font-family: var(--label); font-size: 20px; font-weight: 600; letter-spacing: .01em; }
+.page-head p { margin: 4px 0 0; color: var(--muted); max-width: 80ch; }
+.page-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.pbtn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--text); cursor: pointer; box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); }
+.pbtn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.scroller { overflow-x: auto; max-width: 1600px; width: 100%; margin: 0 auto; border-radius: 12px; }
+
+/* ---------------- App frame ---------------- */
+.app { position: relative; min-width: 1180px; height: clamp(700px, calc(100vh - 120px), 980px); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; font-size: 13px; box-shadow: 0 8px 30px var(--shade); }
+.app button { font: inherit; color: inherit; cursor: pointer; }
+.app :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ico { width: 16px; height: 16px; flex: none; }
+.ibtn { display: inline-grid; place-items: center; width: 28px; height: 26px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
+.ibtn:hover { background: var(--sel); color: var(--text); }
+.ibtn[aria-pressed="true"] { color: var(--text); }
+.ibtn[aria-pressed="false"] { opacity: .6; }
+
+.titlebar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 520px) minmax(0, 1fr); align-items: center; gap: 12px; padding: 6px 10px; background: var(--chrome); border-bottom: 1px solid var(--line); box-shadow: inset 0 1px 0 var(--gloss); }
+.tb-left, .tb-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tb-right { justify-content: flex-end; }
+.picker { display: inline-flex; align-items: center; gap: 7px; padding: 4px 9px 4px 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; white-space: nowrap; }
+.picker:hover { background: var(--bg); border-color: var(--line); }
+.picker .k { color: var(--muted); }
+.picker .chev { width: 10px; height: 10px; color: var(--muted); }
+.vsep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
+.command { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--muted); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); text-align: left; }
+.command span { flex: 1; }
+kbd { font-family: var(--code); font-size: 10px; padding: 1px 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; color: var(--muted); background: var(--panel); }
+
+.main { display: grid; grid-template-columns: 46px var(--lw, 264px) minmax(0, 1fr) var(--rw, 284px); min-height: 0; }
+.app.no-left .main { --lw: 0px; }
+.app.no-right .main { --rw: 0px; }
+.app.no-left .side.left, .app.no-right .side.right { border: 0; }
+.app.no-left .side.left > *, .app.no-right .side.right > * { display: none; }
+
+.activity { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; background: var(--chrome); border-right: 1px solid var(--line); }
+.activity .ibtn { width: 34px; height: 34px; border-radius: 10px; }
+.activity .ibtn .ico { width: 19px; height: 19px; }
+.activity .ibtn.on { color: var(--accent); background: var(--sel); box-shadow: inset 0 1px 0 var(--gloss); }
+.activity .grow { flex: 1; }
+.badge-dot { position: relative; }
+.badge-dot::after { content: ""; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px var(--chrome); }
+
+.side { background: var(--panel2); display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+.side.left { border-right: 1px solid var(--line); }
+.side.right { border-left: 1px solid var(--line); background: var(--panel); }
+.side-title { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 9px 10px 7px 12px; }
+.lbl { font-family: var(--label); text-transform: uppercase; letter-spacing: .1em; font-size: 9.5px; font-weight: 600; color: var(--muted); }
+.side-body { overflow: auto; min-height: 0; flex: 1; padding-bottom: 12px; }
+.sec-h { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 10px; border: 0; border-top: 1px solid var(--line-soft); background: transparent; text-align: left; font-weight: 600; }
+.sec-h .tw { width: 10px; color: var(--muted); }
+.sec-h .count { margin-left: auto; font-weight: 400; color: var(--muted); font-size: 12px; }
+.tree { list-style: none; margin: 0; padding: 2px 6px 6px; }
+.tree li > .row { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 6px; border: 0; border-radius: 7px; background: transparent; text-align: left; white-space: nowrap; overflow: hidden; }
+.tree .row:hover { background: var(--sel); }
+.tree .row.on { background: var(--sel-strong); }
+.tree .row .t { overflow: hidden; text-overflow: ellipsis; }
+.tree .row .id { font-family: var(--code); font-size: 10.5px; color: var(--muted); flex: none; }
+.tree .row .n { margin-left: auto; color: var(--muted); font-size: 12px; padding-left: 6px; }
+.tree .row .tw { width: 10px; color: var(--muted); flex: none; font-size: 10px; }
+.tree .row .ico { width: 14px; height: 14px; color: var(--muted); }
+.ind1 { padding-left: 18px !important; } .ind2 { padding-left: 30px !important; } .ind3 { padding-left: 42px !important; } .ind4 { padding-left: 54px !important; }
+.mod { color: var(--warn); font-size: 11px; margin-left: auto; font-family: var(--code); }
+.field { margin: 0 10px 8px; display: flex; align-items: center; gap: 6px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.field input { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; color: var(--text); outline: none; }
+.explain { margin: 0 12px 6px; color: var(--muted); font-size: 12.5px; }
+.menu { position: absolute; z-index: 28; min-width: 280px; padding: 5px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: inset 0 1px 0 var(--gloss), 0 14px 40px var(--shade); }
+.menu button, .menu label { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; }
+.menu button:hover, .menu label:hover { background: var(--sel); }
+.menu .ico { grid-row: span 2; color: var(--accent); margin-top: 1px; }
+.menu [aria-checked="false"] .ico { visibility: hidden; }
+.menu small { color: var(--muted); }
+.menu input { accent-color: var(--accent); margin: 2px 0 0; }
+.menu .sep { height: 1px; background: var(--line-soft); margin: 4px 6px; }
+.notloaded { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: auto; }
+.sec-h.off { color: var(--muted); }
+.banner { display: flex; gap: 8px; align-items: flex-start; margin: 8px 12px 0; padding: 7px 10px; border-radius: 9px; background: var(--warn-bg); border: 1px solid var(--warn); font-size: 12.5px; }
+.banner .ico { color: var(--warn); margin-top: 1px; }
+.banner a { color: var(--link); text-decoration: none; margin-left: 6px; }
+.dep { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 1px 8px; padding: 6px 12px; }
+.dep .ico { width: 15px; height: 15px; margin-top: 1px; grid-row: span 2; color: var(--ok); }
+.dep small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dep.missing .ico { color: var(--err); }
+.dep.missing small { color: var(--err); }
+.outsel { font: inherit; font-size: 12px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--text); margin-right: 4px; }
+.sopts2 { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 8px; align-items: center; margin: 0 12px 4px 36px; font-size: 12px; color: var(--muted); }
+.sopts2 .outsel { margin: 0; min-width: 0; }
+.cmdline { margin: 0 12px 10px; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); font-family: var(--code); font-size: 10.5px; overflow-x: auto; white-space: nowrap; }
+.empty { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 6px 12px; }
+.empty p { margin: 0 0 4px; color: var(--muted); }
+.empty button { font-size: 12.5px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); text-align: left; box-shadow: inset 0 1px 0 var(--gloss); }
+.hist { list-style: none; margin: 0; padding: 0 0 0 10px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 5px; }
+.hist li { display: flex; flex-direction: column; }
+.hist .s { color: var(--muted); font-size: 12px; }
+.hist a { color: var(--link); text-decoration: none; }
+.dep-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.linkbtn { border: 0; background: transparent; padding: 0; color: var(--link); font-size: 12px; }
+.linkbtn:hover { text-decoration: underline; }
+.packgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 8px; margin: 0 12px 8px 36px; font-size: 12px; }
+.packgrid .lbl { grid-column: 1 / -1; padding: 6px 0 2px; }
+.packgrid label { display: flex; gap: 5px; align-items: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.packgrid input { accent-color: var(--accent); margin: 0; }
+.fix { display: flex; flex-direction: column; gap: 4px; margin: 2px 12px 8px 36px; }
+.fix button { font-size: 12px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); text-align: left; box-shadow: inset 0 1px 0 var(--gloss); }
+.addbtn { margin: 4px 12px 8px; font-size: 12.5px; padding: 4px 10px; border-radius: 999px; border: 1px dashed var(--line); background: transparent; color: var(--muted); }
+.srow { display: flex; align-items: center; gap: 4px; margin: -2px 10px 8px; }
+.srow .seg { margin-left: 0; flex: 1; }
+.srow .seg button { flex: 1; padding: 2px 4px; }
+.radios { display: flex; flex-direction: column; gap: 2px; padding: 4px 10px 8px; }
+.radios label { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 6px; padding: 5px 6px; border-radius: 8px; cursor: pointer; }
+.radios label:hover { background: var(--sel); }
+.radios input { accent-color: var(--accent); margin: 2px 0 0; grid-row: span 2; }
+.radios small { color: var(--muted); }
+.pkg { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 6px; align-items: center; padding: 3px 12px 3px 16px; }
+.pkg input { accent-color: var(--accent); margin: 0; }
+.pkg .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pkg .w { color: var(--muted); font-size: 12px; }
+.callout { margin: 8px 10px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); display: flex; gap: 8px; align-items: flex-start; box-shadow: inset 0 1px 0 var(--gloss); }
+.callout .ico { color: var(--ok); margin-top: 1px; }
+.callout small { display: block; color: var(--muted); }
+.feed { list-style: none; margin: 0; padding: 2px 10px; display: flex; flex-direction: column; gap: 2px; }
+.feed li { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 6px; padding: 4px 4px; border-radius: 7px; }
+.feed time { font-family: var(--code); font-size: 10.5px; color: var(--muted); padding-top: 2px; }
+.feed a { color: var(--link); text-decoration: none; }
+
+.center { display: grid; grid-template-rows: minmax(0, 1fr) var(--bh, 210px); min-width: 0; min-height: 0; }
+.app.no-bottom .center { --bh: 0px; }
+.app.no-bottom .bottom { display: none; }
+.app.bottom-max .center { --bh: 1fr; grid-template-rows: 0 minmax(0, 1fr); }
+.app.bottom-max .editors { display: none; }
+
+.editors { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; min-width: 0; }
+.editors.split-right { grid-template-columns: minmax(0, 1fr) minmax(0, .8fr); }
+.editors.split-bottom { grid-template-rows: minmax(0, 1fr) minmax(0, .9fr); }
+.group { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+.group + .group { border-left: 1px solid var(--line); }
+.editors.split-bottom .group + .group { border-left: 0; border-top: 1px solid var(--line); }
+.group.focus .tabs { box-shadow: inset 0 -2px 0 var(--accent); }
+.tabs { display: flex; align-items: center; gap: 3px; padding: 5px 6px; background: var(--chrome); border-bottom: 1px solid var(--line); min-height: 37px; }
+.tab { display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 11px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--muted); white-space: nowrap; max-width: 260px; }
+.tab .t { overflow: hidden; text-overflow: ellipsis; }
+.tab:hover { background: var(--bg); }
+.tab.on { background: var(--bg); color: var(--text); border-color: var(--line); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); }
+.tab.preview .t { font-style: italic; }
+.tab .x { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: var(--muted); }
+.tab .x:hover { background: var(--sel-strong); color: var(--text); }
+.tab .kind { width: 14px; height: 14px; color: var(--muted); }
+.tabs .grow { flex: 1; }
+.crumbbar { display: flex; align-items: center; gap: 10px; padding: 5px 12px; border-bottom: 1px solid var(--line-soft); min-height: 33px; }
+.crumbs { display: flex; align-items: center; gap: 4px; color: var(--muted); white-space: nowrap; overflow: hidden; min-width: 0; font-size: 12.5px; }
+.crumbs button { border: 0; background: transparent; padding: 1px 4px; border-radius: 5px; color: var(--muted); }
+.crumbs button:hover { background: var(--sel); color: var(--text); }
+.crumbs button:last-child { color: var(--text); font-weight: 500; }
+.crumbs .sep { width: 9px; height: 9px; color: var(--muted); opacity: .7; }
+.seg { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); margin-left: auto; flex: none; }
+.seg button { border: 0; background: transparent; padding: 2px 10px; border-radius: 999px; color: var(--muted); font-size: 12px; }
+.seg button.on { background: var(--bg); color: var(--text); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); }
+.content { flex: 1; min-height: 0; overflow: auto; }
+
+.code { display: grid; grid-template-columns: auto minmax(0, 1fr); font-family: var(--code); font-size: 11.5px; line-height: 21px; padding: 6px 0 24px; min-width: max-content; }
+.gutter { padding: 0 12px 0 14px; text-align: right; color: var(--muted); opacity: .7; user-select: none; font-variant-numeric: tabular-nums; }
+.gutter div, .lines > div { height: 21px; white-space: pre; }
+.lines { padding-right: 24px; }
+.lines > div[data-node] { cursor: pointer; border-radius: 0 6px 6px 0; }
+.lines > div[data-node]:hover { background: var(--sel); }
+.lines > div.sel { background: var(--sel-strong); box-shadow: inset 2px 0 0 var(--accent); }
+.lens { font-family: var(--ui); font-size: 11.5px; color: var(--muted); display: flex; gap: 14px; }
+.lens a { color: var(--link); text-decoration: none; }
+.lens a:hover { text-decoration: underline; }
+.hint { font-family: var(--ui); font-size: 10.5px; color: var(--muted); background: var(--panel); border: 1px solid var(--line-soft); border-radius: 5px; padding: 0 5px; margin-left: 4px; }
+.c-kw { color: var(--s-kw); font-weight: 500; } .c-fn { color: var(--s-fn); } .c-num { color: var(--s-num); } .c-str { color: var(--s-str); }
+.c-cmt { color: var(--s-cmt); font-style: italic; } .c-lbl { color: var(--s-lbl); font-weight: 500; } .c-ex { color: var(--s-ex); } .c-var { color: var(--s-var); }
+.c-ref { text-decoration: underline dotted; text-underline-offset: 3px; }
+
+.graph { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.graph svg { width: 100%; max-width: 420px; height: auto; align-self: center; }
+.graph .g-node rect { fill: var(--panel); stroke: var(--line); stroke-width: 1; }
+.graph .g-node text { fill: var(--text); font-family: var(--code); font-size: 10px; }
+.graph .g-node .lab { fill: var(--s-lbl); font-weight: 500; }
+.graph .g-node { cursor: pointer; }
+.graph .g-node.sel rect { fill: var(--sel-strong); stroke: var(--accent); stroke-width: 1.5; }
+.graph .g-exit rect { fill: var(--bg); stroke: var(--line); }
+.graph .g-exit text { fill: var(--s-ex); font-family: var(--code); font-size: 10px; }
+.graph .e { fill: none; stroke-width: 1.4; }
+.graph .e.t { stroke: var(--ok); }
+.graph .e.f { stroke: var(--err); stroke-dasharray: 4 3; }
+.graph .e.x { stroke: var(--muted); stroke-dasharray: 2 3; opacity: .7; }
+.legend { display: flex; gap: 16px; justify-content: center; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
+.legend i { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--ok); vertical-align: middle; margin-right: 6px; }
+.legend i.f { border-top: 2px dashed var(--err); }
+.legend i.x { border-top: 2px dotted var(--muted); }
+
+.entity { padding: 18px 22px 30px; display: flex; flex-direction: column; gap: 16px; max-width: 900px; }
+.entity h2 { margin: 0; font-size: 19px; font-weight: 600; text-wrap: balance; }
+.entity .sub { color: var(--muted); margin-top: 2px; }
+.kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px 18px; }
+.kv div { display: flex; flex-direction: column; gap: 1px; }
+.kv span:first-child { color: var(--muted); font-size: 12px; }
+.kv span:last-child { font-family: var(--code); font-size: 11.5px; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.tbl th { text-align: left; font-weight: 500; color: var(--muted); padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line); }
+.tbl td { padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+.tbl a { color: var(--link); text-decoration: none; }
+.tbl .num { font-variant-numeric: tabular-nums; text-align: right; }
+
+.insp { padding: 0 12px 14px; display: flex; flex-direction: column; gap: 14px; }
+.insp h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.insp .sub { color: var(--muted); font-size: 12px; margin-top: 1px; }
+.props { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 12px; margin: 0; }
+.props dt { color: var(--muted); font-size: 12px; padding-top: 1px; }
+.props dd { margin: 0; font-family: var(--code); font-size: 11px; overflow-wrap: anywhere; }
+.props dd a { color: var(--link); text-decoration: none; }
+.stack { display: flex; flex-direction: column; gap: 5px; }
+.lrow { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 8px; padding: 7px 9px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); box-shadow: inset 0 1px 0 var(--gloss); }
+.lrow .ico { color: var(--muted); grid-row: span 2; margin-top: 1px; }
+.lrow.eff .ico { color: var(--ok); }
+.lrow .s { color: var(--muted); font-size: 12px; }
+.lrow .s a { color: var(--link); text-decoration: none; }
+.lrow.shadow { background: transparent; box-shadow: none; border-style: dashed; }
+.sechead { display: flex; justify-content: space-between; align-items: center; }
+
+.bottom { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); background: var(--panel); }
+.btabs { display: flex; align-items: center; gap: 2px; padding: 4px 6px 0 8px; border-bottom: 1px solid var(--line); }
+.btab { border: 0; background: transparent; padding: 5px 10px 6px; color: var(--muted); border-radius: 7px 7px 0 0; display: inline-flex; gap: 6px; align-items: center; }
+.btab.on { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+.btab .n { font-size: 11.5px; color: var(--muted); }
+.btabs .grow { flex: 1; }
+.bbody { flex: 1; min-height: 0; overflow: auto; padding: 6px 0 10px; }
+.refhead { padding: 2px 14px 6px; color: var(--muted); font-size: 12.5px; }
+.refhead b { color: var(--text); font-weight: 600; }
+.refs { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.refs td { padding: 3px 14px 3px 0; white-space: nowrap; }
+.refs td:first-child { padding-left: 14px; }
+.refs tr:hover td { background: var(--sel); }
+.refs a { color: var(--link); text-decoration: none; }
+.refs .code-s { font-family: var(--code); font-size: 11px; color: var(--muted); }
+.refs .grp { color: var(--muted); }
+.log { font-family: var(--code); font-size: 11px; line-height: 1.7; padding: 0 14px; white-space: pre; color: var(--muted); }
+.log .ok { color: var(--ok); }
+
+.status { display: flex; align-items: stretch; background: var(--chrome); border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.status > * { display: flex; align-items: center; gap: 6px; padding: 3px 10px; border: 0; background: transparent; border-right: 1px solid var(--line-soft); white-space: nowrap; }
+.status button:hover { background: var(--sel); color: var(--text); }
+.status .grow { flex: 1; border-right: 0; }
+.status .r { border-right: 0; border-left: 1px solid var(--line-soft); }
+.status .ico { width: 13px; height: 13px; }
+.status .live { color: var(--ok); }
+.status span.live { display: inline-flex; padding: 0; border: 0; }
+
+.palette-scrim { position: absolute; inset: 0; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding-top: 56px; z-index: 30; }
+.palette { width: 600px; max-width: calc(100% - 40px); background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: inset 0 1px 0 var(--gloss), 0 18px 50px var(--shade); overflow: hidden; }
+.palette .field { margin: 10px; border-radius: 10px; }
+.palette .scopes { display: flex; gap: 4px; padding: 0 10px 8px; }
+.palette .scopes button { border: 1px solid transparent; background: transparent; border-radius: 999px; padding: 2px 10px; color: var(--muted); font-size: 12px; }
+.palette .scopes button.on { border-color: var(--line); color: var(--text); background: var(--panel); }
+.presults { max-height: 360px; overflow: auto; padding: 0 6px 8px; border-top: 1px solid var(--line-soft); }
+.presults .grp { padding: 8px 8px 3px; }
+.presults button { display: flex; width: 100%; align-items: center; gap: 8px; padding: 5px 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; }
+.presults button.on, .presults button:hover { background: var(--sel); }
+.presults .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.presults .w { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; padding-left: 10px; }
+.presults .ico { color: var(--muted); }
+.presults mark { background: transparent; color: var(--accent); font-weight: 600; }
+.pfoot { display: flex; gap: 14px; padding: 7px 12px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 11.5px; background: var(--panel); }
+
+.dock { position: absolute; inset: 0; z-index: 20; display: none; }
+.dock.show { display: block; }
+.dock div { position: absolute; border-radius: 10px; border: 2px dashed transparent; transition: background-color .1s; }
+.dock .z-left { left: 8px; top: 8px; bottom: 8px; width: calc(33% - 12px); }
+.dock .z-right { right: 8px; top: 8px; bottom: 8px; width: calc(33% - 12px); }
+.dock .z-bottom { left: 33%; right: 33%; bottom: 8px; height: calc(40% - 12px); }
+.dock .z-center { left: 33%; right: 33%; top: 8px; height: calc(60% - 12px); }
+.dock div.hot { background: var(--sel-strong); border-color: var(--accent); }
+.dock div span { position: absolute; inset: auto 0 10px; text-align: center; font-size: 12px; color: var(--text); opacity: 0; }
+.dock div.hot span { opacity: 1; }
+
+.region { position: absolute; z-index: 25; display: none; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-family: var(--label); font-size: 11px; font-weight: 600; box-shadow: 0 2px 8px var(--shade); pointer-events: none; }
+.app.show-regions .region { display: grid; }
+
+/* ---------------- Notes ---------------- */
+.notes { max-width: 1600px; width: 100%; margin: 12px auto 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; }
+.note { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; box-shadow: inset 0 1px 0 var(--gloss); }
+.note h2 { margin: 0; font-size: 15px; display: flex; gap: 10px; align-items: center; }
+.note h2 .region-k { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-family: var(--label); font-size: 10.5px; flex: none; }
+.note ul { margin: 0; padding-left: 18px; color: var(--text); }
+.note li { margin: 2px 0; }
+.note li::marker { color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .dock div { transition: none; } }
+
+/* ---------------- Object browsing ---------------- */
+:root { --th-hi: #ffffff; --th-lo: #dce1ef; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --th-hi: #3d3666; --th-lo: #231e3f; } }
+:root[data-theme="dark"] { --th-hi: #3d3666; --th-lo: #231e3f; }
+
+.thumb { display: block; border-radius: 8px; background: radial-gradient(circle at 50% 30%, var(--th-hi), var(--th-lo) 75%); box-shadow: inset 0 1px 0 var(--gloss), inset 0 0 0 1px var(--line-soft); overflow: hidden; }
+.thumb svg { display: block; width: 100%; height: 100%; }
+
+.coll { display: flex; flex-direction: column; min-height: 100%; }
+.coll:focus { outline: none; }
+.coll-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 14px 18px 10px; }
+.coll-head h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.coll-head .sub { color: var(--muted); }
+.toolbar { display: flex; align-items: center; gap: 8px; padding: 0 18px 10px; flex-wrap: wrap; }
+.toolbar .field { margin: 0; width: 220px; padding: 3px 8px; }
+.toolbar .count { margin-left: auto; color: var(--muted); font-size: 12px; }
+.toolbar .seg { margin-left: 0; }
+.menubtn { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); box-shadow: inset 0 1px 0 var(--gloss); }
+.menubtn .chev { width: 10px; height: 10px; color: var(--muted); }
+
+.otbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
+.otbl th { position: sticky; top: 0; z-index: 1; background: var(--bg); text-align: left; font-weight: 500; color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.otbl th button { border: 0; background: transparent; padding: 0; display: inline-flex; align-items: center; gap: 4px; color: inherit; }
+.otbl th button:hover { color: var(--text); }
+.otbl th .ar { font-size: 9px; color: var(--accent); }
+.otbl td { padding: 4px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; white-space: nowrap; }
+.otbl th:first-child, .otbl td:first-child { padding-left: 18px; }
+.otbl .num { text-align: right; font-variant-numeric: tabular-nums; }
+.otbl th.num button { flex-direction: row-reverse; }
+.otbl tr.r:hover td { background: var(--sel); }
+.otbl tr.r.on td { background: var(--sel-strong); }
+.otbl tr.r.on td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+.otbl .nm { display: flex; align-items: center; gap: 10px; }
+.otbl .nm .thumb { width: 46px; height: 37px; flex: none; border-radius: 7px; }
+.otbl .nm b { display: block; font-weight: 500; }
+.otbl .nm small, .otbl .dim { color: var(--muted); }
+.otbl .nm small { font-size: 11.5px; }
+.otbl a { color: var(--link); text-decoration: none; }
+.otbl a:hover { text-decoration: underline; }
+.otbl .wrap { white-space: normal; }
+.otbl .clip { max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+.otbl.compact td { padding-top: 5px; padding-bottom: 5px; }
+
+.ogrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 12px; padding: 2px 18px 22px; }
+.card { display: flex; flex-direction: column; gap: 7px; padding: 7px 7px 9px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); text-align: left; box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); }
+.card:hover { border-color: var(--muted); }
+.card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--sel-strong); }
+.card .thumb { width: 100%; aspect-ratio: 5 / 4; }
+.card .t { font-weight: 500; line-height: 1.3; padding: 0 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.6em; }
+.card .s { display: flex; justify-content: space-between; gap: 6px; padding: 0 2px; color: var(--muted); font-size: 12px; }
+
+.obj { padding: 18px 22px 34px; display: flex; flex-direction: column; gap: 22px; max-width: 980px; }
+.hero { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 22px; align-items: start; }
+.hero .thumb { width: 232px; height: 186px; border-radius: 14px; }
+.hero h2 { margin: 0; font-size: 20px; font-weight: 600; text-wrap: balance; }
+.hero .sub { color: var(--muted); margin-top: 2px; }
+.hero .desc { margin: 10px 0 0; max-width: 66ch; }
+.acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 14px; }
+.btn { font-size: 12.5px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); display: inline-flex; align-items: center; gap: 6px; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn .ico { width: 14px; height: 14px; }
+.prevbar { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; color: var(--muted); font-size: 12px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px 20px; margin: 0; }
+.facts div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.facts dt { color: var(--muted); font-size: 12px; }
+.facts dd { margin: 0; }
+.facts dd.code { font-family: var(--code); font-size: 11.5px; }
+.facts a { color: var(--link); text-decoration: none; }
+.sect { display: flex; flex-direction: column; gap: 10px; }
+.sect > .lbl { padding-bottom: 6px; border-bottom: 1px solid var(--line-soft); }
+.sect .note2 { color: var(--muted); font-size: 12.5px; margin: 0; }
+.parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.part { display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); text-align: left; box-shadow: inset 0 1px 0 var(--gloss); }
+.part:hover { border-color: var(--accent); }
+.part .ico { color: var(--muted); margin-top: 1px; }
+.part .pt { display: flex; flex-direction: column; min-width: 0; }
+.part small { color: var(--muted); overflow-wrap: anywhere; }
+.crumbbar { flex-wrap: wrap; row-gap: 4px; }
+.crumbbar .crumbs { flex: 1 1 220px; }
+.ro { display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 12.5px; }
+.ro .grow { flex: 1; color: var(--muted); }
+.bcon { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 6px; }
+.bcon div { display: flex; flex-direction: column; padding: 4px 8px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg); }
+.bcon small { color: var(--muted); font-family: var(--code); font-size: 10px; }
+.bcon span { font-family: var(--code); font-size: 12.5px; }
+.bhead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.bhead b { font-weight: 600; }
+.bhead small { color: var(--muted); font-family: var(--code); font-size: 11px; }
+.langsel { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; margin-left: auto; }
+.minor { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 22px; }
+.minor ol { margin: 4px 0 0; padding-left: 26px; font-family: var(--code); font-size: 11px; color: var(--text); }
+.minor li::marker { color: var(--muted); }
+.pathbar { display: flex; align-items: center; gap: 10px; }
+.pathbar .cmdline { margin: 0; flex: 1; }
+.ftree { list-style: none; margin: 0; padding: 0; font-size: 12.5px; }
+.ftree li { display: flex; align-items: center; gap: 7px; padding: 3px 8px; border-radius: 7px; white-space: nowrap; }
+.ftree li:hover { background: var(--sel); }
+.ftree .ico { width: 14px; height: 14px; color: var(--muted); }
+.ftree .k { margin-left: auto; color: var(--muted); font-size: 12px; }
+.ftree .f1 { padding-left: 28px; }
+.insp .thumb { width: 100%; height: 160px; border-radius: 12px; }
+.insp .acts { margin-top: 0; }
+.insp p { margin: 0; color: var(--muted); font-size: 12.5px; }
+.flagl { margin: 0; padding-left: 16px; font-size: 12.5px; }
+.dim { color: var(--muted); }
+[hidden] { display: none !important; }
+.app .ibtn:disabled { opacity: .35; cursor: default; background: transparent; }
+.pill { display: inline-grid; place-items: center; min-width: 18px; height: 17px; padding: 0 5px; border-radius: 999px; background: var(--line-soft); color: var(--text); font-size: 11px; font-variant-numeric: tabular-nums; }
+.insp .props dd { font-family: var(--ui); font-size: 12.5px; }
+.insp .props dd .c, .insp .props dd.c { font-family: var(--code); font-size: 11px; color: var(--muted); }
+.insp .props dd.c { color: var(--text); }
+
+/* ---------------- Project management ---------------- */
+:root { --add-bg: rgba(76, 138, 0, .12); --add-hi: rgba(76, 138, 0, .3); --del-bg: rgba(200, 40, 74, .09); --del-hi: rgba(200, 40, 74, .26); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --add-bg: rgba(166, 226, 46, .1); --add-hi: rgba(166, 226, 46, .28); --del-bg: rgba(255, 107, 134, .1); --del-hi: rgba(255, 107, 134, .3); } }
+:root[data-theme="dark"] { --add-bg: rgba(166, 226, 46, .1); --add-hi: rgba(166, 226, 46, .28); --del-bg: rgba(255, 107, 134, .1); --del-hi: rgba(255, 107, 134, .3); }
+
+.phead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 20px; }
+.phead h2 { margin: 0; font-size: 20px; font-weight: 600; }
+.phead .sub { color: var(--muted); margin-top: 2px; }
+.phead .acts { margin-top: 0; }
+.cards2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 14px; align-items: start; }
+.pcard { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); box-shadow: inset 0 1px 0 var(--gloss); min-width: 0; }
+.pcard .sechead { gap: 10px; }
+.pcard .saved { color: var(--ok); font-size: 12px; margin-left: auto; }
+.form { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 12px; align-items: center; margin: 0; }
+.form label { color: var(--muted); font-size: 12px; }
+.form input { font: inherit; font-size: 12.5px; padding: 4px 8px; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); }
+.form input:focus { outline: 2px solid var(--accent); outline-offset: 0; background: var(--bg); }
+.form .ro2 { font-size: 12.5px; padding: 4px 0; overflow-wrap: anywhere; }
+.form .c, .form .ro2.mono { font-family: var(--code); font-size: 11px; }
+.app .center { grid-template-columns: minmax(0, 1fr); }
+.state { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 1px 8px; align-items: start; padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--panel); }
+.state > .ico { color: var(--ok); margin-top: 1px; grid-row: span 2; }
+.state small { color: var(--muted); grid-column: 2; }
+.state .btn { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
+.state.warn { border-color: var(--warn); background: var(--warn-bg); }
+.state.warn > .ico { color: var(--warn); }
+.state.err { border-color: var(--err); background: var(--del-bg); }
+.state.err > .ico { color: var(--err); }
+.state.off > .ico { color: var(--muted); }
+.drow { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 1px 8px; align-items: start; }
+.drow > .ico { color: var(--muted); margin-top: 1px; grid-row: span 2; }
+.drow small { color: var(--muted); grid-column: 2; }
+.drow .linkbtn { grid-column: 3; grid-row: 1; }
+.pcard .packgrid { margin: 0 0 0 24px; }
+.pcard .packgrid .base { color: var(--muted); }
+.pcard .addbtn { margin: 0; align-self: flex-start; }
+.crow { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 1px 8px; align-items: start; }
+.crow > .ico { color: var(--muted); margin-top: 1px; grid-row: span 2; }
+.crow.ok > .ico { color: var(--ok); }
+.crow small { color: var(--muted); grid-column: 2; }
+.crow .btn { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
+.mono { font-family: var(--code); font-size: 11px; }
+.onsave { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 8px; font-size: 12.5px; cursor: pointer; }
+.onsave input { accent-color: var(--accent); margin: 2px 0 0; grid-row: span 2; }
+.onsave small { color: var(--muted); }
+.lrow.one { padding-block: 5px; }
+.pend { grid-column: 2; display: flex; gap: 6px; }
+.menu label input { grid-row: span 2; }
+.lrow.one .ico { grid-row: auto; }
+
+.chtbl td { white-space: normal; }
+.chtbl .nm .ico { color: var(--muted); }
+.chtbl .nm small { font-family: var(--code); font-size: 10.5px; }
+
+.dbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--line-soft); font-size: 12.5px; }
+.dbar .grow { flex: 1; color: var(--muted); min-width: 200px; }
+.dbar b { color: var(--text); font-weight: 500; }
+.diff { font-family: var(--code); font-size: 11.5px; line-height: 21px; padding: 6px 0 24px; min-width: max-content; }
+.diff > div { display: grid; grid-template-columns: 40px 40px 20px auto; white-space: pre; padding-right: 24px; }
+.diff .ln { text-align: right; padding-right: 8px; color: var(--muted); opacity: .7; user-select: none; font-variant-numeric: tabular-nums; }
+.diff .sg { color: var(--muted); user-select: none; text-align: center; }
+.diff .add { background: var(--add-bg); }
+.diff .add .sg { color: var(--ok); }
+.diff .del { background: var(--del-bg); }
+.diff .del .sg { color: var(--err); }
+.diff .add mark { background: var(--add-hi); color: inherit; border-radius: 3px; }
+.diff .del mark { background: var(--del-hi); color: inherit; border-radius: 3px; }
+.diff .fold { display: block; padding: 0; }
+.diff .fold button { width: 100%; border: 0; border-block: 1px solid var(--line-soft); background: var(--panel); color: var(--muted); font-family: var(--ui); font-size: 12px; padding: 1px 0 1px 100px; text-align: left; }
+.diff .fold button:hover { color: var(--text); background: var(--sel); }
+.bdiff { padding: 14px 18px; max-width: 520px; }
+.bdiff td, .bdiff th { padding-right: 18px; }
+.bdiff tr.chg td { background: var(--add-bg); }
+.bdiff tr.chg td:first-child { box-shadow: inset 2px 0 0 var(--ok); padding-left: 8px; }
+.bdiff td:first-child { padding-left: 8px; }
+.bdiff s { color: var(--err); text-decoration-thickness: 1px; margin-right: 6px; }
+.bdiff .mono { font-size: 12px; }
+
+.plist { display: flex; flex-direction: column; gap: 8px; max-width: 560px; }
+.pitem { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 1px 10px; align-items: center; padding: 9px 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg); text-align: left; box-shadow: inset 0 1px 0 var(--gloss); }
+.pitem:hover { border-color: var(--accent); }
+.pitem > .ico { color: var(--muted); grid-row: span 2; }
+.pitem b { font-weight: 600; }
+.pitem small { color: var(--muted); grid-column: 2; }
+.pitem .w { grid-column: 3; grid-row: 1 / span 2; color: var(--muted); font-size: 12px; }
+
+.ptitle { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 8px; align-items: center; width: calc(100% - 12px); margin: 0 6px 6px; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; }
+.ptitle:hover { background: var(--sel); }
+.ptitle.on { background: var(--sel-strong); }
+.ptitle .ico { color: var(--accent); grid-row: span 2; }
+.ptitle b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ptitle small { color: var(--muted); }
+.tree .row .ext { margin-left: auto; width: 13px; height: 13px; opacity: 0; color: var(--muted); }
+.tree .row:hover .ext { opacity: 1; }
+.tree .row .mod + .ext { margin-left: 4px; }
+
+.probs { display: flex; flex-direction: column; }
+.prob { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 1px 8px; align-items: center; padding: 5px 14px; }
+.prob:hover { background: var(--sel); }
+.prob > .ico { color: var(--err); grid-row: span 2; align-self: start; margin-top: 2px; }
+.prob small { color: var(--muted); grid-column: 2; }
+.prob small a { color: var(--link); text-decoration: none; }
+.prob .btn { grid-column: 3; grid-row: 1 / span 2; }
+.outhead { display: flex; align-items: center; gap: 8px; padding: 0 14px 6px; color: var(--muted); font-size: 12px; }
+.status .errc { color: var(--err); }
+.status .warnc { color: var(--warn); }
+
+.modal-scrim { position: absolute; inset: 0; z-index: 32; display: flex; justify-content: center; align-items: flex-start; padding-top: 44px; background: var(--scrim); }
+.dialog { width: 880px; max-width: calc(100% - 40px); max-height: calc(100% - 70px); display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--line); border-radius: 16px; box-shadow: inset 0 1px 0 var(--gloss), 0 18px 50px var(--shade); overflow: hidden; }
+.dhead { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 10px 18px; border-bottom: 1px solid var(--line-soft); }
+.dhead h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.dbody { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 0; overflow: auto; }
+.dleft { display: flex; flex-direction: column; gap: 14px; padding: 14px 18px 18px; }
+.dright { display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 18px; background: var(--panel); border-left: 1px solid var(--line-soft); min-width: 0; }
+.choices { display: flex; flex-direction: column; gap: 6px; }
+.choice { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); cursor: pointer; box-shadow: inset 0 1px 0 var(--gloss); }
+.choice:hover { border-color: var(--muted); }
+.choice.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--sel-strong); }
+.choice input { accent-color: var(--accent); margin: 2px 0 0; grid-row: span 2; }
+.choice small { color: var(--muted); }
+.pickf { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 12.5px; min-width: 0; }
+.pickf .ico { color: var(--muted); width: 14px; height: 14px; }
+.pickf span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pickf .linkbtn { padding: 0 6px; }
+.dright .cmdline { margin: 0; }
+.dright .ftree { background: var(--bg); border: 1px solid var(--line-soft); border-radius: 10px; padding: 4px; }
+.dright .ftree .f2 { padding-left: 48px; }
+.facts2 { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; }
+.facts2 li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; }
+.facts2 .ico { width: 14px; height: 14px; color: var(--ok); margin-top: 2px; }
+.dfoot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line-soft); }
+.dfoot .grow { flex: 1; color: var(--muted); font-size: 12px; }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-files" viewBox="0 0 24 24"><path d="M3.5 6.5h6l2 2h9v10.5h-17z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l8.5 4.2L12 12.4 3.5 8.2zM3.5 12.2l8.5 4.2 8.5-4.2M3.5 16.2l8.5 4.2 8.5-4.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-agent" viewBox="0 0 24 24"><path d="M4.5 5h15v10.5H10l-4.5 4v-4h-1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 10.3h.01M12 10.3h.01M15 10.3h.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M4 7.5L12 4l8 3.5v9L12 20l-8-3.5z M4 7.5l8 3.5 8-3.5 M12 11v9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 20 20"><path d="M3.5 5h13M6 10h8M8.5 15h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 20 20"><path d="M10 3l7.5 13.5h-15z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 8.5v3.5M10 14.3v.01" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M18.88 9.87L21.46 10.38L21.46 13.62L18.88 14.13L18.37 15.36L19.84 17.54L17.54 19.84L15.36 18.37L14.13 18.88L13.62 21.46L10.38 21.46L9.87 18.88L8.64 18.37L6.46 19.84L4.16 17.54L5.63 15.36L5.12 14.13L2.54 13.62L2.54 10.38L5.12 9.87L5.63 8.64L4.16 6.46L6.46 4.16L8.64 5.63L9.87 5.12L10.38 2.54L13.62 2.54L14.13 5.12L15.36 5.63L17.54 4.16L19.84 6.46L18.37 8.64z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-right" viewBox="0 0 12 12"><path d="M4.5 3l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pl" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7.5 3.5v13" stroke="currentColor" stroke-width="1.4"/><rect x="3.4" y="4.4" width="3.2" height="11.2" fill="currentColor" opacity=".35"/></symbol>
+    <symbol id="i-pb" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2.5 12h15" stroke="currentColor" stroke-width="1.4"/><rect x="3.4" y="12.9" width="13.2" height="2.7" fill="currentColor" opacity=".35"/></symbol>
+    <symbol id="i-pr" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M12.5 3.5v13" stroke="currentColor" stroke-width="1.4"/><rect x="13.4" y="4.4" width="3.2" height="11.2" fill="currentColor" opacity=".35"/></symbol>
+    <symbol id="i-split" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 3.5v13" stroke="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="i-max" viewBox="0 0 20 20"><path d="M5 12l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-x" viewBox="0 0 12 12"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 20 20"><path d="M12 3l5 5-2.5.8-3 3 .3 3.7-1.3 1.3-3.2-3.2L4 16.9l-.9-.9 3.3-3.3-3.2-3.2 1.3-1.3 3.7.3 3-3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-obj" viewBox="0 0 20 20"><path d="M10 2.8l6.5 3.6v7.2L10 17.2l-6.5-3.6V6.4z M3.5 6.4L10 10l6.5-3.6M10 10v7.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-code" viewBox="0 0 20 20"><path d="M7 6l-4 4 4 4M13 6l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-text" viewBox="0 0 20 20"><path d="M4 5h12M10 5v11M7 16h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-cmd" viewBox="0 0 20 20"><path d="M5 7l3 3-3 3M10 14h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.8 10.2l2.2 2.2 4.2-4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-shadow" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.5 2.5"/></symbol>
+    <symbol id="i-file" viewBox="0 0 20 20"><path d="M5 2.8h6.5L15 6.3v10.9H5z M11.5 2.8v3.5H15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 20 20"><path d="M2.8 5.5h5l1.6 1.6h7.8v8.4H2.8z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 20 20"><path d="M7 2.8v4M13 2.8v4M5 6.8h10v2.5a5 5 0 0 1-10 0z M10 14.3v3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <marker id="ar-t" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill: var(--ok)"/></marker>
+    <marker id="ar-f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill: var(--err)"/></marker>
+    <marker id="ar-x" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill: var(--muted)"/></marker>
+    <symbol id="i-grid" viewBox="0 0 20 20"><rect x="3" y="3" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="11" y="3" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="3" y="11" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="11" y="11" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="i-list" viewBox="0 0 20 20"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-extract" viewBox="0 0 20 20"><path d="M10 3v9M6.5 8.5L10 12l3.5-3.5M3.5 13v3.5h13V13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 20 20"><rect x="6.5" y="6.5" width="10" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M13.5 6.5V4.5a1 1 0 0 0-1-1h-8a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h2" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 20 20"><path d="M11 3.5h5.5V9M16.5 3.5L9 11M14 12v4.5H3.5V6H8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-tune" viewBox="0 0 20 20"><path d="M5 3v14M10 3v14M15 3v14" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity=".5"/><rect x="3" y="11" width="4" height="3" rx="1" fill="currentColor"/><rect x="8" y="5" width="4" height="3" rx="1" fill="currentColor"/><rect x="13" y="9" width="4" height="3" rx="1" fill="currentColor"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.2" fill="currentColor"/><circle cx="10" cy="4" r="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="15.2" cy="13" r="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="4.8" cy="13" r="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-back" viewBox="0 0 20 20"><path d="M16 10H4.5M9 5.5L4.5 10 9 14.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-fwd" viewBox="0 0 20 20"><path d="M4 10h11.5M11 5.5l4.5 4.5-4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-err" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7.4 7.4l5.2 5.2M12.6 7.4l-5.2 5.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-up" viewBox="0 0 20 20"><path d="M10 12.5V3.5M6.5 7L10 3.5 13.5 7M3.5 13v3.5h13V13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-build" viewBox="0 0 20 20"><path d="M3.5 7.5L10 4l6.5 3.5v5L10 16l-6.5-3.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M7 9.8l2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-diff" viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 7.5h6M10 4.5v6M7 13.5h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 20 20"><path d="M7.5 5L4 8.5 7.5 12M4.5 8.5H12a4 4 0 0 1 0 8H9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>PlumbEd project management</h1>
+      <p>Fair TV Channels overrides two TelevisionGlobals resources. Fix its problem, deploy it, open a change as a diff, or start a new project from the title bar's workspace menu.</p>
+    </div>
+    <div class="page-tools">
+      <button type="button" class="pbtn" id="btn-reset">Reset</button>
+    </div>
+  </div>
+
+  <div class="scroller">
+    <div class="app" id="app">
+      <header class="titlebar">
+        <div class="tb-left">
+          <button type="button" class="ibtn" id="h-back" aria-label="Back" title="Back (Alt+Left)" disabled><svg class="ico"><use href="#i-back"/></svg></button>
+          <button type="button" class="ibtn" id="h-fwd" aria-label="Forward" title="Forward (Alt+Right)" disabled><svg class="ico"><use href="#i-fwd"/></svg></button>
+          <button type="button" class="picker" id="tb-ws" aria-haspopup="menu" aria-expanded="false" title="Switch workspace"><svg class="ico"><use href="#i-folder"/></svg><span id="tb-ws-v"></span><svg class="chev"><use href="#i-chev"/></svg></button>
+        </div>
+        <button type="button" class="command" id="cmd"><svg class="ico"><use href="#i-search"/></svg><span>Go to object, tree, string or command</span><kbd>Ctrl P</kbd></button>
+        <div class="tb-right">
+          <button type="button" class="ibtn" id="t-left" aria-pressed="true" aria-label="Toggle left sidebar"><svg class="ico"><use href="#i-pl"/></svg></button>
+          <button type="button" class="ibtn" id="t-bottom" aria-pressed="true" aria-label="Toggle bottom panel"><svg class="ico"><use href="#i-pb"/></svg></button>
+          <button type="button" class="ibtn" id="t-right" aria-pressed="true" aria-label="Toggle inspector"><svg class="ico"><use href="#i-pr"/></svg></button>
+          <span class="vsep" aria-hidden="true"></span>
+          <button type="button" class="ibtn" id="t-theme" aria-label="Switch light and dark"><svg class="ico"><use href="#i-sun"/></svg></button>
+        </div>
+      </header>
+
+      <div class="main">
+        <nav class="activity" aria-label="Sidebar views">
+          <button type="button" class="ibtn" data-view="browser" aria-label="Browser" title="Browser"><svg class="ico"><use href="#i-files"/></svg></button>
+          <button type="button" class="ibtn" data-view="search" aria-label="Search" title="Search"><svg class="ico"><use href="#i-search"/></svg></button>
+          <button type="button" class="ibtn on" data-view="project" aria-label="Project" title="Project"><svg class="ico"><use href="#i-box"/></svg></button>
+          <button type="button" class="ibtn badge-dot" data-view="agents" aria-label="Agents, one connected" title="Agents"><svg class="ico"><use href="#i-agent"/></svg></button>
+          <span class="grow"></span>
+          <button type="button" class="ibtn" data-act="settings" aria-label="Settings" title="Settings"><svg class="ico"><use href="#i-gear"/></svg></button>
+        </nav>
+        <aside class="side left" id="left" aria-label="Left sidebar"></aside>
+        <div class="center">
+          <div class="editors" id="editors">
+            <section class="group focus" id="g1" aria-label="Editor"></section>
+          </div>
+          <section class="bottom" id="bottom" aria-label="Bottom panel"></section>
+        </div>
+        <aside class="side right" id="right" aria-label="Inspector"></aside>
+      </div>
+
+      <footer class="status" id="status"></footer>
+      <div class="menu" id="pop" role="menu" hidden></div>
+      <div class="palette-scrim" id="pal" hidden></div>
+      <div class="modal-scrim" id="modal" hidden></div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <article class="note"><h2>Workspaces</h2><ul><li>The title bar's menu switches between projects and Your game. With no project open, the Start tab lists recent projects.</li><li>New project starts empty, from a clone of an object, or as an override of game content, and lists the files it will write before writing them.</li></ul></article>
+    <article class="note"><h2>Project page</h2><ul><li>Overview edits <code>mod.toml</code> as a form. Edits are written back in place, so comments and layout in the file stay.</li><li>Dependencies, deploy state and contents are on the same page. Changes lists every resource the project changes, adds or leaves as the game has it.</li><li>The Project sidebar lists the changes first, then the files, which open in VS Code.</li></ul></article>
+    <article class="note"><h2>Changes and diffs</h2><ul><li>A change opens as a diff against the copy it replaces, the newest pack's copy of <code>objects.package</code> here.</li><li>Revert deletes the project's file. Unchanged files, identical to the copies they would replace from the game or a dependency, are left out of the build; Remove these files deletes them from the project.</li></ul></article>
+    <article class="note"><h2>Problems</h2><ul><li>Project problems come with fixes. The extracted Channel - Find Max Fun Channel checks for the Seasons weather channel, so the project needs Seasons; Add Seasons edits <code>mod.toml</code>.</li><li>Missing mods and mods with different content get the same treatment, as in the panels mockup.</li></ul></article>
+    <article class="note"><h2>Build and deploy</h2><ul><li>Deploy builds the package and copies it into <code>Downloads/&lt;folder&gt;</code>. Build alone writes <code>build/</code> only.</li><li>Deploy on save rebuilds and redeploys after every saved change, since builds take a fraction of a second. It is an application setting, in Settings and in the status bar's deploy menu.</li><li>The status bar shows whether the deployed build matches the files, which is what matters when testing in game.</li></ul></article>
+    <article class="note"><h2>Data</h2><ul><li>TelevisionGlobals, the two changes, the build (2 resources, 552 bytes, 151 left out) and the clone's files are real output of <code>plumb extract</code>, <code>build</code> and <code>clone</code>.</li><li>The Seasons check is real: the weather channel object is Seasons content. Times, author and folders are illustrative.</li></ul></article>
+  </div>
+</div>
+
+<script>
+(() => {
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const app = $("#app");
+const ico = (id, cls = "ico") => `<svg class="${cls}"><use href="#i-${id}"/></svg>`;
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "new-project";
+const pkgName = s => s.replace(/[^A-Za-z0-9]+/g, "") + ".package";
+
+// ---------- Data from the game and the toolchain ----------
+const PACKS = [
+  ["uni", "University", "ep"], ["nl", "Nightlife", "ep"], ["ofb", "Open for Business", "ep"], ["pets", "Pets", "ep"],
+  ["seasons", "Seasons", "ep"], ["bv", "Bon Voyage", "ep"], ["ft", "FreeTime", "ep"], ["al", "Apartment Life", "ep"],
+  ["ff", "Family Fun", "sp"], ["gl", "Glamour Life", "sp"], ["hh", "Happy Holiday", "sp"], ["cel", "Celebration!", "sp"],
+  ["hm", "H&M Fashion", "sp"], ["ts", "Teen Style", "sp"], ["kb", "Kitchen & Bath", "sp"], ["ikea", "IKEA Home", "sp"], ["mg", "Mansion & Garden", "sp"],
+];
+const packName = id => PACKS.find(p => p[0] === id)[1];
+const TVG = "TelevisionGlobals", TVG_DIR = "package/semiglobals/televisionglobals";
+// The project's copy; the game's differs on one line.
+const SASM = `bhav 0x200A "Channel - Find Max Fun Channel" {
+    format 0x8009
+    args 1
+    locals 4
+    tree_version 0xFFFF8012
+    header_flag 0x06
+
+    stack.id = 0                                 -> n15
+n1:
+    set_to_next.v1(search: category_in_param0)   -> n21 else n3
+n2:
+    param[0] = category[29]                      -> n1
+n3:
+    local[3] > 0                                 else false
+n4:
+    temp[0] = local[2]
+    temp[1] = local[3]                           -> true
+n6:
+    run_tree_by_name(name: 4, strings: semiglobal, how: run, skip_global, skip_semiglobal) else n1  // "CT - Get Like Value"
+    local[0] = temp[0]                           -> n11
+n8:
+    local[2] = local[0]                          -> n10
+n9:
+    local[0] <= local[2]                         -> n18 else n8
+n10:
+    local[3] = local[1]                          -> n12
+n11:
+    local[1] = stack.id                          -> n9
+n12:
+    local[2] != tv_channel_like_values[4]        -> n1 else n13
+n13:
+    random(into: temp[0], below: 100)             unused(b8: 0x01)
+    temp[0] < 50                                 -> n1 else n4
+n15:
+    local[2] = -5                                -> n2
+n16:
+    stack.semi_attr[0] == 0                      -> n6 else n17
+n17:
+    call.v1 semiglobal "Satellite Dish Exists?" temps -> n6 else n1
+n18:
+    local[0] != local[2]                         -> n1 else n19
+n19:
+    random(into: temp[0], below: 100)             unused(b8: 0x01)
+    temp[0] < 50                                 -> n1 else n8
+n21:
+    test_object_type(object: stack.id, guid: 0xF254EED7) else n16  // Television - Channel - Weather
+    call.v1 semiglobal "Channel - Can Pick Weather Channel?" (stack.id, stack.id, stack.id, stack.id) -> n16 else n1
+}`.split("\n");
+const CHANGED = SASM.lastIndexOf("    temp[0] < 50                                 -> n1 else n8");
+const LIKE = { game: [0, 1, 2, 2, 3], project: [0, 1, 2, 3, 4] };
+const WINNER = "objects.package, Mansion & Garden";
+const CHANGES = {
+  bcon: { name: "TV - Channel - Like Values", kind: "Constants", key: "BCON 0x2002", icon: "tune", file: `${TVG_DIR}/bcon/2002 tv-channel-like-values.toml`, what: "2 entries changed" },
+  tree: { name: "Channel - Find Max Fun Channel", kind: "Tree", key: "BHAV 0x200A", icon: "code", file: `${TVG_DIR}/bhav/200A channel-find-max-fun-channel.sasm`, what: "1 node changed" },
+};
+const SAME = [["Channel - Pick Random Channel", "BHAV 0x2008"], ["Channel - Change Channel", "BHAV 0x2013"], ["Channel - Get Fun", "BHAV 0x2016"], ["Channel - Can Pick Weather Channel?", "BHAV 0x2071"], ["Interaction - Change Channel", "BHAV 0x201B"], ["TV - Change Channel If Needed", "BHAV 0x2025"], ["TV - Change Channel - Do I Change it?", "BHAV 0x2046"], ["TV - Channel - Tuning Defaults", "BCON 0x2001"], ["TV - State Types", "BCON 0x2003"], ["TV - Power Usage", "BCON 0x2005"]];
+const TVG_FOLDERS = [["bcon", 12, true], ["bhav", 127, true], ["str", 14, false]];
+const CLONE_FOLDERS = [["bcon", 4], ["bhav", 5], ["ctss", 1], ["mmat", 2], ["objd", 1], ["objf", 5], ["slot", 1], ["str", 5], ["ttab", 1], ["ttas", 1]];
+const SRC = { name: 'Trottco 27" MultiVid IV', guid: "0x3738A2E9" };
+
+const mkFair = () => ({ id: "fair", name: "Fair TV Channels", version: "1.0.0", authors: "Paavo", output: "FairTVChannels.package", deploy: "Fair TV Channels", folder: "fair-tv-channels", packs: [], kind: "override", changes: ["bcon", "tree"], same: 151, deployed: "stale", deployedAt: "14:02", built: { at: "14:02", res: 1 } });
+const LOG0 = [["14:02:11", "Built package/ → build/FairTVChannels.package: 1 resource, 152 unchanged left out"], ["14:02:11", "Deployed to Downloads/Fair TV Channels"], ["14:20:40", "Changed bhav/200A channel-find-max-fun-channel.sasm"]];
+
+// ---------- State ----------
+const INITIAL = () => ({
+  view: "project", left: true, right: true, bottom: true, btab: "problems",
+  projects: [mkFair()], cur: "fair",
+  tabs: [{ id: "proj", kind: "proj" }], active: "proj", pv: "overview", chSel: "tree",
+  packsOpen: false, saved: false, showSame: false, unfold: false, clock: 30,
+  log: LOG0.slice(), np: null, pend: {}, onSave: false, back: [], fwd: [],
+  open: { changes: true, files: true, src: true, lib: true },
+  pop: null, palOpen: false, palQ: "", palIdx: 0,
+});
+let S = INITIAL();
+const P = () => S.projects.find(p => p.id === S.cur) || null;
+const now = () => { S.clock++; return `14:${String(S.clock).padStart(2, "0")}`; };
+const say = (line, t = now()) => S.log.push([t + ":05", line]);
+function problems(p) {
+  if (!p || !p.changes.includes("tree") || p.packs.includes("seasons")) return [];
+  return [{ msg: "Uses Television - Channel - Weather from Seasons, which the project doesn't depend on.", at: "n21", fix: "Add Seasons" }];
+}
+const depLabel = p => ["Base game", ...PACKS.filter(x => p.packs.includes(x[0])).map(x => x[1])].join(", ");
+
+// ---------- Left sidebar ----------
+function renderLeft() {
+  const el = $("#left"), p = P();
+  const titles = { browser: "Browser", search: "Search", project: "Project", agents: "Agents" };
+  const tw = k => S.open[k] ? "▾" : "▸";
+  const row = (html, cls = "", attrs = "") => `<li><button type="button" class="row ${cls}" ${attrs}>${html}</button></li>`;
+  const file = (name, cls, mod) => row(`${ico("file")}<span class="t">${esc(name)}</span>${mod ? `<span class="mod">M</span>` : ""}${ico("ext", "ico ext")}`, cls, `title="Open in VS Code"`);
+  let body;
+  if (S.view === "project" && !p) {
+    body = `<div class="empty"><p>No project open.</p>${S.projects.map(x => `<button type="button" data-ws="${x.id}">Open ${esc(x.name)}</button>`).join("")}<button type="button" data-act="new">New project…</button><button type="button">Open project…</button></div>`;
+  } else if (S.view === "project") {
+    const ch = p.changes.map(k => row(`${ico(CHANGES[k].icon)}<span class="t">${esc(CHANGES[k].name)}</span><span class="mod">M</span>`, `ind1 ${S.active === "diff:" + k ? "on" : ""}`, `data-diff="${k}"`)).join("");
+    const nChanges = p.changes.length + (p.adds ? 1 : 0);
+    const changes = !nChanges ? `<p class="explain">Nothing changed yet.</p>`
+      : `<ul class="tree">${p.adds ? row(`${ico("obj")}<span class="t">${esc(p.adds.name)}</span><span class="mod" style="color:var(--ok)">A</span>`, "", `data-pv="changes"`) : ""}
+        ${p.changes.length ? `${row(`<span class="tw" data-tg="lib">${tw("lib")}</span><span class="t">${TVG}</span>`, "", `data-tg="lib"`)}${S.open.lib ? ch : ""}` : ""}</ul>`;
+    const src = p.kind === "clone"
+      ? `${row(`<span class="tw">▾</span>${ico("folder")}<span class="t">objects/${esc(p.folder)}</span>`, "ind1")}${CLONE_FOLDERS.map(([f, n]) => row(`<span class="tw">▸</span>${ico("folder")}<span class="t">${f}</span><span class="n">${n}</span>`, "ind2")).join("")}`
+      : p.kind === "override" ? `${row(`<span class="tw">▾</span>${ico("folder")}<span class="t">semiglobals/televisionglobals</span>`, "ind1")}${TVG_FOLDERS.map(([f, n, m]) => row(`<span class="tw">▸</span>${ico("folder")}<span class="t">${f}</span>${m && p.changes.length ? `<span class="mod">M</span>` : `<span class="n">${n}</span>`}`, "ind2")).join("")}` : "";
+    body = `
+      <button type="button" class="ptitle ${S.active === "proj" ? "on" : ""}" data-pv="overview">${ico("box")}<b>${esc(p.name)}</b><small>${esc(p.version)}</small></button>
+      <button type="button" class="sec-h" data-sec="changes"><span class="tw">${tw("changes")}</span>Changes${nChanges ? `<span class="count">${nChanges}</span>` : ""}</button>
+      ${S.open.changes ? changes : ""}
+      <button type="button" class="sec-h" data-sec="files"><span class="tw">${tw("files")}</span>Files</button>
+      ${S.open.files ? `<ul class="tree">${file("mod.toml")}
+        ${row(`<span class="tw" data-tg="src">${tw("src")}</span>${ico("folder")}<span class="t">package</span>`, "", `data-tg="src"`)}
+        ${S.open.src ? `${file("package.toml", "ind1")}${src}` : ""}</ul>` : ""}`;
+  } else if (S.view === "browser") {
+    body = `${p ? `<button type="button" class="sec-h"><span class="tw">▾</span>Project<span class="count">${esc(p.folder)}</span></button>
+      <ul class="tree">${p.changes.length ? row(`${ico("layers")}<span class="t">${TVG}</span><span class="mod">M</span>`, "", `data-pv="changes"`) : ""}${p.adds ? row(`${ico("obj")}<span class="t">${esc(p.adds.name)}</span>`, "", `data-pv="changes"`) : ""}</ul>` : ""}
+      <button type="button" class="sec-h"><span class="tw">▸</span>Maxis content<span class="count">${p ? esc(depLabel(p)) : "Ultimate Collection"}</span></button>
+      <button type="button" class="sec-h"><span class="tw">▸</span>Mods<span class="count">41 packages</span></button>`;
+  } else if (S.view === "search") {
+    body = `<label class="field">${ico("search")}<input type="text" placeholder="Search names and strings" aria-label="Search"></label>`;
+  } else {
+    body = `<button type="button" class="sec-h"><span class="tw">▾</span>Connected</button><div class="dep">${ico("plug")}<span>Claude Code</span><small>Since 13:40</small></div>`;
+  }
+  el.innerHTML = `<div class="side-title"><span class="lbl">${titles[S.view]}</span></div><div class="side-body">${body}</div>`;
+}
+
+// ---------- Editor ----------
+function tabInfo(t) {
+  if (t.kind === "start") return { label: "Start", icon: "folder" };
+  if (t.kind === "settings") return { label: "Settings", icon: "gear" };
+  if (t.kind === "proj") return { label: P().name, icon: "box" };
+  return { label: CHANGES[t.id.slice(5)].name, icon: "diff" };
+}
+function renderEditor() {
+  const el = $("#g1"), p = P();
+  const act = S.tabs.find(t => t.id === S.active) || S.tabs[0];
+  const tabsHtml = S.tabs.map(t => { const i = tabInfo(t); return `<button type="button" class="tab ${t.id === act.id ? "on" : ""}" data-tab="${t.id}"><svg class="kind"><use href="#i-${i.icon}"/></svg><span class="t">${esc(i.label)}</span><span class="x" data-close="${t.id}" role="button" aria-label="Close tab">${ico("x")}</span></button>`; }).join("");
+  let crumbs, seg = "", content;
+  if (act.kind === "start") { crumbs = ["Start"]; content = startHtml(); }
+  else if (act.kind === "settings") { crumbs = ["Settings"]; content = settingsHtml(); }
+  else if (act.kind === "proj") {
+    crumbs = [p.name];
+    seg = `<div class="seg" role="group" aria-label="View">${[["overview", "Overview"], ["changes", "Changes"]].map(([k, n]) => `<button type="button" data-pv="${k}" class="${S.pv === k ? "on" : ""}" aria-pressed="${S.pv === k}">${n}</button>`).join("")}</div>`;
+    content = S.pv === "overview" ? overviewHtml(p) : changesHtml(p);
+  } else {
+    const k = act.id.slice(5);
+    crumbs = [p.name, "Changes", TVG, CHANGES[k].name];
+    content = diffHtml(k);
+  }
+  el.innerHTML = `
+    <div class="tabs" role="tablist">${tabsHtml}<span class="grow"></span></div>
+    <div class="crumbbar"><nav class="crumbs" aria-label="Location">${crumbs.map((c, i) => `${i ? `<svg class="sep"><use href="#i-right"/></svg>` : ""}<button type="button" ${i === 0 && act.kind === "diff" ? `data-pv="overview"` : i === 1 ? `data-pv="changes"` : ""}>${esc(c)}</button>`).join("")}</nav>${seg}</div>
+    <div class="content" id="content">${content}</div>`;
+}
+
+function startHtml() {
+  const state = x => x.deployed === "ok" ? `Deployed ${x.deployedAt}` : x.deployed === "stale" ? "Deployed build out of date" : "Not deployed";
+  return `<div class="obj">
+    <div class="phead"><div><h2>Your game</h2><div class="sub">Everything installed, in the game's load order.</div></div></div>
+    <div class="sect"><span class="lbl">Recent projects</span>
+      <div class="plist">${S.projects.map(x => `<button type="button" class="pitem" data-ws="${x.id}">${ico("box")}<b>${esc(x.name)}</b><small>I:/mods/${esc(x.folder)}</small><span class="w">${state(x)}</span></button>`).join("")}</div>
+      <div class="acts" style="margin-top:4px"><button type="button" class="btn primary" data-act="new">${ico("plus")}New project…</button><button type="button" class="btn">${ico("folder")}Open project…</button></div>
+    </div></div>`;
+}
+
+function settingsHtml() {
+  return `<div class="obj" style="max-width:640px">
+    <div class="phead"><div><h2>Settings</h2><div class="sub">PlumbEd on this machine</div></div></div>
+    <div class="sect"><span class="lbl">Game</span><div class="form"><span class="dim" style="font-size:12px">Edition</span><span class="ro2">Ultimate Collection</span></div></div>
+    <div class="sect"><span class="lbl">Deploy</span>
+      <label class="onsave"><input type="checkbox" data-onsave ${S.onSave ? "checked" : ""}><span>Deploy on save</span><small>Rebuilds and redeploys the open project after every saved change. The game reads packages when it starts, so restart it to see a change.</small></label></div>
+  </div>`;
+}
+function deployState(p) {
+  if (p.deployed === "ok") return `<div class="state">${ico("check")}<span>Deployed at ${p.deployedAt}</span><small>Matches the files.</small></div>`;
+  if (p.deployed === "stale") return `<div class="state warn">${ico("alert")}<span>The deployed build is out of date</span><small>1 file changed since the ${p.deployedAt} build.</small></div>`;
+  return `<div class="state off">${ico("shadow")}<span>Not deployed</span><small>Deploy builds the package and copies it into Downloads.</small></div>`;
+}
+function overviewHtml(p) {
+  const probs = problems(p);
+  const f = (k, label, v) => `<label for="mf-${k}">${label}</label><input id="mf-${k}" data-mf="${k}" value="${esc(v)}">`;
+  // The package file and deploy folder rename what is in Downloads, so they wait for an explicit Rename.
+  const pend = k => `<div class="pend" id="pend-${k}" ${S.pend[k] != null && S.pend[k] !== p[k] ? "" : "hidden"}><button type="button" class="btn primary" data-act="rename" data-k="${k}">${p.deployed === "never" ? "Rename" : "Rename and redeploy"}</button><button type="button" class="btn" data-act="rename-cancel" data-k="${k}">Cancel</button></div>`;
+  const nRes = p.changes.length;
+  return `<div class="obj">
+    <div class="phead">
+      <div><h2>${esc(p.name)}</h2><div class="sub">${esc(p.version)}, I:/mods/${esc(p.folder)}</div></div>
+      <div class="acts"><button type="button" class="btn primary" data-act="deploy">${ico("up")}Deploy</button><button type="button" class="btn" data-act="build">${ico("build")}Build</button><button type="button" class="btn" title="Opens the project folder">${ico("ext")}Open in VS Code</button></div>
+    </div>
+    <div class="cards2">
+      <section class="pcard" aria-label="Mod">
+        <div class="sechead"><span class="lbl">Mod</span>${S.saved ? `<span class="saved">Saved to mod.toml</span>` : ""}</div>
+        <div class="form">${f("name", "Name", p.name)}${f("version", "Version", p.version)}${f("authors", "Authors", p.authors)}${f("output", "Package file", S.pend.output ?? p.output)}${pend("output")}</div>
+      </section>
+      <section class="pcard" aria-label="Dependencies">
+        <div class="sechead"><span class="lbl">Dependencies</span></div>
+        <div class="drow">${ico("layers")}<span>Packs</span><small>${esc(depLabel(p))}</small><button type="button" class="linkbtn" data-act="packs" aria-expanded="${S.packsOpen}">${S.packsOpen ? "Done" : "Change"}</button></div>
+        ${S.packsOpen ? `<div class="packgrid"><span class="base" style="grid-column:1/-1">Base game is always included.</span>${[["ep", "Expansions"], ["sp", "Stuff packs"]].map(([g, n]) => `<span class="lbl">${n}</span>${PACKS.filter(x => x[2] === g).map(([id, name]) => `<label><input type="checkbox" data-pack="${id}" ${p.packs.includes(id) ? "checked" : ""}>${esc(name)}</label>`).join("")}`).join("")}</div>` : ""}
+        ${probs.map(x => `<div class="state err">${ico("err")}<span>Channel - Find Max Fun Channel uses Seasons</span><small>Television - Channel - Weather, in ${x.at}.</small><button type="button" class="btn" data-act="add-seasons">${x.fix}</button></div>`).join("")}
+        <div class="drow">${ico("box")}<span>Mods</span><small>None</small></div>
+        <button type="button" class="addbtn">Add mod…</button>
+      </section>
+      <section class="pcard" aria-label="Deploy">
+        <div class="sechead"><span class="lbl">Deploy</span></div>
+        <div class="form"><label for="mf-deploy">Folder</label><input id="mf-deploy" data-mf="deploy" value="${esc(S.pend.deploy ?? p.deploy)}">${pend("deploy")}<span class="dim" style="font-size:12px">Copies to</span><span class="ro2 mono">Downloads/${esc(p.deploy)}/${esc(p.output)}</span></div>
+        ${deployState(p)}
+        ${S.onSave ? `<p class="dim" style="margin:0;font-size:12.5px">Deploy on save is on.</p>` : ""}
+        <p class="dim" style="margin:0;font-size:12.5px">${p.built ? `Last build ${p.built.at}: ${p.built.res} ${p.built.res === 1 ? "resource" : "resources"}${p.built.bytes ? `, ${p.built.bytes.toLocaleString("en-US")} bytes` : ""}.` : "Not built yet."}</p>
+      </section>
+      <section class="pcard" aria-label="Contents">
+        <div class="sechead"><span class="lbl">Contents</span></div>
+        ${nRes ? `<div class="crow">${ico("diff")}<span>Changes ${nRes} resources in ${TVG}</span><small>${p.changes.map(k => esc(CHANGES[k].name)).join(", ")}</small><button type="button" class="btn" data-pv="changes">View</button></div>` : ""}
+        ${p.adds ? `<div class="crow">${ico("obj")}<span>Adds ${esc(p.adds.name)}</span><small>New object, GUID <span class="mono">${p.adds.guid}</span></small><button type="button" class="btn" data-pv="changes">View</button></div>` : ""}
+        ${p.same ? `<div class="crow">${ico("shadow")}<span>${p.same} resources are unchanged</span><small>Same as the copies they would replace, from the game or a mod it depends on. Left out of the build.</small><button type="button" class="btn">Remove these files…</button></div>` : ""}
+        ${nRes ? `<div class="crow ok">${ico("check")}<span>No installed mod changes these resources</span><small>Checked against Downloads.</small></div>` : ""}
+        ${!nRes && !p.adds ? `<div class="crow">${ico("shadow")}<span>Nothing yet</span><small>Extract or clone from the game browser to add content.</small></div>` : ""}
+      </section>
+    </div></div>`;
+}
+
+function changesHtml(p) {
+  const rows = p.changes.map(k => { const c = CHANGES[k]; return `<tr class="r ${S.chSel === k ? "on" : ""}" data-ch="${k}" tabindex="0"><td><div class="nm">${ico(c.icon)}<div><b>${esc(c.name)}</b><small class="dim">${c.key}</small></div></div></td><td>${TVG}</td><td>${esc(c.what)}</td><td class="dim">${WINNER}</td></tr>`; }).join("");
+  return `<div class="obj">
+    ${p.adds ? `<div class="sect"><span class="lbl">Added</span>
+      <table class="otbl chtbl"><thead><tr><th>Object</th><th>GUID</th><th>Files</th><th>Cloned from</th></tr></thead><tbody>
+      <tr class="r"><td><div class="nm">${ico("obj")}<div><b>${esc(p.adds.name)}</b><small class="dim">package/objects/${esc(p.folder)}</small></div></div></td><td class="mono">${p.adds.guid}</td><td>27</td><td class="dim">${esc(SRC.name)}</td></tr></tbody></table></div>` : ""}
+    ${p.changes.length ? `<div class="sect"><span class="lbl">Changed from the game</span>
+      <table class="otbl chtbl"><thead><tr><th>Resource</th><th>Library</th><th>Change</th><th>Replaces</th></tr></thead><tbody>${rows}</tbody></table>
+      <p class="note2">Double-click or press Enter to open a diff.</p></div>` : ""}
+    ${p.same ? `<div class="sect"><span class="lbl">Unchanged</span>
+      <div class="crow">${ico("shadow")}<span>${p.same} resources match the copies they would replace and are left out of the build</span><small><button type="button" class="linkbtn" data-act="same">${S.showSame ? "Hide" : "Show"}</button></small><button type="button" class="btn">Remove these files…</button></div>
+      ${S.showSame ? `<ul class="ftree">${SAME.map(([n, k]) => `<li class="f1">${ico(k.startsWith("BHAV") ? "code" : "tune")}<span>${esc(n)}</span><span class="k mono">${k}</span></li>`).join("")}<li class="f1 dim">${p.same - SAME.length} more</li></ul>` : ""}</div>` : ""}
+    ${!p.changes.length && !p.adds && !p.same ? `<p class="note2">Nothing in the project yet.</p>` : ""}
+  </div>`;
+}
+
+function hl(s) {
+  const re = /(\/\/.*$)|("[^"]*")|(^n\d+:)|(->|\b(?:else|true|false|bhav|format|args|locals|tree_version|header_flag)\b)|(\b0x[0-9A-Fa-f]+\b|\b\d+\b)/g;
+  let out = "", i = 0, m;
+  while ((m = re.exec(s))) {
+    const cls = m[1] ? "c-cmt" : m[2] ? "c-str" : m[3] ? "c-lbl" : m[4] ? "c-kw" : "c-num";
+    out += esc(s.slice(i, m.index)) + `<span class="${cls}">${esc(m[0])}</span>`;
+    i = re.lastIndex;
+  }
+  return out + esc(s.slice(i));
+}
+function diffHtml(k) {
+  const c = CHANGES[k];
+  const bar = `<div class="dbar"><span class="grow">Project against the copy it replaces, <b>Maxis, ${WINNER}</b></span><button type="button" class="btn" title="Opens the project's file">${ico("ext")}Open in VS Code</button><button type="button" class="btn" title="Deletes the project's file, so the copy it replaces wins">${ico("undo")}Revert…</button></div>`;
+  if (k === "bcon") {
+    return bar + `<div class="bdiff"><table class="tbl"><thead><tr><th>Entry</th><th>Game</th><th>Project</th></tr></thead><tbody>
+      ${LIKE.game.map((g, i) => { const v = LIKE.project[i]; return `<tr class="${g !== v ? "chg" : ""}"><td class="mono">${i}</td><td class="mono">${g}</td><td class="mono">${g !== v ? `<s>${g}</s>` : ""}${v}</td></tr>`; }).join("")}</tbody></table></div>`;
+  }
+  const row = (a, b, sg, cls, html) => `<div class="${cls}"><span class="ln">${a}</span><span class="ln">${b}</span><span class="sg">${sg}</span><span>${html}</span></div>`;
+  const fold = n => `<div class="fold"><button type="button" data-act="unfold">Show ${n} unchanged lines</button></div>`;
+  const from = S.unfold ? 0 : Math.max(0, CHANGED - 5), to = S.unfold ? SASM.length : Math.min(SASM.length, CHANGED + 6);
+  let lines = from ? fold(from) : "";
+  for (let i = from; i < to; i++) {
+    if (i === CHANGED) {
+      const game = SASM[i].replace("< 50", "< 40");
+      lines += row(i + 1, "", "−", "del", hl(game).replace(`&lt; <span class="c-num">40</span>`, `&lt; <mark><span class="c-num">40</span></mark>`));
+      lines += row("", i + 1, "+", "add", hl(SASM[i]).replace(`&lt; <span class="c-num">50</span>`, `&lt; <mark><span class="c-num">50</span></mark>`));
+    } else lines += row(i + 1, i + 1, "", "", hl(SASM[i]));
+  }
+  if (to < SASM.length) lines += fold(SASM.length - to);
+  return bar + `<div class="diff">${lines}</div>`;
+}
+
+// ---------- Inspector ----------
+function renderRight() {
+  const el = $("#right"), p = P();
+  const act = S.tabs.find(t => t.id === S.active) || S.tabs[0];
+  const dl = props => `<dl class="props">${props.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
+  let body;
+  const showChange = act.kind === "diff" || (act.kind === "proj" && S.pv === "changes" && p.changes.includes(S.chSel));
+  if (act.kind === "settings") {
+    body = `<p>Settings apply to every project.</p>`;
+  } else if (act.kind === "start") {
+    body = `<div><h3>Your game</h3><div class="sub">Workspace</div></div>${dl([["Game", "Ultimate Collection"], ["Resolves", "Like the game, with everything installed"]])}`;
+  } else if (showChange) {
+    const k = act.kind === "diff" ? act.id.slice(5) : S.chSel, c = CHANGES[k];
+    body = `<div><h3>${esc(c.name)}</h3><div class="sub">${c.kind}, ${TVG}</div></div>
+      ${dl([["Key", `<span class="c">${c.key}</span>`], ["File", `<a href="#" title="Open in VS Code">${esc(c.file.split("/").pop())}</a>`]])}
+      <div class="sechead"><span class="lbl">Copies</span></div>
+      <div class="stack"><div class="lrow eff one">${ico("check")}<span>Project</span></div><div class="lrow shadow one">${ico("shadow")}<span>Maxis, ${WINNER}</span></div></div>
+      <p>No installed mod changes it.</p>
+      ${act.kind === "proj" ? `<div class="acts"><button type="button" class="btn primary" data-diff="${k}">${ico("diff")}Open diff</button></div>` : ""}`;
+  } else {
+    body = `<div><h3>${esc(p.name)}</h3><div class="sub">Project</div></div>
+      ${dl([["Folder", `<span class="c">I:/mods/${esc(p.folder)}</span>`], ["Manifest", `<a href="#" title="Open in VS Code">mod.toml</a>`], ["Source tree", `<a href="#" title="Open in VS Code">package/package.toml</a>`]])}
+      <div class="sechead"><span class="lbl">Source tree</span></div>
+      ${dl([["Index", "Long"], ["Names", "Resolve against the game"], ["Unchanged", "Left out of the build"]])}`;
+  }
+  el.innerHTML = `<div class="side-title"><span class="lbl">Inspector</span><button type="button" class="ibtn" data-act="collapse-right" aria-label="Close inspector">${ico("pr")}</button></div>
+    <div class="side-body"><div class="insp">${body}</div></div>`;
+}
+
+// ---------- Bottom panel and status ----------
+function renderBottom() {
+  const el = $("#bottom"), p = P(), probs = problems(p);
+  const tabs = [["refs", "References"], ["problems", "Problems"], ["output", "Output"]];
+  let body;
+  if (S.btab === "problems") {
+    body = probs.length ? `<div class="probs">${probs.map(x => `<div class="prob">${ico("err")}<span>${esc(x.msg)}</span><small><a href="#" data-diff="tree">Channel - Find Max Fun Channel</a>, ${x.at}</small><button type="button" class="btn" data-act="add-seasons">${x.fix}</button></div>`).join("")}</div>`
+      : `<div class="refhead">No problems.</div>`;
+  } else if (S.btab === "output") {
+    body = `<div class="outhead"><select class="outsel" aria-label="Channel"><option>Build</option><option>Agent activity</option><option>Language server</option></select></div>
+      <div class="log">${S.log.map(([t, l]) => `${t}  ${esc(l)}`).join("\n")}</div>`;
+  } else body = `<div class="refhead">Select a tree, constant or string to see its references.</div>`;
+  const count = { problems: probs.length };
+  el.innerHTML = `<div class="btabs" role="tablist">${tabs.map(([k, n]) => `<button type="button" class="btab ${S.btab === k ? "on" : ""}" data-btab="${k}" role="tab">${n}${count[k] ? `<span class="pill">${count[k]}</span>` : ""}</button>`).join("")}<span class="grow"></span>
+    <button type="button" class="ibtn" data-act="bottom-close" aria-label="Close panel">${ico("x")}</button></div><div class="bbody">${body}</div>`;
+  if (S.btab === "output") { const b = $(".bbody", el); b.scrollTop = b.scrollHeight; }
+}
+function renderStatus() {
+  const p = P(), n = problems(p).length;
+  const depTxt = !p ? "" : p.deployed === "ok" ? `${ico("check")}${S.onSave ? "Deployed on save" : "Deployed"} ${p.deployedAt}` : p.deployed === "stale" ? `${ico("alert")}Deployed build out of date` : `${ico("shadow")}Not deployed`;
+  const dep = !p ? "" : `<button type="button" class="r ${p.deployed === "stale" ? "warnc" : ""}" id="st-dep" data-act="dep-menu" aria-haspopup="menu" aria-expanded="${S.pop === "dep"}">${depTxt}</button>`;
+  $("#status").innerHTML = `${p ? `<button type="button" class="${n ? "errc" : ""}" data-btab-open="problems" title="Problems">${ico(n ? "err" : "check")}${n ? `${n} ${n === 1 ? "problem" : "problems"}` : "No problems"}</button>` : ""}<span class="grow"></span>${dep}<button type="button" class="r live" data-view="agents">${ico("plug")}Claude Code connected</button>`;
+  $("#tb-ws-v").textContent = p ? p.name : "Your game";
+  $("#h-back").disabled = !S.back.length;
+  $("#h-fwd").disabled = !S.fwd.length;
+}
+
+function renderPop() {
+  const m = $("#pop"), anchor = S.pop === "ws" ? $("#tb-ws") : S.pop === "dep" ? $("#st-dep") : null;
+  $("#tb-ws").setAttribute("aria-expanded", S.pop === "ws");
+  m.hidden = !anchor;
+  if (!anchor) return;
+  if (S.pop === "dep") {
+    const p = P();
+    m.innerHTML = `<button type="button" role="menuitem" aria-checked="false" data-act="deploy">${ico("check")}<span>Deploy now</span><small>To Downloads/${esc(p.deploy)}</small></button>
+      <div class="sep"></div>
+      <label><input type="checkbox" data-onsave ${S.onSave ? "checked" : ""}><span>Deploy on save</span><small>After every saved change, for every project</small></label>`;
+    const a = app.getBoundingClientRect(), b = anchor.getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(b.left - a.left, a.width - 300)) + "px";
+    m.style.top = (b.top - a.top - m.offsetHeight - 6) + "px";
+    return;
+  }
+  const item = (k, n, d) => `<button type="button" role="menuitemradio" aria-checked="${(S.cur || "game") === k}" data-ws="${k}">${ico("check")}<span>${esc(n)}</span><small>${esc(d)}</small></button>`;
+  m.innerHTML = `<div class="lbl" style="padding:5px 8px 3px">Projects</div>${S.projects.map(x => item(x.id, x.name, "I:/mods/" + x.folder)).join("")}
+    <button type="button" role="menuitem" aria-checked="false" data-act="new">${ico("check")}<span>New project…</span></button>
+    <button type="button" role="menuitem" aria-checked="false">${ico("check")}<span>Open project…</span></button>
+    <div class="sep"></div>${item("game", "Your game", "Everything installed")}`;
+  const a = app.getBoundingClientRect(), b = anchor.getBoundingClientRect();
+  m.style.left = Math.max(8, Math.min(b.left - a.left, a.width - 300)) + "px";
+  m.style.top = (b.bottom - a.top + 6) + "px";
+}
+
+// ---------- New project dialog ----------
+function npFiles(np) {
+  const s = slug(np.name);
+  const rows = [["file", "mod.toml", ""], ["file", "package/package.toml", ""]];
+  if (np.from === "clone") return [...rows, ["folder", `package/objects/${s}`, "27 files"], ...CLONE_FOLDERS.map(([f, n]) => ["folder2", f, n === 1 && f === "objd" ? `41A9 ${s}.toml` : `${n}`])];
+  if (np.from === "override") return [...rows, ["folder", "package/semiglobals/televisionglobals", "154 files"], ...TVG_FOLDERS.map(([f, n]) => ["folder2", f, `${n}`]), ["file2", "group.toml", ""]];
+  return rows;
+}
+function renderModal() {
+  const el = $("#modal"), np = S.np;
+  el.hidden = !np;
+  if (!np) return;
+  const s = slug(np.name);
+  const choice = (k, t, d) => `<label class="choice ${np.from === k ? "on" : ""}"><input type="radio" name="np-from" value="${k}" ${np.from === k ? "checked" : ""}><span>${t}</span><small>${d}</small></label>`;
+  const facts = np.from === "clone" ? [
+      np.name === "Trottco Retro Deluxe" ? `New GUID <span class="mono">0xF29BD12D</span>, replacing <span class="mono">${SRC.guid}</span>` : "New GUID, derived from the name",
+      "The name in its OBJD and catalog strings, in every language", "2 colour options copied", "Packs: Base game, from the object"]
+    : np.from === "override" ? ["Overrides TelevisionGlobals for every object that uses it", "Files you leave as they are stay out of the build", "Packs: Base game"]
+    : ["An empty source tree", "Packs: Base game"];
+  el.innerHTML = `<div class="dialog" role="dialog" aria-modal="true" aria-label="New project">
+    <div class="dhead"><h2>New project</h2><button type="button" class="ibtn" data-act="np-close" aria-label="Close">${ico("x")}</button></div>
+    <div class="dbody">
+      <div class="dleft">
+        <div class="choices" role="radiogroup" aria-label="Start from">
+          ${choice("clone", "Clone an object", "A new object made from a game object, with its own GUIDs.")}
+          ${choice("override", "Override game content", "Change Maxis objects or libraries for every Sim.")}
+          ${choice("empty", "Empty", "Only the manifests.")}
+        </div>
+        <div class="form">
+          ${np.from === "clone" ? `<span class="dim" style="font-size:12px">Object</span><div class="pickf">${ico("obj")}<span>${esc(SRC.name)}</span><button type="button" class="linkbtn">Change</button></div>` : ""}
+          ${np.from === "override" ? `<span class="dim" style="font-size:12px">Content</span><div class="pickf">${ico("layers")}<span>${TVG}</span><button type="button" class="linkbtn">Change</button></div>` : ""}
+          <label for="np-name">Name</label><input id="np-name" value="${esc(np.name)}">
+          ${np.from === "clone" ? `<label for="np-desc">Description</label><input id="np-desc" placeholder="Keep the original's">` : ""}
+          <span class="dim" style="font-size:12px">Folder</span><span class="ro2 mono" id="np-folder">I:/mods/${esc(s)}</span>
+        </div>
+      </div>
+      <div class="dright">
+        <span class="lbl">Files it writes</span>
+        <ul class="ftree" id="np-files">${npFiles(np).map(([k, n, w]) => `<li class="${k.endsWith("2") ? "f2" : ""}">${ico(k.startsWith("folder") ? "folder" : "file")}<span>${esc(n)}</span><span class="k">${esc(w)}</span></li>`).join("")}</ul>
+        <ul class="facts2">${facts.map(x => `<li>${ico("check")}<span>${x}</span></li>`).join("")}</ul>
+      </div>
+    </div>
+    <div class="dfoot"><button type="button" class="btn" data-act="np-close">Cancel</button><button type="button" class="btn primary" data-act="np-create">Create project</button></div>
+  </div>`;
+}
+function createProject() {
+  const np = S.np, s = slug(np.name), name = np.name.trim() || "New project";
+  const base = { id: "p" + S.projects.length, name, version: "0.1.0", authors: "Paavo", output: pkgName(name), deploy: name, folder: s, packs: [], kind: np.from, changes: [], same: 0, deployed: "never", built: null };
+  if (np.from === "clone") { base.adds = { name, guid: name === "Trottco Retro Deluxe" ? "0xF29BD12D" : "0x5A31C0DE" }; say(`Cloned ${SRC.name} into I:/mods/${s} as "${name}"`); say("Copied 2 material overrides (MMAT) for the colour options"); }
+  else if (np.from === "override") { base.same = 153; say(`Extracted ${TVG} into I:/mods/${s}: 154 files`); }
+  else say(`Created I:/mods/${s}`);
+  S.projects.push(base);
+  S.np = null;
+  switchTo(base.id);
+}
+
+// ---------- Palette ----------
+function palItems() {
+  const p = P(), items = [];
+  if (p) {
+    p.changes.forEach(k => items.push(["Changes", "diff", CHANGES[k].name, CHANGES[k].key, "diff:" + k]));
+    items.push(["Commands", "up", "Deploy", "", "cmd:deploy"], ["Commands", "build", "Build", "", "cmd:build"]);
+  }
+  items.push(["Commands", "plus", "New project…", "", "cmd:new"]);
+  S.projects.forEach(x => x.id !== S.cur && items.push(["Commands", "box", `Switch to ${x.name}`, "", "ws:" + x.id]));
+  if (p) items.push(["Commands", "folder", "Switch to Your game", "", "ws:game"]);
+  return items;
+}
+function renderPalette() {
+  const scrim = $("#pal");
+  scrim.hidden = !S.palOpen;
+  if (!S.palOpen) return;
+  const q = S.palQ.trim().toLowerCase();
+  const items = palItems().filter(p => !q || p[2].toLowerCase().includes(q));
+  S.palIdx = Math.min(S.palIdx, Math.max(0, items.length - 1));
+  let html = "", grp = "";
+  items.forEach((p, i) => { if (p[0] !== grp) { grp = p[0]; html += `<div class="grp lbl">${grp}</div>`; } html += `<button type="button" class="${i === S.palIdx ? "on" : ""}" data-pal="${i}">${ico(p[1])}<span class="t">${esc(p[2])}</span><span class="w">${esc(p[3])}</span></button>`; });
+  if (!items.length) html = `<div class="grp" style="color:var(--muted)">Nothing matches “${esc(S.palQ)}”.</div>`;
+  scrim.innerHTML = `<div class="palette" role="dialog" aria-label="Go to anything">
+    <label class="field">${ico("search")}<input id="pal-q" type="text" value="${esc(S.palQ)}" placeholder="Name, command or GUID" aria-label="Go to"></label>
+    <div class="presults">${html}</div>
+    <div class="pfoot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>Enter</kbd> run</span><span><kbd>Esc</kbd> close</span></div></div>`;
+  scrim._items = items;
+  const inp = $("#pal-q");
+  inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
+}
+function runPal(it) {
+  if (!it) return;
+  S.palOpen = false;
+  const g = it[4];
+  if (g.startsWith("diff:")) openDiff(g.slice(5));
+  else if (g.startsWith("ws:")) { switchTo(g.slice(3) === "game" ? null : g.slice(3)); return; }
+  else if (g === "cmd:new") openNew();
+  else act(g.slice(4));
+  render();
+}
+
+// ---------- Actions ----------
+function act(a) {
+  const p = P();
+  if (a === "deploy" || a === "build") {
+    // Sizes are from building these projects with plumb build.
+    const t = now(), res = p.adds ? 28 : p.changes.length;
+    say(`Built package/ → build/${p.output}: ${res} ${res === 1 ? "resource" : "resources"}${p.same ? `, ${p.same} unchanged left out` : ""}`, t);
+    p.built = { at: t, res, bytes: p.adds ? 15501 : p.changes.length === 2 ? 552 : 0 };
+    if (a === "deploy") { say(`Deployed to Downloads/${p.deploy}`, t); p.deployed = "ok"; p.deployedAt = t; }
+  } else if (a === "add-seasons") {
+    if (!p.packs.includes("seasons")) p.packs.push("seasons");
+    S.saved = true;
+    say("Added Seasons to the dependencies in mod.toml");
+  }
+}
+// Deploy keeps a record of what it copied in .plumb/; the next deploy removes the previous files it no longer writes.
+function rename(k) {
+  const p = P(), v = S.pend[k];
+  delete S.pend[k];
+  if (!v || v === p[k]) return;
+  const old = { output: p.output, deploy: p.deploy };
+  p[k] = v; S.saved = true;
+  if (p.deployed === "never") return;
+  act("deploy");
+  const t = `14:${String(S.clock).padStart(2, "0")}`;
+  say(`Removed Downloads/${old.deploy}/${old.output} from the previous deploy`, t);
+  if (k === "deploy") say(`Removed the empty folder Downloads/${old.deploy}`, t);
+  S.bottom = true; S.btab = "output";
+}
+function openTab(id, kind) { if (!S.tabs.some(t => t.id === id)) S.tabs.push({ id, kind }); S.active = id; }
+function openDiff(k) { S.chSel = k; openTab("diff:" + k, "diff"); S.unfold = false; }
+function openProj(v) { openTab("proj", "proj"); S.pv = v; }
+function openNew() { S.np = { from: "clone", name: "Trottco Retro Deluxe" }; S.pop = null; }
+function switchTo(id) {
+  S.cur = id; S.pop = null; S.packsOpen = false; S.saved = false; S.showSame = false; S.pend = {};
+  S.tabs = id ? [{ id: "proj", kind: "proj" }] : [{ id: "start", kind: "start" }];
+  S.active = S.tabs[0].id; S.pv = "overview"; S.chSel = P()?.changes[0] || null;
+  S.back = []; S.fwd = []; cur = null;
+  render();
+}
+
+// Back and forward step through the active tab and the project page's view.
+const loc = () => JSON.stringify({ active: S.active, pv: S.active === "proj" ? S.pv : null });
+let cur = null, moving = false;
+function track() { const l = loc(); if (cur !== null && l !== cur && !moving) { S.back.push(cur); S.fwd = []; } cur = l; moving = false; }
+function go(dir) {
+  const from = dir < 0 ? S.back : S.fwd, to = dir < 0 ? S.fwd : S.back;
+  if (!from.length) return;
+  to.push(cur);
+  const l = JSON.parse(from.pop());
+  if (!S.tabs.some(t => t.id === l.active)) S.tabs.push({ id: l.active, kind: l.active.startsWith("diff:") ? "diff" : l.active });
+  S.active = l.active;
+  if (l.pv) S.pv = l.pv;
+  moving = true; render();
+}
+
+// ---------- Layout and events ----------
+function applyLayout() {
+  app.classList.toggle("no-left", !S.left);
+  app.classList.toggle("no-right", !S.right);
+  app.classList.toggle("no-bottom", !S.bottom);
+  $("#t-left").setAttribute("aria-pressed", S.left);
+  $("#t-right").setAttribute("aria-pressed", S.right);
+  $("#t-bottom").setAttribute("aria-pressed", S.bottom);
+  $$(".activity [data-view]").forEach(b => b.classList.toggle("on", S.left && b.dataset.view === S.view));
+}
+function render() { track(); applyLayout(); renderLeft(); renderEditor(); renderRight(); renderBottom(); renderStatus(); renderPalette(); renderPop(); renderModal(); }
+
+app.addEventListener("click", e => {
+  if (e.target.closest('a[href="#"]')) e.preventDefault();
+  if (S.pop && !e.target.closest("#pop,#tb-ws,#st-dep")) { S.pop = null; renderPop(); }
+  const t = e.target.closest("[data-tg],[data-ws],[data-view],[data-act],[data-sec],[data-pv],[data-diff],[data-ch],[data-tab],[data-close],[data-btab],[data-btab-open],[data-pal],#cmd,#h-back,#h-fwd,#tb-ws,#t-left,#t-right,#t-bottom,#t-theme,.palette-scrim,.modal-scrim");
+  if (!t) return;
+  if (t.matches(".palette-scrim")) { if (e.target === t) { S.palOpen = false; renderPalette(); } return; }
+  if (t.matches(".modal-scrim")) { if (e.target === t) { S.np = null; renderModal(); } return; }
+  if (t.closest(".palette")) { if (t.dataset.pal) runPal($("#pal")._items[+t.dataset.pal]); return; }
+  const d = t.dataset;
+  if (t.closest(".dialog")) {
+    if (d.act === "np-close") { S.np = null; renderModal(); }
+    else if (d.act === "np-create") createProject();
+    return;
+  }
+  if (d.tg) { e.stopPropagation(); S.open[d.tg] = !S.open[d.tg]; renderLeft(); return; }
+  if (d.close) { S.tabs = S.tabs.filter(x => x.id !== d.close); if (!S.tabs.length) S.tabs = P() ? [{ id: "proj", kind: "proj" }] : [{ id: "start", kind: "start" }]; if (S.active === d.close) S.active = S.tabs[S.tabs.length - 1].id; render(); return; }
+  if (d.ws) { switchTo(d.ws === "game" ? null : d.ws); return; }
+  if (d.view) { if (S.left && S.view === d.view) S.left = false; else { S.left = true; S.view = d.view; } render(); return; }
+  if (d.sec) { S.open[d.sec] = !S.open[d.sec]; renderLeft(); return; }
+  if (d.pv) { if (P()) { openProj(d.pv); render(); $("#content").scrollTop = 0; } return; }
+  if (d.diff) { openDiff(d.diff); render(); return; }
+  if (d.ch) { if (S.chSel !== d.ch) { S.chSel = d.ch; renderEditor(); renderRight(); } return; }
+  if (d.tab) { S.active = d.tab; if (d.tab.startsWith("diff:")) S.chSel = d.tab.slice(5); render(); return; }
+  if (d.btab) { S.btab = d.btab; renderBottom(); return; }
+  if (d.btabOpen) { S.bottom = true; S.btab = d.btabOpen; render(); return; }
+  if (t.id === "h-back" || t.id === "h-fwd") { go(t.id === "h-back" ? -1 : 1); return; }
+  if (t.id === "cmd") { S.palOpen = true; S.palQ = ""; S.palIdx = 0; renderPalette(); return; }
+  if (t.id === "tb-ws") { S.pop = S.pop === "ws" ? null : "ws"; renderPop(); return; }
+  if (t.id === "t-left") { S.left = !S.left; render(); return; }
+  if (t.id === "t-right") { S.right = !S.right; render(); return; }
+  if (t.id === "t-bottom") { S.bottom = !S.bottom; render(); return; }
+  if (t.id === "t-theme") { const dark = getComputedStyle(document.documentElement).colorScheme.includes("dark"); document.documentElement.dataset.theme = dark ? "light" : "dark"; return; }
+  if (d.act === "new") { openNew(); render(); $("#np-name")?.focus(); return; }
+  if (d.act === "dep-menu") { S.pop = S.pop === "dep" ? null : "dep"; renderPop(); renderStatus(); return; }
+  if (d.act === "settings") { openTab("settings", "settings"); render(); return; }
+  if (t.closest("#pop")) S.pop = null;
+  if (d.act === "packs") S.packsOpen = !S.packsOpen;
+  else if (d.act === "same") S.showSame = !S.showSame;
+  else if (d.act === "unfold") S.unfold = true;
+  else if (d.act === "rename") rename(d.k);
+  else if (d.act === "rename-cancel") delete S.pend[d.k];
+  else if (d.act === "collapse-right") S.right = false;
+  else if (d.act === "bottom-close") S.bottom = false;
+  else if (["deploy", "build", "add-seasons"].includes(d.act)) { act(d.act); if (d.act !== "add-seasons") { S.bottom = true; S.btab = "output"; } }
+  render();
+});
+app.addEventListener("dblclick", e => { const t = e.target.closest("[data-ch]"); if (t) { openDiff(t.dataset.ch); render(); } });
+app.addEventListener("change", e => {
+  const p = P(), d = e.target.dataset;
+  if (d.pack) {
+    p.packs = e.target.checked ? [...p.packs, d.pack] : p.packs.filter(x => x !== d.pack);
+    S.saved = true; render(); return;
+  }
+  if (e.target.hasAttribute("data-onsave")) {
+    S.onSave = e.target.checked;
+    if (S.onSave && p && p.deployed !== "ok") { act("deploy"); S.bottom = true; S.btab = "output"; }
+    render(); return;
+  }
+  if (d.mf === "output" || d.mf === "deploy") return;
+  if (d.mf) {
+    p[d.mf] = e.target.value.trim() || p[d.mf];
+    S.saved = true; render(); return;
+  }
+  if (e.target.name === "np-from") { S.np.from = e.target.value; renderModal(); }
+});
+app.addEventListener("input", e => {
+  if (e.target.id === "pal-q") { S.palQ = e.target.value; S.palIdx = 0; renderPalette(); }
+  if (e.target.dataset.mf === "output" || e.target.dataset.mf === "deploy") {
+    const k = e.target.dataset.mf, p = P();
+    S.pend[k] = e.target.value.trim();
+    $("#pend-" + k).hidden = !S.pend[k] || S.pend[k] === p[k];
+  }
+  if (e.target.id === "np-name") {
+    S.np.name = e.target.value;
+    $("#np-folder").textContent = "I:/mods/" + slug(S.np.name);
+    $("#np-files").innerHTML = npFiles(S.np).map(([k, n, w]) => `<li class="${k.endsWith("2") ? "f2" : ""}">${ico(k.startsWith("folder") ? "folder" : "file")}<span>${esc(n)}</span><span class="k">${esc(w)}</span></li>`).join("");
+  }
+});
+app.addEventListener("keydown", e => {
+  if (S.palOpen || S.np || !e.target.closest("[data-ch]")) return;
+  const rows = P().changes, i = rows.indexOf(S.chSel);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); S.chSel = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))]; renderEditor(); renderRight(); $(`[data-ch="${S.chSel}"]`)?.focus(); }
+  else if (e.key === "Enter") { e.preventDefault(); openDiff(S.chSel); render(); }
+});
+document.addEventListener("keydown", e => {
+  if (!app.isConnected) return;
+  if (e.key === "Escape" && S.np) { S.np = null; renderModal(); return; }
+  if ((e.ctrlKey || e.metaKey) && (e.key === "p" || e.key === "P" || e.key === "k" || e.key === "K")) { e.preventDefault(); S.palOpen = true; S.palQ = ""; S.palIdx = 0; renderPalette(); return; }
+  if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !S.palOpen) { e.preventDefault(); go(e.key === "ArrowLeft" ? -1 : 1); return; }
+  if (!S.palOpen) return;
+  const items = $("#pal")._items || [];
+  if (e.key === "Escape") { S.palOpen = false; renderPalette(); $("#cmd").focus(); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); S.palIdx = Math.min(items.length - 1, S.palIdx + 1); renderPalette(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); S.palIdx = Math.max(0, S.palIdx - 1); renderPalette(); }
+  else if (e.key === "Enter") { e.preventDefault(); runPal(items[S.palIdx]); }
+});
+$("#btn-reset").addEventListener("click", () => { S = INITIAL(); cur = null; render(); });
+
+render();
+})();
+</script>

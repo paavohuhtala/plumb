@@ -222,7 +222,7 @@ folder = "Juggling Balls"        # Downloads/<folder>/
 ```
 
 - A folder that holds only a `package.toml` opens as a project too, named after the folder.
-- `plumb build` builds into `build/`; deploy copies the package into `Downloads/<folder>/` with a marker file naming the project ([layers](#workspace-and-layers)), and only ever replaces a folder holding its own marker.
+- `plumb build` builds into `build/`; deploy copies the package into `Downloads/<folder>/` with a marker file naming the project ([layers](#workspace-and-layers)), and only ever replaces a folder holding its own marker. Each deploy records the files it copied, with their hashes, in `.plumb/`; the next deploy removes the previous files it no longer writes (after a rename of the package or the folder, or an edit of `mod.toml` anywhere) if their hashes still match, and an emptied folder. Renaming the package or the deploy folder in the UI is an explicit action that redeploys. *Deploy on save*, an application setting (in Settings and the status bar's deploy menu), rebuilds and redeploys after every saved change, since a build takes a fraction of a second. The game reads packages when it starts, so a running game sees the change after a restart.
 - The ID allocator and `.meta` sidecars ([toolchain plan](toolchain-plan.md#key-design-decisions)) work per project, consulting the game and user-content indexes for taken IDs and GUIDs.
 ### Dependencies
 
@@ -291,6 +291,8 @@ The IDE track runs alongside the source-tree and language work and takes over mi
 
 ## Open questions
 
+- Trees and other resources written in Sima. Likely shape: the source form is a property of the file, so the view switch marks which view is the source (Sima for a project's `.sima` tree, assembly for Maxis and `.sasm` trees) and the others are derived and read-only. One `.sima` module compiles to several resources, so Changes lists resources and links each to its file and function. Diffs come two ways: Sima source against the decompiled copy it replaces (readable), and compiled assembly against that copy (exact). *Convert to Sima* decompiles a `.sasm` file, keeping behaviour, not bytes, so the unchanged-files lint needs a behavioural comparison through the interpreter for converted but otherwise untouched trees.
+- Project files identical to the game (like "identical to master" records in Bethesda modding): the build leaves them out, but a lint should say which are safe to remove (extracted and never edited) and which were edited back to the game's values, and catch a file that stops matching when a pack's copy differs from the one it was extracted from.
 - Objects outside the buyable catalog (fire, roaches, plates and food, NPC cars, controllers, tokens, channels): how the browser groups them, and which columns their lists show, since they have no price or ratings.
 
 - Deferred: packages inside the user-data `Neighborhoods` folder do load in game ([r3-resource-loading.md](research/r3-resource-loading.md#scanning-a-folder)); whether any of them carry overrides that code views should show. Until then they are save data only.
