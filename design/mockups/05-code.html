@@ -1,0 +1,1683 @@
+<title>PlumbEd Code Views</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Unbounded:wght@500;600&family=Martian+Mono:wght@400;500&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk.bundled.js"></script>
+<style>
+/* Layout: the page is the IDE with a tree open in two views. Shell styles are shared with 02-panels.html and 03-objects.html; code view styles follow them. Pearl: frosted pearl plastic, soft bevels, tangerine accent, lime for live state. */
+:root {
+  --bg: #f4f5f9; --chrome: #e3e5ee; --panel: #eceef5; --panel2: #e6e8f0; --line: #c6cada; --line-soft: #d8dbe6;
+  --text: #241f3a; --muted: #5e5878; --accent: #f2640f; --on-accent: #ffffff; --sel: rgba(242, 100, 15, .1); --sel-strong: rgba(242, 100, 15, .18);
+  --link: #4a3fc0; --ok: #4c8a00; --err: #c8284a; --warn: #b26d00; --warn-bg: rgba(178, 109, 0, .07);
+  --gloss: rgba(255, 255, 255, .85); --shade: rgba(36, 31, 58, .12); --scrim: rgba(36, 31, 58, .28);
+  --s-kw: #6a3fd1; --s-fn: #0a7682; --s-num: #c9520a; --s-str: #4c8a00; --s-cmt: #78728f; --s-lbl: #f2640f; --s-ex: #bb2a77; --s-var: #3b4fb8;
+  --page: #dfe2ec;
+  --ui: "Figtree", system-ui, sans-serif; --label: "Unbounded", "Figtree", sans-serif; --code: "Martian Mono", ui-monospace, monospace;
+  --r: 9px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1d1931; --chrome: #17142a; --panel: #252040; --panel2: #1a1630; --line: #3c3660; --line-soft: #302a50;
+    --text: #eeedf7; --muted: #a9a4c8; --accent: #ff8a3d; --on-accent: #1d1931; --sel: rgba(255, 138, 61, .13); --sel-strong: rgba(255, 138, 61, .22);
+    --link: #b6a8ff; --ok: #a6e22e; --err: #ff6b86; --warn: #ffc14d; --warn-bg: rgba(255, 193, 77, .08);
+    --gloss: rgba(255, 255, 255, .07); --shade: rgba(0, 0, 0, .4); --scrim: rgba(8, 6, 18, .55);
+    --s-kw: #c6aaff; --s-fn: #72e0e8; --s-num: #ffae6e; --s-str: #b9e86c; --s-cmt: #8680aa; --s-lbl: #ff8a3d; --s-ex: #ff7fbb; --s-var: #a3b3ff;
+    --page: #120f22; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1d1931; --chrome: #17142a; --panel: #252040; --panel2: #1a1630; --line: #3c3660; --line-soft: #302a50;
+  --text: #eeedf7; --muted: #a9a4c8; --accent: #ff8a3d; --on-accent: #1d1931; --sel: rgba(255, 138, 61, .13); --sel-strong: rgba(255, 138, 61, .22);
+  --link: #b6a8ff; --ok: #a6e22e; --err: #ff6b86; --warn: #ffc14d; --warn-bg: rgba(255, 193, 77, .08);
+  --gloss: rgba(255, 255, 255, .07); --shade: rgba(0, 0, 0, .4); --scrim: rgba(8, 6, 18, .55);
+  --s-kw: #c6aaff; --s-fn: #72e0e8; --s-num: #ffae6e; --s-str: #b9e86c; --s-cmt: #8680aa; --s-lbl: #ff8a3d; --s-ex: #ff7fbb; --s-var: #a3b3ff;
+  --page: #120f22; color-scheme: dark;
+}
+
+body { background: var(--page); color: var(--text); font-family: var(--ui); font-size: 14px; line-height: 1.45; }
+.page { display: flex; flex-direction: column; gap: 18px; padding-block: 20px 60px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.page-head { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: flex-end; justify-content: space-between; max-width: 1600px; width: 100%; margin: 0 auto; }
+.page-head h1 { margin: 0; font-family: var(--label); font-size: 20px; font-weight: 600; letter-spacing: .01em; }
+.page-head p { margin: 4px 0 0; color: var(--muted); max-width: 80ch; }
+.page-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.pbtn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--text); cursor: pointer; box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); }
+.pbtn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.scroller { overflow-x: auto; max-width: 1600px; width: 100%; margin: 0 auto; border-radius: 12px; }
+
+/* ---------------- App frame ---------------- */
+.app { position: relative; min-width: 1180px; height: clamp(700px, calc(100vh - 120px), 980px); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; font-size: 13px; box-shadow: 0 8px 30px var(--shade); }
+.app button { font: inherit; color: inherit; cursor: pointer; }
+.app :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ico { width: 16px; height: 16px; flex: none; }
+.ibtn { display: inline-grid; place-items: center; width: 28px; height: 26px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
+.ibtn:hover { background: var(--sel); color: var(--text); }
+.ibtn[aria-pressed="true"] { color: var(--text); }
+.ibtn[aria-pressed="false"] { opacity: .6; }
+
+.titlebar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 520px) minmax(0, 1fr); align-items: center; gap: 12px; padding: 6px 10px; background: var(--chrome); border-bottom: 1px solid var(--line); box-shadow: inset 0 1px 0 var(--gloss); }
+.tb-left, .tb-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tb-right { justify-content: flex-end; }
+.picker { display: inline-flex; align-items: center; gap: 7px; padding: 4px 9px 4px 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; white-space: nowrap; }
+.picker:hover { background: var(--bg); border-color: var(--line); }
+.picker .k { color: var(--muted); }
+.picker .chev { width: 10px; height: 10px; color: var(--muted); }
+.vsep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
+.command { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--muted); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); text-align: left; }
+.command span { flex: 1; }
+kbd { font-family: var(--code); font-size: 10px; padding: 1px 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; color: var(--muted); background: var(--panel); }
+
+.main { display: grid; grid-template-columns: 46px var(--lw, 264px) minmax(0, 1fr) var(--rw, 284px); min-height: 0; }
+.app.no-left .main { --lw: 0px; }
+.app.no-right .main { --rw: 0px; }
+.app.no-left .side.left, .app.no-right .side.right { border: 0; }
+.app.no-left .side.left > *, .app.no-right .side.right > * { display: none; }
+
+.activity { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; background: var(--chrome); border-right: 1px solid var(--line); }
+.activity .ibtn { width: 34px; height: 34px; border-radius: 10px; }
+.activity .ibtn .ico { width: 19px; height: 19px; }
+.activity .ibtn.on { color: var(--accent); background: var(--sel); box-shadow: inset 0 1px 0 var(--gloss); }
+.activity .grow { flex: 1; }
+.badge-dot { position: relative; }
+.badge-dot::after { content: ""; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px var(--chrome); }
+
+.side { background: var(--panel2); display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+.side.left { border-right: 1px solid var(--line); }
+.side.right { border-left: 1px solid var(--line); background: var(--panel); }
+.side-title { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 9px 10px 7px 12px; }
+.lbl { font-family: var(--label); text-transform: uppercase; letter-spacing: .1em; font-size: 9.5px; font-weight: 600; color: var(--muted); }
+.side-body { overflow: auto; min-height: 0; flex: 1; padding-bottom: 12px; }
+.sec-h { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 10px; border: 0; border-top: 1px solid var(--line-soft); background: transparent; text-align: left; font-weight: 600; }
+.sec-h .tw { width: 10px; color: var(--muted); }
+.sec-h .count { margin-left: auto; font-weight: 400; color: var(--muted); font-size: 12px; }
+.tree { list-style: none; margin: 0; padding: 2px 6px 6px; }
+.tree li > .row { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 6px; border: 0; border-radius: 7px; background: transparent; text-align: left; white-space: nowrap; overflow: hidden; }
+.tree .row:hover { background: var(--sel); }
+.tree .row.on { background: var(--sel-strong); }
+.tree .row .t { overflow: hidden; text-overflow: ellipsis; }
+.tree .row .id { font-family: var(--code); font-size: 10.5px; color: var(--muted); flex: none; }
+.tree .row .n { margin-left: auto; color: var(--muted); font-size: 12px; padding-left: 6px; }
+.tree .row .tw { width: 10px; color: var(--muted); flex: none; font-size: 10px; }
+.tree .row .ico { width: 14px; height: 14px; color: var(--muted); }
+.ind1 { padding-left: 18px !important; } .ind2 { padding-left: 30px !important; } .ind3 { padding-left: 42px !important; } .ind4 { padding-left: 54px !important; }
+.mod { color: var(--warn); font-size: 11px; margin-left: auto; font-family: var(--code); }
+.field { margin: 0 10px 8px; display: flex; align-items: center; gap: 6px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.field input { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; color: var(--text); outline: none; }
+.explain { margin: 0 12px 6px; color: var(--muted); font-size: 12.5px; }
+.menu { position: absolute; z-index: 28; min-width: 280px; padding: 5px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: inset 0 1px 0 var(--gloss), 0 14px 40px var(--shade); }
+.menu button, .menu label { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; }
+.menu button:hover, .menu label:hover { background: var(--sel); }
+.menu .ico { grid-row: span 2; color: var(--accent); margin-top: 1px; }
+.menu [aria-checked="false"] .ico { visibility: hidden; }
+.menu small { color: var(--muted); }
+.menu input { accent-color: var(--accent); margin: 2px 0 0; }
+.menu .sep { height: 1px; background: var(--line-soft); margin: 4px 6px; }
+.notloaded { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: auto; }
+.sec-h.off { color: var(--muted); }
+.banner { display: flex; gap: 8px; align-items: flex-start; margin: 8px 12px 0; padding: 7px 10px; border-radius: 9px; background: var(--warn-bg); border: 1px solid var(--warn); font-size: 12.5px; }
+.banner .ico { color: var(--warn); margin-top: 1px; }
+.banner a { color: var(--link); text-decoration: none; margin-left: 6px; }
+.dep { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 1px 8px; padding: 6px 12px; }
+.dep .ico { width: 15px; height: 15px; margin-top: 1px; grid-row: span 2; color: var(--ok); }
+.dep small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dep.missing .ico { color: var(--err); }
+.dep.missing small { color: var(--err); }
+.outsel { font: inherit; font-size: 12px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--text); margin-right: 4px; }
+.sopts2 { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 8px; align-items: center; margin: 0 12px 4px 36px; font-size: 12px; color: var(--muted); }
+.sopts2 .outsel { margin: 0; min-width: 0; }
+.cmdline { margin: 0 12px 10px; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); font-family: var(--code); font-size: 10.5px; overflow-x: auto; white-space: nowrap; }
+.empty { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 6px 12px; }
+.empty p { margin: 0 0 4px; color: var(--muted); }
+.empty button { font-size: 12.5px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); text-align: left; box-shadow: inset 0 1px 0 var(--gloss); }
+.hist { list-style: none; margin: 0; padding: 0 0 0 10px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 5px; }
+.hist li { display: flex; flex-direction: column; }
+.hist .s { color: var(--muted); font-size: 12px; }
+.hist a { color: var(--link); text-decoration: none; }
+.dep-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.linkbtn { border: 0; background: transparent; padding: 0; color: var(--link); font-size: 12px; }
+.linkbtn:hover { text-decoration: underline; }
+.packgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 8px; margin: 0 12px 8px 36px; font-size: 12px; }
+.packgrid .lbl { grid-column: 1 / -1; padding: 6px 0 2px; }
+.packgrid label { display: flex; gap: 5px; align-items: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.packgrid input { accent-color: var(--accent); margin: 0; }
+.fix { display: flex; flex-direction: column; gap: 4px; margin: 2px 12px 8px 36px; }
+.fix button { font-size: 12px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); text-align: left; box-shadow: inset 0 1px 0 var(--gloss); }
+.addbtn { margin: 4px 12px 8px; font-size: 12.5px; padding: 4px 10px; border-radius: 999px; border: 1px dashed var(--line); background: transparent; color: var(--muted); }
+.srow { display: flex; align-items: center; gap: 4px; margin: -2px 10px 8px; }
+.srow .seg { margin-left: 0; flex: 1; }
+.srow .seg button { flex: 1; padding: 2px 4px; }
+.radios { display: flex; flex-direction: column; gap: 2px; padding: 4px 10px 8px; }
+.radios label { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 6px; padding: 5px 6px; border-radius: 8px; cursor: pointer; }
+.radios label:hover { background: var(--sel); }
+.radios input { accent-color: var(--accent); margin: 2px 0 0; grid-row: span 2; }
+.radios small { color: var(--muted); }
+.pkg { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 6px; align-items: center; padding: 3px 12px 3px 16px; }
+.pkg input { accent-color: var(--accent); margin: 0; }
+.pkg .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pkg .w { color: var(--muted); font-size: 12px; }
+.callout { margin: 8px 10px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); display: flex; gap: 8px; align-items: flex-start; box-shadow: inset 0 1px 0 var(--gloss); }
+.callout .ico { color: var(--ok); margin-top: 1px; }
+.callout small { display: block; color: var(--muted); }
+.feed { list-style: none; margin: 0; padding: 2px 10px; display: flex; flex-direction: column; gap: 2px; }
+.feed li { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 6px; padding: 4px 4px; border-radius: 7px; }
+.feed time { font-family: var(--code); font-size: 10.5px; color: var(--muted); padding-top: 2px; }
+.feed a { color: var(--link); text-decoration: none; }
+
+.center { display: grid; grid-template-rows: minmax(0, 1fr) var(--bh, 210px); min-width: 0; min-height: 0; }
+.app.no-bottom .center { --bh: 0px; }
+.app.no-bottom .bottom { display: none; }
+.app.bottom-max .center { --bh: 1fr; grid-template-rows: 0 minmax(0, 1fr); }
+.app.bottom-max .editors { display: none; }
+
+.editors { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; min-width: 0; }
+.editors.split-right { grid-template-columns: minmax(0, 1fr) minmax(0, .8fr); }
+.editors.split-bottom { grid-template-rows: minmax(0, 1fr) minmax(0, .9fr); }
+.group { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+.group + .group { border-left: 1px solid var(--line); }
+.editors.split-bottom .group + .group { border-left: 0; border-top: 1px solid var(--line); }
+.group.focus .tabs { box-shadow: inset 0 -2px 0 var(--accent); }
+.tabs { display: flex; align-items: center; gap: 3px; padding: 5px 6px; background: var(--chrome); border-bottom: 1px solid var(--line); min-height: 37px; }
+.tab { display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 11px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--muted); white-space: nowrap; max-width: 260px; }
+.tab .t { overflow: hidden; text-overflow: ellipsis; }
+.tab:hover { background: var(--bg); }
+.tab.on { background: var(--bg); color: var(--text); border-color: var(--line); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); }
+.tab.preview .t { font-style: italic; }
+.tab .x { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: var(--muted); }
+.tab .x:hover { background: var(--sel-strong); color: var(--text); }
+.tab .kind { width: 14px; height: 14px; color: var(--muted); }
+.tabs .grow { flex: 1; }
+.crumbbar { display: flex; align-items: center; gap: 10px; padding: 5px 12px; border-bottom: 1px solid var(--line-soft); min-height: 33px; }
+.crumbs { display: flex; align-items: center; gap: 4px; color: var(--muted); white-space: nowrap; overflow: hidden; min-width: 0; font-size: 12.5px; }
+.crumbs button { border: 0; background: transparent; padding: 1px 4px; border-radius: 5px; color: var(--muted); }
+.crumbs button:hover { background: var(--sel); color: var(--text); }
+.crumbs button:last-child { color: var(--text); font-weight: 500; }
+.crumbs .sep { width: 9px; height: 9px; color: var(--muted); opacity: .7; }
+.seg { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); margin-left: auto; flex: none; }
+.seg button { border: 0; background: transparent; padding: 2px 10px; border-radius: 999px; color: var(--muted); font-size: 12px; }
+.seg button.on { background: var(--bg); color: var(--text); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); }
+.content { flex: 1; min-height: 0; overflow: auto; }
+
+.code { display: grid; grid-template-columns: auto minmax(0, 1fr); font-family: var(--code); font-size: 11.5px; line-height: 21px; padding: 6px 0 24px; min-width: max-content; }
+.gutter { padding: 0 12px 0 14px; text-align: right; color: var(--muted); opacity: .7; user-select: none; font-variant-numeric: tabular-nums; }
+.gutter div, .lines > div { height: 21px; white-space: pre; }
+.lines { padding-right: 24px; }
+.lines > div[data-node] { cursor: pointer; border-radius: 0 6px 6px 0; }
+.lines > div[data-node]:hover { background: var(--sel); }
+.lines > div.sel { background: var(--sel-strong); box-shadow: inset 2px 0 0 var(--accent); }
+.lens { font-family: var(--ui); font-size: 11.5px; color: var(--muted); display: flex; gap: 14px; }
+.lens a { color: var(--link); text-decoration: none; }
+.lens a:hover { text-decoration: underline; }
+.hint { font-family: var(--ui); font-size: 10.5px; color: var(--muted); background: var(--panel); border: 1px solid var(--line-soft); border-radius: 5px; padding: 0 5px; margin-left: 4px; }
+.c-kw { color: var(--s-kw); font-weight: 500; } .c-fn { color: var(--s-fn); } .c-num { color: var(--s-num); } .c-str { color: var(--s-str); }
+.c-cmt { color: var(--s-cmt); font-style: italic; } .c-lbl { color: var(--s-lbl); font-weight: 500; } .c-ex { color: var(--s-ex); } .c-var { color: var(--s-var); }
+.c-ref { text-decoration: underline dotted; text-underline-offset: 3px; }
+
+.graph { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.graph svg { width: 100%; max-width: 420px; height: auto; align-self: center; }
+.graph .g-node rect { fill: var(--panel); stroke: var(--line); stroke-width: 1; }
+.graph .g-node text { fill: var(--text); font-family: var(--code); font-size: 10px; }
+.graph .g-node .lab { fill: var(--s-lbl); font-weight: 500; }
+.graph .g-node { cursor: pointer; }
+.graph .g-node.sel rect { fill: var(--sel-strong); stroke: var(--accent); stroke-width: 1.5; }
+.graph .g-exit rect { fill: var(--bg); stroke: var(--line); }
+.graph .g-exit text { fill: var(--s-ex); font-family: var(--code); font-size: 10px; }
+.graph .e { fill: none; stroke-width: 1.4; }
+.graph .e.t { stroke: var(--ok); }
+.graph .e.f { stroke: var(--err); stroke-dasharray: 4 3; }
+.graph .e.x { stroke: var(--muted); stroke-dasharray: 2 3; opacity: .7; }
+.legend { display: flex; gap: 16px; justify-content: center; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
+.legend i { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--ok); vertical-align: middle; margin-right: 6px; }
+.legend i.f { border-top: 2px dashed var(--err); }
+.legend i.x { border-top: 2px dotted var(--muted); }
+
+.entity { padding: 18px 22px 30px; display: flex; flex-direction: column; gap: 16px; max-width: 900px; }
+.entity h2 { margin: 0; font-size: 19px; font-weight: 600; text-wrap: balance; }
+.entity .sub { color: var(--muted); margin-top: 2px; }
+.kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px 18px; }
+.kv div { display: flex; flex-direction: column; gap: 1px; }
+.kv span:first-child { color: var(--muted); font-size: 12px; }
+.kv span:last-child { font-family: var(--code); font-size: 11.5px; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.tbl th { text-align: left; font-weight: 500; color: var(--muted); padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line); }
+.tbl td { padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+.tbl a { color: var(--link); text-decoration: none; }
+.tbl .num { font-variant-numeric: tabular-nums; text-align: right; }
+
+.insp { padding: 0 12px 14px; display: flex; flex-direction: column; gap: 14px; }
+.insp h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.insp .sub { color: var(--muted); font-size: 12px; margin-top: 1px; }
+.props { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 12px; margin: 0; }
+.props dt { color: var(--muted); font-size: 12px; padding-top: 1px; }
+.props dd { margin: 0; font-family: var(--code); font-size: 11px; overflow-wrap: anywhere; }
+.props dd a { color: var(--link); text-decoration: none; }
+.stack { display: flex; flex-direction: column; gap: 5px; }
+.lrow { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 8px; padding: 7px 9px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); box-shadow: inset 0 1px 0 var(--gloss); }
+.lrow .ico { color: var(--muted); grid-row: span 2; margin-top: 1px; }
+.lrow.eff .ico { color: var(--ok); }
+.lrow .s { color: var(--muted); font-size: 12px; }
+.lrow .s a { color: var(--link); text-decoration: none; }
+.lrow.shadow { background: transparent; box-shadow: none; border-style: dashed; }
+.sechead { display: flex; justify-content: space-between; align-items: center; }
+
+.bottom { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); background: var(--panel); }
+.btabs { display: flex; align-items: center; gap: 2px; padding: 4px 6px 0 8px; border-bottom: 1px solid var(--line); }
+.btab { border: 0; background: transparent; padding: 5px 10px 6px; color: var(--muted); border-radius: 7px 7px 0 0; display: inline-flex; gap: 6px; align-items: center; }
+.btab.on { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+.btab .n { font-size: 11.5px; color: var(--muted); }
+.btabs .grow { flex: 1; }
+.bbody { flex: 1; min-height: 0; overflow: auto; padding: 6px 0 10px; }
+.refhead { padding: 2px 14px 6px; color: var(--muted); font-size: 12.5px; }
+.refhead b { color: var(--text); font-weight: 600; }
+.refs { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.refs td { padding: 3px 14px 3px 0; white-space: nowrap; }
+.refs td:first-child { padding-left: 14px; }
+.refs tr:hover td { background: var(--sel); }
+.refs a { color: var(--link); text-decoration: none; }
+.refs .code-s { font-family: var(--code); font-size: 11px; color: var(--muted); }
+.refs .grp { color: var(--muted); }
+.log { font-family: var(--code); font-size: 11px; line-height: 1.7; padding: 0 14px; white-space: pre; color: var(--muted); }
+.log .ok { color: var(--ok); }
+
+.status { display: flex; align-items: stretch; background: var(--chrome); border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.status > * { display: flex; align-items: center; gap: 6px; padding: 3px 10px; border: 0; background: transparent; border-right: 1px solid var(--line-soft); white-space: nowrap; }
+.status button:hover { background: var(--sel); color: var(--text); }
+.status .grow { flex: 1; border-right: 0; }
+.status .r { border-right: 0; border-left: 1px solid var(--line-soft); }
+.status .ico { width: 13px; height: 13px; }
+.status .live { color: var(--ok); }
+.status span.live { display: inline-flex; padding: 0; border: 0; }
+
+.palette-scrim { position: absolute; inset: 0; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding-top: 56px; z-index: 30; }
+.palette { width: 600px; max-width: calc(100% - 40px); background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: inset 0 1px 0 var(--gloss), 0 18px 50px var(--shade); overflow: hidden; }
+.palette .field { margin: 10px; border-radius: 10px; }
+.palette .scopes { display: flex; gap: 4px; padding: 0 10px 8px; }
+.palette .scopes button { border: 1px solid transparent; background: transparent; border-radius: 999px; padding: 2px 10px; color: var(--muted); font-size: 12px; }
+.palette .scopes button.on { border-color: var(--line); color: var(--text); background: var(--panel); }
+.presults { max-height: 360px; overflow: auto; padding: 0 6px 8px; border-top: 1px solid var(--line-soft); }
+.presults .grp { padding: 8px 8px 3px; }
+.presults button { display: flex; width: 100%; align-items: center; gap: 8px; padding: 5px 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; }
+.presults button.on, .presults button:hover { background: var(--sel); }
+.presults .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.presults .w { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; padding-left: 10px; }
+.presults .ico { color: var(--muted); }
+.presults mark { background: transparent; color: var(--accent); font-weight: 600; }
+.pfoot { display: flex; gap: 14px; padding: 7px 12px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 11.5px; background: var(--panel); }
+
+.dock { position: absolute; inset: 0; z-index: 20; display: none; }
+.dock.show { display: block; }
+.dock div { position: absolute; border-radius: 10px; border: 2px dashed transparent; transition: background-color .1s; }
+.dock .z-left { left: 8px; top: 8px; bottom: 8px; width: calc(33% - 12px); }
+.dock .z-right { right: 8px; top: 8px; bottom: 8px; width: calc(33% - 12px); }
+.dock .z-bottom { left: 33%; right: 33%; bottom: 8px; height: calc(40% - 12px); }
+.dock .z-center { left: 33%; right: 33%; top: 8px; height: calc(60% - 12px); }
+.dock div.hot { background: var(--sel-strong); border-color: var(--accent); }
+.dock div span { position: absolute; inset: auto 0 10px; text-align: center; font-size: 12px; color: var(--text); opacity: 0; }
+.dock div.hot span { opacity: 1; }
+
+.region { position: absolute; z-index: 25; display: none; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-family: var(--label); font-size: 11px; font-weight: 600; box-shadow: 0 2px 8px var(--shade); pointer-events: none; }
+.app.show-regions .region { display: grid; }
+
+/* ---------------- Notes ---------------- */
+.notes { max-width: 1600px; width: 100%; margin: 12px auto 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; }
+.note { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; box-shadow: inset 0 1px 0 var(--gloss); }
+.note h2 { margin: 0; font-size: 15px; display: flex; gap: 10px; align-items: center; }
+.note h2 .region-k { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-family: var(--label); font-size: 10.5px; flex: none; }
+.note ul { margin: 0; padding-left: 18px; color: var(--text); }
+.note li { margin: 2px 0; }
+.note li::marker { color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .dock div { transition: none; } }
+
+/* ---------------- Object browsing ---------------- */
+:root { --th-hi: #ffffff; --th-lo: #dce1ef; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --th-hi: #3d3666; --th-lo: #231e3f; } }
+:root[data-theme="dark"] { --th-hi: #3d3666; --th-lo: #231e3f; }
+
+.thumb { display: block; border-radius: 8px; background: radial-gradient(circle at 50% 30%, var(--th-hi), var(--th-lo) 75%); box-shadow: inset 0 1px 0 var(--gloss), inset 0 0 0 1px var(--line-soft); overflow: hidden; }
+.thumb svg { display: block; width: 100%; height: 100%; }
+
+.coll { display: flex; flex-direction: column; min-height: 100%; }
+.coll:focus { outline: none; }
+.coll-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 14px 18px 10px; }
+.coll-head h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.coll-head .sub { color: var(--muted); }
+.toolbar { display: flex; align-items: center; gap: 8px; padding: 0 18px 10px; flex-wrap: wrap; }
+.toolbar .field { margin: 0; width: 220px; padding: 3px 8px; }
+.toolbar .count { margin-left: auto; color: var(--muted); font-size: 12px; }
+.toolbar .seg { margin-left: 0; }
+.menubtn { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); box-shadow: inset 0 1px 0 var(--gloss); }
+.menubtn .chev { width: 10px; height: 10px; color: var(--muted); }
+
+.otbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
+.otbl th { position: sticky; top: 0; z-index: 1; background: var(--bg); text-align: left; font-weight: 500; color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.otbl th button { border: 0; background: transparent; padding: 0; display: inline-flex; align-items: center; gap: 4px; color: inherit; }
+.otbl th button:hover { color: var(--text); }
+.otbl th .ar { font-size: 9px; color: var(--accent); }
+.otbl td { padding: 4px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; white-space: nowrap; }
+.otbl th:first-child, .otbl td:first-child { padding-left: 18px; }
+.otbl .num { text-align: right; font-variant-numeric: tabular-nums; }
+.otbl th.num button { flex-direction: row-reverse; }
+.otbl tr.r:hover td { background: var(--sel); }
+.otbl tr.r.on td { background: var(--sel-strong); }
+.otbl tr.r.on td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+.otbl .nm { display: flex; align-items: center; gap: 10px; }
+.otbl .nm .thumb { width: 46px; height: 37px; flex: none; border-radius: 7px; }
+.otbl .nm b { display: block; font-weight: 500; }
+.otbl .nm small, .otbl .dim { color: var(--muted); }
+.otbl .nm small { font-size: 11.5px; }
+.otbl a { color: var(--link); text-decoration: none; }
+.otbl a:hover { text-decoration: underline; }
+.otbl .wrap { white-space: normal; }
+.otbl .clip { max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+.otbl.compact td { padding-top: 5px; padding-bottom: 5px; }
+
+.ogrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 12px; padding: 2px 18px 22px; }
+.card { display: flex; flex-direction: column; gap: 7px; padding: 7px 7px 9px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); text-align: left; box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); }
+.card:hover { border-color: var(--muted); }
+.card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--sel-strong); }
+.card .thumb { width: 100%; aspect-ratio: 5 / 4; }
+.card .t { font-weight: 500; line-height: 1.3; padding: 0 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.6em; }
+.card .s { display: flex; justify-content: space-between; gap: 6px; padding: 0 2px; color: var(--muted); font-size: 12px; }
+
+.obj { padding: 18px 22px 34px; display: flex; flex-direction: column; gap: 22px; max-width: 980px; }
+.hero { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 22px; align-items: start; }
+.hero .thumb { width: 232px; height: 186px; border-radius: 14px; }
+.hero h2 { margin: 0; font-size: 20px; font-weight: 600; text-wrap: balance; }
+.hero .sub { color: var(--muted); margin-top: 2px; }
+.hero .desc { margin: 10px 0 0; max-width: 66ch; }
+.acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 14px; }
+.btn { font-size: 12.5px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); display: inline-flex; align-items: center; gap: 6px; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn .ico { width: 14px; height: 14px; }
+.prevbar { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; color: var(--muted); font-size: 12px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px 20px; margin: 0; }
+.facts div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.facts dt { color: var(--muted); font-size: 12px; }
+.facts dd { margin: 0; }
+.facts dd.code { font-family: var(--code); font-size: 11.5px; }
+.facts a { color: var(--link); text-decoration: none; }
+.sect { display: flex; flex-direction: column; gap: 10px; }
+.sect > .lbl { padding-bottom: 6px; border-bottom: 1px solid var(--line-soft); }
+.sect .note2 { color: var(--muted); font-size: 12.5px; margin: 0; }
+.parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.part { display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); text-align: left; box-shadow: inset 0 1px 0 var(--gloss); }
+.part:hover { border-color: var(--accent); }
+.part .ico { color: var(--muted); margin-top: 1px; }
+.part .pt { display: flex; flex-direction: column; min-width: 0; }
+.part small { color: var(--muted); overflow-wrap: anywhere; }
+.crumbbar { flex-wrap: wrap; row-gap: 4px; }
+.crumbbar .crumbs { flex: 1 1 220px; }
+.ro { display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 12.5px; }
+.ro .grow { flex: 1; color: var(--muted); }
+.bcon { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 6px; }
+.bcon div { display: flex; flex-direction: column; padding: 4px 8px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg); }
+.bcon small { color: var(--muted); font-family: var(--code); font-size: 10px; }
+.bcon span { font-family: var(--code); font-size: 12.5px; }
+.bhead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.bhead b { font-weight: 600; }
+.bhead small { color: var(--muted); font-family: var(--code); font-size: 11px; }
+.langsel { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; margin-left: auto; }
+.minor { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 22px; }
+.minor ol { margin: 4px 0 0; padding-left: 26px; font-family: var(--code); font-size: 11px; color: var(--text); }
+.minor li::marker { color: var(--muted); }
+.pathbar { display: flex; align-items: center; gap: 10px; }
+.pathbar .cmdline { margin: 0; flex: 1; }
+.ftree { list-style: none; margin: 0; padding: 0; font-size: 12.5px; }
+.ftree li { display: flex; align-items: center; gap: 7px; padding: 3px 8px; border-radius: 7px; white-space: nowrap; }
+.ftree li:hover { background: var(--sel); }
+.ftree .ico { width: 14px; height: 14px; color: var(--muted); }
+.ftree .k { margin-left: auto; color: var(--muted); font-size: 12px; }
+.ftree .f1 { padding-left: 28px; }
+.insp .thumb { width: 100%; height: 160px; border-radius: 12px; }
+.insp .acts { margin-top: 0; }
+.insp p { margin: 0; color: var(--muted); font-size: 12.5px; }
+.flagl { margin: 0; padding-left: 16px; font-size: 12.5px; }
+.dim { color: var(--muted); }
+[hidden] { display: none !important; }
+.app .ibtn:disabled { opacity: .35; cursor: default; background: transparent; }
+.pill { display: inline-grid; place-items: center; min-width: 18px; height: 17px; padding: 0 5px; border-radius: 999px; background: var(--line-soft); color: var(--text); font-size: 11px; font-variant-numeric: tabular-nums; }
+.insp .props dd { font-family: var(--ui); font-size: 12.5px; }
+.insp .props dd .c, .insp .props dd.c { font-family: var(--code); font-size: 11px; color: var(--muted); }
+.insp .props dd.c { color: var(--text); }
+
+/* ---------------- Code views ---------------- */
+:root { --tok: rgba(74, 63, 192, .12); --tok-b: rgba(74, 63, 192, .42); --dot: rgba(36, 31, 58, .09); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --tok: rgba(182, 168, 255, .16); --tok-b: rgba(182, 168, 255, .5); --dot: rgba(255, 255, 255, .06); } }
+:root[data-theme="dark"] { --tok: rgba(182, 168, 255, .16); --tok-b: rgba(182, 168, 255, .5); --dot: rgba(255, 255, 255, .06); }
+
+.app { height: clamp(760px, calc(100vh - 100px), 1100px); }
+.app .center { grid-template-columns: minmax(0, 1fr); --bh: 190px; }
+.mono { font-family: var(--code); font-size: 11px; }
+.lrow.one { padding-block: 5px; }
+.lrow.one .ico { grid-row: auto; }
+
+.content.codev { overflow: hidden; display: flex; }
+.panes { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }
+.panes.split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.pane { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.pane + .pane { border-left: 1px solid var(--line); }
+.pane-h { display: flex; align-items: center; gap: 8px; min-height: 31px; padding: 3px 6px 3px 10px; border-bottom: 1px solid var(--line-soft); }
+.pane-h .seg { margin-left: 0; }
+.pane-h .grow { flex: 1; }
+.panes.split .pane.focus .pane-h { box-shadow: inset 0 -2px 0 var(--accent); }
+.pane-b { position: relative; flex: 1; min-height: 0; overflow: auto; }
+.pane-b.gb-host { overflow: hidden; }
+
+.lens { padding: 8px 14px 0 60px; }
+.asm, .sima { display: grid; font-family: var(--code); font-size: 11.5px; line-height: 21px; padding: 6px 0 28px; min-width: max-content; }
+.asm { grid-template-columns: var(--aw) 30px auto; }
+.sima { grid-template-columns: 46px auto; }
+.arrows { position: relative; }
+.arrows svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.arr path { fill: none; stroke-width: 1.3; opacity: .45; }
+.arr path.t { stroke: var(--ok); }
+.arr path.f { stroke: var(--err); stroke-dasharray: 4 3; }
+.arr path.x { stroke: var(--muted); stroke-dasharray: 2 3; }
+.arr path.on { opacity: 1; stroke-width: 2; }
+.ng { text-align: right; padding-right: 10px; color: var(--muted); opacity: .65; user-select: none; font-size: 10px; font-variant-numeric: tabular-nums; }
+.ng div, .cl > div { height: 21px; white-space: pre; }
+.cl { padding-right: 28px; }
+.cl > div[data-node], .cl > div[data-sl] { cursor: pointer; border-radius: 0 6px 6px 0; }
+.cl > div[data-node]:hover, .cl > div[data-sl]:hover { background: var(--sel); }
+.cl > div.sel { background: var(--sel-strong); box-shadow: inset 2px 0 0 var(--accent); }
+.sima .ng { opacity: .55; }
+
+.tk { cursor: pointer; border-radius: 3px; }
+.tk:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.tk.hl { background: var(--tok); box-shadow: 0 0 0 1px var(--tok-b); }
+.c-con { color: var(--s-fn); }
+.c-ty { color: var(--s-ex); }
+.c-at { color: var(--s-cmt); }
+.inl { font-family: var(--ui); font-size: 10px; color: var(--muted); background: var(--panel); border: 1px solid var(--line-soft); border-radius: 4px; padding: 0 4px; margin-left: 3px; position: relative; top: -1px; }
+.cl .hint { margin-left: 10px; }
+
+.nodec { padding: 28px 24px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; color: var(--muted); max-width: 460px; }
+.nodec p { margin: 0; }
+.nodec .links { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+
+.gview { position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: none; background-color: var(--bg); background-image: radial-gradient(var(--dot) 1.2px, transparent 1.3px); background-size: 18px 18px; }
+.gview.drag { cursor: grabbing; }
+.gcanvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.gedges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.gedges path { fill: none; stroke-width: 1.5; }
+.gedges .t { stroke: var(--ok); }
+.gedges .f { stroke: var(--err); stroke-dasharray: 5 4; }
+.gedges .x { stroke: var(--muted); stroke-dasharray: 2 3; }
+.gedges .c { stroke: var(--muted); }
+.gedges .d { stroke: var(--link); stroke-dasharray: 5 4; }
+.gedges .on { stroke-width: 2.6; }
+.gedges.dim path:not(.on) { opacity: .5; }
+.mk.t { fill: var(--ok); } .mk.f { fill: var(--err); } .mk.x, .mk.c { fill: var(--muted); } .mk.d { fill: var(--link); }
+.gb { position: absolute; box-sizing: border-box; padding: 5px 0; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: inset 0 1px 0 var(--gloss), 0 1px 3px var(--shade); font-family: var(--code); font-size: 11px; line-height: 18px; cursor: default; }
+.gb.sel { border-color: var(--accent); box-shadow: 0 0 0 3px var(--sel-strong), 0 1px 3px var(--shade); }
+.gr { display: grid; grid-template-columns: 30px auto; padding-right: 10px; white-space: pre; cursor: pointer; }
+.gr:hover { background: var(--sel); }
+.gr.sel { background: var(--sel-strong); }
+.gr .gi { text-align: right; padding-right: 9px; color: var(--muted); opacity: .65; font-size: 10px; }
+.gx { position: absolute; box-sizing: border-box; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font-family: var(--code); font-size: 10.5px; color: var(--s-ex); }
+.gwait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
+.gtools { position: absolute; right: 10px; bottom: 10px; z-index: 2; display: flex; align-items: center; gap: 1px; padding: 2px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); box-shadow: inset 0 1px 0 var(--gloss), 0 2px 8px var(--shade); }
+.gtools button { min-width: 26px; height: 24px; padding: 0 8px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 12px; }
+.gtools button:hover { background: var(--sel); color: var(--text); }
+.gtools .z { min-width: 46px; font-variant-numeric: tabular-nums; }
+.glegend { position: absolute; left: 10px; bottom: 10px; z-index: 2; display: flex; gap: 12px; padding: 4px 10px; border: 1px solid var(--line-soft); border-radius: 999px; background: var(--bg); color: var(--muted); font-size: 11.5px; }
+.glegend i { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--ok); vertical-align: middle; margin-right: 5px; }
+.glegend i.f { border-top: 2px dashed var(--err); }
+.glegend i.x { border-top: 2px dotted var(--muted); }
+.glegend i.c { border-top-color: var(--muted); }
+.glegend i.d { border-top: 2px dashed var(--link); }
+.gdepth { position: absolute; left: 10px; top: 10px; z-index: 2; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.gdepth .seg { margin: 0; background: var(--bg); }
+
+.cn { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; padding: 0 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 3px var(--shade); font-size: 12px; font-weight: 500; white-space: nowrap; text-align: left; color: var(--text); }
+.cn small { font-family: var(--code); font-size: 10px; font-weight: 400; color: var(--muted); }
+.cn:hover { border-color: var(--muted); }
+.cn.cur { border-color: var(--accent); box-shadow: 0 0 0 3px var(--sel-strong); }
+.cn.ext { background: var(--panel); box-shadow: none; }
+.cn.dyn { border-style: dashed; background: var(--panel); box-shadow: none; }
+.cn.hl { box-shadow: 0 0 0 2px var(--tok-b); }
+
+.peek { position: absolute; z-index: 29; width: 400px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: inset 0 1px 0 var(--gloss), 0 14px 40px var(--shade); overflow: hidden; font-size: 12.5px; }
+.peek .ph { display: flex; flex-direction: column; padding: 8px 12px 7px; border-bottom: 1px solid var(--line-soft); }
+.peek .ph b { font-weight: 600; }
+.peek .ph small { color: var(--muted); }
+.peek pre { margin: 0; padding: 7px 12px 8px; font-family: var(--code); font-size: 10.5px; line-height: 18px; overflow: hidden; }
+.peek .pf { padding: 5px 12px; border-top: 1px solid var(--line-soft); background: var(--panel); color: var(--muted); font-size: 11.5px; }
+.peek .vals { display: flex; flex-wrap: wrap; gap: 4px; padding: 9px 12px; }
+.peek .vals span { font-family: var(--code); font-size: 11px; min-width: 22px; text-align: center; padding: 1px 6px; border: 1px solid var(--line-soft); border-radius: 6px; }
+.peek .vals span.on { border-color: var(--accent); background: var(--sel); }
+.peek ul { margin: 0; padding: 7px 12px 8px 28px; }
+
+.insp .sig { margin: 0; padding: 7px 9px; font-family: var(--code); font-size: 10.5px; line-height: 17px; white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line-soft); border-radius: 8px; }
+.insp .facts { margin: 0; padding-left: 18px; font-size: 12.5px; display: flex; flex-direction: column; gap: 2px; }
+.insp .facts li { margin: 0; }
+.insp .facts li::marker { color: var(--muted); }
+.ops { display: grid; grid-template-columns: repeat(8, auto); justify-content: start; gap: 1px 7px; font-family: var(--code); font-size: 10.5px; color: var(--muted); }
+.ops span.nz { color: var(--text); }
+.insp .props a, .insp .nlinks a { color: var(--link); text-decoration: none; }
+.insp .props a:hover, .insp .nlinks a:hover { text-decoration: underline; }
+.nlinks { display: flex; flex-wrap: wrap; gap: 2px 8px; font-family: var(--code); font-size: 11px; }
+.form { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 12px; align-items: center; margin: 0; }
+.form label { color: var(--muted); font-size: 12px; }
+.form input { font: inherit; font-family: var(--code); font-size: 11.5px; padding: 4px 8px; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
+.form input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+.insp .saved { color: var(--ok); font-size: 12px; }
+.ctbl { font-size: 12px; }
+.ctbl td, .ctbl th { padding: 2px 10px 2px 0; }
+.ctbl tr.on td { color: var(--accent); font-weight: 600; }
+
+.refhead { display: flex; align-items: center; gap: 10px; }
+.refhead .seg { margin-left: 0; }
+.refs tr[data-goto] { cursor: pointer; }
+.refs td.n { font-family: var(--code); font-size: 11px; color: var(--muted); }
+.refs .w { color: var(--warn); }
+.refs .r { color: var(--muted); }
+.refs tr.cur td { background: var(--sel); }
+.probs { display: flex; flex-direction: column; }
+.prob { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 1px 8px; align-items: center; padding: 5px 14px; cursor: pointer; }
+.prob:hover { background: var(--sel); }
+.prob > .ico { color: var(--link); grid-row: span 2; align-self: start; margin-top: 2px; }
+.prob small { color: var(--muted); grid-column: 2; }
+.outhead { display: flex; align-items: center; gap: 8px; padding: 0 14px 6px; color: var(--muted); font-size: 12px; }
+.status .infoc { color: var(--link); }
+.lens > span { color: var(--muted); }
+.cl > div[data-sl] { position: relative; }
+.addn { position: absolute; left: -20px; top: 2px; width: 17px; height: 17px; display: none; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); color: var(--muted); font-family: var(--ui); font-size: 12px; line-height: 1; }
+.cl > div[data-sl]:hover .addn, .addn:focus-visible { display: grid; }
+.addn:hover { color: var(--text); border-color: var(--muted); }
+.ng div.gn, .cl > .ann { height: 27px; }
+.cl > .ann { display: flex; align-items: center; padding-left: calc(var(--ind) + 2px); white-space: normal; }
+.ann button { max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 9px; border: 1px solid var(--line-soft); border-radius: 7px; background: var(--warn-bg); color: var(--warn); font-family: var(--ui); font-size: 12px; text-align: left; }
+.ann button:hover { border-color: var(--warn); }
+.ann input { width: min(60ch, 100%); padding: 2px 8px; border: 1px solid var(--accent); border-radius: 7px; background: var(--bg); color: var(--text); font: 12px var(--ui); }
+.annc { margin-left: 14px; color: var(--warn); font-family: var(--ui); font-size: 11.5px; }
+.sima.src .cl > div { cursor: text; }
+.sechead.tgl { width: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.sechead.tgl .tw { color: var(--muted); font-size: 10px; }
+.sechead.tgl:hover .lbl { color: var(--text); }
+.form input#nc { font-family: var(--ui); font-size: 12.5px; }
+.arr.dim path:not(.on) { opacity: .13; stroke: var(--muted); }
+.arr.dim path.on { stroke-width: 2.2; }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-files" viewBox="0 0 24 24"><path d="M3.5 6.5h6l2 2h9v10.5h-17z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l8.5 4.2L12 12.4 3.5 8.2zM3.5 12.2l8.5 4.2 8.5-4.2M3.5 16.2l8.5 4.2 8.5-4.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-agent" viewBox="0 0 24 24"><path d="M4.5 5h15v10.5H10l-4.5 4v-4h-1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 10.3h.01M12 10.3h.01M15 10.3h.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M4 7.5L12 4l8 3.5v9L12 20l-8-3.5z M4 7.5l8 3.5 8-3.5 M12 11v9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 20 20"><path d="M3.5 5h13M6 10h8M8.5 15h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 20 20"><path d="M10 3l7.5 13.5h-15z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 8.5v3.5M10 14.3v.01" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M18.88 9.87L21.46 10.38L21.46 13.62L18.88 14.13L18.37 15.36L19.84 17.54L17.54 19.84L15.36 18.37L14.13 18.88L13.62 21.46L10.38 21.46L9.87 18.88L8.64 18.37L6.46 19.84L4.16 17.54L5.63 15.36L5.12 14.13L2.54 13.62L2.54 10.38L5.12 9.87L5.63 8.64L4.16 6.46L6.46 4.16L8.64 5.63L9.87 5.12L10.38 2.54L13.62 2.54L14.13 5.12L15.36 5.63L17.54 4.16L19.84 6.46L18.37 8.64z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-right" viewBox="0 0 12 12"><path d="M4.5 3l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pl" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7.5 3.5v13" stroke="currentColor" stroke-width="1.4"/><rect x="3.4" y="4.4" width="3.2" height="11.2" fill="currentColor" opacity=".35"/></symbol>
+    <symbol id="i-pb" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2.5 12h15" stroke="currentColor" stroke-width="1.4"/><rect x="3.4" y="12.9" width="13.2" height="2.7" fill="currentColor" opacity=".35"/></symbol>
+    <symbol id="i-pr" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M12.5 3.5v13" stroke="currentColor" stroke-width="1.4"/><rect x="13.4" y="4.4" width="3.2" height="11.2" fill="currentColor" opacity=".35"/></symbol>
+    <symbol id="i-split" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 3.5v13" stroke="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="i-max" viewBox="0 0 20 20"><path d="M5 12l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-x" viewBox="0 0 12 12"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 20 20"><path d="M12 3l5 5-2.5.8-3 3 .3 3.7-1.3 1.3-3.2-3.2L4 16.9l-.9-.9 3.3-3.3-3.2-3.2 1.3-1.3 3.7.3 3-3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-obj" viewBox="0 0 20 20"><path d="M10 2.8l6.5 3.6v7.2L10 17.2l-6.5-3.6V6.4z M3.5 6.4L10 10l6.5-3.6M10 10v7.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-code" viewBox="0 0 20 20"><path d="M7 6l-4 4 4 4M13 6l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-text" viewBox="0 0 20 20"><path d="M4 5h12M10 5v11M7 16h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-cmd" viewBox="0 0 20 20"><path d="M5 7l3 3-3 3M10 14h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.8 10.2l2.2 2.2 4.2-4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-shadow" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.5 2.5"/></symbol>
+    <symbol id="i-file" viewBox="0 0 20 20"><path d="M5 2.8h6.5L15 6.3v10.9H5z M11.5 2.8v3.5H15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 20 20"><path d="M2.8 5.5h5l1.6 1.6h7.8v8.4H2.8z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 20 20"><path d="M7 2.8v4M13 2.8v4M5 6.8h10v2.5a5 5 0 0 1-10 0z M10 14.3v3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <marker id="ar-t" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill: var(--ok)"/></marker>
+    <marker id="ar-f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill: var(--err)"/></marker>
+    <marker id="ar-x" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill: var(--muted)"/></marker>
+    <symbol id="i-grid" viewBox="0 0 20 20"><rect x="3" y="3" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="11" y="3" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="3" y="11" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="11" y="11" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="i-list" viewBox="0 0 20 20"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-extract" viewBox="0 0 20 20"><path d="M10 3v9M6.5 8.5L10 12l3.5-3.5M3.5 13v3.5h13V13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 20 20"><rect x="6.5" y="6.5" width="10" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M13.5 6.5V4.5a1 1 0 0 0-1-1h-8a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h2" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 20 20"><path d="M11 3.5h5.5V9M16.5 3.5L9 11M14 12v4.5H3.5V6H8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-tune" viewBox="0 0 20 20"><path d="M5 3v14M10 3v14M15 3v14" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity=".5"/><rect x="3" y="11" width="4" height="3" rx="1" fill="currentColor"/><rect x="8" y="5" width="4" height="3" rx="1" fill="currentColor"/><rect x="13" y="9" width="4" height="3" rx="1" fill="currentColor"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.2" fill="currentColor"/><circle cx="10" cy="4" r="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="15.2" cy="13" r="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="4.8" cy="13" r="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-back" viewBox="0 0 20 20"><path d="M16 10H4.5M9 5.5L4.5 10 9 14.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-fwd" viewBox="0 0 20 20"><path d="M4 10h11.5M11 5.5l4.5 4.5-4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-err" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7.4 7.4l5.2 5.2M12.6 7.4l-5.2 5.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-up" viewBox="0 0 20 20"><path d="M10 12.5V3.5M6.5 7L10 3.5 13.5 7M3.5 13v3.5h13V13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-build" viewBox="0 0 20 20"><path d="M3.5 7.5L10 4l6.5 3.5v5L10 16l-6.5-3.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M7 9.8l2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-diff" viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 7.5h6M10 4.5v6M7 13.5h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 20 20"><path d="M7.5 5L4 8.5 7.5 12M4.5 8.5H12a4 4 0 0 1 0 8H9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-info" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 9v5M10 6.2v.01" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <marker id="ah-t" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path class="mk t" d="M0,0.6 L8,4 L0,7.4 z"/></marker>
+    <marker id="ah-f" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path class="mk f" d="M0,0.6 L8,4 L0,7.4 z"/></marker>
+    <marker id="ah-x" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path class="mk x" d="M0,0.6 L8,4 L0,7.4 z"/></marker>
+    <marker id="ah-c" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path class="mk c" d="M0,0.6 L8,4 L0,7.4 z"/></marker>
+    <marker id="ah-d" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path class="mk d" d="M0,0.6 L8,4 L0,7.4 z"/></marker>
+  </defs>
+</svg>
+
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>PlumbEd code views</h1>
+      <p>Channel - Find Max Fun Channel, decompiled beside its control-flow graph. Select a node or a name in either view, hover a call to peek at it, and double-click to follow it.</p>
+    </div>
+    <div class="page-tools">
+      <button type="button" class="pbtn" id="btn-reset">Reset</button>
+    </div>
+  </div>
+
+  <div class="scroller">
+    <div class="app" id="app">
+      <header class="titlebar">
+        <div class="tb-left">
+          <button type="button" class="ibtn" id="h-back" aria-label="Back" title="Back (Alt+Left)" disabled><svg class="ico"><use href="#i-back"/></svg></button>
+          <button type="button" class="ibtn" id="h-fwd" aria-label="Forward" title="Forward (Alt+Right)" disabled><svg class="ico"><use href="#i-fwd"/></svg></button>
+          <button type="button" class="picker" title="Switch workspace"><svg class="ico"><use href="#i-folder"/></svg><span>Your game</span><svg class="chev"><use href="#i-chev"/></svg></button>
+        </div>
+        <button type="button" class="command" id="cmd"><svg class="ico"><use href="#i-search"/></svg><span>Go to object, tree, string or command</span><kbd>Ctrl P</kbd></button>
+        <div class="tb-right">
+          <button type="button" class="ibtn" id="t-left" aria-pressed="false" aria-label="Toggle left sidebar"><svg class="ico"><use href="#i-pl"/></svg></button>
+          <button type="button" class="ibtn" id="t-bottom" aria-pressed="true" aria-label="Toggle bottom panel"><svg class="ico"><use href="#i-pb"/></svg></button>
+          <button type="button" class="ibtn" id="t-right" aria-pressed="true" aria-label="Toggle inspector"><svg class="ico"><use href="#i-pr"/></svg></button>
+          <span class="vsep" aria-hidden="true"></span>
+          <button type="button" class="ibtn" id="t-theme" aria-label="Switch light and dark"><svg class="ico"><use href="#i-sun"/></svg></button>
+        </div>
+      </header>
+
+      <div class="main">
+        <nav class="activity" aria-label="Sidebar views">
+          <button type="button" class="ibtn" data-view="browser" aria-label="Browser" title="Browser"><svg class="ico"><use href="#i-files"/></svg></button>
+          <button type="button" class="ibtn" data-view="search" aria-label="Search" title="Search"><svg class="ico"><use href="#i-search"/></svg></button>
+          <button type="button" class="ibtn" data-view="project" aria-label="Project" title="Project"><svg class="ico"><use href="#i-box"/></svg></button>
+          <button type="button" class="ibtn badge-dot" data-view="agents" aria-label="Agents, one connected" title="Agents"><svg class="ico"><use href="#i-agent"/></svg></button>
+          <span class="grow"></span>
+          <button type="button" class="ibtn" aria-label="Settings" title="Settings"><svg class="ico"><use href="#i-gear"/></svg></button>
+        </nav>
+        <aside class="side left" id="left" aria-label="Left sidebar"></aside>
+        <div class="center">
+          <div class="editors" id="editors">
+            <section class="group focus" id="g1" aria-label="Editor"></section>
+          </div>
+          <section class="bottom" id="bottom" aria-label="Bottom panel"></section>
+        </div>
+        <aside class="side right" id="right" aria-label="Inspector"></aside>
+      </div>
+
+      <footer class="status" id="status"></footer>
+      <div class="peek" id="peek" hidden></div>
+      <div class="palette-scrim" id="pal" hidden></div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <article class="note"><h2>Views</h2><ul><li>A Maxis tree opens as Assembly (the <code>.sasm</code> text), Decompiled (Sima, read-only), Graph (its control flow) or Calls (its callers and callees).</li><li>A tree written in Sima opens as its source file, like <code>tv_channels.sima</code> in the second tab. It is read-only here and edited in an external editor, and its other views are built from it.</li><li>Split shows two views side by side. Selection is shared: a node picked in one view is highlighted in the other, and a Sima line highlights every node it came from.</li></ul></article>
+    <article class="note"><h2>Graph</h2><ul><li>A block is a run of nodes with one way in and one way out. True exits are solid, false exits dashed, and nodes with a single exit dotted.</li><li>Drag to pan, Ctrl+wheel to zoom. Space switches the focused view between Assembly and Graph. Layout is ELK's layered algorithm, which the web UI will use.</li></ul></article>
+    <article class="note"><h2>Assembly</h2><ul><li>Arrows in the margin show each jump, the selected node's in full colour.</li><li>Constants show their value inline. A hint marks the call to Satellite Dish Exists?, which always returns false in Ultimate Collection.</li></ul></article>
+    <article class="note"><h2>Navigation and references</h2><ul><li>Click a name to highlight it everywhere and list its references below. Hover a call, constant or object to peek at it.</li><li>Double-click a call, or press Enter on its node, to open it. Back and forward work across trees. X shows references, the arrow keys step through nodes.</li></ul></article>
+    <article class="note"><h2>Annotations</h2><ul><li>Annotations are for decompiled code only: names for locals and comments on nodes, set in the inspector's Annotations section or with the + beside a line. A Sima source file has none, since you edit the file itself.</li><li>Comments belong to nodes, so they also show in the assembly and survive changes to the decompiler. Both are saved to an annotation file next to the tree.</li></ul></article>
+    <article class="note"><h2>Data</h2><ul><li>All 127 TelevisionGlobals trees are real <code>plumb disasm</code> output, node bytes come from reassembling them with <code>plumb asm</code>, and references were found across all of <code>objects.package</code>.</li><li>The decompiler doesn't exist yet: Sima for four trees is hand-written, from the TV channel example in the docs.</li></ul></article>
+  </div>
+</div>
+
+<script>
+(() => {
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const app = $("#app");
+const ico = (id, cls = "ico") => `<svg class="${cls}"><use href="#i-${id}"/></svg>`;
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const hex = (n, w = 4) => "0x" + n.toString(16).toUpperCase().padStart(w, "0");
+
+// ---------- Data ----------
+// TREES: every TelevisionGlobals tree as plumb disasm prints it, plus three globals. RAW: their node bytes, from plumb asm.
+const TREES = {"G:014B":"bhav 0x014B \"Verify - Person ID\" {\n    format 0x8009\n    args 1\n    locals 0\n    tree_version 0x00000002\n    header_flag 0x18\n\n    stack.id = param[0]\n    set_to_next.v1(search: verify_sim) -> true else false\n}","G:0178":"bhav 0x0178 \"Verify - Object ID\" {\n    format 0x8009\n    args 1\n    locals 0\n    tree_version 0xFFFF8008\n\n    stack.id = param[0]\n    set_to_next.v1(search: verify_stack_object) -> true else false\n}","G:02AC":"bhav 0x02AC \"Autonomous - Am I?\" {\n    format 0x8009\n    args 0\n    locals 0\n    tree_version 0xFFFF800E\n\n    me.person.interaction_autonomous == 1 -> true else n1\nn1:\n    me.person.priority <= priorities[10]  else false\n    me.person.priority == 0               -> false else true\n}","2008":"bhav 0x2008 \"Channel - Pick Random Channel\" {\n    format 0x8009\n    args 1\n    locals 4\n    tree_version 0xFFFF800E\n\n    local[0] = stack.id                          -> n9\nn1:\n    set_to_next.v1(search: category_in_param0)   -> n20 else n4\nn2:\n    param[0] = category[29]                      -> n1\nn3:\n    local[1] += 1                                -> n1\nn4:\n    random(into: temp[0], below: local[1])       -> n6  unused(b8: 0x01)\nn5:\n    stack.id = 0                                 -> n2\nn6:\n    stack.id = 0\nn7:\n    set_to_next.v1(search: category_in_param0)   -> n22 else n17\nn8:\n    --temp[0] > 0                                -> n7 else n12\nn9:\n    local[3] = stack.attr[1]                     -> n5\nn10:\n    stack.id == local[3]                         -> n1 else n13\nn11:\n    stack.id == local[3]                         -> n7 else n16\nn12:\n    temp[1] = stack.id                           -> true\nn13:\n    stack.semi_attr[0] == 0                      -> n3 else n14\nn14:\n    call.v1 semiglobal \"Satellite Dish Exists?\" temps -> n3 else n1\nn15:\n    call.v1 semiglobal \"Satellite Dish Exists?\" temps -> n8 else n7\nn16:\n    stack.semi_attr[0] == 0                      -> n8 else n15\nn17:\n    stack.id = 0\n    set_to_next.v1(search: category_in_param0)   else false\n    temp[1] = stack.id                           -> true\nn20:\n    test_object_type(object: stack.id, guid: 0xF254EED7) else n10  // Television - Channel - Weather\n    call.v1 semiglobal \"Channel - Can Pick Weather Channel?\" (stack.id, stack.id, stack.id, stack.id) -> n10 else n1\nn22:\n    test_object_type(object: stack.id, guid: 0xF254EED7) else n11  // Television - Channel - Weather\n    call.v1 semiglobal \"Channel - Can Pick Weather Channel?\" (stack.id, stack.id, stack.id, stack.id) -> n11 else n7\n}","200A":"bhav 0x200A \"Channel - Find Max Fun Channel\" {\n    format 0x8009\n    args 1\n    locals 4\n    tree_version 0xFFFF8012\n    header_flag 0x06\n\n    stack.id = 0                                 -> n15\nn1:\n    set_to_next.v1(search: category_in_param0)   -> n21 else n3\nn2:\n    param[0] = category[29]                      -> n1\nn3:\n    local[3] > 0                                 else false\nn4:\n    temp[0] = local[2]\n    temp[1] = local[3]                           -> true\nn6:\n    run_tree_by_name(name: 4, strings: semiglobal, how: run, skip_global, skip_semiglobal) else n1  // \"CT - Get Like Value\"\n    local[0] = temp[0]                           -> n11\nn8:\n    local[2] = local[0]                          -> n10\nn9:\n    local[0] <= local[2]                         -> n18 else n8\nn10:\n    local[3] = local[1]                          -> n12\nn11:\n    local[1] = stack.id                          -> n9\nn12:\n    local[2] != tv_channel_like_values[4]        -> n1 else n13\nn13:\n    random(into: temp[0], below: 100)             unused(b8: 0x01)\n    temp[0] < 50                                 -> n1 else n4\nn15:\n    local[2] = -5                                -> n2\nn16:\n    stack.semi_attr[0] == 0                      -> n6 else n17\nn17:\n    call.v1 semiglobal \"Satellite Dish Exists?\" temps -> n6 else n1\nn18:\n    local[0] != local[2]                         -> n1 else n19\nn19:\n    random(into: temp[0], below: 100)             unused(b8: 0x01)\n    temp[0] < 40                                 -> n1 else n8\nn21:\n    test_object_type(object: stack.id, guid: 0xF254EED7) else n16  // Television - Channel - Weather\n    call.v1 semiglobal \"Channel - Can Pick Weather Channel?\" (stack.id, stack.id, stack.id, stack.id) -> n16 else n1\n}","200B":"bhav 0x200B \"Satellite Dish Exists?\" {\n    format 0x8009\n    args 0\n    locals 0\n    tree_version 0xFFFF8007\n\n    stack.id = 0 -> false\n}","200E":"bhav 0x200E \"Function - Main - TV\" {\n    format 0x8009\n    args 0\n    locals 6\n    tree_version 0xFFFF801A\n\n    call.v1 global \"Idle\" literals(1)            -> n34\nn1:\n    local[3] = global.hour                       -> n12\nn2:\n    call.v1 global \"Idle\" literals(90)           -> n10\nn3:\n    me.attr[3] += 1                              -> n29\nn4:\n    local[1] < 60                                -> n29 else n5\nn5:\n    local[1] = 0                                 -> n3\nn6:\n    me.attr[8] += 180                            -> n18\nn7:\n    local[0] += 180                              -> n6\nn8:\n    call.v1 semiglobal \"Visual - Switch Off\" temps -> n13\nn9:\n    stack.id = me.data.object_id                 -> n8\nn10:\n    stack.attr[0] == 1                           -> n30 else n7\nn11:\n    call.v1 global \"Add to Total Energy\" (stack.semi_attr[6], stack.id, stack.id, stack.id) -> n22\nn12:\n    call.v1 semiglobal \"Satellite Dish Exists?\" temps -> n14 else n29\nn13:\n    local[4] = stack.semi_attr[6]                -> n1\nn14:\n    local[4] += tv_power_usage[0]                -> n29\nn15:\n    call.v1 global \"Is Power On?\" temps          -> n11 else n16\nn16:\n    call.v1 semiglobal \"Visual - Switch Off\" temps\n    stack.attr[0] = 0                            -> n32\nn18:\n    local[1] += 3                                -> n4\nn19:\n    call.v1 global \"Wake - Everyone in Room\" (me.data.room, 1, 1, stack.id) -> n7\nn20:\n    me.attr[4] == tv_interactions[3]             else n2\n    call.v1 semiglobal \"Main - Validate VGS\" temps -> n2\nn22:\n    call.v1 global \"Lot - Is Frat? - EP1\" temps  else n19\n    local[5] = stack.id\n    stack.id = 0\n    set_to_next.v1(search: object_of_type, guid: 0xEEAF54D5) -> n27 else n26  // Controller - Frat\nn26:\n    stack.id = local[5]                          -> n19\nn27:\n    stack.attr[2] >= 2                           else n19\n    stack.id = local[5]                          -> n7\nn29:\n    stack.id = me.data.object_id                 -> n20\nn30:\n    call.v1 semiglobal \"TV - Movie Playing?\" temps -> n15 else n31\nn31:\n    me.attr[6] > 0                               -> n15 else n16\nn32:\n    call.v1 semiglobal \"TV - Is Channel Movie?\" (stack.attr[1], stack.id, stack.id, stack.id) else n29\n    stack.attr[1] = 0                            -> n29\nn34:\n    call.v1 global \"Apartment - Noise Collector - Register\" (me.data.object_id, stack.id, stack.id, stack.id) -> n9\n}","2013":"bhav 0x2013 \"Channel - Change Channel\" {\n    format 0x8009\n    args 0\n    locals 2\n    tree_version 0xFFFF800A\n    header_flag 0x06\n\n    local[0] = stack.id                          -> n11\nn1:\n    stack.id = stack.attr[1]                     -> n4\nn2:\n    call.v1 semiglobal \"Channel - Pick Random Channel\" temps -> n9 else n18\nn3:\n    break_point(value: owner(0xFF, 65535), disabled) -> true  unused(b3: 0xFF, b4: 0xFE, b5: 0xFF, b6: 0xFF, b7: 0xFF)\nn4:\n    stack.semi_attr[0] != 1                      -> n7 else n5\nn5:\n    call.v1 semiglobal \"Satellite Dish Exists?\" temps -> n7 else n7\nn6:\n    stack.id = local[0]                          -> n8\nn7:\n    local[1] = stack.id                          -> n6\nn8:\n    call.v1 semiglobal \"Channel - Switch To Channel\" (me.data.object_id, stack.id, stack.id, stack.id) -> true\nn9:\n    stack.attr[1] = temp[1]                      -> n1\nn10:\n    stack.id = local[0]                          -> n17\nn11:\n    stack.id = 0                                 -> n16\nn12:\n    set_to_next.v1(search: object_of_type, guid: 0x6EB8897E) else n10  // Television - Channel - Sports\n    local[1] = stack.id\n    stack.id = local[0]\n    stack.attr[1] = local[1]                     -> n17\nn16:\n    call.v1 global \"Party - Is Sports Party Active?\" temps -> n12 else n10\nn17:\n    call.v1 semiglobal \"Channel - Verify Channel ID\" (stack.attr[1], stack.id, stack.id, stack.id) -> n1 else n2\nn18:\n    call.v1 global \"EP8 - Is Time Frozen?\" temps -> true else n3\n}","2014":"bhav 0x2014 \"TV - Do - Watch \" {\n    format 0x8009\n    args 2\n    locals 11\n    tree_version 0xFFFF803A\n    header_flag 0x06\n\n    stack.id = stack.data.lead_tile_object_id\n    call.v1 global \"Expansion Pack - EP(param) Installed?\" (2, stack.id, stack.id, stack.id) -> n50 else n2\nn2:\n    local[1] = stack.attr[1]                     -> n58\nn3:\n    call.v1 semiglobal \"Channel - Get Fun\" (local[1], stack.id, stack.id, stack.id) -> n8\nn4:\n    set_motive_change(clear_all)                 -> n33  unused(b0: 0x08, b1: 0x08, b2: 0x0F, b6: 0x01)\nn5:\n    local[0] = temp[1]                           -> n10\nn6:\n    call.v1 global \"Wait For Notify\" literals()  -> n4 else n36\nn7:\n    local[1] != stack.attr[1]                    -> n15 else n51\nn8:\n    local[2] = temp[0]                           -> n5\nn9:\n    call.v1 semiglobal \"TV - Change Channel If Needed\" (local[2], temp[0], stack.id, stack.id) -> n2 else n37\nn10:\n    local[3] = temp[2]                           -> n41\nn11:\n    call.v1 global \"Idle System - Start\" temps   -> n3\nn12:\n    call.v1 global \"Idle System - Stop\" temps    -> true\nn13:\n    call.v1 global \"Idle\" literals(35)\n    call.v1 semiglobal \"TV - Is TV on?\" temps    -> n52 else n4\nn15:\n    local[4] = local[2]\n    stack.attr[7] != me.data.object_id           -> n24 else n18\nn17:\n    local[5] = 1                                 -> n32\nn18:\n    local[5] = 0                                 -> n32\nn19:\n    local[5] = 0                                 -> n44\nn20:\n    temp[0] = 0                                  -> n9\nn21:\n    local[5] == 1                                -> n34 else n29\nn22:\n    --local[6] > 0                               -> n13 else n30\nn23:\n    local[6] = 10                                -> n13\nn24:\n    stack.attr[7] != 0                           -> n17 else n18\nn25:\n    call.v1 semiglobal \"TV - Do - Watch - Set Motive Change\" (local[10], local[9], stack.id, stack.id) -> n27\nn26:\n    call.v1 semiglobal \"TV - Is TV on?\" temps    -> n7 else n4\nn27:\n    call.v1 semiglobal \"TV - Do Watch - Set Skill Increase\" (local[1], stack.id, stack.id, stack.id) -> n54\nn28:\n    call.v1 semiglobal \"TV - Do Watch - Skill Mood Check\" (local[1], stack.id, stack.id, stack.id) -> n6\nn29:\n    call.v1 semiglobal \"TV - Do Watch - React To TV Content\" (local[2], stack.id, stack.id, stack.id) -> n20\nn30:\n    call.v1 global \"Conversation - Do\" (me.data.container_id, stack.id, stack.id, stack.id) -> n23 else n13\nn31:\n    idle_for_input(ticks: param[0], sub_queue)   -> n26 else n26\nn32:\n    call.v1 global \"Skill - End\" temps           -> n55\nn33:\n    call.v1 global \"Skill - End\" temps           -> n53\nn34:\n    call.v1 semiglobal \"TV - Change Channel - Tolerance\" (local[4], local[2], stack.id, stack.id) -> n9\nn35:\n    param[0] == 1                                -> n11 else n3\nn36:\n    param[1] == 1                                -> n38 else n26\nn37:\n    call.v1 global \"Fun Object (ME) - Exit?\" (local[9], stack.id, stack.id, stack.id) -> n4 else n28\nn38:\n    call.v1 semiglobal \"Test - Am I In Bed?\" temps else n57\nn39:\n    call.v1 semiglobal \"Test - Bed Subqueue - Check subqueue\" temps else n26\n    call.v1 semiglobal \"Bed - Get/Set In TV\" (1, stack.id, stack.id, stack.id) -> n4\nn41:\n    call.v1 semiglobal \"Test - Am I In Bed?\" temps else n46\n    me.person.interaction_data_field_number_2 = local[2] -> n46\nn43:\n    call.v1 semiglobal \"TV - Clear View of Screen?\" (stack.id, 0, stack.id, stack.id) -> n22 else n4\nn44:\n    ++local[8] < 4                               -> n22 else n45\nn45:\n    local[8] = 0                                 -> n43\nn46:\n    local[10] = local[3]\n    local[9] = local[0]\n    local[10] += stack.semi_attr[11]\n    local[9] += stack.semi_attr[12]              -> n25\nn50:\n    want_satisfy(sim: 0, want: 0xAFA9BC02, level: 0) -> n2 else n2  unused(b0: 0x03, b1: 0x0B)\nn51:\n    call.v1 semiglobal \"TV - Movie Playing?\" temps -> n19 else n4\nn52:\n    call.v1 semiglobal \"TV - Movie Playing?\" temps -> n21 else n4\nn53:\n    call.v1 global \"Enthusiasm - End\" (me.data.object_id, stack.id, stack.id, stack.id) -> n12\nn54:\n    call.v1 semiglobal \"TV - Do Watch - Start Enthusiasm\" (stack.id, local[1], stack.id, stack.id) -> n30\nn55:\n    call.v1 global \"Enthusiasm - End\" (me.data.object_id, stack.id, stack.id, stack.id) -> n2\nn56:\n    call.v1 global \"Verify - Object ID\" (local[1], stack.id, stack.id, stack.id) -> n35 else n4\nn57:\n    call.v1 semiglobal \"Test - Am I In Sofa?\" temps -> n39 else n31\nn58:\n    call.v1 semiglobal \"TV - Is Channel Movie?\" (stack.attr[1], stack.id, stack.id, stack.id) else n56\n    want_satisfy(sim: 0, want: 0x5417BE6F, level: 0) -> n56 else n56  unused(b0: 0x03, b1: 0x0B)\n}","2016":"bhav 0x2016 \"Channel - Get Fun\" {\n    format 0x8009\n    args 1\n    locals 1\n    tree_version 0xFFFF8012\n    header_flag 0x06\n\n    local[0] = stack.id\n    call.v1 global \"Verify - Object ID\" (param[0], stack.id, stack.id, stack.id) else n16\n    stack.id = param[0]\n    run_tree_by_name(name: 4, strings: semiglobal, how: run, skip_global, skip_semiglobal) else n16  // \"CT - Get Like Value\"\n    temp[0] == tv_channel_like_values[0]         -> n8 else n5\nn5:\n    temp[0] == tv_channel_like_values[1]         -> n10 else n6\nn6:\n    temp[0] == tv_channel_like_values[3]         -> n12 else n7\nn7:\n    temp[0] == tv_channel_like_values[4]         -> n14 else n16\nn8:\n    temp[1] = tv_channel_tuning_defaults[0]\n    temp[2] = tv_channel_tuning_defaults[5]      -> n18\nn10:\n    temp[1] = tv_channel_tuning_defaults[1]\n    temp[2] = tv_channel_tuning_defaults[6]      -> n18\nn12:\n    temp[1] = tv_channel_tuning_defaults[3]\n    temp[2] = tv_channel_tuning_defaults[8]      -> n18\nn14:\n    temp[1] = tv_channel_tuning_defaults[4]\n    temp[2] = tv_channel_tuning_defaults[9]      -> n18\nn16:\n    temp[1] = tv_channel_tuning_defaults[3]\n    temp[2] = tv_channel_tuning_defaults[8]      -> true\nn18:\n    temp[1] += stack.semi_attr[4]\n    temp[2] += stack.semi_attr[3]                -> true\n}","201D":"bhav 0x201D \"TV - Change Channel - Tolerance\" {\n    format 0x8009\n    args 2\n    locals 1\n    tree_version 0xFFFF800A\n    header_flag 0x06\n\n    look_at.v1(target: stack.id, toward_speed: 90, away_speed: 90) else n1  unused(b6: 0x01)\nn1:\n    call.v1 global \"Verify - Person ID\" (stack.attr[7], stack.id, stack.id, stack.id) -> n3 else true\nn2:\n    local[0] = 0                                 -> n22\nn3:\n    me.data.object_id == stack.attr[7]           -> n2 else n4\nn4:\n    local[0] = param[1]\n    local[0] -= param[0]                         -> n21\nn6:\n    me.motive.mood < 0                           -> n11 else n8\nn7:\n    call.v1 global \"Age - Am I an Elder?\" temps  -> n16 else n23\nn8:\n    call.v1 global \"Age - Am I a Child?\" temps   -> n12 else n9\nn9:\n    call.v1 global \"Age - Am I a Teen?\" temps    -> n14 else n17\nn10:\n    local[0] += 3                                -> n6\nn11:\n    local[0] -= 3                                -> n8\nn12:\n    local[0] -= 3                                -> n23\nn13:\n    local[0] -= 5                                -> n23\nn14:\n    call.v1 global \"Age - Sims Age >= Param 1?\" (stack.attr[7], person_ages[2], stack.id, stack.id) else n13\n    local[0] -= 2                                -> n23\nn16:\n    local[0] += 10                               -> n23\nn17:\n    call.v1 global \"Age - Am I an Adult?\" temps  else n7\n    call.v1 global \"Age - Sims Age >= Param 1?\" (stack.attr[7], person_ages[3], stack.id, stack.id) -> n23 else n19\nn19:\n    local[0] -= 4                                -> n23\nn20:\n    local[0] *= 2                                -> n10\nn21:\n    local[0] > 0                                 -> n23 else n20\nn22:\n    temp[0] = local[0]                           -> true\nn23:\n    call.v1 semiglobal \"TV - Channel Changed - Do Reaction\" (local[0], 100, stack.id, stack.id)\n    call.v1 semiglobal \"TV - Channel Changed - Facial Expression\" (local[0], 100, stack.id, stack.id) -> n22\n}","2025":"bhav 0x2025 \"TV - Change Channel If Needed\" {\n    format 0x8009\n    args 2\n    locals 1\n    tree_version 0xFFFF8013\n    header_flag 0x06\n\n    call.v1 semiglobal \"TV - Can I Change Channel?\" (param[0], stack.id, stack.id, stack.id) -> n3 else false\nn1:\n    param[0] > tv_channel_like_values[1]         -> false else n7\nn2:\n    stack.attr[8] > local[0]                     -> n16 else false\nn3:\n    param[0] < tv_channel_like_values[3]         -> n8 else n12\nn4:\n    call.v1 semiglobal \"Channel - Find Max Fun Channel\" temps -> n6 else false\nn5:\n    stack.attr[8] > local[0]                     -> n4 else false\nn6:\n    stack.attr[1] == temp[1]                     -> n1 else n17\nn7:\n    call.v1 semiglobal \"Channel - Pick Random Channel\" temps -> n17 else true\nn8:\n    local[0] = tv_channel_tuning_defaults[15]\n    local[0] += param[1]\n    local[0] <= 0                                else n5\n    local[0] = 1                                 -> n5\nn12:\n    local[0] = tv_channel_tuning_defaults[15]\n    local[0] += param[1]\n    local[0] <= 0                                else n2\n    local[0] = 1                                 -> n2\nn16:\n    stack.attr[8] = 0                            -> n4\nn17:\n    call.v1 semiglobal \"TV - Change Channel\" (temp[1], stack.id, stack.id, stack.id) -> false\n}","202D":"bhav 0x202D \"TV - Channel Changed - Do Reaction\" {\n    format 0x8009\n    args 2\n    locals 1\n    tree_version 0xFFFF8012\n    header_flag 0x06\n\n    local[0] = stack.id                          -> n29\nn1:\n    random(into: temp[4], below: 100)            -> n24  unused(b8: 0x01)\nn2:\n    param[0] > 0                                 else n7\n    me.motive.mood > 50                          else n5\n    call.v1 global \"Reaction - Do - Overlay\" (reaction_ids[3], local[0], 1, 0) -> n30 else n30\nn5:\n    call.v1 global \"Reaction - Do - Overlay\" (reaction_ids[28], local[0], 1, 0) -> n30 else n30\nn6:\n    call.v1 global \"Reaction - Do - Overlay\" (reaction_ids[24], local[0], 1, 0) -> n30 else n30\nn7:\n    param[0] == 0                                -> n6 else n16\nn8:\n    call.v1 global \"Reaction - Do - Overlay\" (reaction_ids[17], local[0], 1, 0) -> n22 else n22\nn9:\n    call.v1 global \"Reaction - Do - Overlay\" (reaction_ids[19], local[0], 1, 0) -> n30 else n30\nn10:\n    call.v1 global \"Reaction - Do - Overlay\" (reaction_ids[26], local[0], 1, 0) -> n30 else n30\nn11:\n    call.v1 global \"Reaction - Do - Overlay\" (reaction_ids[29], local[0], 1, 0) -> n22 else n22\nn12:\n    param[0] >= -3                               -> n18 else n13\nn13:\n    param[0] >= -6                               -> n20 else n14\nn14:\n    param[0] >= -10                              -> n32 else n32\nn15:\n    call.v1 global \"Reaction - Do - Overlay\" (reaction_ids[13], local[0], 1, 0) -> n30 else n30\nn16:\n    random(into: temp[0], below: 20)              unused(b8: 0x01)\n    temp[0] == 0                                 -> n15 else n12\nn18:\n    call.v1 global \"Coin Flip\" temps             -> n10 else n19\nn19:\n    call.v1 global \"Coin Flip\" temps             -> n10 else n9\nn20:\n    call.v1 global \"Coin Flip\" temps             -> n11 else n21\nn21:\n    call.v1 global \"Coin Flip\" temps             -> n11 else n8\nn22:\n    random(into: temp[4], below: 100)             unused(b8: 0x01)\n    temp[4] < 25                                 -> n31 else true\nn24:\n    temp[4] < param[1]                           -> n2 else true\nn25:\n    random(into: temp[4], below: 100)             unused(b8: 0x01)\n    temp[4] < 25                                 else n27\nn27:\n    call.v1 global \"Reaction - Do - Overlay\" (reaction_ids[4], stack.attr[7], 1, 0) -> true else true\nn28:\n    effect(type: soft_start_effect, object: me.data.object_id, effect: 40, slot: 4, slot_type: 2, icon: stack.id, global_effect, icon_neighbor) -> n30  unused(b7: 0x85, b8: 0x07)\nn29:\n    stack.id = stack.attr[7]                     -> n36\nn30:\n    stack.id = local[0]                          -> true\nn31:\n    call.v1 global \"Verify - Neighbor ID\" (stack.id, stack.id, stack.id, stack.id) -> n28 else n28\nn32:\n    call.v1 global \"Verify - Neighbor ID\" (stack.id, stack.id, stack.id, stack.id) -> n34 else true\nn33:\n    stack.id = local[0]                          -> n25\nn34:\n    effect(type: soft_start_effect, object: me.data.object_id, effect: 40, slot: 4, slot_type: 2, icon: stack.id, global_effect, icon_neighbor) -> n33  unused(b7: 0x85, b8: 0x07)\nn35:\n    stack.id = stack.person.neighbor_id          -> n1\nn36:\n    call.v1 global \"Verify - Person ID\" (stack.id, stack.id, stack.id, stack.id) -> n35 else true\n}","202F":"bhav 0x202F \"TV - React To Turn Off\" {\n    format 0x8009\n    args 0\n    locals 3\n    tree_version 0xFFFF8012\n    header_flag 0x06\n\n    stack.attr[9] == me.data.object_id           -> true else n35\nn1:\n    temp[0] = stack.attr[1]\n    call.v1 semiglobal \"Channel - Get Fun\" temps\n    temp[2] >= tv_channel_like_values[3]         else true\n    call.v1 global \"Verify - Person ID\" (stack.attr[9], stack.id, stack.id, stack.id) else true\n    call.v1 global \"Rel - Attracted Do I ST Love param 0\" temps else n7\n    me.motive.mood > 0                           -> true else n9\nn7:\n    me.motive.fun < 80                           -> n15 else n8\nn8:\n    me.person.personality_active < 400           -> n28 else true\nn9:\n    local[0] = 3                                 -> n12\nn10:\n    local[0] = 2                                 -> n12\nn11:\n    local[0] = 1\nn12:\n    local[0] == 1                                -> n19 else n13\nn13:\n    local[0] == 2                                -> n26 else n14\nn14:\n    local[0] == 3                                -> n16 else true\nn15:\n    me.motive.mood > 25                          -> n9 else n27\nn16:\n    call.v1 global \"Facial Overlay - Begin\" (facial_expressions[7], 1, stack.id, stack.id) -> n18\nn17:\n    look_at.v1(target: stack.attr[9], duration_in_temp0, toward_speed: 90, away_speed: 90) -> n30 else n30  unused(b6: 0x02)\nn18:\n    random(into: temp[0], below: 4)              -> n17  unused(b8: 0x01)\nn19:\n    call.v1 global \"Facial Overlay - Begin\" (facial_expressions[1], 1, stack.id, stack.id) -> n31\nn20:\n    random(into: temp[0], below: 2)               unused(b8: 0x01)\n    temp[0] == 1                                 -> n33 else n34\nn22:\n    call.v1 global \"Reaction - Push Interaction - Max\" (reaction_ids[18], stack.attr[9], me.data.object_id, 0) -> true else true\nn23:\n    local[0] == 2                                -> n25 else n22\nn24:\n    look_at.v1(target: stack.attr[9], duration_in_temp0, toward_speed: 90, away_speed: 90) -> true else true  unused(b6: 0x02)\nn25:\n    random(into: temp[0], below: 4)              -> n24  unused(b8: 0x01)\nn26:\n    call.v1 global \"Facial Overlay - Begin\" (facial_expressions[3], 1, stack.id, stack.id) -> n19\nn27:\n    me.person.personality_nice >= 250            -> n10 else n11\nn28:\n    me.person.personality_nice < 250             -> n11 else n29\nn29:\n    local[0] = 2                                 -> n12\nn30:\n    effect(type: soft_start_effect, object: me.data.object_id, effect: 39, slot: 4, slot_type: 2, icon: stack.id, global_effect, icon_object) -> true  unused(b7: 0x85, b8: 0x07)\nn31:\n    stack.id = stack.attr[9]\n    stack.id = stack.person.neighbor_id          -> n20\nn33:\n    effect(type: soft_start_effect, object: me.data.object_id, effect: 40, slot: 4, slot_type: 2, icon: stack.id, global_effect, icon_neighbor) -> n36  unused(b7: 0x85, b8: 0x07)\nn34:\n    effect(type: soft_start_effect, object: me.data.object_id, effect: 39, slot: 4, slot_type: 2, icon: stack.id, global_effect, icon_neighbor) -> n36  unused(b7: 0x85, b8: 0x07)\nn35:\n    local[1] = stack.id                          -> n1\nn36:\n    stack.id = local[1]                          -> n23\n}","203E":"bhav 0x203E \"TV - Can I Change Channel?\" {\n    format 0x8009\n    args 1\n    locals 0\n    tree_version 0xFFFF800A\n\n    call.v1 global \"Autonomous - Am I?\" temps    else false\n    stack.attr[10] == me.data.object_id          -> n4 else n2\nn2:\n    me.person.personality_nice < 100             else false\n    param[0] < tv_channel_like_values[3]         else false\nn4:\n    call.v1 semiglobal \"TV - Is Channel Movie?\" (stack.attr[1], stack.id, stack.id, stack.id) -> false else true\n}","2046":"bhav 0x2046 \"TV - Change Channel - Do I Change it?\" {\n    format 0x8009\n    args 2\n    locals 1\n    tree_version 0xFFFF8009\n    header_flag 0x06\n\n    call.v1 semiglobal \"TV - Can I Change Channel?\" (param[0], stack.id, stack.id, stack.id) -> n2 else false\nn1:\n    param[0] > tv_channel_like_values[1]         -> false else n6\nn2:\n    param[0] < tv_channel_like_values[3]         -> n7 else false\nn3:\n    call.v1 semiglobal \"Channel - Find Max Fun Channel\" temps -> n5 else false\nn4:\n    stack.attr[8] > local[0]                     -> n3 else false\nn5:\n    stack.attr[1] == temp[1]                     -> n1 else n11\nn6:\n    call.v1 semiglobal \"Channel - Pick Random Channel\" temps -> n11 else false\nn7:\n    local[0] = tv_channel_tuning_defaults[15]\n    local[0] += param[1]\n    local[0] <= 1                                else n4\n    local[0] = 2                                 -> n4\nn11:\n    stack.attr[1] == temp[1]                     -> false else n12\nn12:\n    stack.attr[1] = temp[1]\n    random(into: temp[4], below: 100)             unused(b8: 0x01)\n    temp[4] < 90                                 else true\n    look_at.v1(target: stack.id, include_spine, toward_speed: 90, away_speed: 90) -> true else true  unused(b6: 0xF4, b7: 0x01)\n}","204B":"bhav 0x204B \"TV - Clear View of Screen?\" {\n    format 0x8009\n    args 2\n    locals 2\n    tree_version 0xFFFF8010\n    header_flag 0x06\n\n    stack.data.for_sale_flags.has_flag(for_sale_flags[0]) -> false else n1\nn1:\n    local[0] = stack.id\n    ray_trace(from: me.data.object_id, from_slot_type: 3, from_slot: 3, to: local[0], to_slot_type: 0, to_slot: 0) -> true else n4  unused(b6: 0x5D, b7: 0x0B, b13: 0xE0, b14: 0x0B)\nn3:\n    set_to_next.v1(search: verify_sim)           -> n11 else n18\nn4:\n    stack.id = temp[0]                           -> n3\nn5:\n    push_interaction(interaction: 20, owner: local[0], priority: user, icon_object: local[0], icon_index: 1) -> true else true  unused(b5: 0x0A)\nn6:\n    stack.person.route_status.has_flag(route_status_flags[0]) -> true else n8\nn7:\n    call.v1 global \"CT - Route Failure Feedback - Animation\" (results_route[5], temp[0], local[0], stack.id) -> false\nn8:\n    stack.person.ci_current_interaction_object_id == param[0] -> true else n9\nn9:\n    stack.person.ci_current_running_object_id == param[0] -> true else n16\nn10:\n    param[1] == 1                                -> n7 else false\nn11:\n    temp[0] == me.data.object_id                 else n6\n    ray_trace(from: me.data.object_id, from_slot_type: 0, from_slot: 3, to: local[0], to_slot_type: 0, to_slot: 0) -> true else n13  unused(b6: 0xF9, b7: 0x0B, b13: 0xE0, b14: 0x0B)\nn13:\n    ++local[1] < 2                               -> n4 else true\nn14:\n    stack.data.container_id > 0                  else n10\n    call.v1 global \"Verify - Person ID\" (stack.data.container_id, stack.id, stack.id, stack.id) -> true else n10\nn16:\n    stack.person.ci_current_interaction_object_id > 0 else n5\n    stack.person.priority > priorities[7]        -> true else n5\nn18:\n    call.v1 global \"Verify - Object ID\" (stack.id, stack.id, stack.id, stack.id) -> n14 else false\n}","2057":"bhav 0x2057 \"Main - Validate VGS - Check Player\" {\n    format 0x8007\n    args 3\n    locals 0\n    tree_version 0xFFFF8008\n\n    stack.id = param[2]\n    param[0] == 1                                -> n3 else n6\nn2:\n    call.v1 global \"Verify - Person ID\" (stack.id, stack.id, stack.id, stack.id) -> n9 else n5\nn3:\n    stack.id = stack.semi_attr[7]                -> n2\nn4:\n    stack.semi_attr[7] = 0                       -> false\nn5:\n    stack.id = param[2]                          -> n7\nn6:\n    stack.id = stack.semi_attr[8]                -> n2\nn7:\n    param[0] == 1                                -> n4 else n8\nn8:\n    stack.semi_attr[8] = 0                       -> false\nn9:\n    stack.person.ci_current_interaction_object_id == param[2] -> true else n5\n}","205F":"bhav 0x205F \"Channel - Verify Channel ID\" {\n    format 0x8009\n    args 1\n    locals 0\n    tree_version 0xFFFF8009\n\n    stack.id = param[0]\n    call.v1 global \"Verify - Object ID\" (param[0], stack.id, stack.id, stack.id) else false\n    stack.data.category == category[29]          -> true else n3\nn3:\n    call.v1 semiglobal \"TV - Is Channel Movie?\" (stack.id, stack.id, stack.id, stack.id) -> true else false\n}","2071":"bhav 0x2071 \"Channel - Can Pick Weather Channel?\" {\n    format 0x8009\n    args 1\n    locals 0\n    tree_version 0xFFFF800C\n\n    call.v1 global \"Verify - Person ID\" (me.data.object_id, stack.id, stack.id, stack.id) else false\n    call.v1 global \"Autonomous - Am I?\" temps    -> false else true\n}","2074":"bhav 0x2074 \"TV - Is Channel Movie?\" {\n    format 0x8009\n    args 1\n    locals 0\n    tree_version 0xFFFF800A\n\n    stack.id = param[0]\n    call.v1 global \"Verify - Object ID\" (stack.id, stack.id, stack.id, stack.id) else false\n    stack.data.category == category2[64]         -> true else false\n}"};
+const RAW = {"2008":[[2,0,"000000000005190A0000000000000000"],[31,1,"00000000860A00000000000000000000"],[2,0,"00001D430005091A0000000000000000"],[2,0,"01000100000319070000000000000000"],[8,0,"00000800010019000100000000000000"],[2,0,"0000000000050A070000000000000000"],[2,0,"0000000000050A070000000000000000"],[31,1,"00000000860A00000000000000000000"],[2,0,"00000000001108070000000000000000"],[2,0,"03000100000519010000000000000000"],[2,0,"0000030000020A190000000000000000"],[2,0,"0000030000020A190000000000000000"],[2,0,"010000000005080A0000000000000000"],[2,0,"00000000000205070000000000000000"],[8203,1,"FFFFFFFFFFFFFFFF0000000000000000"],[8203,1,"FFFFFFFFFFFFFFFF0000000000000000"],[2,0,"00000000000205070000000000000000"],[2,0,"0000000000050A070000000000000000"],[31,1,"00000000860A00000000000000000000"],[2,0,"010000000005080A0000000000000000"],[32,0,"D7EE54F200000A000000000000000000"],[8305,1,"0A00000A00000A00000A000001000000"],[32,0,"D7EE54F200000A000000000000000000"],[8305,1,"0A00000A00000A00000A000001000000"]],"200A":[[2,0,"0000000000050A070000000000000000"],[31,1,"00000000860A00000000000000000000"],[2,0,"00001D430005091A0000000000000000"],[2,0,"03000000000019070000000000000000"],[2,0,"00000200000508190000000000000000"],[2,0,"01000300000508190000000000000000"],[28,0,"00000E00050000000000000000000000"],[2,0,"00000000000519080000000000000000"],[2,0,"02000000000519190000000000000000"],[2,0,"00000200000F19190000000000000000"],[2,0,"03000100000519190000000000000000"],[2,0,"010000000005190A0000000000000000"],[2,0,"020004210010191A0000000000000000"],[8,0,"00000800640007000100000000000000"],[2,0,"00003200000108070000000000000000"],[2,0,"0200FBFF000519070000000000000000"],[2,0,"00000000000205070000000000000000"],[8203,1,"FFFFFFFFFFFFFFFF0000000000000000"],[2,0,"00000200001019190000000000000000"],[8,0,"00000800640007000100000000000000"],[2,0,"00002800000108070000000000000000"],[32,0,"D7EE54F200000A000000000000000000"],[8305,1,"0A00000A00000A00000A000001000000"]],"200B":[[2,0,"0000000000050A070000000000000000"]],"200E":[[280,1,"01000000000000000000000000000000"],[2,0,"03000000000519060000000000000000"],[280,1,"5A000000000000000000000000000000"],[2,0,"03000100000300070000000000000000"],[2,0,"01003C00000119070000000000000000"],[2,0,"01000000000519070000000000000000"],[2,0,"0800B400000300070000000000000000"],[2,0,"0000B400000319070000000000000000"],[8198,1,"FFFFFFFFFFFFFFFF0000000000000000"],[2,0,"00000B0000050A030000000000000000"],[2,0,"00000100000201070000000000000000"],[608,1,"0506000A00000A00000A000001000000"],[8203,1,"FFFFFFFFFFFFFFFF0000000000000000"],[2,0,"04000600000519050000000000000000"],[2,0,"040080220003191A0000000000000000"],[604,1,"FFFFFFFFFFFFFFFF0000000000000000"],[8198,1,"FFFFFFFFFFFFFFFF0000000000000000"],[2,0,"00000000000501070000000000000000"],[2,0,"01000300000319070000000000000000"],[537,1,"031D000701000701000A000001000000"],[2,0,"040003200002001A0000000000000000"],[8278,1,"FFFFFFFFFFFFFFFF0000000000000000"],[989,1,"FFFFFFFFFFFFFFFF0000000000000000"],[2,0,"050000000005190A0000000000000000"],[2,0,"0000000000050A070000000000000000"],[31,1,"D554AFEE840A00000000000000000000"],[2,0,"0000050000050A190000000000000000"],[2,0,"02000200000E01070000000000000000"],[2,0,"0000050000050A190000000000000000"],[2,0,"00000B0000050A030000000000000000"],[8311,1,"FFFFFFFFFFFFFFFF0000000000000000"],[2,0,"06000000000000070000000000000000"],[8308,1,"0101000A00000A00000A000001000000"],[2,0,"01000000000501070000000000000000"],[1608,1,"030B000A00000A00000A000001000000"]],"2013":[[2,0,"000000000005190A0000000000000000"],[2,0,"0000010000050A010000000000000000"],[8200,1,"FFFFFFFFFFFFFFFF0000000000000000"],[15,0,"FFFFFFFFFFFFFFFF0000000000000000"],[2,0,"00000100001005070000000000000000"],[8203,1,"FFFFFFFFFFFFFFFF0000000000000000"],[2,0,"0000000000050A190000000000000000"],[2,0,"010000000005190A0000000000000000"],[8223,1,"030B000A00000A00000A000001000000"],[2,0,"01000100000501080000000000000000"],[2,0,"0000000000050A190000000000000000"],[2,0,"0000000000050A070000000000000000"],[31,1,"7E89B86E840A00000000000000000000"],[2,0,"010000000005190A0000000000000000"],[2,0,"0000000000050A190000000000000000"],[2,0,"01000100000501190000000000000000"],[1005,1,"FFFFFFFFFFFFFFFF0000000000000000"],[8287,1,"0101000A00000A00000A000001000000"],[1594,1,"FFFFFFFFFFFFFFFF0000000000000000"]],"2014":[[2,0,"0000130000050A040000000000000000"],[1028,1,"0702000A00000A00000A000001000000"],[2,0,"01000100000519010000000000000000"],[8214,1,"1901000A00000A00000A000001000000"],[29,0,"08080F01000001000000000000000000"],[2,0,"00000100000519080000000000000000"],[281,1,"00000000000000000000000000000000"],[2,0,"01000100001019010000000000000000"],[2,0,"02000000000519080000000000000000"],[8229,1,"1902000800000A00000A000001000000"],[2,0,"03000200000519080000000000000000"],[354,1,"FFFFFFFFFFFFFFFF0000000000000000"],[355,1,"FFFFFFFFFFFFFFFF0000000000000000"],[280,1,"23000000000000000000000000000000"],[8234,1,"FFFFFFFFFFFFFFFF0000000000000000"],[2,0,"04000200000519190000000000000000"],[2,0,"07000B00001001030000000000000000"],[2,0,"05000100000519070000000000000000"],[2,0,"05000000000519070000000000000000"],[2,0,"05000000000519070000000000000000"],[2,0,"00000000000508070000000000000000"],[2,0,"05000100000219070000000000000000"],[2,0,"06000000001119070000000000000000"],[2,0,"06000A00000519070000000000000000"],[2,0,"07000000001001070000000000000000"],[8253,1,"190A001909000A00000A000001000000"],[8234,1,"FFFFFFFFFFFFFFFF0000000000000000"],[8224,1,"1901000A00000A00000A000001000000"],[8228,1,"1901000A00000A00000A000001000000"],[8272,1,"1902000A00000A00000A000001000000"],[620,1,"0302000A00000A00000A000001000000"],[17,0,"00000000010000000000000000000000"],[472,1,"FFFFFFFFFFFFFFFF0000000000000000"],[472,1,"FFFFFFFFFFFFFFFF0000000000000000"],[8221,1,"1904001902000A00000A000001000000"],[2,0,"00000100000209070000000000000000"],[2,0,"01000100000209070000000000000000"],[405,1,"1909000A00000A00000A000001000000"],[8261,1,"FFFFFFFFFFFFFFFF0000000000000000"],[8263,1,"FFFFFFFFFFFFFFFF0000000000000000"],[8264,1,"0701000A00000A00000A000001000000"],[8261,1,"FFFFFFFFFFFFFFFF0000000000000000"],[2,0,"1C000200000512190000000000000000"],[8267,1,"0A00000700000A00000A000001000000"],[2,0,"08000400000B19070000000000000000"],[2,0,"08000000000519070000000000000000"],[2,0,"0A000300000519190000000000000000"],[2,0,"09000000000519190000000000000000"],[2,0,"0A000B00000319050000000000000000"],[2,0,"09000C00000319050000000000000000"],[124,0,"030B0002BCA9AF070000070000000000"],[8311,1,"FFFFFFFFFFFFFFFF0000000000000000"],[8311,1,"FFFFFFFFFFFFFFFF0000000000000000"],[1552,1,"030B000A00000A00000A000001000000"],[8314,1,"0A00001901000A00000A000001000000"],[1552,1,"030B000A00000A00000A000001000000"],[376,1,"1901000A00000A00000A000001000000"],[8316,1,"FFFFFFFFFFFFFFFF0000000000000000"],[8308,1,"0101000A00000A00000A000001000000"],[124,0,"030B006FBE1754070000070000000000"]],"2016":[[2,0,"000000000005190A0000000000000000"],[376,1,"0900000A00000A00000A000001000000"],[2,0,"0000000000050A090000000000000000"],[28,0,"00000E00050000000000000000000000"],[2,0,"000000210002081A0000000000000000"],[2,0,"000001210002081A0000000000000000"],[2,0,"000003210002081A0000000000000000"],[2,0,"000004210002081A0000000000000000"],[2,0,"010080200005081A0000000000000000"],[2,0,"020085200005081A0000000000000000"],[2,0,"010081200005081A0000000000000000"],[2,0,"020086200005081A0000000000000000"],[2,0,"010083200005081A0000000000000000"],[2,0,"020088200005081A0000000000000000"],[2,0,"010084200005081A0000000000000000"],[2,0,"020089200005081A0000000000000000"],[2,0,"010083200005081A0000000000000000"],[2,0,"020088200005081A0000000000000000"],[2,0,"01000400000308050000000000000000"],[2,0,"02000300000308050000000000000000"]],"201D":[[110,1,"000A00005A5A01000000000000000000"],[331,1,"0107000A00000A00000A000001000000"],[2,0,"00000000000519070000000000000000"],[2,0,"0B000700000203010000000000000000"],[2,0,"00000100000519090000000000000000"],[2,0,"00000000000419090000000000000000"],[2,0,"0300000000010E070000000000000000"],[345,1,"FFFFFFFFFFFFFFFF0000000000000000"],[363,1,"FFFFFFFFFFFFFFFF0000000000000000"],[264,1,"FFFFFFFFFFFFFFFF0000000000000000"],[2,0,"00000300000319070000000000000000"],[2,0,"00000300000419070000000000000000"],[2,0,"00000300000419070000000000000000"],[2,0,"00000500000419070000000000000000"],[462,1,"0107001A02480A00000A000001000000"],[2,0,"00000200000419070000000000000000"],[2,0,"00000A00000319070000000000000000"],[364,1,"FFFFFFFFFFFFFFFF0000000000000000"],[462,1,"0107001A03480A00000A000001000000"],[2,0,"00000400000419070000000000000000"],[2,0,"00000200000619070000000000000000"],[2,0,"00000000000019070000000000000000"],[2,0,"00000000000508190000000000000000"],[8237,1,"1900000764000A00000A000001000000"],[8238,1,"1900000764000A00000A000001000000"]],"2025":[[8254,1,"0900000A00000A00000A000001000000"],[2,0,"000001210000091A0000000000000000"],[2,0,"08000000000001190000000000000000"],[2,0,"000003210001091A0000000000000000"],[8202,1,"FFFFFFFFFFFFFFFF0000000000000000"],[2,0,"08000000000001190000000000000000"],[2,0,"01000100000201080000000000000000"],[8200,1,"FFFFFFFFFFFFFFFF0000000000000000"],[2,0,"00008F200005191A0000000000000000"],[2,0,"00000100000319090000000000000000"],[2,0,"00000000000F19070000000000000000"],[2,0,"00000100000519070000000000000000"],[2,0,"00008F200005191A0000000000000000"],[2,0,"00000100000319090000000000000000"],[2,0,"00000000000F19070000000000000000"],[2,0,"00000100000519070000000000000000"],[2,0,"08000000000501070000000000000000"],[8265,1,"0801000A00000A00000A000001000000"]],"202D":[[2,0,"000000000005190A0000000000000000"],[8,0,"04000800640007000100000000000000"],[2,0,"00000000000009070000000000000000"],[2,0,"0300320000000E070000000000000000"],[516,1,"1A035019000007010007000001000000"],[516,1,"1A1C5019000007010007000001000000"],[516,1,"1A185019000007010007000001000000"],[2,0,"00000000000209070000000000000000"],[516,1,"1A115019000007010007000001000000"],[516,1,"1A135019000007010007000001000000"],[516,1,"1A1A5019000007010007000001000000"],[516,1,"1A1D5019000007010007000001000000"],[2,0,"0000FDFF000E09070000000000000000"],[2,0,"0000FAFF000E09070000000000000000"],[2,0,"0000F6FF000E09070000000000000000"],[516,1,"1A0D5019000007010007000001000000"],[8,0,"00000800140007000100000000000000"],[2,0,"00000000000208070000000000000000"],[466,1,"FFFFFFFFFFFFFFFF0000000000000000"],[466,1,"FFFFFFFFFFFFFFFF0000000000000000"],[466,1,"FFFFFFFFFFFFFFFF0000000000000000"],[466,1,"FFFFFFFFFFFFFFFF0000000000000000"],[8,0,"04000800640007000100000000000000"],[2,0,"04001900000108070000000000000000"],[2,0,"04000100000108090000000000000000"],[8,0,"04000800640007000100000000000000"],[2,0,"04001900000108070000000000000000"],[516,1,"1A045001070007010007000001000000"],[112,0,"00030B0028000485070211000A000000"],[2,0,"0000070000050A010000000000000000"],[2,0,"0000000000050A190000000000000000"],[425,1,"0A00000A00000A00000A000001000000"],[425,1,"0A00000A00000A00000A000001000000"],[2,0,"0000000000050A190000000000000000"],[112,0,"00030B0028000485070211000A000000"],[2,0,"00001F0000050A130000000000000000"],[331,1,"0A00000A00000A00000A000001000000"]],"202F":[[2,0,"09000B00000201030000000000000000"],[2,0,"00000100000508010000000000000000"],[8214,1,"FFFFFFFFFFFFFFFF0000000000000000"],[2,0,"02000321000E081A0000000000000000"],[331,1,"0109000A00000A00000A000001000000"],[358,1,"FFFFFFFFFFFFFFFF0000000000000000"],[2,0,"0300000000000E070000000000000000"],[2,0,"0F00500000010E070000000000000000"],[2,0,"03009001000112070000000000000000"],[2,0,"00000300000519070000000000000000"],[2,0,"00000200000519070000000000000000"],[2,0,"00000100000519070000000000000000"],[2,0,"00000100000219070000000000000000"],[2,0,"00000200000219070000000000000000"],[2,0,"00000300000219070000000000000000"],[2,0,"0300190000000E070000000000000000"],[353,1,"1A074C0701000A00000A000001000000"],[110,1,"100109005A5A02000000000000000000"],[8,0,"00000800040007000100000000000000"],[353,1,"1A014C0701000A00000A000001000000"],[8,0,"00000800020007000100000000000000"],[2,0,"00000100000208070000000000000000"],[507,1,"1A1250010900030B0007000001000000"],[2,0,"00000200000219070000000000000000"],[110,1,"100109005A5A02000000000000000000"],[8,0,"00000800040007000100000000000000"],[353,1,"1A034C0701000A00000A000001000000"],[2,0,"0200FA00000E12070000000000000000"],[2,0,"0200FA00000112070000000000000000"],[2,0,"00000200000519070000000000000000"],[112,0,"00030B0027000485070205000A000000"],[2,0,"0000090000050A010000000000000000"],[2,0,"00001F0000050A130000000000000000"],[112,0,"00030B0028000485070211000A000000"],[112,0,"00030B0027000485070211000A000000"],[2,0,"010000000005190A0000000000000000"],[2,0,"0000010000050A190000000000000000"]],"203E":[[684,1,"FFFFFFFFFFFFFFFF0000000000000000"],[2,0,"0A000B00000201030000000000000000"],[2,0,"02006400000112070000000000000000"],[2,0,"000003210001091A0000000000000000"],[8308,1,"0101000A00000A00000A000001000000"]],"2046":[[8254,1,"0900000A00000A00000A000001000000"],[2,0,"000001210000091A0000000000000000"],[2,0,"000003210001091A0000000000000000"],[8202,1,"FFFFFFFFFFFFFFFF0000000000000000"],[2,0,"08000000000001190000000000000000"],[2,0,"01000100000201080000000000000000"],[8200,1,"FFFFFFFFFFFFFFFF0000000000000000"],[2,0,"00008F200005191A0000000000000000"],[2,0,"00000100000319090000000000000000"],[2,0,"00000100000F19070000000000000000"],[2,0,"00000200000519070000000000000000"],[2,0,"01000100000201080000000000000000"],[2,0,"01000100000501080000000000000000"],[8,0,"04000800640007000100000000000000"],[2,0,"04005A00000108070000000000000000"],[110,1,"040A00005A5AF4010000000000000000"]],"204B":[[2,0,"6A0080C80008041A0000000000000000"],[2,0,"000000000005190A0000000000000000"],[120,0,"00030B0003035D0B1900000000E00B00"],[31,1,"000000009E0A00000000000000000000"],[2,0,"0000000000050A080000000000000000"],[13,0,"14000303000A00000000000000000001"],[2,0,"270080480008131A0000000000000000"],[936,1,"1A85420800001900000A000001000000"],[2,0,"50000000000213090000000000000000"],[2,0,"67000000000213090000000000000000"],[2,0,"01000100000209070000000000000000"],[2,0,"00000B00000208030000000000000000"],[120,0,"00030B000003F90B1900000000E00B00"],[2,0,"01000200000B19070000000000000000"],[2,0,"02000000000004070000000000000000"],[331,1,"0402000A00000A00000A000001000000"],[2,0,"50000000000013070000000000000000"],[2,0,"2100075E0000131A0000000000000000"],[376,1,"0A00000A00000A00000A000001000000"]],"2057":[[2,0,"0000020000050A090000000000000000"],[2,0,"00000100000209070000000000000000"],[331,1,"0A00000A00000A00000A000001000000"],[2,0,"0000070000050A050000000000000000"],[2,0,"07000000000505070000000000000000"],[2,0,"0000020000050A090000000000000000"],[2,0,"0000080000050A050000000000000000"],[2,0,"00000100000209070000000000000000"],[2,0,"08000000000505070000000000000000"],[2,0,"50000200000213090000000000000000"]],"205F":[[2,0,"0000000000050A090000000000000000"],[376,1,"0900000A00000A00000A000001000000"],[2,0,"3B001D430002041A0000000000000000"],[8308,1,"0A00000A00000A00000A000001000000"]],"2071":[[331,1,"030B000A00000A00000A000001000000"],[684,1,"FFFFFFFFFFFFFFFF0000000000000000"]],"2074":[[2,0,"0000000000050A090000000000000000"],[376,1,"0A00000A00000A00000A000001000000"],[2,0,"3B0040D60002041A0000000000000000"]]};
+const CONSTS = {"tv_interactions": {"inst": "2000", "name": "TV - Interactions", "vals": [0, 1, 2, 3, 4, 5, 6, 7]}, "tv_channel_tuning_defaults": {"inst": "2001", "name": "TV - Channel - Tuning Defaults", "vals": [50, 75, 15, 95, 100, 40, 60, 5, 80, 100, 95, 0, 0, 0, 0, 600]}, "tv_channel_like_values": {"inst": "2002", "name": "TV - Channel - Like Values", "vals": [0, 1, 2, 2, 3]}, "tv_state_types": {"inst": "2003", "name": "TV - State Types", "vals": [0, 1, 2, 0, 1, 2, 6, 7, 8, 9]}, "semi_tuning_repair_maintain": {"inst": "2004", "name": "Semi Tuning - Repair/Maintain", "vals": [-30, 20, 10, 5, 200, 100, 200, 100]}, "tv_power_usage": {"inst": "2005", "name": "TV - Power Usage", "vals": [1]}, "workout_tv": {"inst": "2006", "name": "Workout - TV", "vals": [700, 1000, 20, 1500, 500]}, "tuning_workout": {"inst": "2007", "name": "Tuning - Workout", "vals": [0, 0, -50, -100, -15, -80, -30, -80, 20, 100, 100, 150, -100, -100]}, "tuning": {"inst": "2008", "name": "Tuning", "vals": [100, 500, 400, 30, 0]}, "tuning_pet_work_out_reaction": {"inst": "2009", "name": "Tuning - Pet - Work Out Reaction", "vals": [100, 10, 2000, 2, 100, 10]}, "tuning_pet_watch": {"inst": "200A", "name": "Tuning - Pet - Watch", "vals": [120, 100, 100, 1200]}, "tuning_enthusiasm": {"inst": "200B", "name": "Tuning - Enthusiasm", "vals": [150]}};
+
+const OBJECTS = { F254EED7: { name: "Television - Channel - Weather", pack: "Seasons" } };
+const GLOBALC = { category: { name: "Category", vals: { 29: 29 } } };
+const CHANNELS = ["Weather", "Base Template", "Childrens", "Food", "Music", "SBN", "Sports", "Movie - Action - Fetch", "Movie - Action - Weather Control", "Movie - Comedy - Checkers", "Movie - Comedy - Mime Cat", "Movie - Drama - Bubble Bath", "Movie - Drama - Pool Table", "Movie - Kids - Fairies", "Movie - Kids - Family Fun", "Movie - Spooky - Cat Lady", "Movie - Spooky - Werewolf"].map(n => "Television - Channel - " + n);
+// References from outside TelevisionGlobals, found by disassembling all of objects.package.
+const EXTRA = {
+  "o:F254EED7": [["Controller - Weather Channel", "0x1002", "CT - Update TVs", 4, "set_to_next.v1(search: object_of_type, guid: 0xF254EED7, into: local[2]) -> n2 else true"], ["Controller - Weather Channel", "0x1006", "Anyone Watching Weather Channel?", 4, "set_to_next.v1(search: object_of_type, guid: 0xF254EED7, into: local[2]) -> n2 else true"]],
+  "k:category:29": [["Television - Channel - Sports", "0x1000", "Function - Init", 4, "me.data.category = category[29]"], ["TelevisionChannelGlobals", "0x2000", "Function - Init", 5, "me.data.category = category[29]"]],
+};
+// The decompiler doesn't exist yet. These are the outputs written by hand in docs/sima-example-tv-channels.md, each line with the nodes it comes from.
+const SIMA = {
+  "200A": [
+    ["#[bhav(0x200A)]", []],
+    ["fn channel_find_max_fun_channel(me, _param_0) -> Option<(i16, Object)> {", []],
+    ["    let mut local_2 = -5;", [15]],
+    ["    let mut local_3 = 0;", []],
+    ["    for obj in objects(category: category[29]) {", [0, 2, 1]],
+    ["        if obj is objects::TelevisionChannelWeather && !channel_can_pick_weather_channel(obj) {", [21, 22]],
+    ["            continue;", []],
+    ["        }", []],
+    ["        if obj.semi_attr[0] != 0 && !satellite_dish_exists() {", [16, 17]],
+    ["            continue;", []],
+    ["        }", []],
+    ["        let Some(local_0) = obj.run_tree_by_name(\"CT - Get Like Value\", private) else {", [6, 7]],
+    ["            continue;", []],
+    ["        };", []],
+    ["        if local_0 > local_2 || local_0 == local_2 && random(100) >= 40 {", [9, 18, 19, 20]],
+    ["            local_2 = local_0;", [8]],
+    ["            local_3 = obj;", [11, 10]],
+    ["            if local_2 == tv_channel_like_values[4] && random(100) >= 50 {", [12, 13, 14]],
+    ["                return Some((local_2, local_3));", [4, 5]],
+    ["            }", []],
+    ["        }", []],
+    ["    }", []],
+    ["    if local_3 <= 0 {", [3]],
+    ["        return None;", []],
+    ["    }", []],
+    ["    Some((local_2, local_3))", [4, 5]],
+    ["}", []],
+  ],
+  "2016": [
+    ["#[bhav(0x2016)]", []],
+    ["#[results(temp1, temp2)]", []],
+    ["fn channel_get_fun(me, param_0: Object) -> (i16, i16) {", []],
+    ["    if verify_object_id(param_0) {", [1]],
+    ["        let obj = param_0;", [2]],
+    ["        if let Some(like) = obj.run_tree_by_name(\"CT - Get Like Value\", private) {", [3]],
+    ["            let (a, b) = match like {", []],
+    ["                tv_channel_like_values[0] => (tv_channel_tuning_defaults[0], tv_channel_tuning_defaults[5]),", [4, 8, 9]],
+    ["                tv_channel_like_values[1] => (tv_channel_tuning_defaults[1], tv_channel_tuning_defaults[6]),", [5, 10, 11]],
+    ["                tv_channel_like_values[3] => (tv_channel_tuning_defaults[3], tv_channel_tuning_defaults[8]),", [6, 12, 13]],
+    ["                tv_channel_like_values[4] => (tv_channel_tuning_defaults[4], tv_channel_tuning_defaults[9]),", [7, 14, 15]],
+    ["                _ => return (tv_channel_tuning_defaults[3], tv_channel_tuning_defaults[8]),", [16, 17]],
+    ["            };", []],
+    ["            return (a + obj.semi_attr[4], b + obj.semi_attr[3]);", [18, 19]],
+    ["        }", []],
+    ["    }", []],
+    ["    (tv_channel_tuning_defaults[3], tv_channel_tuning_defaults[8])", [16, 17]],
+    ["}", []],
+  ],
+  "200B": [
+    ["#[bhav(0x200B)]", []],
+    ["fn satellite_dish_exists() -> bool {", []],
+    ["    false", [0]],
+    ["}", []],
+  ],
+  "2071": [
+    ["#[bhav(0x2071)]", []],
+    ["fn channel_can_pick_weather_channel(me, _param_0) -> bool {", []],
+    ["    verify_person_id(me.data.object_id) && !autonomous_am_i()", [0, 1]],
+    ["}", []],
+  ],
+};
+// A project's trees written in Sima: the source file itself, from docs/sima-example-tv-channels.md.
+const SRC = { id: "src:tv", file: "tv_channels.sima", lines: ["impl TVGlobals {", "    /// The channel `me` likes most. An equally liked channel replaces the current pick", "    /// 60% of the time, and a loved one ends the search half the time.", "    #[bhav(0x200A)]", "    fn find_max_fun_channel(me: Person) -> Option<(Like, Channel)> {", "        let mut best: Option<(Like, Channel)> = None;", "        for channel in objects(category: Category::TvChannel) {", "            if channel is TelevisionChannelWeather && !can_pick_weather_channel(channel) {", "                continue;", "            }", "            if channel.requires_satellite_dish && !satellite_dish_exists() {", "                continue;", "            }", "            let Some(like) = channel.like_value(me) else {", "                continue;", "            };", "            let take = match best {", "                None => true,", "                Some((best_like, _)) => like > best_like || like == best_like && chance(60%),", "            };", "            if take {", "                best = Some((like, channel));", "                if like == Like::Love && chance(50%) {", "                    break;", "                }", "            }", "        }", "        best", "    }", "", "    /// Fun cap and fun gain for watching `channel`, adjusted by the channel's modifiers.", "    #[bhav(0x2016)]", "    #[results(temp1, temp2)]", "    fn channel_fun(me: Person, channel: Channel) -> (i16, i16) {", "        let fallback = (ChannelTuning.fun_max[Like::Enjoy], ChannelTuning.fun_inc[Like::Enjoy]);", "        if !verify_object_id(channel) {", "            return fallback;", "        }", "        let Some(like) = channel.like_value(me) else {", "            return fallback;", "        };", "        match like {", "            level @ (Like::Hate | Like::Dislike | Like::Enjoy | Like::Love) => (", "                ChannelTuning.fun_max[level] + channel.fun_max_mod,", "                ChannelTuning.fun_inc[level] + channel.fun_inc_mod,", "            ),", "            _ => fallback,", "        }", "    }", "}"] };
+const isSrc = id => id.startsWith("src:");
+const INFO = {
+  "200A": { effects: ["Writes temps 0 and 1", "Reads the world", "Calls a tree by name", "Never yields"] },
+  "2016": { effects: ["Writes temps 0 to 2", "Reads the world", "Calls a tree by name", "Never yields"] },
+};
+const SIMA_FN = { channel_find_max_fun_channel: "t:200A", channel_get_fun: "t:2016", satellite_dish_exists: "t:200B", channel_can_pick_weather_channel: "t:2071", verify_object_id: "t:G:0178", verify_person_id: "t:G:014B", autonomous_am_i: "t:G:02AC" };
+const MNAME = { random: "Random Number", run_tree_by_name: "Run Tree by Name", set_to_next: "Set to Next", test_object_type: "Test Object Type", animate_sim: "Animate Sim", idle_for_input: "Idle for Input", look_at: "Look At", dialog: "Dialog", sleep: "Sleep", push_interaction: "Push Interaction", play_sound_event: "Play Sound Event", find_best_object: "Find Best Object for Function", gosub_found_action: "Gosub Found Action", snapshot: "Snapshot", reach: "Reach", change_suit: "Change Suit", stop_all_sounds: "Stop All Sounds", special_effect: "Special Effect" };
+const ANN = id => `annotations/${libName(id)}/${instLabel(id)}.toml`;
+
+const libName = id => id.startsWith("G:") ? "Global" : "TelevisionGlobals";
+const inst = id => id.replace(/^G:/, "");
+const instLabel = id => "0x" + inst(id);
+const HDR = new Set(["format", "args", "locals", "tree_version", "header_flag", "cache_flags", "tree_type"]);
+const NAME2ID = {};
+Object.keys(TREES).forEach(id => { const n = TREES[id].match(/^bhav 0x\w+ "(.*)" \{/)[1]; const k = (id.startsWith("G:") ? "g|" : "s|") + n; if (!(k in NAME2ID)) NAME2ID[k] = id; });
+const CONST_BY_INST = Object.fromEntries(Object.entries(CONSTS).map(([slug, c]) => [c.inst, slug]));
+
+// ---------- Parsing .sasm ----------
+function splitIns(s) {
+  const mask = s.replace(/"[^"]*"/g, m => "\u0001".repeat(m.length));
+  let end = s.length, cmt = "";
+  const ci = mask.indexOf("//");
+  if (ci >= 0) { cmt = s.slice(ci + 2).trim(); end = ci; }
+  let m = mask.slice(0, end).match(/\s+unused\([^)]*\)\s*$/);
+  if (m) end = m.index;
+  m = mask.slice(0, end).match(/(?:\s+->\s*(\S+))?(?:\s+else\s+(\S+))?\s*$/);
+  return { text: s.slice(0, m.index).trim(), t: m[1] || null, f: m[2] || null, cmt };
+}
+const PARSED = {};
+function parse(id) {
+  if (PARSED[id]) return PARSED[id];
+  const src = TREES[id].split("\n"), name = src[0].match(/"(.*)"/)[1];
+  const hdr = {}, lines = [], nodes = [];
+  let body = false, i = 0;
+  src.forEach((raw, li) => {
+    const s = raw.trim();
+    if (li === 0) return lines.push({ k: "hdr", raw });
+    if (s === "}") return lines.push({ k: "end", raw });
+    if (!body) {
+      if (!s) { body = true; return lines.push({ k: "blank", raw: "" }); }
+      const m = s.match(/^(\w+)\s+(\S+)$/);
+      if (m && HDR.has(m[1])) { hdr[m[1]] = m[2]; return lines.push({ k: "hdr", raw }); }
+      body = true;
+    }
+    if (!s) return lines.push({ k: "blank", raw: "" });
+    const lm = s.match(/^n(\d+):$/);
+    if (lm) { i = +lm[1]; return lines.push({ k: "lbl", raw, node: i }); }
+    nodes[i] = { i, ...splitIns(s), line: lines.length };
+    lines.push({ k: "ins", raw, node: i });
+    i++;
+  });
+  const N = nodes.length, tgt = x => /^n\d+$/.test(x) ? +x.slice(1) : x;
+  nodes.forEach(n => {
+    n.T = n.t ? tgt(n.t) : n.i + 1;
+    n.F = n.f ? tgt(n.f) : "error";
+    n.out = !n.f || n.T === n.F ? [{ to: n.T, kind: "x" }] : [{ to: n.T, kind: "t" }, { to: n.F, kind: "f" }];
+  });
+  // Blocks: runs of nodes where each passes to the next and the next has no other way in.
+  const preds = Array(N).fill(0).map(() => []);
+  nodes.forEach(n => n.out.forEach(e => { if (Number.isInteger(e.to) && nodes[e.to]) preds[e.to].push(n.i); }));
+  const single = i => nodes[i].out.length === 1 && Number.isInteger(nodes[i].out[0].to) && nodes[nodes[i].out[0].to];
+  const lead = nodes.map((n, i) => i === 0 || preds[i].length !== 1 || preds[i][0] === i || !single(preds[i][0]));
+  const raw = [], blockOf = [];
+  nodes.forEach((n, i) => {
+    if (!lead[i]) return;
+    const b = [i];
+    let c = i;
+    while (single(c) && !lead[nodes[c].out[0].to] && !b.includes(nodes[c].out[0].to)) { c = nodes[c].out[0].to; b.push(c); }
+    raw.push(b);
+  });
+  nodes.forEach((n, i) => { if (!raw.some(b => b.includes(i))) raw.push([i]); });
+  // Order blocks depth first from the entry, so the layout reads in program order and loops show as back edges.
+  const bo = []; raw.forEach((b, k) => b.forEach(i => (bo[i] = k)));
+  const order = [], seen = new Set();
+  const visit = k => { if (seen.has(k)) return; seen.add(k); order.push(k); const last = nodes[raw[k].at(-1)]; last.out.forEach(e => { if (Number.isInteger(e.to) && nodes[e.to]) visit(bo[e.to]); }); };
+  visit(bo[0]); raw.forEach((b, k) => visit(k));
+  const blocks = order.map(k => raw[k]);
+  blocks.forEach((b, k) => b.forEach(i => (blockOf[i] = k)));
+  // Margin arrows for every explicit jump to a label.
+  const labelLine = {}; lines.forEach((l, li) => { if (l.k === "lbl") labelLine[l.node] = li; });
+  const arrows = [];
+  nodes.forEach(n => n.out.forEach(e => {
+    const explicit = e.kind === "f" || !!n.t;
+    if (explicit && Number.isInteger(e.to) && labelLine[e.to] !== undefined) arrows.push({ a: n.line, b: labelLine[e.to], kind: e.kind, from: n.i, to: e.to });
+  }));
+  arrows.sort((p, q) => Math.abs(p.a - p.b) - Math.abs(q.a - q.b));
+  const lanes = [];
+  arrows.forEach(ar => {
+    const lo = Math.min(ar.a, ar.b), hi = Math.max(ar.a, ar.b);
+    let k = 0;
+    while ((lanes[k] ||= []).some(o => !(hi < o.lo || lo > o.hi) && !(o.b === ar.b && o.kind === ar.kind))) k++;
+    lanes[k].push({ lo, hi, b: ar.b, kind: ar.kind });
+    ar.lane = k;
+  });
+  return (PARSED[id] = { id, name, hdr, lines, nodes, blocks, blockOf, arrows, lanes: lanes.length });
+}
+const nameOf = id => isSrc(id) ? SRC.file : parse(id).name;
+
+// Calls between trees, for references and the call graph.
+function callKey(n) {
+  const m = n.text.match(/^call(?:\.v\d+)?\s+(semiglobal|global|private)\s+"([^"]*)"/);
+  if (m) { const id = NAME2ID[(m[1] === "global" ? "g|" : "s|") + m[2]]; return id ? "t:" + id : (m[1] === "global" ? "g:" : "p:") + m[2]; }
+  if (/^run_tree_by_name\(/.test(n.text) && /^"(.*)"$/.test(n.cmt)) return "d:" + n.cmt.slice(1, -1);
+  return null;
+}
+const IDX = { callers: {}, callees: {} };
+Object.keys(TREES).forEach(id => {
+  IDX.callees[id] = [];
+  parse(id).nodes.forEach(n => {
+    const k = callKey(n);
+    if (!k) return;
+    IDX.callees[id].push([k, n.i]);
+    if (k.startsWith("t:")) (IDX.callers[k.slice(2)] ||= []).push([id, n.i]);
+  });
+});
+const uniq = a => [...new Set(a)];
+const calleeKeys = id => uniq(IDX.callees[id].map(c => c[0]));
+const callerIds = id => uniq((IDX.callers[id] || []).map(c => c[0]));
+const alwaysFalse = n => callKey(n) === "t:200B";
+
+// ---------- State ----------
+const INITIAL = () => ({
+  tabs: ["200A", "src:tv"], active: "200A", per: {},
+  split: true, pv: ["sima", "graph"], fp: 0,
+  sel: [21], sl: null, tok: null,
+  names: {}, notes: { "200A:15": "Below every like value, so the first channel that answers is always taken." }, noteEdit: null, saved: null, treeOpen: false, cam: {}, depth: 2, refAll: false,
+  left: false, right: true, bottom: true, view: "browser", btab: "refs",
+  open: { libs: true, tvg: true, trees: true }, filter: "",
+  back: [], fwd: [], palOpen: false, palQ: "", palIdx: 0, edFocus: false,
+});
+let S = INITIAL();
+
+// ---------- Tokens ----------
+const nm = key => S.names[S.active + "|" + key];
+const tok = (cls, key, text, live) => live ? `<span class="tk ${cls}${S.tok === key ? " hl" : ""}" data-tok="${esc(key)}">${esc(text)}</span>` : `<span class="${cls}">${esc(text)}</span>`;
+function constTok(name, idx, text, live) {
+  if (["local", "param", "temp", "attr", "semi_attr"].includes(name)) return esc(text);
+  const c = CONSTS[name], key = c ? `c:${c.inst}:${idx}` : `k:${name}:${idx}`;
+  const v = c ? c.vals[idx] : GLOBALC[name]?.vals[idx];
+  return tok("c-con", key, text, live) + (v !== undefined ? `<span class="inl">${v}</span>` : "");
+}
+const ASM_RE = /(\/\/.*$)|(\bcall(?:\.v\d+)?\s+)(semiglobal|global|private)(\s+)("[^"]*")|("[^"]*")|(^\s*n\d+:)|(->)|\b(else|true|false|error|unused|bhav|format|args|locals|tree_version|header_flag|cache_flags|tree_type|temps|literals)\b|\b(local|param|temp)\[(\d+)\]|\b(stack\.id)\b|(?<![.\w])([a-z][a-z0-9_]*)\[(\d+)\]|(guid:\s*)(0x[0-9A-Fa-f]{8})|\b(n\d+)\b|(-?\b(?:0x[0-9A-Fa-f]+|\d+)\b)/g;
+function tokAsm(s, live = true) {
+  let out = "", i = 0, m;
+  ASM_RE.lastIndex = 0;
+  while ((m = ASM_RE.exec(s))) {
+    out += esc(s.slice(i, m.index)); i = ASM_RE.lastIndex;
+    if (m[1]) { const q = m[1].match(/^\/\/\s*"(.*)"$/); out += q ? `<span class="c-cmt">// </span>${tok("c-str", "d:" + q[1], `"${q[1]}"`, live)}` : `<span class="c-cmt">${esc(m[1])}</span>`; }
+    else if (m[2]) { const nm = m[5].slice(1, -1), id = NAME2ID[(m[3] === "global" ? "g|" : "s|") + nm]; out += esc(m[2]) + `<span class="c-kw">${m[3]}</span>` + esc(m[4]) + tok("c-str", id ? "t:" + id : (m[3] === "global" ? "g:" : "p:") + nm, m[5], live); }
+    else if (m[6]) out += `<span class="c-str">${esc(m[6])}</span>`;
+    else if (m[7]) out += `<span class="c-lbl">${esc(m[7])}</span>`;
+    else if (m[8] || m[9]) out += `<span class="c-kw">${esc(m[0])}</span>`;
+    else if (m[10]) out += tok("c-var", `v:${m[10]}:${m[11]}`, m[0], live);
+    else if (m[12]) out += tok("c-var", "v:stack", m[0], live);
+    else if (m[13]) out += constTok(m[13], +m[14], m[0], live);
+    else if (m[15]) out += esc(m[15]) + tok("c-num", "o:" + m[16].slice(2).toUpperCase(), m[16], live);
+    else if (m[17]) out += `<span class="c-lbl">${m[17]}</span>`;
+    else out += `<span class="c-num">${esc(m[0])}</span>`;
+  }
+  return out + esc(s.slice(i));
+}
+function simaVar(t) {
+  if (/^local_\d+$/.test(t)) return "v:local:" + t.slice(6);
+  if (/^_?param_\d+$/.test(t)) return "v:param:" + t.replace(/^_?param_/, "");
+  return t === "obj" ? "v:stack" : t === "me" ? "v:me" : "v:s:" + t;
+}
+const SIMA_RE = /(\/\/.*$)|(#\[[^\]]*\])|("[^"]*")|\b(fn|let|mut|for|in|if|else|continue|return|is|match|break|private)\b|\b(Some|None|true|false)\b|(objects::)([A-Za-z]+)|(?<![.\w])([a-z][a-z0-9_]*)\[(\d+)\]|\b([A-Z][A-Za-z0-9]*|i16|bool)\b|\b([a-z_][a-z0-9_]*)(?=\()|\b(local_\d+|_?param_\d+|obj|me|like)\b|(?<![\w.])(a|b)(?![\w(])|(-?\b\d+\b)/g;
+function tokSima(s, live = true) {
+  let out = "", i = 0, m;
+  SIMA_RE.lastIndex = 0;
+  while ((m = SIMA_RE.exec(s))) {
+    out += esc(s.slice(i, m.index)); i = SIMA_RE.lastIndex;
+    if (m[1]) out += `<span class="c-cmt">${esc(m[1])}</span>`;
+    else if (m[2]) out += `<span class="c-at">${esc(m[2])}</span>`;
+    else if (m[3]) out += tok("c-str", "d:" + m[3].slice(1, -1), m[3], live);
+    else if (m[4]) out += `<span class="c-kw">${m[4]}</span>`;
+    else if (m[5]) out += `<span class="c-ty">${m[5]}</span>`;
+    else if (m[6]) out += esc(m[6]) + tok("c-ty", "o:F254EED7", m[7], live);
+    else if (m[8]) out += constTok(m[8], +m[9], m[0], live);
+    else if (m[10]) out += `<span class="c-ty">${m[10]}</span>`;
+    else if (m[11]) out += SIMA_FN[m[11]] ? tok("c-fn", SIMA_FN[m[11]], m[11], live) : `<span class="c-fn">${m[11]}</span>`;
+    else if (m[12] || m[13]) { const key = simaVar(m[0]); out += tok("c-var", key, nm(key) || m[0], live); }
+    else out += `<span class="c-num">${m[0]}</span>`;
+  }
+  return out + esc(s.slice(i));
+}
+
+// ---------- Text measurement and layout ----------
+let CW = 6.8;
+const ctx = document.createElement("canvas").getContext("2d");
+const textW = (s, font) => { ctx.font = font; return ctx.measureText(s).width; };
+const fontsReady = Promise.all([document.fonts.load('11px "Martian Mono"'), document.fonts.load('500 12px "Figtree"'), document.fonts.load('10px "Martian Mono"')]).catch(() => {}).then(() => { CW = textW("0123456789".repeat(10), '11px "Martian Mono"') / 100; });
+function wrap(text, max = 50) {
+  if (text.length <= max) return [text];
+  const out = []; let cur = "";
+  text.split(/(?<=, )/).forEach(p => { if (cur && (cur + p).length > max) { out.push(cur.trimEnd()); cur = "    " + p; } else cur += p; });
+  if (cur) out.push(cur.trimEnd());
+  return out;
+}
+// Width of the value chips constants get after them.
+const inlayW = text => [...text.matchAll(/(?<![.\w])([a-z][a-z0-9_]*)\[(\d+)\]/g)].reduce((w, [, nm, i]) => { const v = CONSTS[nm] ? CONSTS[nm].vals[+i] : GLOBALC[nm]?.vals[+i]; return v === undefined ? w : w + String(v).length * 6 + 14; }, 0);
+function rpath(pts, r = 7) {
+  let d = `M${pts[0].x},${pts[0].y}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const p = pts[i - 1], c = pts[i], n = pts[i + 1];
+    const d1 = Math.hypot(c.x - p.x, c.y - p.y), d2 = Math.hypot(n.x - c.x, n.y - c.y);
+    if (!d1 || !d2) continue;
+    const rr = Math.min(r, d1 / 2, d2 / 2);
+    d += ` L${c.x + (p.x - c.x) * rr / d1},${c.y + (p.y - c.y) * rr / d1} Q${c.x},${c.y} ${c.x + (n.x - c.x) * rr / d2},${c.y + (n.y - c.y) * rr / d2}`;
+  }
+  const l = pts.at(-1);
+  return d + ` L${l.x},${l.y}`;
+}
+const edgePath = e => { const s = e.sections[0]; return rpath([s.startPoint, ...(s.bendPoints || []), s.endPoint]); };
+const BASE = { "elk.algorithm": "layered", "elk.edgeRouting": "ORTHOGONAL", "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES", "elk.layered.cycleBreaking.strategy": "MODEL_ORDER", "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF", "elk.spacing.edgeEdge": "10", "elk.spacing.edgeNode": "16", "elk.layered.spacing.edgeNodeBetweenLayers": "14", "elk.layered.spacing.edgeEdgeBetweenLayers": "8", "elk.padding": "[top=28,left=28,bottom=28,right=28]", "elk.layered.mergeEdges": "true" };
+const LAYOUT = {}, PENDING = {};
+let elk = null;
+async function layoutFlow(id) {
+  const P = parse(id), LH = 18, children = [], edges = [], blocks = [], exits = {};
+  P.blocks.forEach((b, bi) => {
+    const rows = [];
+    b.forEach(ni => { const n = P.nodes[ni]; wrap(n.text).forEach((t, k) => rows.push({ node: ni, text: t, first: !k })); if (n.cmt) rows.push({ node: ni, text: "// " + n.cmt }); });
+    const w = Math.ceil(30 + Math.max(...rows.map(r => r.text.length * CW + inlayW(r.text))) + 12 + 2), h = rows.length * LH + 12;
+    // One port in, so edges into a block merge, and one port per exit, true to the left of false.
+    const last = P.nodes[b.at(-1)];
+    const port = (pid, side, index) => ({ id: pid, width: 1, height: 1, layoutOptions: { "elk.port.side": side, "elk.port.index": String(index) } });
+    children.push({ id: "b" + bi, width: w, height: h, layoutOptions: { "elk.portConstraints": "FIXED_ORDER" }, ports: [port(`b${bi}.in`, "NORTH", 0), ...last.out.map((e, k) => port(`b${bi}.${k}`, "SOUTH", last.out.length - k))] });
+    blocks.push({ rows, nodes: b });
+    last.out.forEach((e, k) => {
+      let dst, to = null;
+      if (Number.isInteger(e.to) && P.nodes[e.to]) { to = P.blockOf[e.to]; dst = `b${to}.in`; }
+      else { dst = `x${bi}.${k}`; exits[dst] = String(e.to); children.push({ id: dst, width: 50, height: 20 }); }
+      edges.push({ id: `e${bi}.${k}`, sources: [`b${bi}.${k}`], targets: [dst], kind: e.kind, from: bi, to });
+    });
+  });
+  const res = await elk.layout({ id: "root", layoutOptions: { ...BASE, "elk.direction": "DOWN", "elk.layered.spacing.nodeNodeBetweenLayers": "38", "elk.spacing.nodeNode": "30" }, children, edges });
+  const pos = Object.fromEntries(res.children.map(c => [c.id, c]));
+  return {
+    w: res.width, h: res.height,
+    blocks: blocks.map((b, bi) => ({ ...b, x: pos["b" + bi].x, y: pos["b" + bi].y, w: pos["b" + bi].width, h: pos["b" + bi].height })),
+    exits: Object.entries(exits).map(([k, label]) => ({ label, x: pos[k].x, y: pos[k].y, w: pos[k].width, h: pos[k].height })),
+    edges: res.edges.map((e, i) => ({ d: edgePath(e), kind: edges[i].kind, from: edges[i].from, to: edges[i].to })),
+  };
+}
+function callGraph(id, depth) {
+  const up = [], down = [], seenE = new Set(), E = [], me = "t:" + id;
+  const edge = (a, b, kind) => { if (!seenE.has(a + ">" + b)) { seenE.add(a + ">" + b); E.push({ a, b, kind }); } };
+  let fr = [id], seen = new Set([id]);
+  for (let d = 0; d < depth; d++) { const nx = []; fr.forEach(x => callerIds(x).forEach(from => { edge("t:" + from, "t:" + x, "c"); if (!seen.has(from)) { seen.add(from); nx.push(from); up.push("t:" + from); } })); fr = nx; }
+  fr = [id]; seen = new Set([id]);
+  for (let d = 0; d < depth; d++) { const nx = []; fr.forEach(x => calleeKeys(x).forEach(k => { edge("t:" + x, k, k[0] === "d" ? "d" : "c"); if (!seen.has(k)) { seen.add(k); if (k !== me && !up.includes(k)) down.push(k); if (k[0] === "t") nx.push(k.slice(2)); } })); fr = nx; }
+  // Deepest callers first, so the model order runs left to right with the calls.
+  return { nodes: [...up.reverse(), me, ...down], edges: E };
+}
+function callLabel(key) {
+  const v = key.slice(2);
+  if (key[0] === "t") return { name: nameOf(v), sub: v.startsWith("G:") ? `${instLabel(v)}, Global` : instLabel(v), cls: v.startsWith("G:") ? "ext" : "" };
+  if (key[0] === "d") return { name: v, sub: v === "CT - Get Like Value" ? "By name, 17 trees" : "By name", cls: "dyn" };
+  return { name: v, sub: key[0] === "g" ? "Global" : "Private", cls: "ext" };
+}
+async function layoutCalls(id, depth) {
+  const G = callGraph(id, depth);
+  const children = G.nodes.map((key, i) => { const l = callLabel(key); return { id: "n" + i, width: Math.ceil(Math.max(textW(l.name, '500 12px "Figtree"'), textW(l.sub, '10px "Martian Mono"')) + 34), height: 40 }; });
+  const ix = Object.fromEntries(G.nodes.map((k, i) => [k, i]));
+  const edges = G.edges.map((e, i) => ({ id: "e" + i, sources: ["n" + ix[e.a]], targets: ["n" + ix[e.b]] }));
+  const res = await elk.layout({ id: "root", layoutOptions: { ...BASE, "elk.direction": "RIGHT", "elk.layered.spacing.nodeNodeBetweenLayers": "56", "elk.spacing.nodeNode": "14" }, children, edges });
+  return {
+    w: res.width, h: res.height,
+    nodes: res.children.map((c, i) => ({ key: G.nodes[i], ...callLabel(G.nodes[i]), x: c.x, y: c.y, w: c.width, h: c.height })),
+    edges: res.edges.map((e, i) => ({ d: edgePath(e), kind: G.edges[i].kind, a: G.edges[i].a, b: G.edges[i].b })),
+  };
+}
+function layoutKey(pane) { const v = S.pv[pane]; return v === "graph" ? "flow|" + S.active : v === "calls" ? `calls|${S.active}|${S.depth}` : null; }
+function queueLayout(key) {
+  if (PENDING[key]) return;
+  const [kind, id, depth] = key.split("|");
+  PENDING[key] = fontsReady.then(() => {
+    if (typeof ELK === "undefined") throw new Error("elkjs did not load");
+    elk ||= new ELK();
+    return kind === "flow" ? layoutFlow(id) : layoutCalls(id, +depth);
+  }).then(L => { LAYOUT[key] = L; renderEditor(); }, err => { LAYOUT[key] = { error: String(err.message || err) }; renderEditor(); });
+}
+
+// ---------- Selection helpers ----------
+const selSet = () => new Set(S.sel);
+function saveSel() { S.per[S.active] = { sel: S.sel, sl: S.sl, tok: S.tok }; }
+function restoreSel() { const p = S.per[S.active]; S.sel = p ? p.sel : []; S.sl = p ? p.sl : null; S.tok = p ? p.tok : null; }
+function openTree(id, node = null) {
+  if (!TREES[id] && !isSrc(id)) return;
+  S.back.push({ id: S.active, sel: S.sel.slice() }); S.fwd = [];
+  saveSel();
+  if (!S.tabs.includes(id)) S.tabs.push(id);
+  S.active = id; restoreSel();
+  if (node !== null) { S.sel = [node]; S.sl = null; }
+  S.reveal = -1; render();
+}
+function go(dir) {
+  const from = dir < 0 ? S.back : S.fwd, to = dir < 0 ? S.fwd : S.back;
+  if (!from.length) return;
+  to.push({ id: S.active, sel: S.sel.slice() });
+  const l = from.pop();
+  saveSel();
+  if (!S.tabs.includes(l.id)) S.tabs.push(l.id);
+  S.active = l.id; restoreSel(); S.sel = l.sel; S.sl = null; S.reveal = -1;
+  render();
+}
+function primName(id, n) {
+  if (n.text.startsWith("call")) return "Call";
+  const m = n.text.match(/^([a-z_]+)(?:\.v\d+)?\(/);
+  return m ? MNAME[m[1]] || m[1] : "Expression";
+}
+const tgtLabel = t => Number.isInteger(t) ? "n" + t : t;
+function uses(id, key) {
+  const [, kind, ix] = key.split(":");
+  const re = kind === "stack" ? /\bstack\.id\b/ : new RegExp(`\\b${kind}\\[${ix}\\]`);
+  const wr = kind === "stack" ? /^stack\.id\s*(=|\+=|-=)(?!=)/ : new RegExp(`^${kind}\\[${ix}\\]\\s*(=|\\+=|-=|\\*=|/=)(?!=)|into:\\s*${kind}\\[${ix}\\]`);
+  return parse(id).nodes.filter(n => re.test(n.text)).map(n => ({ node: n.i, w: wr.test(n.text), text: n.text }));
+}
+
+// ---------- Left sidebar ----------
+function renderLeft() {
+  const el = $("#left");
+  if (S.view !== "browser") {
+    const titles = { search: "Search", project: "Project", agents: "Agents" };
+    el.innerHTML = `<div class="side-title"><span class="lbl">${titles[S.view]}</span></div><div class="side-body">${S.view === "project" ? `<p class="explain">No project open. This is Your game.</p>` : S.view === "agents" ? `<button type="button" class="sec-h"><span class="tw">▾</span>Connected</button><p class="explain">Claude Code, since 13:40</p>` : `<label class="field">${ico("search")}<input type="text" placeholder="Search names and strings" aria-label="Search"></label>`}</div>`;
+    return;
+  }
+  const tw = k => S.open[k] ? "▾" : "▸";
+  const q = S.filter.trim().toLowerCase();
+  const ids = Object.keys(TREES).filter(id => !id.startsWith("G:")).sort().filter(id => !q || id.toLowerCase().includes(q) || nameOf(id).toLowerCase().includes(q));
+  const rows = ids.map(id => `<li><button type="button" class="row ind4 ${id === S.active ? "on" : ""}" data-open="${id}" title="${esc(nameOf(id))}"><span class="id">${id}</span><span class="t">${esc(nameOf(id))}</span></button></li>`).join("");
+  el.innerHTML = `<div class="side-title"><span class="lbl">Browser</span></div>
+    <label class="field">${ico("search")}<input type="text" id="tfilter" value="${esc(S.filter)}" placeholder="Filter trees" aria-label="Filter trees"></label>
+    <div class="side-body"><button type="button" class="sec-h"><span class="tw">▾</span>Maxis content<span class="count">Ultimate Collection</span></button>
+    <ul class="tree">
+      <li><button type="button" class="row" data-tg="libs"><span class="tw">${tw("libs")}</span><span class="t">Libraries</span></button></li>
+      ${S.open.libs ? `<li><button type="button" class="row ind1" data-tg="tvg"><span class="tw">${tw("tvg")}</span>${ico("layers")}<span class="t">TelevisionGlobals</span></button></li>
+      ${S.open.tvg ? `<li><button type="button" class="row ind2" data-tg="trees"><span class="tw">${tw("trees")}</span>${ico("code")}<span class="t">Trees</span><span class="n">${q ? `${ids.length} of 127` : 127}</span></button></li>
+      ${S.open.trees ? rows : ""}
+      <li><button type="button" class="row ind2"><span class="tw">▸</span>${ico("tune")}<span class="t">Constants</span><span class="n">12</span></button></li>
+      <li><button type="button" class="row ind2"><span class="tw">▸</span>${ico("text")}<span class="t">Strings</span><span class="n">14</span></button></li>` : ""}` : ""}
+    </ul>
+    <button type="button" class="sec-h"><span class="tw">▸</span>Mods<span class="count">41 packages</span></button></div>`;
+}
+
+// ---------- Editor ----------
+const VIEWS = [["asm", "Assembly"], ["sima", "Sima"], ["graph", "Graph"], ["calls", "Calls"]];
+// For Maxis trees the assembly is lossless and Sima is decompiled from it. A project's Sima file is the source everything else is built from.
+const viewName = k => k === "sima" ? (isSrc(S.active) ? "Source" : "Decompiled") : VIEWS.find(v => v[0] === k)[1];
+const seg = pane => `<div class="seg" role="group" aria-label="View">${VIEWS.map(([k]) => `<button type="button" data-pv="${pane}:${k}" class="${S.pv[pane] === k ? "on" : ""}" aria-pressed="${S.pv[pane] === k}">${viewName(k)}</button>`).join("")}</div>`;
+function renderEditor() {
+  const el = $("#g1"), id = S.active, P = isSrc(id) ? null : parse(id);
+  const prev = $$(".pane-b", el).map(b => ({ k: b.dataset.k, top: b.scrollTop, left: b.scrollLeft }));
+  const tabs = S.tabs.map(t => `<button type="button" class="tab ${t === id ? "on" : ""}" data-tab="${t}"><svg class="kind"><use href="#i-${isSrc(t) ? "file" : "code"}"/></svg><span class="t">${esc(nameOf(t))}</span><span class="x" data-close="${t}" role="button" aria-label="Close tab">${ico("x")}</span></button>`).join("");
+  const crumbs = P ? ["Maxis content", libName(id), "Trees", P.name] : ["Sima example", "semiglobals", SRC.file];
+  const splitBtn = `<button type="button" class="ibtn" data-act="split" aria-pressed="${S.split}" aria-label="Split editor" title="Split editor">${ico("split")}</button>`;
+  const n = S.split ? 2 : 1;
+  const panes = Array.from({ length: n }, (_, i) => {
+    const v = S.pv[i];
+    const head = S.split ? `<div class="pane-h">${seg(i)}<span class="grow"></span>${i === 1 ? `<button type="button" class="ibtn" data-act="unsplit" aria-label="Close this view">${ico("x")}</button>` : ""}</div>` : "";
+    return `<div class="pane ${S.fp === i ? "focus" : ""}" data-pane="${i}">${head}<div class="pane-b ${v === "graph" || v === "calls" ? "gb-host" : ""}" data-k="${id}:${v}" tabindex="-1">${viewHtml(v, i)}</div></div>`;
+  }).join("");
+  el.innerHTML = `
+    <div class="tabs" role="tablist">${tabs}<span class="grow"></span></div>
+    <div class="crumbbar"><nav class="crumbs" aria-label="Location">${crumbs.map((c, i) => `${i ? `<svg class="sep"><use href="#i-right"/></svg>` : ""}<button type="button" ${i === 2 ? `data-act="show-left"` : ""}>${esc(c)}</button>`).join("")}</nav>${S.split ? "" : seg(0)}${splitBtn}</div>
+    <div class="content codev" id="content"><div class="panes ${S.split ? "split" : ""}">${panes}</div></div>`;
+  $$(".pane-b", el).forEach(b => { const p = prev.find(x => x.k === b.dataset.k); if (p) { b.scrollTop = p.top; b.scrollLeft = p.left; } });
+  applyCams();
+  if (S.reveal !== undefined && S.reveal !== null) { reveal(S.reveal); S.reveal = null; }
+}
+function viewHtml(v, pane) {
+  if (isSrc(S.active)) return v === "sima" ? srcHtml() : `<div class="nodec"><p>${viewName(v)} is built from the source by the compiler, which the mockup doesn't have.</p><button type="button" class="btn" data-pv="${pane}:sima">Show source</button></div>`;
+  if (v === "asm") return asmHtml(S.active);
+  if (v === "sima") return simaHtml(S.active, pane);
+  const key = layoutKey(pane), L = LAYOUT[key];
+  if (!L) { queueLayout(key); return `<div class="gview" data-gv="${pane}"><div class="gwait">Laying out…</div></div>`; }
+  if (L.error) return `<div class="gview" data-gv="${pane}"><div class="gwait">Graph layout failed: ${esc(L.error)}</div></div>`;
+  return v === "graph" ? graphHtml(S.active, L, pane) : callsHtml(S.active, L, pane);
+}
+const lens = (id, what = "") => { const c = callerIds(id).length; return `<div class="lens">${what ? `<span>${what}</span>` : ""}<a href="#" data-act="refs-tree">${c ? `${c} ${c === 1 ? "caller" : "callers"}` : "No callers"}</a><a href="#">View in VS Code</a></div>`; };
+function asmHtml(id) {
+  const P = parse(id), LH = 21, sel = selSet(), W = 16 + P.lanes * 6;
+  // The selected node's arrows are drawn last, so they sit on top of the dimmed rest.
+  const on = a => sel.has(a.from) || sel.has(a.to);
+  const paths = [...P.arrows.filter(a => !on(a)), ...P.arrows.filter(on)].map(a => {
+    const y1 = a.a * LH + LH / 2, y2 = a.b * LH + LH / 2, x0 = W - 4, x = W - 10 - a.lane * 6, r = 3, dn = y2 > y1 ? 1 : -1;
+    return `<path class="${a.kind}${on(a) ? " on" : ""}" d="M${x0},${y1} H${x + r} Q${x},${y1} ${x},${y1 + dn * r} V${y2 - dn * r} Q${x},${y2} ${x + r},${y2} H${x0}" marker-end="url(#ah-${a.kind})"/>`;
+  }).join("");
+  const gut = P.lines.map(l => `<div>${l.k === "ins" ? l.node : ""}</div>`).join("");
+  const lines = P.lines.map(l => {
+    if (l.k === "ins" || l.k === "lbl") {
+      const n = P.nodes[l.node], hint = l.k === "ins" && alwaysFalse(n) ? `<span class="hint" title="Satellite Dish Exists? always returns false in Ultimate Collection">always false</span>` : "";
+      const note = l.k === "ins" && S.notes[`${id}:${l.node}`] ? `<span class="annc" title="Comment">${esc(S.notes[`${id}:${l.node}`])}</span>` : "";
+      return `<div data-node="${l.node}" class="${l.k === "ins" && sel.has(l.node) ? "sel" : ""}">${tokAsm(l.raw)}${hint}${note}</div>`;
+    }
+    return `<div>${l.raw ? tokAsm(l.raw) : " "}</div>`;
+  }).join("");
+  return `${lens(id)}<div class="asm" style="--aw:${W}px"><div class="arrows"><svg class="arr${S.sel.length ? " dim" : ""}" width="${W}" height="${P.lines.length * LH}" aria-hidden="true">${paths}</svg></div><div class="ng">${gut}</div><div class="cl">${lines}</div></div>`;
+}
+function srcHtml() {
+  const gut = SRC.lines.map((_, i) => `<div>${i + 1}</div>`).join("");
+  return `<div class="lens"><span>Sima source, read-only here</span><a href="#">Open in editor</a></div><div class="sima src"><div class="ng">${gut}</div><div class="cl">${SRC.lines.map(l => `<div>${l ? tokSima(l, false) : " "}</div>`).join("")}</div></div>`;
+}
+// A comment belongs to a node, so it stays in place when the decompiler's output changes.
+function noteRow(nk, indent) {
+  const n = nk.split(":")[1];
+  if (S.noteEdit === nk) return `<div class="ann" style="--ind:${indent}ch"><input id="note-in" data-note="${nk}" value="${esc(S.notes[nk] || "")}" placeholder="Comment on node ${n}" aria-label="Comment on node ${n}"></div>`;
+  return `<div class="ann" style="--ind:${indent}ch"><button type="button" data-editnote="${nk}" title="Edit comment">${esc(S.notes[nk])}</button></div>`;
+}
+function simaHtml(id, pane) {
+  const D = SIMA[id];
+  if (!D) return `<div class="nodec"><p>The mockup has decompiled code for four trees only.</p><div class="links">${Object.keys(SIMA).map(k => `<a href="#" data-open="${k}">${esc(nameOf(k))}</a>`).join("")}</div><button type="button" class="btn" data-pv="${pane}:asm">Show assembly</button></div>`;
+  const sel = selSet();
+  const gut = [], lines = [], shown = new Set();
+  D.forEach(([text, nodes], i) => {
+    const on = S.sl === i || nodes.some(n => sel.has(n)), nk = nodes.length ? `${id}:${nodes[0]}` : null;
+    const hint = /satellite_dish_exists\(\)/.test(text) && id !== "200B" ? `<span class="hint" title="Satellite Dish Exists? always returns false in Ultimate Collection">always false</span>` : "";
+    const add = nk && !S.notes[nk] && S.noteEdit !== nk ? `<button type="button" class="addn" data-addnote="${nk}" aria-label="Comment on this line" title="Comment">+</button>` : "";
+    gut.push(`<div>${i + 1}</div>`);
+    lines.push(`<div data-sl="${i}" class="${on ? "sel" : ""}">${add}${tokSima(text)}${hint}</div>`);
+    if (nk && (S.notes[nk] || S.noteEdit === nk) && !shown.has(nk)) { shown.add(nk); gut.push(`<div class="gn"></div>`); lines.push(noteRow(nk, text.match(/^ */)[0].length)); }
+  });
+  return `${lens(id, "Decompiled, read-only")}<div class="sima"><div class="ng">${gut.join("")}</div><div class="cl">${lines.join("")}</div></div>`;
+}
+const LEGEND_FLOW = `<div class="glegend" aria-hidden="true"><span><i></i>True</span><span><i class="f"></i>False</span><span><i class="x"></i>Single exit</span></div>`;
+const tools = `<div class="gtools"><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" class="z" data-z="100" title="Actual size">100%</button><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="fit">Fit</button></div>`;
+function graphHtml(id, L, pane) {
+  const sel = selSet(), selB = new Set(S.sel.map(n => parse(id).blockOf[n]));
+  const edges = L.edges.map(e => `<path class="${e.kind}${selB.has(e.from) || selB.has(e.to) ? " on" : ""}" d="${e.d}" marker-end="url(#ah-${e.kind})"/>`).join("");
+  const blocks = L.blocks.map((b, bi) => `<div class="gb ${selB.has(bi) ? "sel" : ""}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px">${b.rows.map(r => `<div class="gr ${sel.has(r.node) ? "sel" : ""}" data-node="${r.node}"><span class="gi">${r.first ? r.node : ""}</span><span>${r.text.startsWith("//") ? `<span class="c-cmt">${esc(r.text)}</span>` : tokAsm(r.text)}</span></div>`).join("")}</div>`).join("");
+  const exits = L.exits.map(x => `<div class="gx" style="left:${x.x}px;top:${x.y}px;width:${x.w}px;height:${x.h}px">${esc(x.label)}</div>`).join("");
+  return `<div class="gview" data-gv="${pane}"><div class="gcanvas" style="width:${L.w}px;height:${L.h}px"><svg class="gedges ${S.sel.length ? "dim" : ""}" width="${L.w}" height="${L.h}" aria-hidden="true">${edges}</svg>${blocks}${exits}</div>${LEGEND_FLOW}${tools}</div>`;
+}
+function callsHtml(id, L, pane) {
+  const cur = "t:" + id;
+  const edges = L.edges.map(e => `<path class="${e.kind}${e.a === cur || e.b === cur ? " on" : ""}" d="${e.d}" marker-end="url(#ah-${e.kind})"/>`).join("");
+  const nodes = L.nodes.map(n => `<button type="button" class="cn ${n.cls} ${n.key === cur ? "cur" : ""} ${S.tok === n.key ? "hl" : ""}" ${n.key[0] === "t" ? `data-open="${n.key.slice(2)}"` : `data-ctok="${esc(n.key)}"`} style="left:${n.x}px;top:${n.y}px;width:${n.w}px;height:${n.h}px">${esc(n.name)}<small>${esc(n.sub)}</small></button>`).join("");
+  const depth = `<div class="gdepth"><span>Depth</span><div class="seg" role="group" aria-label="Depth">${[1, 2, 3, 4].map(d => `<button type="button" data-depth="${d}" class="${S.depth === d ? "on" : ""}" aria-pressed="${S.depth === d}">${d}</button>`).join("")}</div></div>`;
+  return `<div class="gview" data-gv="${pane}"><div class="gcanvas" style="width:${L.w}px;height:${L.h}px"><svg class="gedges" width="${L.w}" height="${L.h}" aria-hidden="true">${edges}</svg>${nodes}</div>${depth}<div class="glegend" aria-hidden="true"><span><i class="c"></i>Calls</span><span><i class="d"></i>Calls by name</span></div>${tools}</div>`;
+}
+
+// ---------- Camera ----------
+const camKey = pane => `${layoutKey(pane)}:${pane}`;
+function setCam(gv, c) {
+  const cv = $(".gcanvas", gv);
+  if (!cv) return;
+  cv.style.transform = `translate(${c.x}px, ${c.y}px) scale(${c.k})`;
+  gv.style.backgroundPosition = `${c.x}px ${c.y}px`;
+  gv.style.backgroundSize = `${18 * c.k}px ${18 * c.k}px`;
+  const z = $(".z", gv); if (z) z.textContent = Math.round(c.k * 100) + "%";
+}
+function fitCam(gv, L, exact) {
+  const W = gv.clientWidth, H = gv.clientHeight;
+  let k = Math.min(1, W / L.w, H / L.h);
+  if (!exact && k < .72) k = Math.max(.72, Math.min(1, W / L.w));
+  return { k, x: Math.max(0, (W - L.w * k) / 2), y: L.h * k < H ? (H - L.h * k) / 2 : 0 };
+}
+function applyCams() {
+  $$(".gview[data-gv]").forEach(gv => {
+    const pane = +gv.dataset.gv, L = LAYOUT[layoutKey(pane)];
+    if (!L || L.error) return;
+    const key = camKey(pane);
+    if (!S.cam[key]) {
+      const c = S.cam[key] = fitCam(gv, L);
+      if (S.pv[pane] === "graph" && S.sel.length) centerOn(pane, gv, L, false);
+      const cur = S.pv[pane] === "calls" && L.nodes.find(n => n.key === "t:" + S.active);
+      if (cur && L.w * c.k > gv.clientWidth) c.x = gv.clientWidth / 2 - (cur.x + cur.w / 2) * c.k;
+    }
+    setCam(gv, S.cam[key]);
+  });
+}
+function centerOn(pane, gv, L, onlyIfHidden) {
+  const b = L.blocks[parse(S.active).blockOf[S.sel[0]]];
+  if (!b) return;
+  const c = S.cam[camKey(pane)], W = gv.clientWidth, H = gv.clientHeight;
+  const x1 = c.x + b.x * c.k, y1 = c.y + b.y * c.k, x2 = x1 + b.w * c.k, y2 = y1 + b.h * c.k;
+  if (onlyIfHidden && x1 >= 0 && y1 >= 0 && x2 <= W && y2 <= H) return;
+  c.x = W / 2 - (b.x + b.w / 2) * c.k;
+  c.y = Math.min(H / 3, H - 40) - b.y * c.k;
+}
+// Brings the selection into view in every pane but the one it was made in.
+function reveal(skip) {
+  $$(".pane").forEach(p => {
+    const i = +p.dataset.pane;
+    if (i === skip) return;
+    const v = S.pv[i], b = $(".pane-b", p);
+    if (v === "graph") { const gv = $(".gview", p), L = LAYOUT[layoutKey(i)]; if (gv && L && !L.error && S.cam[camKey(i)] && S.sel.length) { centerOn(i, gv, L, true); setCam(gv, S.cam[camKey(i)]); } return; }
+    const row = $(".cl > .sel", b);
+    if (!row) return;
+    const br = b.getBoundingClientRect(), rr = row.getBoundingClientRect();
+    if (rr.top < br.top + 8 || rr.bottom > br.bottom - 8) b.scrollTop += rr.top - br.top - b.clientHeight / 3;
+  });
+}
+
+// ---------- Inspector ----------
+const dl = props => `<dl class="props">${props.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
+const nodeLinks = ns => `<span class="nlinks">${ns.map(n => `<a href="#" data-node-go="${n}">n${n}</a>`).join("")}</span>`;
+function tokenHtml(key) {
+  const k = key[0], v = key.slice(2), id = S.active;
+  if (k === "v") {
+    if (v === "me") return `<div><h3>me</h3><div class="sub">The Sim running the tree</div></div>`;
+    if (v.startsWith("s:")) return `<div><h3>${esc(nm(key) || v.slice(2))}</h3><div class="sub">Decompiler variable</div></div>`;
+    const [kind, ix] = v.split(":"), label = kind === "stack" ? "stack.id" : `${kind}[${ix}]`;
+    const u = uses(id, key), w = u.filter(x => x.w).map(x => x.node), r = u.filter(x => !x.w).map(x => x.node);
+    const def = kind === "stack" ? "obj" : kind === "param" ? `_param_${ix}` : kind === "local" ? `local_${ix}` : null;
+    return `<div><h3>${label}</h3><div class="sub">${{ local: "Local", param: "Parameter", temp: "Temp, shared by the thread", stack: "Stack object" }[kind]}</div></div>
+      ${dl([["Written", w.length ? nodeLinks(w) : "Never"], ["Read", r.length ? nodeLinks(r) : "Never"]])}
+`;
+  }
+  if (k === "t") {
+    const P = parse(v), c = callerIds(v).length;
+    return `<div><h3>${esc(P.name)}</h3><div class="sub">Tree ${instLabel(v)}, ${libName(v)}</div></div>${dl([["Callers", c], ["Nodes", P.nodes.length]])}${v !== id ? `<div class="acts"><button type="button" class="btn" data-open="${v}">${ico("code")}Open</button></div>` : ""}`;
+  }
+  if (k === "g" || k === "p") return `<div><h3>${esc(v)}</h3><div class="sub">${k === "g" ? "Global" : "Private"} tree</div></div><p>Not in the mockup's data.</p>`;
+  if (k === "c") {
+    const [ci, e] = v.split(":"), c = CONSTS[CONST_BY_INST[ci]];
+    return `<div><h3>${esc(c.name)}</h3><div class="sub">Constants 0x${ci}, TelevisionGlobals</div></div>
+      <table class="tbl ctbl"><thead><tr><th>Entry</th><th>Value</th></tr></thead><tbody>${c.vals.map((x, i) => `<tr class="${i === +e ? "on" : ""}"><td class="mono">${i}</td><td class="mono">${x}</td></tr>`).join("")}</tbody></table>`;
+  }
+  if (k === "k") { const [nm, e] = v.split(":"), g = GLOBALC[nm]; return `<div><h3>${g ? g.name : nm}</h3><div class="sub">Global constants</div></div>${g && g.vals[e] !== undefined ? dl([[`Entry ${e}`, g.vals[e]]]) : `<p>Not in the mockup's data.</p>`}`; }
+  if (k === "o") { const o = OBJECTS[v]; return `<div><h3>${esc(o ? o.name : "0x" + v)}</h3><div class="sub">Object</div></div>${dl([["GUID", `<span class="c">0x${v}</span>`], ["Pack", o ? o.pack : "Unknown"]])}`; }
+  if (k === "d") return `<div><h3>${esc(v)}</h3><div class="sub">Called by name</div></div><p>${v === "CT - Get Like Value" ? "Each of the 17 channel objects has a tree with this name. Run Tree by Name runs the stack object's own." : "Run Tree by Name finds the tree in the stack object."}</p>`;
+  return "";
+}
+// The decompiler's name for a variable, which a name annotation replaces.
+function defName(key) {
+  const [, kind, ix] = key.split(":");
+  return kind === "s" ? ix : kind === "stack" ? "obj" : kind === "param" ? `_param_${ix}` : kind === "local" ? `local_${ix}` : null;
+}
+function annFields(id) {
+  const f = [], key = S.tok && S.tok.startsWith("v:") && S.tok !== "v:me" ? S.tok : null, def = key && defName(key);
+  if (def && SIMA[id]) f.push(`<label for="rn">Name</label><input id="rn" data-rn="${esc(key)}" value="${esc(nm(key) || "")}" placeholder="${esc(def)}" spellcheck="false">`);
+  if (S.sel.length === 1) { const nk = `${id}:${S.sel[0]}`; f.push(`<label for="nc">Comment</label><input id="nc" data-note="${nk}" value="${esc(S.notes[nk] || "")}" placeholder="None">`); }
+  if (!f.length) return "";
+  return `<div class="sechead"><span class="lbl">Annotations</span>${S.saved ? `<span class="saved">Saved</span>` : ""}</div><div class="form">${f.join("")}</div>`;
+}
+function asmName(key) {
+  const [, kind, ix] = key.split(":");
+  return kind === "stack" ? "stack.id" : ["local", "param", "temp"].includes(kind) ? `${kind}[${ix}]` : null;
+}
+function annHtml(id) {
+  const names = Object.keys(S.names).filter(k => k.startsWith(id + "|")).length, notes = Object.keys(S.notes).filter(k => k.startsWith(id + ":")).length;
+  if (!names && !notes) return "";
+  const c = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  return `<div class="sechead"><span class="lbl">Annotations</span></div>${dl([["Has", [names && c(names, "name"), notes && c(notes, "comment")].filter(Boolean).join(", ")], ["File", `<span class="c">${esc(ANN(id))}</span>`]])}`;
+}
+function renderRight() {
+  const el = $("#right"), id = S.active;
+  if (isSrc(id)) {
+    el.innerHTML = `<div class="side-title"><span class="lbl">Inspector</span><button type="button" class="ibtn" data-act="collapse-right" aria-label="Close inspector">${ico("pr")}</button></div>
+      <div class="side-body"><div class="insp"><div><h3>${SRC.file}</h3><div class="sub">Sima source</div></div>
+      ${dl([["Builds", `<a href="#" data-open="200A">0x200A</a> find_max_fun_channel<br><a href="#" data-open="2016">0x2016</a> channel_fun`]])}
+      <div class="acts"><button type="button" class="btn">${ico("ext")}Open in editor</button></div></div></div>`;
+    return;
+  }
+  const P = parse(id), parts = [];
+  if (S.tok) parts.push(tokenHtml(S.tok));
+  if (S.saved && S.saved !== S.tok && !S.saved.startsWith(id + ":")) S.saved = null;
+  if (S.sel.length === 1) {
+    const n = P.nodes[S.sel[0]], raw = RAW[inst(id)]?.[n.i];
+    const ops = raw ? raw[2].match(/../g) : null;
+    parts.push(`<div class="sechead"><span class="lbl">Node ${n.i}</span></div>
+      ${dl([["Primitive", esc(primName(id, n))], ...(raw ? [["Opcode", `<span class="c">${hex(raw[0])}</span>`]] : []), ["True", Number.isInteger(n.T) ? nodeLinks([n.T]) : n.T], ["False", Number.isInteger(n.F) ? nodeLinks([n.F]) : n.F], ...(raw ? [["Version", raw[1]]] : [])])}
+      ${ops ? `<div class="ops" aria-label="Operand bytes">${ops.map(b => `<span class="${b !== "00" ? "nz" : ""}">${b}</span>`).join("")}</div>` : ""}`);
+  } else if (S.sel.length > 1) parts.push(`<div class="sechead"><span class="lbl">${S.sel.length} nodes</span></div>${nodeLinks(S.sel.slice().sort((a, b) => a - b))}`);
+  const ann = annFields(id);
+  if (ann) parts.push(ann);
+  const callees = calleeKeys(id), callers = callerIds(id), info = INFO[id];
+  const sig = SIMA[id]?.find(l => l[0].startsWith("fn "));
+  const fold = parts.length > 0;
+  if (fold) parts.push(`<button type="button" class="sechead tgl" data-act="tree-toggle" aria-expanded="${S.treeOpen}"><span class="lbl">Tree</span><span class="tw">${S.treeOpen ? "▾" : "▸"}</span></button>`);
+  if (!fold || S.treeOpen) parts.push(`<div><h3>${esc(P.name)}</h3><div class="sub">Tree, ${libName(id)}</div></div>
+    ${dl([["Instance", `<span class="c">${instLabel(id)}</span>`], ["Format", `<span class="c">${P.hdr.format}</span>`], ["Args", P.hdr.args], ["Locals", P.hdr.locals], ["Nodes", P.nodes.length]])}
+    ${sig ? `<pre class="sig">${tokSima(sig[0].replace(/ \{$/, ""))}</pre>` : ""}
+    ${info ? `<ul class="facts">${info.effects.map(e => `<li>${e}</li>`).join("")}</ul>` : ""}
+    ${dl([["Callers", callers.length ? callers.map(c => `<a href="#" data-open="${c}">${esc(nameOf(c))}</a>`).join("<br>") : "None"], ["Calls", callees.length ? callees.map(c => c[0] === "t" ? `<a href="#" data-open="${c.slice(2)}">${esc(nameOf(c.slice(2)))}</a>` : esc(c.slice(2)) + (c[0] === "d" ? ", by name" : "")).join("<br>") : "Nothing"]])}
+    ${annHtml(id)}
+    ${id.startsWith("G:") ? "" : `<div class="sechead"><span class="lbl">Copies</span></div><div class="stack"><div class="lrow eff one">${ico("check")}<span>Maxis, objects.package, Mansion &amp; Garden</span></div></div>`}`);
+  el.innerHTML = `<div class="side-title"><span class="lbl">Inspector</span><button type="button" class="ibtn" data-act="collapse-right" aria-label="Close inspector">${ico("pr")}</button></div>
+    <div class="side-body"><div class="insp">${parts.join("")}</div></div>`;
+}
+
+// ---------- References, problems, status ----------
+function refsFor(key) {
+  const k = key[0], v = key.slice(2), rows = [];
+  const scan = test => Object.keys(TREES).forEach(id => parse(id).nodes.forEach(n => { if (test(n)) rows.push({ id, node: n.i, text: n.text }); }));
+  if (k === "t") (IDX.callers[v] || []).forEach(([id, i]) => rows.push({ id, node: i, text: parse(id).nodes[i].text }));
+  else if (k === "g" || k === "p" || k === "d") scan(n => callKey(n) === key);
+  else if (k === "c" || k === "k") {
+    const [a, e] = v.split(":"), slug = k === "c" ? CONST_BY_INST[a] : a;
+    const re = new RegExp(`(?<![.\\w])${slug}\\[${S.refAll ? "\\d+" : e}\\]`);
+    scan(n => re.test(n.text));
+  } else if (k === "o") { const re = new RegExp(`guid:\\s*0x${v}\\b`, "i"); scan(n => re.test(n.text)); }
+  (EXTRA[key] || []).forEach(([obj, ins, name, node, text]) => rows.push({ ext: obj, ins, name, node, text }));
+  return rows;
+}
+function refsHtml() {
+  if (isSrc(S.active)) return `<div class="refhead">References come from the built trees, which the mockup doesn't have for this file.</div>`;
+  const id = S.active, key = S.tok || "t:" + id, k = key[0], v = key.slice(2);
+  const row = r => r.ext
+    ? `<tr><td>${esc(r.name)}</td><td class="grp">${esc(r.ext)}</td><td class="n">n${r.node}</td><td class="code-s">${tokAsm(r.text.replace(/\s+->.*$/, ""), false)}</td></tr>`
+    : `<tr data-goto="${r.id}|${r.node}" class="${r.id === id && S.sel.includes(r.node) ? "cur" : ""}"><td><a href="#">${esc(nameOf(r.id))}</a></td><td class="grp">${libName(r.id)}</td><td class="n">n${r.node}</td><td class="code-s">${tokAsm(r.text, false)}</td></tr>`;
+  if (k === "v") {
+    if (v === "me" || v.startsWith("s:")) return `<div class="refhead">No references outside the decompiled code.</div>`;
+    const u = uses(id, key), [kind, ix] = v.split(":"), label = kind === "stack" ? "stack.id" : `${kind}[${ix}]`;
+    return `<div class="refhead"><b>${label}</b> in ${esc(parse(id).name)}<span>${u.length} ${u.length === 1 ? "use" : "uses"}</span></div>
+      <table class="refs"><tbody>${u.map(x => `<tr data-goto="${id}|${x.node}" class="${S.sel.includes(x.node) ? "cur" : ""}"><td class="n">n${x.node}</td><td class="${x.w ? "w" : "r"}">${x.w ? "Write" : "Read"}</td><td class="code-s">${tokAsm(x.text, false)}</td></tr>`).join("")}</tbody></table>`;
+  }
+  const rows = refsFor(key);
+  const title = k === "t" ? `Callers of <b>${esc(nameOf(v))}</b>` : k === "c" ? `Reads of <b>${esc(CONSTS[CONST_BY_INST[v.split(":")[0]]].name)}</b>` : k === "k" ? `Reads of <b>${esc(GLOBALC[v.split(":")[0]]?.name || v.split(":")[0])}</b>` : k === "o" ? `References to <b>${esc(OBJECTS[v]?.name || "0x" + v)}</b>` : k === "d" ? `Calls by name to <b>${esc(v)}</b>` : `Calls to <b>${esc(v)}</b>`;
+  const entry = k === "c" || k === "k" ? `<div class="seg" role="group" aria-label="Entries"><button type="button" data-refall="0" class="${S.refAll ? "" : "on"}">Entry ${v.split(":")[1]}</button><button type="button" data-refall="1" class="${S.refAll ? "on" : ""}">All entries</button></div>` : "";
+  const impl = k === "d" && v === "CT - Get Like Value" ? `<div class="refhead" style="padding-top:8px"><b>Trees with this name</b><span>17, one in each channel object</span></div><table class="refs"><tbody>${CHANNELS.map(c => `<tr><td>CT - Get Like Value</td><td class="grp">${esc(c)}</td><td class="n">0x1002</td><td></td></tr>`).join("")}</tbody></table>` : "";
+  return `<div class="refhead"><span>${title}</span><span>${rows.length ? `${rows.length} ${rows.length === 1 ? "place" : "places"}` : "None"}</span>${entry}</div>
+    ${rows.length ? `<table class="refs"><tbody>${rows.map(row).join("")}</tbody></table>` : ""}${impl}`;
+}
+const hints = id => isSrc(id) ? [] : parse(id).nodes.filter(alwaysFalse).map(n => ({ node: n.i, msg: "Satellite Dish Exists? always returns false in Ultimate Collection" }));
+function renderBottom() {
+  const el = $("#bottom"), h = hints(S.active);
+  let body;
+  if (S.btab === "problems") body = h.length ? `<div class="probs">${h.map(x => `<div class="prob" data-goto="${S.active}|${x.node}">${ico("info")}<span>${esc(x.msg)}</span><small>${esc(nameOf(S.active))}, node ${x.node}</small></div>`).join("")}</div>` : `<div class="refhead">No problems.</div>`;
+  else if (S.btab === "output") body = `<div class="outhead"><select class="outsel" aria-label="Channel"><option>Language server</option><option>Agent activity</option><option>Build</option></select></div><div class="log">13:40:02  Indexed Ultimate Collection: 12,904 trees
+13:40:05  Cross-references ready
+14:20:31  Agent opened Channel - Find Max Fun Channel</div>`;
+  else body = refsHtml();
+  const tabs = [["refs", "References"], ["problems", "Problems"], ["output", "Output"]];
+  el.innerHTML = `<div class="btabs" role="tablist">${tabs.map(([k, n]) => `<button type="button" class="btab ${S.btab === k ? "on" : ""}" data-btab="${k}" role="tab">${n}${k === "problems" && h.length ? `<span class="pill">${h.length}</span>` : ""}</button>`).join("")}<span class="grow"></span>
+    <button type="button" class="ibtn" data-act="bottom-close" aria-label="Close panel">${ico("x")}</button></div><div class="bbody">${body}</div>`;
+}
+function renderStatus() {
+  const id = S.active, h = hints(id).length, n = !isSrc(id) && S.sel.length === 1 ? parse(id).nodes[S.sel[0]] : null;
+  $("#status").innerHTML = `<button type="button" class="${h ? "infoc" : ""}" data-btab-open="problems">${ico(h ? "info" : "check")}${h ? `${h} ${h === 1 ? "hint" : "hints"}` : "No problems"}</button>${n ? `<span>Node ${n.i}, ${esc(primName(id, n))}</span>` : ""}<span class="grow"></span><span class="r">Ultimate Collection</span><button type="button" class="r live" data-view="agents">${ico("plug")}Claude Code connected</button>`;
+  $("#h-back").disabled = !S.back.length;
+  $("#h-fwd").disabled = !S.fwd.length;
+}
+
+// ---------- Peek ----------
+function peekHtml(key) {
+  const k = key[0], v = key.slice(2);
+  if (k === "t") {
+    const P = parse(v), body = P.lines.filter(l => l.k === "ins" || l.k === "lbl").slice(0, 10);
+    return `<div class="ph"><b>${esc(P.name)}</b><small>Tree ${instLabel(v)}, ${libName(v)}</small></div><pre>${body.map(l => tokAsm(l.raw.replace(/^ {4}/, ""), false)).join("\n")}</pre><div class="pf">${P.nodes.length} ${P.nodes.length === 1 ? "node" : "nodes"}${v === S.active ? "" : ". Double-click to open."}</div>`;
+  }
+  if (k === "c") {
+    const [ci, e] = v.split(":"), c = CONSTS[CONST_BY_INST[ci]];
+    return `<div class="ph"><b>${esc(c.name)}</b><small>Constants 0x${ci}, TelevisionGlobals</small></div><div class="vals">${c.vals.map((x, i) => `<span class="${i === +e ? "on" : ""}" title="Entry ${i}">${x}</span>`).join("")}</div><div class="pf">Entry ${e} is ${c.vals[e]}.</div>`;
+  }
+  if (k === "k") { const [nm, e] = v.split(":"), g = GLOBALC[nm]; return g ? `<div class="ph"><b>${g.name}</b><small>Global constants</small></div><div class="pf">Entry ${e} is ${g.vals[e]}.</div>` : null; }
+  if (k === "o") { const o = OBJECTS[v]; return o ? `<div class="ph"><b>${esc(o.name)}</b><small>Object 0x${v}, ${o.pack}</small></div>` : null; }
+  if (k === "d" && v === "CT - Get Like Value") return `<div class="ph"><b>${esc(v)}</b><small>Called by name in the stack object</small></div><ul>${CHANNELS.slice(0, 5).map(c => `<li>${esc(c)}</li>`).join("")}</ul><div class="pf">And 12 more channel objects.</div>`;
+  return null;
+}
+let peekT = null, hideT = null, peekEl = null;
+function hidePeek() { $("#peek").hidden = true; peekEl = null; }
+function showPeek(el, key) {
+  const html = peekHtml(key);
+  if (!html || !el.isConnected) return;
+  const pk = $("#peek");
+  pk.innerHTML = html; pk.hidden = false; peekEl = el;
+  const ar = app.getBoundingClientRect(), r = el.getBoundingClientRect();
+  let x = Math.min(r.left - ar.left, ar.width - pk.offsetWidth - 10), y = r.bottom - ar.top + 6;
+  if (y + pk.offsetHeight > ar.height - 10) y = r.top - ar.top - pk.offsetHeight - 6;
+  pk.style.left = Math.max(10, x) + "px"; pk.style.top = Math.max(10, y) + "px";
+}
+app.addEventListener("mouseover", e => {
+  if (e.target.closest("#peek")) { clearTimeout(hideT); return; }
+  const t = e.target.closest(".tk");
+  if (t && t === peekEl) { clearTimeout(hideT); return; }
+  clearTimeout(peekT);
+  if (!t || !/^[tcdko]:/.test(t.dataset.tok) || drag) { clearTimeout(hideT); hideT = setTimeout(hidePeek, 160); return; }
+  peekT = setTimeout(() => showPeek(t, t.dataset.tok), peekEl ? 80 : 380);
+});
+app.addEventListener("mouseleave", () => { clearTimeout(peekT); hidePeek(); });
+
+// ---------- Palette ----------
+function palItems() {
+  const items = [["Files", "file", SRC.file, "Sima source", "open:" + SRC.id], ...Object.keys(TREES).sort().map(id => ["Trees", "code", nameOf(id), `${instLabel(id)}, ${libName(id)}`, "open:" + id])];
+  items.push(["Commands", "split", S.split ? "Single editor" : "Split editor", "", "cmd:split"]);
+  VIEWS.forEach(([k]) => items.push(["Commands", "code", `Show ${viewName(k)}`, "", "view:" + k]));
+  items.push(["Commands", "search", "Find references", "X", "cmd:refs"]);
+  return items;
+}
+function renderPalette() {
+  const scrim = $("#pal");
+  scrim.hidden = !S.palOpen;
+  if (!S.palOpen) return;
+  const q = S.palQ.trim().toLowerCase();
+  const items = palItems().filter(p => !q || p[2].toLowerCase().includes(q) || p[3].toLowerCase().includes(q)).slice(0, 60);
+  S.palIdx = Math.min(S.palIdx, Math.max(0, items.length - 1));
+  let html = "", grp = "";
+  items.forEach((p, i) => { if (p[0] !== grp) { grp = p[0]; html += `<div class="grp lbl">${grp}</div>`; } html += `<button type="button" class="${i === S.palIdx ? "on" : ""}" data-pal="${i}">${ico(p[1])}<span class="t">${esc(p[2])}</span><span class="w">${esc(p[3])}</span></button>`; });
+  if (!items.length) html = `<div class="grp" style="color:var(--muted)">Nothing matches “${esc(S.palQ)}”.</div>`;
+  scrim.innerHTML = `<div class="palette" role="dialog" aria-label="Go to anything">
+    <label class="field">${ico("search")}<input id="pal-q" type="text" value="${esc(S.palQ)}" placeholder="Tree name, instance or command" aria-label="Go to"></label>
+    <div class="presults">${html}</div>
+    <div class="pfoot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>Enter</kbd> run</span><span><kbd>Esc</kbd> close</span></div></div>`;
+  scrim._items = items;
+  const inp = $("#pal-q");
+  inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
+  $(".presults .on", scrim)?.scrollIntoView({ block: "nearest" });
+}
+function runPal(it) {
+  if (!it) return;
+  S.palOpen = false;
+  const g = it[4];
+  if (g.startsWith("open:")) { openTree(g.slice(5)); return; }
+  if (g === "cmd:split") S.split = !S.split;
+  else if (g === "cmd:refs") { S.bottom = true; S.btab = "refs"; }
+  else if (g.startsWith("view:")) S.pv[S.split ? S.fp : 0] = g.slice(5);
+  render();
+}
+
+// ---------- Layout and events ----------
+function applyLayout() {
+  app.classList.toggle("no-left", !S.left);
+  app.classList.toggle("no-right", !S.right);
+  app.classList.toggle("no-bottom", !S.bottom);
+  $("#t-left").setAttribute("aria-pressed", S.left);
+  $("#t-right").setAttribute("aria-pressed", S.right);
+  $("#t-bottom").setAttribute("aria-pressed", S.bottom);
+  $$(".activity [data-view]").forEach(b => b.classList.toggle("on", S.left && b.dataset.view === S.view));
+}
+function render() { applyLayout(); renderLeft(); renderEditor(); renderRight(); renderBottom(); renderStatus(); renderPalette(); }
+const paneOf = el => { const p = el.closest(".pane"); return p ? +p.dataset.pane : null; };
+function selectNodes(ns, pane, sl = null) { S.sel = ns; S.sl = sl; S.reveal = pane; }
+
+let drag = null, dragMoved = false;
+app.addEventListener("pointerdown", e => {
+  const gv = e.target.closest(".gview[data-gv]");
+  if (!gv || e.button !== 0 || e.target.closest(".gtools,.gdepth")) return;
+  const pane = +gv.dataset.gv, c = S.cam[camKey(pane)];
+  if (!c) return;
+  drag = { gv, c, x: e.clientX, y: e.clientY, cx: c.x, cy: c.y }; dragMoved = false;
+});
+window.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!dragMoved && Math.hypot(dx, dy) < 4) return;
+  if (!dragMoved) { dragMoved = true; drag.gv.classList.add("drag"); hidePeek(); }
+  drag.c.x = drag.cx + dx; drag.c.y = drag.cy + dy; setCam(drag.gv, drag.c);
+});
+window.addEventListener("pointerup", () => { if (drag) drag.gv.classList.remove("drag"); drag = null; setTimeout(() => (dragMoved = false), 0); });
+app.addEventListener("wheel", e => {
+  const gv = e.target.closest(".gview[data-gv]");
+  if (!gv) return;
+  const c = S.cam[camKey(+gv.dataset.gv)];
+  if (!c) return;
+  e.preventDefault(); hidePeek();
+  if (e.ctrlKey || e.metaKey) {
+    const r = gv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+    const k = Math.min(2, Math.max(.2, c.k * Math.exp(-e.deltaY * .0018)));
+    c.x = mx - (mx - c.x) * k / c.k; c.y = my - (my - c.y) * k / c.k; c.k = k;
+  } else { c.x -= e.deltaX; c.y -= e.deltaY; }
+  setCam(gv, c);
+}, { passive: false });
+function zoom(gv, how) {
+  const pane = +gv.dataset.gv, c = S.cam[camKey(pane)], L = LAYOUT[layoutKey(pane)];
+  if (!c) return;
+  if (how === "fit") Object.assign(c, fitCam(gv, L, true));
+  else {
+    const k = how === "100" ? 1 : Math.min(2, Math.max(.2, c.k * (how === "in" ? 1.25 : .8))), W = gv.clientWidth / 2, H = gv.clientHeight / 2;
+    c.x = W - (W - c.x) * k / c.k; c.y = H - (H - c.y) * k / c.k; c.k = k;
+  }
+  setCam(gv, c);
+}
+
+app.addEventListener("click", e => {
+  if (e.target.closest('a[href="#"]')) e.preventDefault();
+  if (dragMoved) return;
+  const pane = paneOf(e.target);
+  if (pane !== null) { S.fp = pane; S.edFocus = true; } else if (!e.target.closest("#peek")) S.edFocus = false;
+  const t = e.target.closest("[data-addnote],[data-editnote],[data-tok],[data-node],[data-sl],[data-node-go],[data-goto],[data-open],[data-ctok],[data-depth],[data-refall],[data-z],[data-tg],[data-view],[data-act],[data-pv],[data-tab],[data-close],[data-btab],[data-btab-open],[data-pal],#cmd,#h-back,#h-fwd,#t-left,#t-right,#t-bottom,#t-theme,.palette-scrim");
+  if (!t) { if (pane !== null) render(); return; }
+  if (t.matches(".palette-scrim")) { if (e.target === t) { S.palOpen = false; renderPalette(); } return; }
+  if (t.closest(".palette")) { if (t.dataset.pal) runPal($("#pal")._items[+t.dataset.pal]); return; }
+  const d = t.dataset;
+  if (d.addnote || d.editnote) { S.noteEdit = d.addnote || d.editnote; render(); $("#note-in")?.focus(); return; }
+  if (d.tok) {
+    S.tok = S.tok === d.tok ? null : d.tok;
+    const row = t.closest("[data-node],[data-sl]");
+    if (row) row.dataset.sl !== undefined ? selectNodes(SIMA[S.active][+row.dataset.sl][1], pane, +row.dataset.sl) : selectNodes([+row.dataset.node], pane);
+    if (S.tok) S.btab = "refs";
+    render(); return;
+  }
+  if (d.node !== undefined) { selectNodes([+d.node], pane); render(); return; }
+  if (d.sl !== undefined) { selectNodes(SIMA[S.active][+d.sl][1], pane, +d.sl); render(); return; }
+  if (d.nodeGo !== undefined) { selectNodes([+d.nodeGo], -1); render(); return; }
+  if (d.goto) { const [id, n] = d.goto.split("|"); if (id === S.active) { selectNodes([+n], -1); render(); } else openTree(id, +n); return; }
+  if (d.open) { if (d.open !== S.active) openTree(d.open); return; }
+  if (d.ctok) { S.tok = d.ctok; S.btab = "refs"; S.bottom = true; render(); return; }
+  if (d.depth) { S.depth = +d.depth; render(); return; }
+  if (d.refall) { S.refAll = d.refall === "1"; renderBottom(); return; }
+  if (d.z) { zoom(t.closest(".gview"), d.z); return; }
+  if (d.tg) { S.open[d.tg] = !S.open[d.tg]; renderLeft(); return; }
+  if (d.view) { if (S.left && S.view === d.view) S.left = false; else { S.left = true; S.view = d.view; } render(); return; }
+  if (d.pv) { const [p, v] = d.pv.split(":"); S.pv[+p] = v; S.fp = +p; render(); return; }
+  if (d.tab) { if (d.tab !== S.active) openTree(d.tab); return; }
+  if (d.close) {
+    const i = S.tabs.indexOf(d.close);
+    if (S.tabs.length === 1) return;
+    S.tabs.splice(i, 1);
+    if (S.active === d.close) { S.active = S.tabs[Math.max(0, i - 1)]; restoreSel(); }
+    render(); return;
+  }
+  if (d.btab) { S.btab = d.btab; renderBottom(); return; }
+  if (d.btabOpen) { S.bottom = true; S.btab = d.btabOpen; render(); return; }
+  if (t.id === "h-back" || t.id === "h-fwd") { go(t.id === "h-back" ? -1 : 1); return; }
+  if (t.id === "cmd") { S.palOpen = true; S.palQ = ""; S.palIdx = 0; renderPalette(); return; }
+  if (t.id === "t-left") { S.left = !S.left; render(); return; }
+  if (t.id === "t-right") { S.right = !S.right; render(); return; }
+  if (t.id === "t-bottom") { S.bottom = !S.bottom; render(); return; }
+  if (t.id === "t-theme") { const dark = getComputedStyle(document.documentElement).colorScheme.includes("dark"); document.documentElement.dataset.theme = dark ? "light" : "dark"; return; }
+  if (d.act === "split") { S.split = !S.split; if (S.split && S.pv[1] === S.pv[0]) S.pv[1] = S.pv[0] === "graph" ? "sima" : "graph"; S.fp = 0; }
+  else if (d.act === "unsplit") { S.split = false; S.fp = 0; }
+  else if (d.act === "refs-tree") { S.tok = null; S.bottom = true; S.btab = "refs"; }
+  else if (d.act === "show-left") { S.left = true; S.view = "browser"; }
+  else if (d.act === "collapse-right") S.right = false;
+  else if (d.act === "tree-toggle") S.treeOpen = !S.treeOpen;
+  else if (d.act === "bottom-close") S.bottom = false;
+  render();
+});
+app.addEventListener("dblclick", e => {
+  if (isSrc(S.active)) return;
+  const t = e.target.closest("[data-tok]"), row = e.target.closest("[data-node]");
+  let key = t && t.dataset.tok.startsWith("t:") ? t.dataset.tok : null;
+  if (!key && row) key = callKey(parse(S.active).nodes[+row.dataset.node]);
+  if (key && key.startsWith("t:") && key.slice(2) !== S.active) { hidePeek(); openTree(key.slice(2)); }
+});
+app.addEventListener("input", e => {
+  if (e.target.id === "pal-q") { S.palQ = e.target.value; S.palIdx = 0; renderPalette(); }
+  if (e.target.id === "tfilter") { S.filter = e.target.value; renderLeft(); const f = $("#tfilter"); f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
+});
+app.addEventListener("change", e => {
+  const nk = e.target.dataset.note;
+  if (nk) { const v = e.target.value.trim(); if (v) S.notes[nk] = v; else delete S.notes[nk]; S.noteEdit = null; S.saved = nk; render(); return; }
+  const k = e.target.dataset.rn;
+  if (!k) return;
+  const v = e.target.value.trim().replace(/[^A-Za-z0-9_]/g, "_");
+  if (v) S.names[S.active + "|" + k] = v; else delete S.names[S.active + "|" + k];
+  S.saved = k; render();
+});
+document.addEventListener("keydown", e => {
+  if (!app.isConnected) return;
+  if ((e.ctrlKey || e.metaKey) && /^[pk]$/i.test(e.key)) { e.preventDefault(); S.palOpen = true; S.palQ = ""; S.palIdx = 0; renderPalette(); return; }
+  if (S.palOpen) {
+    const items = $("#pal")._items || [];
+    if (e.key === "Escape") { S.palOpen = false; renderPalette(); $("#cmd").focus(); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); S.palIdx = Math.min(items.length - 1, S.palIdx + 1); renderPalette(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); S.palIdx = Math.max(0, S.palIdx - 1); renderPalette(); }
+    else if (e.key === "Enter") { e.preventDefault(); runPal(items[S.palIdx]); }
+    return;
+  }
+  if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); go(e.key === "ArrowLeft" ? -1 : 1); return; }
+  if (e.target.matches("input, textarea, select")) {
+    if (e.key === "Enter" && (e.target.dataset.rn || e.target.dataset.note)) e.target.blur();
+    if (e.key === "Escape" && e.target.id === "note-in") { S.noteEdit = null; render(); }
+    return;
+  }
+  if (!S.edFocus || isSrc(S.active)) return;
+  const P = parse(S.active), cur = S.sel.length ? S.sel[0] : -1;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); const n = Math.max(0, Math.min(P.nodes.length - 1, cur + (e.key === "ArrowDown" ? 1 : -1))); selectNodes([n], -1); render(); }
+  else if (e.key === "Enter" && cur >= 0) { const k = callKey(P.nodes[cur]); if (k && k.startsWith("t:")) { e.preventDefault(); openTree(k.slice(2)); } }
+  else if (e.key === " ") { e.preventDefault(); const p = S.split ? S.fp : 0; S.pv[p] = S.pv[p] === "graph" ? "asm" : "graph"; S.reveal = -1; render(); }
+  else if (e.key === "x" || e.key === "X") { S.bottom = true; S.btab = "refs"; render(); }
+  else if ((e.key === "n" || e.key === "N") && $("#rn")) { e.preventDefault(); $("#rn").focus(); }
+  else if (e.key === "Escape") { S.tok = null; render(); }
+});
+$("#btn-reset").addEventListener("click", () => { S = INITIAL(); hidePeek(); render(); });
+
+render();
+})();
+</script>
