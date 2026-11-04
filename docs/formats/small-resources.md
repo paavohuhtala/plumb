@@ -161,7 +161,7 @@ A property set: named, typed values. MMAT, GZPS, VERS and other catalog resource
 
 Data types (`MetaData.DataTypes`): `0x0B8BEA18` string (value = u32 length + bytes), `0xEB61E4F7` uint32, `0x0C264712` int32, `0xABC78708` float, `0xCBA908E1` bool (1 byte). SimPE reads four bytes for any other type code.
 
-A resource that doesn't start with the signature is an XML property set (`<cGZPropertySetString>` with one element per property, e.g. `<AnyUint32 key="objectGUID" type="0xeb61e4f7">1311824700</AnyUint32>`, numbers in decimal). Corpus (`ts2 survey resources`): every binary MMAT, GZPS and VERS round-trips byte-exact; 271 game and 770 Downloads MMATs, and 1,079 game GZPS, are XML and are kept as bytes.
+A resource that doesn't start with the signature is an XML property set (`<cGZPropertySetString>` with one element per property, e.g. `<AnyUint32 key="objectGUID" type="0xeb61e4f7">1311824700</AnyUint32>`, numbers in decimal). Corpus (`ts2 survey resources`): every binary MMAT, GZPS and VERS round-trips byte-exact; 271 game and 770 Downloads MMATs, and 1,079 game GZPS, are XML and are kept as bytes. All but 40 binary MMATs in the corpus (those hold only `name`) have the same eleven properties (some add `copyright`), with the same types, in one of two orders: `flags`, `name`, `creator`, `type`, `objectGUID`, `modelName`, `materialStateFlags`, `objectStateIndex` (the one int32), `family`, `subsetName`, `defaultMaterial` (6,970 copies), or alphabetical (3,372).
 
 ### MMAT
 

@@ -74,6 +74,7 @@ Inside a group folder:
 - `ttab/<instance> <name>.toml`: interaction tables ([below](#interaction-tables)).
 - `bcon/<instance> <name>.toml`: constant tables with their TRCN labels ([below](#constant-tables)).
 - `str/`, `ttas/`, `ctss/<instance> <name>.toml`: string tables ([below](#string-tables)).
+- `mmat/<instance> <name>.toml` or `.xml`: material overrides, the object's colour options ([below](#material-overrides)).
 - In every TOML form the `instance` key inside the file decides which resource it is; the file name is informational.
 - `raw/<TYPE>-<INSTANCE>[-<RESOURCE>].bin`: any other resource, decompressed. `TYPE` is the FourCC when it is letters, digits, `#` and `_` only, otherwise 8 hex digits (also used when two FourCCs differ only in case). `INSTANCE` and `RESOURCE` are 8 hex digits; the resource word appears only when it is non-zero. Text forms for the coding resources will replace raw files type by type.
 
@@ -200,6 +201,32 @@ sv = [
 - Table keys: `name` (or `name_hex`) and `name_tail` (bytes after the name's NUL) for the 64-byte filename; `format` when not the usual language-coded one: `value-comment`, `plain` or `pascal`; `trailing` for padding after the last entry (hex). Build rejects strings a format can't store (other languages, descriptions, NUL bytes, more than 255 Pascal strings).
 - Format `0xFFF6` (141 Maxis "Suit primitive strings" tables) has no TOML form and stays raw. Any other file in a group folder is an error, as is a key that two files define.
 
+## Material overrides
+
+A binary MMAT ([small-resources.md](small-resources.md#mmat)) is its properties in stored order, named after its `name` property:
+
+```toml
+instance = 0x2E1A4DE8
+
+[properties]
+creator = "00000000-0000-0000-0000-000000000000"
+defaultMaterial = false
+family = "1fd4ecb6-8394-4d5d-a7b3-9a4c6614d242"
+flags = 0
+materialStateFlags = 0
+modelName = "lightingtableartnouveau_cres"
+name = "lightingtableartnouveau_glassshade_pink_unlit"
+objectGUID = 0xB8945590
+objectStateIndex = 4
+subsetName = "glassshade"
+type = "modelMaterial"
+```
+
+- The order of the keys is the order of the properties. Maxis MMATs use one of two: the one above (alphabetical) or `flags`, `name`, `creator`, `type`, `objectGUID`, … .
+- A string is a TOML string, a bool a boolean, a float a float. A plain integer is a uint32, except `objectStateIndex`, which is an int32; a value of the other type is written `{ i32 = … }` or `{ u32 = … }`. The rest have typed tables too: `{ hex = "…" }` for a string that isn't UTF-8, `{ bool = N }` for a bool byte other than 0 or 1, `{ f32_bits = … }` for a float TOML can't hold exactly, `{ type = …, bytes = "…" }` for an unknown type code. `version` (when not 2) and `trailing` are top-level keys.
+- An XML MMAT (271 in the game, 770 in Downloads) is the XML verbatim in `mmat/<instance>.xml`. XML can't carry the instance, so for these the 8-digit hex at the start of the file name decides.
+- An MMAT with a non-zero resource word stays raw.
+
 ## Unpack
 
 - A BHAV whose `.sasm` does not assemble back to its exact bytes is kept as `raw/BHAV-….bin` and reported. No BHAV in the corpus needs this.
@@ -223,6 +250,6 @@ The object workshop, the SimPE features for modifying and cloning objects, works
 - The object's group folder moves to `objects/<name>/` with group `0xFFFFFFFF`, the package's own group. The GLOB stays, so semi-global calls keep working; private trees, strings and constants keep their instances.
 - Every OBJD gets a new GUID, derived from the name and the tile's position (FNV-1a) and checked against every OBJD GUID in the game and in Downloads, so cloning again under the same name gives the same GUIDs. A GUID held in Downloads by an object with the tile's own new filename counts as an earlier build of the same clone and is reused, so rebuilding an installed clone keeps the objects placed in saved lots. `--guid` sets the first tile's. Selector, proxy and job-object GUIDs that name one of the object's own tiles follow; `original_guid`, when zero, becomes the source's GUID.
 - The lead OBJD's filename becomes the name; other tiles whose filename starts with the lead's old filename get the new name as prefix. The catalog strings (the CTSS named by `catalog_strings_id`) get the name as string 0 and the description as string 1 in every language. `name_reference` (the NREF) becomes the name with underscores.
-- The object's colour options come along: every game MMAT ([small-resources.md](small-resources.md#mmat)) naming one of the source tiles' GUIDs is copied into `raw/` with the new GUID, in the package's own group so it doesn't replace the original's. The materials and textures they name stay in the game. Downloads are not searched, so other creators' recolours are not copied. `--no-recolors` skips this.
+- The object's colour options come along: every game MMAT ([small-resources.md](small-resources.md#mmat)) naming one of the source tiles' GUIDs is copied into `mmat/` with the new GUID, in the package's own group so it doesn't replace the original's. The materials and textures they name stay in the game. Downloads are not searched, so other creators' recolours are not copied. `--no-recolors` skips this.
 - `omit_unchanged` is removed: a clone builds every resource.
 - `.sasm` code that names one of the original GUIDs is reported and left unchanged, so it keeps referring to the original object. Other group folders in the tree (an extracted semi-global) are kept and reported.

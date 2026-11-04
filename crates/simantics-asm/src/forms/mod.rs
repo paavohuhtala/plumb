@@ -2,6 +2,7 @@
 //! into the identical bytes; a resource a form can't represent exactly stays raw.
 
 pub mod bcon;
+pub mod cpf;
 pub mod glob;
 pub mod objd;
 pub mod objf;

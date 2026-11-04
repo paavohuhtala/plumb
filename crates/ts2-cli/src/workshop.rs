@@ -407,10 +407,10 @@ pub fn clone(
             if new.resource != 0 {
                 manifest.index = IndexFormat::Long;
             }
-            files.insert(
-                format!("{new_folder}raw/{}", source::raw_name(new, false)),
-                cpf.to_bytes(),
-            );
+            let bytes = cpf.to_bytes();
+            let (file, data) = source::mmat_file(new_folder.trim_end_matches('/'), new, &bytes)
+                .unwrap_or_else(|| (format!("{new_folder}raw/{}", source::raw_name(new, false)), bytes));
+            files.insert(file, data);
         }
         println!("copied {} material overrides (MMAT) for the colour options", used.len());
     }

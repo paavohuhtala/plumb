@@ -10,8 +10,9 @@ use simantics_asm::{Context, assemble_with, declared_trees, disassemble, forms};
 use ts2_core::dbpf::{Anomaly, Compression, Entry, IndexFormat, PackageWriter};
 use ts2_core::{Package, ResourceKey, TypeId};
 use ts2_resources::bin::filename_text;
+use ts2_resources::cpf::Value as CpfValue;
 use ts2_resources::str::is_english_only_table;
-use ts2_resources::{Bhav, Objd, StrTable};
+use ts2_resources::{Bhav, Cpf, Objd, StrTable};
 
 use crate::symbols::{GLOBAL_GROUP, PackageSymbols, Resources, tree_name};
 
@@ -271,6 +272,13 @@ pub fn unpack_groups(package: &Package, base: Option<&PackageSymbols>, only: Opt
                     Err(why) => out.kept_raw.push((key, why)),
                 }
             }
+            if key.type_id == TypeId::MMAT
+                && let Some((file, text)) = mmat_file(&folder, key, &data)
+            {
+                out.tree.files.insert(file, text);
+                out.toml += 1;
+                continue;
+            }
             if let Some((_, dir)) = TOML_FORMS.iter().find(|(t, _)| *t == key.type_id)
                 && key.resource == 0
             {
@@ -364,6 +372,27 @@ pub(crate) fn instance_token(instance: u32) -> String {
     } else {
         format!("{instance:08X}")
     }
+}
+
+/// The `mmat/` file of a material override: its TOML form, named after its `name` property, or
+/// the XML of an XML property set verbatim. `None` for anything else, which stays raw.
+pub(crate) fn mmat_file(folder: &str, key: ResourceKey, data: &[u8]) -> Option<(String, Vec<u8>)> {
+    if key.resource != 0 {
+        return None;
+    }
+    if let Some(text) = forms::cpf::to_toml(data) {
+        let name = match Cpf::parse(data).ok()?.get("name") {
+            Some(CpfValue::String(s)) => String::from_utf8_lossy(s).into_owned(),
+            _ => String::new(),
+        };
+        let text = format!("instance = 0x{}\n{text}", instance_token(key.instance));
+        return Some((
+            text_file(folder, "mmat", key.instance, &name, "toml"),
+            text.into_bytes(),
+        ));
+    }
+    let xml = data.starts_with(b"<?xml") && matches!(Cpf::parse(data), Ok(Cpf::Opaque(_)));
+    xml.then(|| (text_file(folder, "mmat", key.instance, "", "xml"), data.to_vec()))
 }
 
 /// `<folder>/<dir>/<instance> <name>.<ext>`, without the name if it gives no slug.
@@ -639,6 +668,23 @@ pub fn build_resources<'t>(
                 source.trees.insert(key, name);
             }
             sasm.push((path, *group, text));
+        } else if let Some(file) = rest.strip_prefix("mmat/") {
+            let data = if file.ends_with(".toml") {
+                read_toml_form(data)
+                    .and_then(|(instance, table)| Ok((instance, forms::cpf::from_table(table)?)))
+                    .map_err(|e| anyhow!("{path}: {e}"))?
+            } else if file.ends_with(".xml") {
+                // The XML can't hold the instance, so the file name does.
+                let token = file.split([' ', '.']).next().unwrap_or_default();
+                let instance = u32::from_str_radix(token, 16)
+                    .map_err(|_| anyhow!("{path}: an XML material override's file name starts with its instance"))?;
+                (instance, data.clone())
+            } else {
+                bail!("{path}: mmat/ holds .toml and .xml files");
+            };
+            let key = ResourceKey::new(TypeId::MMAT, *group, data.0, 0);
+            claim(key)?;
+            source.resources.insert(key, Cow::Owned(data.1));
         } else if let Some((type_id, _)) = TOML_FORMS
             .iter()
             .find(|(_, dir)| rest.strip_prefix(dir).is_some_and(|r| r.starts_with('/')))
@@ -668,7 +714,7 @@ pub fn build_resources<'t>(
             }
         } else {
             bail!(
-                "{path}: unknown file; group folders hold bhav/*.sasm, bcon/, objd/, objf/, ttab/, str/, ttas/ and ctss/*.toml and raw/*.bin"
+                "{path}: unknown file; group folders hold bhav/*.sasm, bcon/, objd/, objf/, ttab/, str/, ttas/ and ctss/*.toml, mmat/*.toml and *.xml, and raw/*.bin"
             );
         }
     }
