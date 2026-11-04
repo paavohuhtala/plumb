@@ -48,7 +48,7 @@ With the object's resources at hand, attributes, constants and calls read by nam
 
 ## Blocks and header
 
-A file is a sequence of `bhav <instance> "<name>" { … }` blocks. The instance is the resource instance (u32); the group is not part of the block and comes from the context (the `--group` of `ts2 asm`, later the source tree). The name is the 64-byte filename field up to its first NUL.
+A file is a sequence of `bhav <instance> "<name>" { … }` blocks. The instance is the resource instance (u32); the group is not part of the block and comes from the context (the `--group` of `ts2 asm`, or the source tree). In a [source tree](source-tree.md#allocated-instances) a block can leave out the instance, `bhav "<name>" { … }`, and `ts2 build` allocates one; `ts2 asm` needs it. The name is the 64-byte filename field up to its first NUL.
 
 Header fields come first, each at most once:
 

@@ -67,7 +67,7 @@ Names become lowercase ASCII with other characters replaced by `-`, at most 48 c
 
 Inside a group folder:
 
-- `bhav/<instance> <name>.sasm`: one BHAV in [`.sasm`](sasm.md). The instance and name in the file name are informational; the `bhav` header inside the file decides. A file may hold several `bhav` blocks.
+- `bhav/<instance> <name>.sasm`: one BHAV in [`.sasm`](sasm.md). The instance and name in the file name are informational; the `bhav` header inside the file decides. A file may hold several `bhav` blocks. A new tree can leave out its instance, which build then allocates and records in `<file>.meta` ([below](#allocated-instances)).
 - `objd/<instance> <name>.toml`: object definitions with their name references ([below](#object-definitions)).
 - `objf/<instance> <name>.toml`: function tables ([below](#function-tables)).
 - `tprp/<instance> <name>.toml`: a tree's parameter and local labels ([below](#tree-labels)), named after the tree when the TPRP has no name of its own.
@@ -116,7 +116,7 @@ clean = { action = 0x2015, guard = 0x2016 }  # Interaction - Dispose; guard: Int
 utility_state_change = 0x201A  # Function - Utility Change
 ```
 
-- Event names are Maxis' (STR# `0xF5`) in snake case, `init` (0) to `on_click` (`0x3A`); later events are `event_N`. A hook is the action tree's instance, or a table with `action` and `guard` when it has a guard. Unpack writes the trees' names as comments.
+- Event names are Maxis' (STR# `0xF5`) in snake case, `init` (0) to `on_click` (`0x3A`); later events are `event_N`. A hook is the action tree's instance, or a table with `action` and `guard` when it has a guard. Unpack writes the trees' names as comments. Build also accepts a [tree name](#allocated-instances) for any instance.
 - `events` is the number of event slots the table stores, when that is more than the last hook needs: Maxis tables end at the last event their pack knew, so most carry empty slots after the last hook.
 - `magic` (when not `OBJf`), `unknown` (the two words before it, when not zero) and `trailing` (hex) cover the odd copies, e.g. the 232 all-zero ones.
 
@@ -188,7 +188,7 @@ animal.animal_0 = { count = 16, scratch_chew = [{}, { min = 20, delta = 50, type
 ```
 
 - Header: `format` (the TTAB layout version, required), `table_name` (the trailer; `table_name_length = "u8"` for the one-byte length prefix of formats `0x46`–`0x4B`), `unknown` when non-zero, `trailing` (hex).
-- `action` and `guard` are BHAV instances; `guard` is left out when 0 (none). `string` indexes the TTAs strings. The comments, menu text and tree names, are written by unpack and ignored by build.
+- `action` and `guard` are BHAV instances, or [tree names](#allocated-instances); `guard` is left out when 0 (none). `string` indexes the TTAs strings. The comments, menu text and tree names, are written by unpack and ignored by build.
 - `flags` and `flags2` are lists of bit names ([ttab.md](ttab.md#flags)). The names depend on the format: from `0x54` bits 4–6 are `children`, `two_way`, `adults`; below it they are `not_children`, `not_demo_child`, `not_adults`, because the bits mean the opposite there. Bits without a name are `bit_N`.
 - `attenuation` is `custom`, `none`, `low`, `moderate` or `high`; `attenuation_value`, `autonomy`, `join` (left out when none), `ui_display_type`, `facial_animation_id`, `memory_iterative_multiplier`, `object_type` and `model_table_id` are left out when zero. Build rejects fields the format doesn't have.
 - Motive advertisements: one line per group. Formats below `0x54` have `motives.<group>` (one group `all` below `0x44`; `adult`, `child`, `toddler`, `teen`, `elder`, `cat`, `dog`, plus `group_7`–`group_10` in `0x53`). Later formats have `human.<group>` (`adult` … `elder`, then `group_N`) and `animal.animal_N`. A group names its non-zero entries by motive (`shopping`, `scratch_chew`, `mood`, `mood_memory`, `energy`, `comfort`, `hunger`, `hygiene`, `bladder`, `sleep_state`, `environment`, `social`, `fun`, others `motive_N`), each `{ min, delta, type }` with zeros left out; animal groups give a list of entries per motive. `count` is written when the group declares more entries than its last non-zero one needs.
@@ -270,6 +270,24 @@ type = "modelMaterial"
 - A string is a TOML string, a bool a boolean, a float a float. A plain integer is a uint32, except `objectStateIndex`, which is an int32; a value of the other type is written `{ i32 = … }` or `{ u32 = … }`. The rest have typed tables too: `{ hex = "…" }` for a string that isn't UTF-8, `{ bool = N }` for a bool byte other than 0 or 1, `{ f32_bits = … }` for a float TOML can't hold exactly, `{ type = …, bytes = "…" }` for an unknown type code. `version` (when not 2) and `trailing` are top-level keys.
 - An XML MMAT (271 in the game, 770 in Downloads) is the XML verbatim in `mmat/<instance>.xml`. XML can't carry the instance, so for these the 8-digit hex at the start of the file name decides.
 - An MMAT with a non-zero resource word stays raw.
+
+## Allocated instances
+
+A new tree can leave out its instance, `bhav "Interaction - Wave" { … }`, and `ts2 build` gives it the lowest one free in its group's range: `0x1000`–`0x1FFF` in an object's group (one with an OBJD), `0x2000`–`0x2710` in a semi-global's (one a GLOB names). Free means no tree of the source tree has it and, when the build reads the game, no tree of the same group in the game's `objects.package`. Global trees always need their instance, since every object and mod shares that range.
+
+Build records the instance in a sidecar next to the file, `bhav/wave.sasm.meta`, and reads it back on later builds, so the tree keeps its instance:
+
+```toml
+# Instances ts2 build allocated for this file's trees. Keep this file next to it.
+[bhav]
+"Interaction - Wave" = 0x1007
+```
+
+- Entries are by tree name. A renamed tree keeps its instance when it is the file's only tree without an entry and exactly one entry names no tree in the file; otherwise it gets a new one. Entries for trees no longer in the file are dropped, and a sidecar left empty is deleted.
+- Move or copy the sidecar with its file. Two files claiming the same instance, such as a file copied with its sidecar, fail the build; deleting the entry from one sidecar gives that tree a new instance.
+- Writing the instance in the `bhav` header pins it, for example to keep the numbering of a released mod.
+- Nothing else needs the number. Calls name the tree (`call private "Interaction - Wave" …`), and TTAB `action` and `guard` and OBJf hooks accept the name of a tree in the same group in place of an instance. Unpack always writes instances.
+- Saved lots refer to running trees by instance ([r3-save-stacks.md](../research/r3-save-stacks.md)), so an instance shouldn't change once a build has been played with. The sidecar is what keeps it stable.
 
 ## Unpack
 

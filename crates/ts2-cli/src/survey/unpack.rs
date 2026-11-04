@@ -136,7 +136,9 @@ fn survey_package(file: &PackageFile, base: &PackageSymbols, all: bool) -> Unpac
 }
 
 fn rebuild_matches(original: &Package, tree: &source::SourceTree, base: &PackageSymbols) -> Result<(), String> {
-    let (_, rebuilt) = source::build_resources(tree, Some(base)).map_err(|e| format!("build failed: {e:#}"))?;
+    let rebuilt = source::build_resources(tree, Some(base))
+        .map_err(|e| format!("build failed: {e:#}"))?
+        .resources;
     let content: Vec<_> = original
         .entries
         .iter()

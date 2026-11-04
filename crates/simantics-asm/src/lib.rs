@@ -19,6 +19,6 @@ pub mod prim;
 pub mod prims;
 pub mod symbols;
 
-pub use asm::{AsmError, Assembled, assemble, assemble_with, declared_trees};
+pub use asm::{AsmError, Assembled, assemble, assemble_allocated, assemble_with, declared_trees};
 pub use disasm::disassemble;
 pub use symbols::{Context, Frame, Layer, Scope, Symbols, Table};

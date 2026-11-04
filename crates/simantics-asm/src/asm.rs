@@ -35,22 +35,35 @@ pub fn assemble(src: &str) -> Result<Vec<Assembled>, AsmError> {
 
 /// Assembles source that may use names: `symbols` gives them for each block's instance.
 pub fn assemble_with(src: &str, symbols: impl Fn(u32) -> Symbols) -> Result<Vec<Assembled>, AsmError> {
+    assemble_allocated(src, |_| None, symbols)
+}
+
+/// Like [`assemble_with`], for source with blocks that leave out their instance:
+/// `allocated` gives those by tree name.
+pub fn assemble_allocated(
+    src: &str,
+    allocated: impl Fn(&[u8]) -> Option<u32>,
+    symbols: impl Fn(u32) -> Symbols,
+) -> Result<Vec<Assembled>, AsmError> {
     let mut c = Cursor::new(src);
     let mut out = Vec::new();
     while !c.at_end() {
-        out.push(block(&mut c, &symbols)?);
+        out.push(block(&mut c, &allocated, &symbols)?);
     }
     Ok(out)
 }
 
-/// The instance and name of every `bhav` block, read without assembling the bodies: what other
-/// trees need in order to call these by name before they are assembled.
-pub fn declared_trees(src: &str) -> Result<Vec<(u32, Vec<u8>)>, AsmError> {
+/// A `bhav` block's instance (`None` when left out) and name.
+pub type Declared = (Option<u32>, Vec<u8>);
+
+/// Every `bhav` block's instance and name, read without assembling the bodies: what other trees
+/// need in order to call these by name before they are assembled.
+pub fn declared_trees(src: &str) -> Result<Vec<Declared>, AsmError> {
     let mut c = Cursor::new(src);
     let mut out = Vec::new();
     while !c.at_end() {
         c.expect_keyword("bhav")?;
-        let instance = c.u32()?;
+        let instance = instance(&mut c)?;
         out.push((instance, c.string()?));
         c.expect("{")?;
         let mut depth = 1;
@@ -66,6 +79,14 @@ pub fn declared_trees(src: &str) -> Result<Vec<(u32, Vec<u8>)>, AsmError> {
         }
     }
     Ok(out)
+}
+
+/// A block's instance, unless the name follows `bhav` directly.
+fn instance(c: &mut Cursor) -> Result<Option<u32>, AsmError> {
+    match c.peek() {
+        Some('"') => Ok(None),
+        _ => Ok(Some(c.u32()?)),
+    }
 }
 
 const DEFAULT_FORMAT: u16 = 0x8009;
@@ -91,16 +112,26 @@ struct PendingNode<'a> {
     false_target: TargetRef<'a>,
 }
 
-fn block<'a>(c: &mut Cursor<'a>, symbols: &impl Fn(u32) -> Symbols) -> Result<Assembled, AsmError> {
+fn block<'a>(
+    c: &mut Cursor<'a>,
+    allocated: &impl Fn(&[u8]) -> Option<u32>,
+    symbols: &impl Fn(u32) -> Symbols,
+) -> Result<Assembled, AsmError> {
     c.expect_keyword("bhav")?;
-    let instance = c.u32()?;
-    c.symbols = symbols(instance);
+    let given = instance(c)?;
     c.skip_ws();
     let name_at = c.pos();
     let name = c.string()?;
     if name.contains(&0) {
         return Err(c.error_at(name_at, "the name can't contain NUL"));
     }
+    let instance = given.or_else(|| allocated(&name)).ok_or_else(|| {
+        c.error_at(
+            name_at,
+            "no instance: write one after `bhav`, or build in a source tree, which allocates one",
+        )
+    })?;
+    c.symbols = symbols(instance);
     c.expect("{")?;
     c.frame = Frame::new();
 
@@ -551,6 +582,15 @@ bhav 0x1003 "x" {
         assert_eq!(bhav.nodes[0].false_target, 0xFE);
         let text = disassemble(0x2000, bhav, Context::empty());
         assert_eq!(assemble(&text).unwrap()[0].bhav, *bhav, "{text}");
+    }
+
+    #[test]
+    fn instances_can_be_left_out() {
+        let src = "bhav \"A\" { local[0] = 1 -> true else true }";
+        let out = assemble_allocated(src, |name| (name == b"A").then_some(0x1004), |_| Symbols::new()).unwrap();
+        assert_eq!(out[0].instance, 0x1004);
+        assert_eq!(declared_trees(src).unwrap(), [(None, b"A".to_vec())]);
+        assert!(assemble(src).unwrap_err().message.contains("no instance"));
     }
 
     #[test]

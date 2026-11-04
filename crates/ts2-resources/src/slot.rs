@@ -61,7 +61,13 @@ impl Slot {
             filename,
             body: SlotBody::Opaque(body.to_vec()),
         };
-        let words: Vec<u32> = body.as_chunks::<4>().0.iter().take(4).map(|c| u32::from_le_bytes(*c)).collect();
+        let words: Vec<u32> = body
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .take(4)
+            .map(|c| u32::from_le_bytes(*c))
+            .collect();
         let (legacy, version, count) = match words.as_slice() {
             [MAGIC, version, 0, count] => (false, *version, *count),
             [0, version, MAGIC, count] => (true, *version, *count),

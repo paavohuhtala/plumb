@@ -150,7 +150,7 @@ impl<'a> PackageSymbols<'a> {
     }
 
     /// Every key of a group, from both sets.
-    fn group_keys(&self, group: u32) -> Vec<ResourceKey> {
+    pub(crate) fn group_keys(&self, group: u32) -> Vec<ResourceKey> {
         let mut keys = self.base.map(|b| b.group_keys(group)).unwrap_or_default();
         keys.retain(|k| !self.keys.contains(k));
         keys.extend(self.by_group.get(&group).into_iter().flatten());

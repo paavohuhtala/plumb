@@ -4,6 +4,7 @@
 //! without a name print by number, so a missing resource only costs readability.
 
 use std::collections::BTreeMap;
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use crate::mnemonic;
@@ -21,11 +22,15 @@ impl Scope {
 
     /// The scope of a tree instance or call opcode.
     pub fn of_tree(instance: u32) -> Option<Self> {
-        match instance {
-            0x0100..=0x0FFF => Some(Self::Global),
-            0x1000..=0x1FFF => Some(Self::Private),
-            0x2000..=0x2710 => Some(Self::Semiglobal),
-            _ => None,
+        Self::ALL.into_iter().find(|s| s.trees().contains(&instance))
+    }
+
+    /// The instances of this scope's trees.
+    pub fn trees(self) -> RangeInclusive<u32> {
+        match self {
+            Self::Private => 0x1000..=0x1FFF,
+            Self::Semiglobal => 0x2000..=0x2710,
+            Self::Global => 0x0100..=0x0FFF,
         }
     }
 

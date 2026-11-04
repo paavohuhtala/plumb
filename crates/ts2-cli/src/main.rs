@@ -2,6 +2,7 @@ mod browse;
 mod config;
 mod corpus;
 mod inventory;
+mod meta;
 mod sasm;
 mod source;
 mod survey;
@@ -336,9 +337,22 @@ fn build(config: Option<&std::path::Path>, dir: &std::path::Path, out: &std::pat
         None
     };
     let base = game.as_ref().map(|g| PackageSymbols::new(g));
-    let (writer, omitted) = source::build(&tree, base.as_ref())?;
+    let (writer, report) = source::build(&tree, base.as_ref())?;
     std::fs::write(out, writer.write()?)?;
-    match omitted {
+    for (path, text) in &report.sidecars {
+        let path = dir.join(path);
+        match text {
+            Some(text) => std::fs::write(&path, text)?,
+            None => std::fs::remove_file(&path)?,
+        }
+    }
+    for (sidecar, key, name) in &report.allocated {
+        println!(
+            "allocated {} 0x{:04X} for {name:?}, recorded in {sidecar}",
+            key.type_id, key.instance
+        );
+    }
+    match report.omitted {
         0 => println!("wrote {}", out.display()),
         n => println!(
             "wrote {}, leaving out {n} resources identical to the game's",

@@ -84,7 +84,7 @@ fn event_name(i: usize) -> String {
     EVENTS.get(i).map_or_else(|| format!("event_{i}"), |n| (*n).to_owned())
 }
 
-fn event_number(key: &str) -> Option<usize> {
+pub fn event_number(key: &str) -> Option<usize> {
     EVENTS
         .iter()
         .position(|n| *n == key)
