@@ -11,6 +11,9 @@ pub struct Config {
     pub game_dir: PathBuf,
     /// The user's Sims 2 documents folder (containing `Downloads`).
     pub user_dir: Option<PathBuf>,
+    /// The file this was read from.
+    #[serde(skip)]
+    pub path: PathBuf,
 }
 
 impl Config {
@@ -21,7 +24,9 @@ impl Config {
             .unwrap_or_else(|| PathBuf::from("plumb.local.toml"));
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("reading config {} (see plumb.example.toml)", path.display()))?;
-        toml::from_str(&text).with_context(|| format!("parsing config {}", path.display()))
+        let mut config: Self = toml::from_str(&text).with_context(|| format!("parsing config {}", path.display()))?;
+        config.path = std::path::absolute(&path)?;
+        Ok(config)
     }
 
     pub fn downloads_dir(&self) -> Option<PathBuf> {

@@ -75,6 +75,26 @@ enum Command {
         #[arg(long)]
         db: Option<PathBuf>,
     },
+    /// Run the daemon: the install's indexes, updated in the background, served to the web UI
+    /// and agents on 127.0.0.1 until stopped. Writes the port and session token to a daemon file
+    /// next to the game index.
+    Serve {
+        /// Port (default: any free one).
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
+    /// An MCP server on stdio for agents: forwards to the daemon, starting it if none is running.
+    Mcp {
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
+    /// Stop the running daemon.
+    Stop {
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
     /// Read every package in the install and Downloads and report statistics.
     Inventory {
         /// Output folder for inventory.json and inventory.md.
@@ -294,15 +314,33 @@ fn main() -> Result<()> {
         }
         Command::Index { db } => {
             let config = Config::load(cli.config.as_deref())?;
-            index::build(&config, &index::paths(&config, db.as_deref())?)
+            index::build(&index::setup(&config, db.as_deref())?)
         }
         Command::Overrides { key, fields, db } => {
             let config = Config::load(cli.config.as_deref())?;
-            index::overrides(&index::paths(&config, db.as_deref())?, &key, fields)
+            index::overrides(&index::setup(&config, db.as_deref())?, &key, fields)
         }
         Command::History { key, fields, db } => {
             let config = Config::load(cli.config.as_deref())?;
-            index::show_history(&index::paths(&config, db.as_deref())?, &key, fields)
+            index::show_history(&index::setup(&config, db.as_deref())?, &key, fields)
+        }
+        Command::Serve { port, db } => {
+            let config = Config::load(cli.config.as_deref())?;
+            plumb_server::serve(index::setup(&config, db.as_deref())?, port)
+        }
+        Command::Mcp { db } => {
+            let config = Config::load(cli.config.as_deref())?;
+            let setup = index::setup(&config, db.as_deref())?;
+            let start = || index::start_daemon(&config, &setup, db.as_deref());
+            plumb_server::proxy_mcp(&index::daemon_file(&setup), &start)
+        }
+        Command::Stop { db } => {
+            let config = Config::load(cli.config.as_deref())?;
+            let setup = index::setup(&config, db.as_deref())?;
+            if !plumb_server::stop(&index::daemon_file(&setup))? {
+                println!("no daemon running");
+            }
+            Ok(())
         }
         Command::Inventory { out, recompress } => {
             let config = Config::load(cli.config.as_deref())?;

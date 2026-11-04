@@ -8,9 +8,11 @@ edition = "2024"
 license = "GPL-2.0-or-later"
 
 [workspace.dependencies]
+plumb-api = { path = "crates/plumb-api" }
 plumb-core = { path = "crates/plumb-core" }
 plumb-db = { path = "crates/plumb-db" }
 plumb-resources = { path = "crates/plumb-resources" }
+plumb-server = { path = "crates/plumb-server" }
 plumb-source = { path = "crates/plumb-source" }
 simantics-asm = { path = "crates/simantics-asm" }
 anyhow = "1"
@@ -26,3 +28,8 @@ rayon = "1"
 rusqlite = { version = "0.41", features = ["bundled", "fallible_uint"] }
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 dirs = "6"
+axum = { version = "0.8", features = ["ws"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+ts-rs = "11"
+getrandom = "0.3"
+ureq = "3"

@@ -1,0 +1,129 @@
+//! `plumb serve`: one daemon per workspace holding the install's indexes, answering the web UI
+//! over HTTP and a websocket, agents over MCP, and the stdio proxies that start it. Design:
+//! `docs/ide-design.md#the-daemon`.
+
+pub mod daemon;
+mod http;
+mod mcp;
+pub mod text;
+pub mod workspace;
+
+use std::io::{BufRead as _, Write as _};
+use std::path::Path;
+use std::sync::Arc;
+
+use anyhow::{Context as _, Result};
+use serde_json::{Value, json};
+use tokio::sync::Notify;
+
+pub use daemon::{DaemonFile, daemon_path, log_path};
+pub use workspace::{Setup, Workspace};
+
+/// Serves `setup` on 127.0.0.1 at `port` (any free one if 0) until interrupted or asked to stop,
+/// updating the indexes in the background first.
+pub fn serve(setup: Setup, port: u16) -> Result<()> {
+    let daemon = daemon_path(&setup.paths.game);
+    let _lock = daemon::Lock::take(&daemon)?;
+    let ws = Arc::new(Workspace::new(setup)?);
+    let runtime = tokio::runtime::Runtime::new()?;
+    runtime.block_on(async move {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+            .await
+            .context("binding the daemon's port")?;
+        let port = listener.local_addr()?.port();
+        let token = daemon::token()?;
+        let file = DaemonFile {
+            port,
+            token: token.clone(),
+            pid: std::process::id(),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+        };
+        std::fs::write(&daemon, serde_json::to_string_pretty(&file)?)
+            .with_context(|| format!("writing {}", daemon.display()))?;
+        eprintln!("plumb serve: http://127.0.0.1:{port} ({})", daemon.display());
+
+        let refresher = ws.clone();
+        tokio::task::spawn_blocking(move || refresher.refresh());
+
+        let state = Arc::new(http::AppState {
+            ws,
+            token,
+            port,
+            shutdown: Notify::new(),
+        });
+        let app = http::router(state.clone());
+        let stop = async move {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = state.shutdown.notified() => {}
+            }
+        };
+        let served = axum::serve(listener, app).with_graceful_shutdown(stop).await;
+        if DaemonFile::read(&daemon).is_some_and(|d| d.pid == std::process::id()) {
+            let _ = std::fs::remove_file(&daemon);
+        }
+        eprintln!("plumb serve: stopped");
+        Ok(served?)
+    })
+}
+
+/// Asks the daemon at `daemon` to stop; false if none is running.
+pub fn stop(daemon: &Path) -> Result<bool> {
+    match DaemonFile::find(daemon) {
+        Some(d) => {
+            d.post("/api/shutdown", "")?;
+            Ok(true)
+        }
+        None => Ok(false),
+    }
+}
+
+/// `plumb mcp`: forwards MCP messages, one JSON-RPC message per line, from stdin to the daemon at
+/// `daemon` and its answers to stdout, starting it with `start` if none is running, and again
+/// if it goes away.
+pub fn proxy_mcp(daemon: &Path, start: &dyn Fn() -> Result<()>) -> Result<()> {
+    let mut found: Option<DaemonFile> = None;
+    let stdout = std::io::stdout();
+    for line in std::io::stdin().lock().lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let mut answer = Err(anyhow::anyhow!("no daemon"));
+        for _ in 0..2 {
+            let d = match found.take() {
+                Some(d) => d,
+                None => match DaemonFile::find_or_start(daemon, start) {
+                    Ok(d) => d,
+                    Err(e) => {
+                        answer = Err(e);
+                        break;
+                    }
+                },
+            };
+            answer = d.post("/mcp", &line);
+            if answer.is_ok() {
+                found = Some(d);
+                break;
+            }
+        }
+        let answer = match answer {
+            Ok(body) => body,
+            // A request gets an error response; a notification or response has no answer.
+            Err(e) => match serde_json::from_str::<Value>(&line)
+                .ok()
+                .and_then(|m| m.get("id").cloned())
+            {
+                Some(id) => json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": format!("{e:#}")}})
+                    .to_string(),
+                None => String::new(),
+            },
+        };
+        if !answer.trim().is_empty() {
+            let mut out = stdout.lock();
+            writeln!(out, "{}", answer.trim())?;
+            out.flush()?;
+        }
+    }
+    Ok(())
+}

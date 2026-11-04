@@ -3,10 +3,12 @@
 
 mod diff;
 mod index;
+mod paths;
 mod query;
 pub mod scan;
 
 pub use diff::Diffed;
 pub use index::{Index, Updated};
-pub use query::{Copy, GroupQuery, KeyQuery, Layer, OverrideSummary, Totals, Version, history};
+pub use paths::IndexPaths;
+pub use query::{Copy, EntryRow, GroupQuery, KeyQuery, Layer, OverrideSummary, PackageRow, Totals, Version, history};
 pub use scan::{Found, Role, scan_install, scan_user};

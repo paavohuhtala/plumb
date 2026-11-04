@@ -1,0 +1,21 @@
+[package]
+name = "plumb-server"
+description = "plumb serve: the daemon holding an install's indexes, with its HTTP API, event websocket and MCP server, and the stdio proxy to it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+plumb-api.workspace = true
+plumb-core.workspace = true
+plumb-db.workspace = true
+anyhow.workspace = true
+axum.workspace = true
+getrandom.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

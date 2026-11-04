@@ -9,6 +9,7 @@ license.workspace = true
 plumb-core.workspace = true
 plumb-source.workspace = true
 anyhow.workspace = true
+dirs.workspace = true
 rayon.workspace = true
 rusqlite.workspace = true
 walkdir.workspace = true

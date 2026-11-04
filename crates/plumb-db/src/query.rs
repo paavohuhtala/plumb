@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 
 use anyhow::{Result, anyhow, bail};
 use plumb_core::TypeId;
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 
 use crate::index::{Index, local_scope};
 use crate::scan::Role;
@@ -56,6 +56,22 @@ impl std::str::FromStr for KeyQuery {
     }
 }
 
+/// The key URI: `plumb:BHAV/7FD46CD0/2042`, with the resource word if there is one.
+impl std::fmt::Display for KeyQuery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "plumb:{}/", self.type_id.name())?;
+        match &self.group {
+            GroupQuery::Group(g) => write!(f, "{g:08X}")?,
+            GroupQuery::Local(stem) => write!(f, "local:{stem}")?,
+        }
+        write!(f, "/{:X}", self.instance)?;
+        match self.resource {
+            Some(r) => write!(f, "/{r:08X}"),
+            None => Ok(()),
+        }
+    }
+}
+
 /// Which index a copy comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Layer {
@@ -95,13 +111,61 @@ pub struct OverrideSummary {
 }
 
 /// The size of an index.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Totals {
     pub entries: usize,
     /// Distinct contents.
     pub contents: usize,
     /// Packages by role.
     pub packages: Vec<(String, usize)>,
+}
+
+/// A package of an index.
+#[derive(Debug, Clone)]
+pub struct PackageRow {
+    pub layer: Layer,
+    pub path: String,
+    pub pack: String,
+    pub pack_order: usize,
+    pub rel: String,
+    pub role: Role,
+    pub position: Option<usize>,
+    pub size: u64,
+    pub entries: usize,
+    /// Why it couldn't be read.
+    pub error: Option<String>,
+}
+
+/// An entry of a package.
+#[derive(Debug, Clone)]
+pub struct EntryRow {
+    pub idx: u32,
+    pub type_id: TypeId,
+    pub group: u32,
+    pub instance: u32,
+    pub resource: u32,
+    /// For a local-group resource the game moves to its file's group, the file stem it is keyed
+    /// by.
+    pub local: Option<String>,
+    /// The size in the package, compressed or not.
+    pub stored: u32,
+    /// The decompressed size; `None` if the contents can't be read.
+    pub size: Option<u32>,
+    pub hash: Option<[u8; 16]>,
+}
+
+impl EntryRow {
+    pub fn key(&self) -> KeyQuery {
+        KeyQuery {
+            type_id: self.type_id,
+            group: match &self.local {
+                Some(stem) => GroupQuery::Local(stem.clone()),
+                None => GroupQuery::Group(self.group),
+            },
+            instance: self.instance,
+            resource: (self.resource != 0).then_some(self.resource),
+        }
+    }
 }
 
 /// A run of packs whose copies of a file hold the same contents for a key; `hash` is `None`
@@ -200,6 +264,85 @@ impl Index {
         })
     }
 
+    /// Every package of the index and the game index attached beneath it, the game's first,
+    /// each in pack order and then by path.
+    pub fn packages(&self) -> Result<Vec<PackageRow>> {
+        let mut out = Vec::new();
+        let schemas: &[(&str, Layer)] = if self.game {
+            &[("game", Layer::Game), ("main", Layer::User)]
+        } else {
+            &[("main", Layer::Game)]
+        };
+        for &(schema, layer) in schemas {
+            let mut stmt = self.conn.prepare(&format!(
+                "SELECT p.path, p.pack, p.pack_order, p.rel, p.role, p.position, p.size, p.error, COALESCE(n.entries, 0)
+                 FROM {schema}.package p
+                 LEFT JOIN (SELECT package, COUNT(*) AS entries FROM {schema}.entry GROUP BY package) n
+                     ON n.package = p.id
+                 ORDER BY p.pack_order, p.rel"
+            ))?;
+            let rows = stmt.query_map([], |r| {
+                Ok(PackageRow {
+                    layer,
+                    path: r.get(0)?,
+                    pack: r.get(1)?,
+                    pack_order: r.get(2)?,
+                    rel: r.get(3)?,
+                    role: Role::parse(&r.get::<_, String>(4)?).unwrap_or(Role::Live),
+                    position: r.get(5)?,
+                    size: r.get(6)?,
+                    error: r.get(7)?,
+                    entries: r.get(8)?,
+                })
+            })?;
+            out.extend(rows.collect::<rusqlite::Result<Vec<_>>>()?);
+        }
+        Ok(out)
+    }
+
+    /// The entries of the package at `path` in index order from `offset`, at most `limit`, and
+    /// how many it has in all; `None` if no index has the package.
+    pub fn entries(&self, path: &str, offset: usize, limit: usize) -> Result<Option<(usize, Vec<EntryRow>)>> {
+        let schemas: &[&str] = if self.game { &["main", "game"] } else { &["main"] };
+        for schema in schemas {
+            let package: Option<i64> = self
+                .conn
+                .query_row(
+                    &format!("SELECT id FROM {schema}.package WHERE path = ?1"),
+                    [path],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(package) = package else { continue };
+            let total: usize = self.conn.query_row(
+                &format!("SELECT COUNT(*) FROM {schema}.entry WHERE package = ?1"),
+                [package],
+                |r| r.get(0),
+            )?;
+            let mut stmt = self.conn.prepare(&format!(
+                "SELECT e.idx, e.type, e.grp, e.instance, e.resource, l.stem, e.stored, c.size, e.hash
+                 FROM {schema}.entry e LEFT JOIN {schema}.content c ON c.hash = e.hash
+                 LEFT JOIN {schema}.local_group l ON l.scope = e.scope
+                 WHERE e.package = ?1 ORDER BY e.idx LIMIT ?2 OFFSET ?3"
+            ))?;
+            let rows = stmt.query_map(params![package, limit, offset], |r| {
+                Ok(EntryRow {
+                    idx: r.get(0)?,
+                    type_id: TypeId(r.get(1)?),
+                    group: r.get(2)?,
+                    instance: r.get(3)?,
+                    resource: r.get(4)?,
+                    local: r.get(5)?,
+                    stored: r.get(6)?,
+                    size: r.get(7)?,
+                    hash: r.get(8)?,
+                })
+            })?;
+            return Ok(Some((total, rows.collect::<rusqlite::Result<_>>()?)));
+        }
+        Ok(None)
+    }
+
     /// The packs with a copy of the file at `rel` (`Res/Objects/objects.package`) in the game
     /// index, in pack order.
     pub fn packs_with(&self, rel: &str) -> Result<Vec<String>> {
@@ -282,5 +425,12 @@ mod tests {
             (TypeId::MMAT, GroupQuery::Local("foo".into()), Some(0x1C05_0000))
         );
         assert!("BHAV/1".parse::<KeyQuery>().is_err());
+        for uri in [
+            "plumb:BHAV/7FD46CD0/2042",
+            "plumb:MMAT/local:foo/1/1C050000",
+            "plumb:00000001/00000001/0",
+        ] {
+            assert_eq!(uri.parse::<KeyQuery>().unwrap().to_string(), uri);
+        }
     }
 }

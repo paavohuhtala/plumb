@@ -1,0 +1,364 @@
+//! The daemon's HTTP API, event websocket and MCP endpoint.
+
+use std::sync::Arc;
+
+use axum::Json;
+use axum::Router;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Query, Request, State};
+use axum::http::{StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use plumb_api as api;
+use serde::Deserialize;
+use serde_json::Value;
+use tokio::sync::{Notify, broadcast};
+
+use crate::mcp;
+use crate::workspace::{self, BadRequest, Workspace};
+
+pub struct AppState {
+    pub ws: Arc<Workspace>,
+    pub token: String,
+    pub port: u16,
+    pub shutdown: Notify,
+}
+
+type Shared = Arc<AppState>;
+
+pub fn router(state: Shared) -> Router {
+    Router::new()
+        .route("/api/status", get(status))
+        .route("/api/packs", get(packs))
+        .route("/api/packages", get(packages))
+        .route("/api/entries", get(entries))
+        .route("/api/overrides", get(overrides))
+        .route("/api/history", get(history))
+        .route("/api/events", get(events))
+        .route("/api/shutdown", post(shutdown))
+        .route("/mcp", post(mcp_post).get(not_allowed).delete(not_allowed))
+        .fallback(not_found)
+        .layer(middleware::from_fn_with_state(state.clone(), guard))
+        .with_state(state)
+}
+
+/// Local only: the `Host` must be this daemon's loopback address, which stops DNS rebinding,
+/// and the session token must come as a bearer token, or as `?token=` for the websocket,
+/// which browsers open without headers.
+async fn guard(State(state): State<Shared>, request: Request, next: Next) -> Response {
+    let host = request.headers().get(header::HOST).and_then(|h| h.to_str().ok());
+    let port = state.port;
+    let local = [
+        format!("127.0.0.1:{port}"),
+        format!("localhost:{port}"),
+        format!("[::1]:{port}"),
+    ];
+    if !host.is_some_and(|h| local.iter().any(|l| l == h)) {
+        return error(StatusCode::FORBIDDEN, "not a local request");
+    }
+    let bearer = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer "));
+    let query = request
+        .uri()
+        .query()
+        .and_then(|q| q.split('&').find_map(|p| p.strip_prefix("token=")));
+    match bearer.or(query) {
+        Some(token) if same(token.as_bytes(), state.token.as_bytes()) => next.run(request).await,
+        _ => error(StatusCode::UNAUTHORIZED, "no session token or the wrong one"),
+    }
+}
+
+/// Compares in time independent of where the inputs differ.
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0, |d, (x, y)| d | (x ^ y)) == 0
+}
+
+fn error(status: StatusCode, message: impl Into<String>) -> Response {
+    (
+        status,
+        Json(api::ApiError {
+            message: message.into(),
+        }),
+    )
+        .into_response()
+}
+
+/// A failed query: a bad request if the caller got it wrong, a server error otherwise.
+struct Failure(anyhow::Error);
+
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        let status = match self.0.downcast_ref::<BadRequest>() {
+            Some(_) => StatusCode::BAD_REQUEST,
+            None => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        error(status, format!("{:#}", self.0))
+    }
+}
+
+/// Runs a query off the async threads.
+async fn blocking<T: Send + 'static>(
+    state: &Shared,
+    f: impl FnOnce(&Workspace) -> anyhow::Result<T> + Send + 'static,
+) -> Result<T, Failure> {
+    let ws = state.ws.clone();
+    match tokio::task::spawn_blocking(move || f(&ws)).await {
+        Ok(out) => out.map_err(Failure),
+        Err(e) => Err(Failure(e.into())),
+    }
+}
+
+async fn status(State(state): State<Shared>) -> Json<api::Status> {
+    Json(state.ws.status())
+}
+
+async fn packs(State(state): State<Shared>) -> Result<Json<Vec<api::Pack>>, Failure> {
+    let rows = blocking(&state, |ws| ws.package_rows()).await?;
+    Ok(Json(workspace::packs(&rows)))
+}
+
+#[derive(Deserialize)]
+struct PackagesQuery {
+    pack: Option<String>,
+    layer: Option<api::Layer>,
+    role: Option<api::Role>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+}
+
+async fn packages(
+    State(state): State<Shared>,
+    Query(q): Query<PackagesQuery>,
+) -> Result<Json<api::Page<api::Package>>, Failure> {
+    let rows = blocking(&state, |ws| ws.package_rows()).await?;
+    let matching: Vec<api::Package> = rows
+        .iter()
+        .map(workspace::package)
+        .filter(|p| q.pack.as_ref().is_none_or(|pack| &p.pack == pack))
+        .filter(|p| q.layer.is_none_or(|l| p.layer == l))
+        .filter(|p| q.role.is_none_or(|r| p.role == r))
+        .collect();
+    let offset = q.offset.unwrap_or(0);
+    let limit = q.limit.unwrap_or(1000).min(10_000);
+    Ok(Json(api::Page {
+        total: matching.len() as u32,
+        offset: offset as u32,
+        items: matching.into_iter().skip(offset).take(limit).collect(),
+    }))
+}
+
+#[derive(Deserialize)]
+struct EntriesQuery {
+    package: String,
+    offset: Option<usize>,
+    limit: Option<usize>,
+}
+
+async fn entries(State(state): State<Shared>, Query(q): Query<EntriesQuery>) -> Result<Response, Failure> {
+    let offset = q.offset.unwrap_or(0);
+    let limit = q.limit.unwrap_or(1000).min(10_000);
+    let package = q.package.clone();
+    let page = blocking(&state, move |ws| {
+        ws.with_index(|index| workspace::entries(index, &package, offset, limit))
+    })
+    .await?;
+    Ok(match page {
+        Some(page) => Json(page).into_response(),
+        None => error(StatusCode::NOT_FOUND, format!("no package {}", q.package)),
+    })
+}
+
+#[derive(Deserialize)]
+struct KeyQuery {
+    key: String,
+    #[serde(default)]
+    fields: bool,
+}
+
+async fn overrides(
+    State(state): State<Shared>,
+    Query(q): Query<KeyQuery>,
+) -> Result<Json<api::OverrideStack>, Failure> {
+    let stack = blocking(&state, move |ws| {
+        ws.with_index(|index| workspace::overrides(index, &q.key, q.fields))
+    })
+    .await?;
+    Ok(Json(stack))
+}
+
+async fn history(State(state): State<Shared>, Query(q): Query<KeyQuery>) -> Result<Json<api::History>, Failure> {
+    let history = blocking(&state, move |ws| {
+        ws.with_index(|index| workspace::pack_history(index, &q.key, q.fields))
+    })
+    .await?;
+    Ok(Json(history))
+}
+
+async fn events(State(state): State<Shared>, upgrade: WebSocketUpgrade) -> Response {
+    let events = state.ws.events.subscribe();
+    upgrade.on_upgrade(move |socket| send_events(socket, events))
+}
+
+async fn send_events(mut socket: WebSocket, mut events: broadcast::Receiver<api::Event>) {
+    let text = |e: &api::Event| Message::Text(serde_json::to_string(e).unwrap_or_default().into());
+    let hello = api::Event::Hello {
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+    };
+    if socket.send(text(&hello)).await.is_err() {
+        return;
+    }
+    loop {
+        tokio::select! {
+            event = events.recv() => match event {
+                Ok(e) => if socket.send(text(&e)).await.is_err() { return },
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => return,
+            },
+            incoming = socket.recv() => match incoming {
+                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
+                Some(Ok(_)) => {}
+            },
+        }
+    }
+}
+
+async fn shutdown(State(state): State<Shared>) -> StatusCode {
+    state.shutdown.notify_one();
+    StatusCode::NO_CONTENT
+}
+
+async fn mcp_post(State(state): State<Shared>, body: String) -> Response {
+    let message: Value = match serde_json::from_str(&body) {
+        Ok(m) => m,
+        Err(e) => {
+            let answer =
+                serde_json::json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": e.to_string()}});
+            return (StatusCode::BAD_REQUEST, Json(answer)).into_response();
+        }
+    };
+    let ws = state.ws.clone();
+    match tokio::task::spawn_blocking(move || mcp::handle(&ws, &message)).await {
+        Ok(Some(answer)) => Json(answer).into_response(),
+        Ok(None) => StatusCode::ACCEPTED.into_response(),
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+/// No server-to-client stream: every answer comes in the POST's response.
+async fn not_allowed() -> StatusCode {
+    StatusCode::METHOD_NOT_ALLOWED
+}
+
+async fn not_found() -> Response {
+    error(StatusCode::NOT_FOUND, "no such route")
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::{Body, to_bytes};
+    use axum::http::Request;
+    use plumb_db::IndexPaths;
+    use tower::ServiceExt as _;
+
+    use super::*;
+    use crate::Setup;
+
+    fn app(test: &str) -> Router {
+        let dir = std::env::temp_dir().join(format!("plumb-server-{test}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let setup = Setup {
+            game_dir: dir.clone(),
+            user_dir: None,
+            paths: IndexPaths::new(&dir, None, Some(&dir.join("game.db"))).unwrap(),
+        };
+        router(Arc::new(AppState {
+            ws: Arc::new(Workspace::new(setup).unwrap()),
+            token: "secret".into(),
+            port: 4000,
+            shutdown: Notify::new(),
+        }))
+    }
+
+    async fn call(app: &Router, request: Request<Body>) -> (StatusCode, Value) {
+        let response = app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+    }
+
+    fn get(uri: &str, host: &str, token: Option<&str>) -> Request<Body> {
+        let mut request = Request::get(uri).header("Host", host);
+        if let Some(token) = token {
+            request = request.header("Authorization", format!("Bearer {token}"));
+        }
+        request.body(Body::empty()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn answers_only_local_requests_with_the_token() {
+        let app = app("auth");
+        let host = "127.0.0.1:4000";
+        assert_eq!(
+            call(&app, get("/api/status", host, None)).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            call(&app, get("/api/status", host, Some("wrong"))).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        let rebound = get("/api/status", "plumb.example:4000", Some("secret"));
+        assert_eq!(call(&app, rebound).await.0, StatusCode::FORBIDDEN);
+        let (status, body) = call(&app, get("/api/status", "localhost:4000", Some("secret"))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["game_index"]["packages"], 0);
+        let (status, _) = call(&app, get("/api/status?token=secret", host, None)).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, body) = call(&app, get("/api/overrides?key=nope", host, Some("secret"))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(
+            body["message"]
+                .as_str()
+                .unwrap()
+                .contains("expected TYPE/GROUP/INSTANCE")
+        );
+    }
+
+    #[tokio::test]
+    async fn serves_mcp() {
+        let app = app("mcp");
+        let post = |body: &str| {
+            Request::post("/mcp")
+                .header("Host", "127.0.0.1:4000")
+                .header("Authorization", "Bearer secret")
+                .body(Body::from(body.to_owned()))
+                .unwrap()
+        };
+        let (status, body) = call(
+            &app,
+            post(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["result"]["protocolVersion"], "2025-03-26");
+        let (status, _) = call(&app, post(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        let (_, body) = call(&app, post(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)).await;
+        let tools: Vec<&str> = body["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(tools, ["overrides", "history"]);
+        let call_tool = r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"overrides","arguments":{"key":"BHAV/7FD46CD0/2042"}}}"#;
+        let (_, body) = call(&app, post(call_tool)).await;
+        assert_eq!(body["result"]["content"][0]["text"], "no live copy\n");
+        assert_eq!(body["result"]["isError"], false);
+        let (_, body) = call(&app, post(r#"{"jsonrpc":"2.0","id":4,"method":"nope"}"#)).await;
+        assert_eq!(body["error"]["code"], -32601);
+    }
+}
