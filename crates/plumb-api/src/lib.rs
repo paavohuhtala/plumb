@@ -223,3 +223,91 @@ pub enum Event {
 pub struct ApiError {
     pub message: String,
 }
+
+/// A loaded key and its name, if it has one.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Named {
+    pub key: String,
+    pub name: Option<String>,
+}
+
+/// What a resource refers to and what refers to it, counting winning copies only.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct References {
+    pub key: String,
+    pub name: Option<String>,
+    pub outgoing: Vec<OutgoingRef>,
+    pub incoming: Vec<IncomingRef>,
+    /// Incoming references left out of `incoming`.
+    pub more_incoming: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct OutgoingRef {
+    /// The node, interaction or hook it is made at; 0 for a field.
+    pub site: u32,
+    /// `call`, `const`, `strings`, `object`, `action`, `guard`, `hook`, `hook guard`,
+    /// `interactions`, `catalog` or `slots`.
+    pub via: String,
+    pub type_name: String,
+    /// `private`, `semiglobal`, `global`, `own` (the referring resource's group) or `guid`.
+    pub scope: String,
+    /// The instance, or the GUID.
+    pub instance: u32,
+    /// The constant or string index read, if known.
+    pub sub: Option<u32>,
+    pub targets: Vec<Named>,
+    /// The target is the running object's: a private or semi-global reference from shared code.
+    pub depends_on_object: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct IncomingRef {
+    pub key: String,
+    pub name: Option<String>,
+    pub layer: Layer,
+    pub package: String,
+    pub pack: String,
+    pub rel: String,
+    pub site: u32,
+    pub via: String,
+    pub sub: Option<u32>,
+}
+
+/// A search result: a key whose name or string matched.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SearchHit {
+    pub key: String,
+    /// `key`, `tree`, `object`, `constants`, `semiglobal` or `string`.
+    pub kind: String,
+    /// The name or string found.
+    pub text: String,
+    /// The string's index in its table.
+    pub index: Option<u32>,
+    pub layer: Layer,
+    pub pack: String,
+    pub rel: String,
+}
+
+/// A loaded resource's text form, as `plumb unpack` writes it.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ResourceText {
+    pub key: String,
+    /// Its path in a source tree of its group.
+    pub path: String,
+    /// `sasm`, `toml`, `group` or `raw`.
+    pub form: String,
+    /// `None` for a raw resource.
+    pub text: Option<String>,
+    /// Why a resource with a text form is raw.
+    pub note: Option<String>,
+    pub size: u32,
+    pub layer: Layer,
+    pub package: String,
+}

@@ -64,6 +64,32 @@ enum Command {
         #[arg(long)]
         db: Option<PathBuf>,
     },
+    /// What a resource refers to and the loaded resources referring to it.
+    Refs {
+        /// `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex, e.g. `BHAV/7FD46CD0/105`.
+        key: String,
+        /// Most referrers to list.
+        #[arg(long, default_value_t = 200)]
+        limit: usize,
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
+    /// The text form of a loaded resource, with names from context.
+    Read {
+        /// `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex, e.g. `BHAV/7FD46CD0/105`.
+        key: String,
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
+    /// Find loaded resources by key, GUID, name or string text.
+    Search {
+        text: String,
+        /// Most names and most strings to list.
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
     /// A resource key's versions across the packs' copies of the folders the game reads from
     /// the newest pack only.
     History {
@@ -334,6 +360,18 @@ fn main() -> Result<()> {
         Command::History { key, fields, db } => {
             let config = Config::load(cli.config.as_deref())?;
             index::show_history(&index::setup(&config, db.as_deref())?, &key, fields)
+        }
+        Command::Refs { key, limit, db } => {
+            let config = Config::load(cli.config.as_deref())?;
+            index::references(&index::setup(&config, db.as_deref())?, &key, limit)
+        }
+        Command::Read { key, db } => {
+            let config = Config::load(cli.config.as_deref())?;
+            index::read(&index::setup(&config, db.as_deref())?, &key)
+        }
+        Command::Search { text, limit, db } => {
+            let config = Config::load(cli.config.as_deref())?;
+            index::search(&index::setup(&config, db.as_deref())?, &text, limit)
         }
         Command::Serve { port, db } => {
             let config = Config::load(cli.config.as_deref())?;

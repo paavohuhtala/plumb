@@ -72,6 +72,9 @@ CREATE TABLE field_change (
 CREATE INDEX field_change_field ON field_change (field);
 ";
 
+/// Indexes added since the schema's version: created on open where missing.
+const LATER_INDEXES: &str = "CREATE INDEX IF NOT EXISTS entry_scope ON entry (scope);";
+
 pub struct Index {
     pub(crate) conn: Connection,
     /// Whether a game index is attached as schema `game`, the layer beneath this one.
@@ -141,8 +144,12 @@ impl Index {
                 "INSERT INTO meta (key, value) VALUES ('schema', ?1)",
                 [SCHEMA_VERSION.to_string()],
             )?;
+            conn.execute_batch(LATER_INDEXES)?;
+            crate::derive::ensure_schema(&conn)?;
             return Ok(Self { conn, game: false });
         }
+        conn.execute_batch(LATER_INDEXES)?;
+        crate::derive::ensure_schema(&conn)?;
         Ok(Self { conn, game: false })
     }
 
@@ -152,6 +159,8 @@ impl Index {
     pub fn attach_game(&mut self, path: &Path) -> Result<()> {
         let path = path.to_string_lossy();
         self.conn.execute("ATTACH DATABASE ?1 AS game", [path.as_ref()])?;
+        self.conn
+            .execute_batch(&LATER_INDEXES.replace("EXISTS entry_", "EXISTS game.entry_"))?;
         self.game = true;
         Ok(())
     }

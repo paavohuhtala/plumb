@@ -7,7 +7,9 @@ license.workspace = true
 
 [dependencies]
 plumb-core.workspace = true
+plumb-resources.workspace = true
 plumb-source.workspace = true
+simantics-asm.workspace = true
 anyhow.workspace = true
 dirs.workspace = true
 rayon.workspace = true
@@ -16,5 +18,4 @@ walkdir.workspace = true
 xxhash-rust.workspace = true
 
 [dev-dependencies]
-simantics-asm.workspace = true
 toml.workspace = true

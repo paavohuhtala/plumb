@@ -798,6 +798,7 @@ dependencies = [
  "simantics-asm",
  "toml",
  "walkdir",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -816,6 +817,7 @@ dependencies = [
  "anyhow",
  "dirs",
  "plumb-core",
+ "plumb-resources",
  "plumb-source",
  "rayon",
  "rusqlite",
@@ -852,6 +854,7 @@ dependencies = [
  "plumb-api",
  "plumb-core",
  "plumb-db",
+ "plumb-source",
  "rust-embed",
  "serde",
  "serde_json",

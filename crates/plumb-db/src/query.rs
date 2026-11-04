@@ -56,6 +56,16 @@ impl std::str::FromStr for KeyQuery {
     }
 }
 
+impl KeyQuery {
+    /// The group as entries store it: local groups by their scope.
+    pub fn scope(&self) -> i64 {
+        match &self.group {
+            GroupQuery::Group(g) => i64::from(*g),
+            GroupQuery::Local(stem) => local_scope(stem),
+        }
+    }
+}
+
 /// The key URI: `plumb:BHAV/7FD46CD0/2042`, with the resource word if there is one.
 impl std::fmt::Display for KeyQuery {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

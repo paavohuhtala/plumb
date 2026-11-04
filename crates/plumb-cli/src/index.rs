@@ -49,10 +49,12 @@ pub fn build(setup: &Setup) -> Result<()> {
         "  pack history: compared {} changed resources, {} changed fields, {:.0} s",
         game.history.pairs, game.history.changes, game.history.seconds
     );
+    derived(&game.derived);
     let (Some(user), Some(user_db)) = (workspace::refresh_user(setup)?, &setup.paths.user) else {
         return Ok(());
     };
     report("user content", user_db, &user.updated);
+    derived(&user.derived);
     println!(
         "  {} copies of game resources, {} of them identical to the game's; compared {} changed ones, {} changed fields, {:.0} s",
         user.summary.overrides,
@@ -68,9 +70,34 @@ pub fn build(setup: &Setup) -> Result<()> {
     Ok(())
 }
 
+fn derived(d: &plumb_db::Derivation) {
+    println!(
+        "  derived {} new contents: {} references, {} strings, {:.0} s",
+        d.contents, d.refs, d.texts, d.seconds
+    );
+}
+
 pub fn overrides(setup: &Setup, key: &str, fields: bool) -> Result<()> {
     let index = setup.paths.open()?;
     print!("{}", text::overrides(&workspace::overrides(&index, key, fields)?));
+    Ok(())
+}
+
+pub fn references(setup: &Setup, key: &str, limit: usize) -> Result<()> {
+    let index = setup.paths.open()?;
+    print!("{}", text::references(&workspace::references(&index, key, limit)?));
+    Ok(())
+}
+
+pub fn read(setup: &Setup, key: &str) -> Result<()> {
+    let index = setup.paths.open()?;
+    print!("{}", text::resource_text(&workspace::read(&index, key)?));
+    Ok(())
+}
+
+pub fn search(setup: &Setup, query: &str, limit: usize) -> Result<()> {
+    let index = setup.paths.open()?;
+    print!("{}", text::search(&workspace::search(&index, query, limit)?));
     Ok(())
 }
 
@@ -95,6 +122,18 @@ pub fn start_daemon(config: &Config, setup: &Setup, db: Option<&Path>) -> Result
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;
+        use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+        use windows_sys::Win32::System::Console::{
+            GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+        };
+        // Children inherit every inheritable handle, so a daemon started by `plumb mcp` would
+        // otherwise hold the client's pipes open after the proxy exits.
+        for std_handle in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            // SAFETY: plain calls on this process's own standard handles.
+            unsafe {
+                SetHandleInformation(GetStdHandle(std_handle), HANDLE_FLAG_INHERIT, 0);
+            }
+        }
         const DETACHED_PROCESS: u32 = 0x8;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
         const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;

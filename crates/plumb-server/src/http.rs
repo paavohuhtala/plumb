@@ -35,6 +35,9 @@ pub fn router(state: Shared) -> Router {
         .route("/api/entries", get(entries))
         .route("/api/overrides", get(overrides))
         .route("/api/history", get(history))
+        .route("/api/references", get(references))
+        .route("/api/read", get(read))
+        .route("/api/search", get(search))
         .route("/api/events", get(events))
         .route("/api/shutdown", post(shutdown))
         .route("/mcp", post(mcp_post).get(not_allowed).delete(not_allowed))
@@ -200,6 +203,50 @@ async fn history(State(state): State<Shared>, Query(q): Query<KeyQuery>) -> Resu
     })
     .await?;
     Ok(Json(history))
+}
+
+#[derive(Deserialize)]
+struct LimitedKeyQuery {
+    key: String,
+    limit: Option<usize>,
+}
+
+async fn references(
+    State(state): State<Shared>,
+    Query(q): Query<LimitedKeyQuery>,
+) -> Result<Json<api::References>, Failure> {
+    let limit = q.limit.unwrap_or(500).min(10_000);
+    let refs = blocking(&state, move |ws| {
+        ws.with_index(|index| workspace::references(index, &q.key, limit))
+    })
+    .await?;
+    Ok(Json(refs))
+}
+
+async fn read(
+    State(state): State<Shared>,
+    Query(q): Query<LimitedKeyQuery>,
+) -> Result<Json<api::ResourceText>, Failure> {
+    let text = blocking(&state, move |ws| ws.with_index(|index| workspace::read(index, &q.key))).await?;
+    Ok(Json(text))
+}
+
+#[derive(Deserialize)]
+struct SearchQuery {
+    text: String,
+    limit: Option<usize>,
+}
+
+async fn search(
+    State(state): State<Shared>,
+    Query(q): Query<SearchQuery>,
+) -> Result<Json<Vec<api::SearchHit>>, Failure> {
+    let limit = q.limit.unwrap_or(50).min(1000);
+    let hits = blocking(&state, move |ws| {
+        ws.with_index(|index| workspace::search(index, &q.text, limit))
+    })
+    .await?;
+    Ok(Json(hits))
 }
 
 async fn events(State(state): State<Shared>, upgrade: WebSocketUpgrade) -> Response {
@@ -393,7 +440,7 @@ mod tests {
             .iter()
             .map(|t| t["name"].as_str().unwrap())
             .collect();
-        assert_eq!(tools, ["overrides", "history"]);
+        assert_eq!(tools, ["overrides", "references", "search", "read", "history"]);
         let call_tool = r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"overrides","arguments":{"key":"BHAV/7FD46CD0/2042"}}}"#;
         let (_, body) = call(&app, post(call_tool)).await;
         assert_eq!(body["result"]["content"][0]["text"], "no live copy\n");

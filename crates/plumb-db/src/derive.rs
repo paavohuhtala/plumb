@@ -1,0 +1,362 @@
+//! What is derived from a resource's contents alone, stored once per distinct content:
+//! references to other resources (cross-reference edges), names, object GUIDs, semi-global
+//! library names and English text for search. References are stored as their scope and
+//! instance; [`crate::xref`] resolves them against the referring entry's group.
+
+use std::collections::HashMap;
+use std::sync::mpsc;
+use std::time::Instant;
+
+use anyhow::Result;
+use plumb_core::{Package, TypeId};
+use plumb_resources::bin::filename_text;
+use plumb_resources::str::DEFAULT_LANGUAGE;
+use plumb_resources::ttab::TtabBody;
+use plumb_resources::{Bcon, Bhav, Glob, Objd, Objf, StrTable, Ttab, objd};
+use rayon::prelude::*;
+use rusqlite::{Connection, params};
+use simantics_asm::Scope;
+use simantics_asm::refs::{Target, references};
+
+use crate::index::Index;
+
+/// Bump when what is derived changes: the derived tables are then rebuilt from the contents,
+/// without reindexing packages.
+const DERIVED_VERSION: i64 = 3;
+
+const SCHEMA: &str = "
+-- Contents examined.
+CREATE TABLE derived (hash BLOB PRIMARY KEY) WITHOUT ROWID;
+-- A reference from content `hash`: at `site` (a node, interaction or hook index; 0 for a
+-- field), `via` what (call, const, strings, object, action, guard, hook, hook guard,
+-- interactions, catalog, slots), to a resource of `type` with `instance` in `scope` (0 private, 1 semi-global,
+-- 2 global, 3 the referrer's own group, 4 by GUID, instance being the GUID); `sub` is the
+-- entry or string index read, if known.
+CREATE TABLE ref (
+    hash BLOB NOT NULL,
+    site INTEGER NOT NULL,
+    via TEXT NOT NULL,
+    type INTEGER NOT NULL,
+    scope INTEGER NOT NULL,
+    instance INTEGER NOT NULL,
+    sub INTEGER
+);
+CREATE INDEX ref_hash ON ref (hash);
+CREATE INDEX ref_target ON ref (type, instance, scope);
+-- Names: a tree's or constant table's filename (`tree`, `constants`), an object's (`object`),
+-- a semi-global library's (`semiglobal`).
+CREATE TABLE name (id INTEGER PRIMARY KEY, hash BLOB NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL);
+CREATE INDEX name_hash ON name (hash);
+CREATE VIRTUAL TABLE name_search USING fts5 (name, content = 'name', content_rowid = 'id', tokenize = 'trigram');
+-- The GUID an OBJD defines.
+CREATE TABLE guid (guid INTEGER NOT NULL, hash BLOB NOT NULL);
+CREATE INDEX guid_guid ON guid (guid);
+CREATE INDEX guid_hash ON guid (hash);
+-- The semi-global library group a GLOB names.
+CREATE TABLE semiglobal (hash BLOB PRIMARY KEY, grp INTEGER NOT NULL) WITHOUT ROWID;
+-- US English strings of STR#, CTSS and TTAs tables: `idx` is the string's index.
+CREATE VIRTUAL TABLE string_search USING fts5 (text, hash UNINDEXED, idx UNINDEXED, tokenize = 'unicode61 remove_diacritics 2');
+";
+
+const TABLES: [&str; 7] = [
+    "derived",
+    "ref",
+    "name_search",
+    "name",
+    "guid",
+    "semiglobal",
+    "string_search",
+];
+
+/// The types anything is derived from.
+const TYPES: [TypeId; 9] = [
+    TypeId::BHAV,
+    TypeId::BCON,
+    TypeId::TTAB,
+    TypeId::OBJF,
+    TypeId::OBJD,
+    TypeId::GLOB,
+    TypeId::STR,
+    TypeId::CTSS,
+    TypeId::TTAS,
+];
+
+/// Creates the derived tables, or recreates them empty if they are of another version.
+pub(crate) fn ensure_schema(conn: &Connection) -> Result<()> {
+    let version: Option<i64> = conn
+        .query_row("SELECT value FROM meta WHERE key = 'derived'", [], |r| {
+            r.get::<_, String>(0)
+        })
+        .ok()
+        .and_then(|v| v.parse().ok());
+    if version == Some(DERIVED_VERSION) {
+        return Ok(());
+    }
+    for table in TABLES {
+        conn.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))?;
+    }
+    conn.execute_batch(SCHEMA)?;
+    conn.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES ('derived', ?1)",
+        [DERIVED_VERSION.to_string()],
+    )?;
+    Ok(())
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Derived {
+    pub refs: Vec<Ref>,
+    pub names: Vec<(&'static str, String)>,
+    pub guid: Option<u32>,
+    pub semiglobal: Option<u32>,
+    pub texts: Vec<(u32, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ref {
+    pub site: u32,
+    pub via: &'static str,
+    pub type_id: TypeId,
+    pub scope: u8,
+    pub instance: u32,
+    pub sub: Option<u32>,
+}
+
+/// Reference scopes as stored.
+pub const PRIVATE: u8 = 0;
+pub const SEMIGLOBAL: u8 = 1;
+pub const GLOBAL: u8 = 2;
+pub const OWN: u8 = 3;
+pub const BY_GUID: u8 = 4;
+
+fn scope_code(scope: Option<Scope>) -> u8 {
+    match scope {
+        Some(Scope::Private) => PRIVATE,
+        Some(Scope::Semiglobal) => SEMIGLOBAL,
+        Some(Scope::Global) => GLOBAL,
+        None => OWN,
+    }
+}
+
+/// The scope of a tree instance, by its range.
+pub fn tree_scope(instance: u32) -> Option<u8> {
+    Scope::of_tree(instance).map(|s| scope_code(Some(s)))
+}
+
+fn tree_ref(site: u32, via: &'static str, instance: u32) -> Option<Ref> {
+    Some(Ref {
+        site,
+        via,
+        type_id: TypeId::BHAV,
+        scope: tree_scope(instance)?,
+        instance,
+        sub: None,
+    })
+}
+
+/// What is derived from contents `data` of type `type_id`; empty if they don't parse.
+pub fn derive(type_id: TypeId, data: &[u8]) -> Derived {
+    let mut out = Derived::default();
+    match type_id {
+        TypeId::BHAV => {
+            let Ok(bhav) = Bhav::parse(data) else { return out };
+            out.names.push(("tree", filename_text(&bhav.filename)));
+            for r in references(&bhav) {
+                let site = u32::from(r.node);
+                let reference = match r.target {
+                    Target::Tree { instance } => tree_ref(site, "call", u32::from(instance)),
+                    Target::Constants { scope, instance, entry } => Some(Ref {
+                        site,
+                        via: "const",
+                        type_id: TypeId::BCON,
+                        scope: scope_code(scope),
+                        instance: u32::from(instance),
+                        sub: entry.map(u32::from),
+                    }),
+                    Target::Strings { scope, instance, index } => Some(Ref {
+                        site,
+                        via: "strings",
+                        type_id: TypeId::STR,
+                        scope: scope_code(scope),
+                        instance: u32::from(instance),
+                        sub: index.map(u32::from),
+                    }),
+                    Target::Object { guid } => Some(Ref {
+                        site,
+                        via: "object",
+                        type_id: TypeId::OBJD,
+                        scope: BY_GUID,
+                        instance: guid,
+                        sub: None,
+                    }),
+                };
+                out.refs.extend(reference);
+            }
+        }
+        TypeId::BCON => {
+            if let Ok(bcon) = Bcon::parse(data) {
+                out.names.push(("constants", filename_text(&bcon.filename)));
+            }
+        }
+        TypeId::TTAB => {
+            let Ok(ttab) = Ttab::parse(data) else { return out };
+            if let TtabBody::Table(table) = &ttab.body {
+                for (i, interaction) in table.interactions.iter().enumerate() {
+                    let i = i as u32;
+                    out.refs.extend(tree_ref(i, "action", u32::from(interaction.action)));
+                    out.refs.extend(tree_ref(i, "guard", u32::from(interaction.guard)));
+                }
+            }
+        }
+        TypeId::OBJF => {
+            let Ok(objf) = Objf::parse(data) else { return out };
+            for (i, hook) in objf.hooks.iter().enumerate() {
+                let i = i as u32;
+                out.refs.extend(tree_ref(i, "hook guard", u32::from(hook.guard)));
+                out.refs.extend(tree_ref(i, "hook", u32::from(hook.action)));
+            }
+        }
+        TypeId::OBJD => {
+            let Ok(o) = Objd::parse(data) else { return out };
+            out.names.push(("object", filename_text(&o.filename)));
+            out.guid = Some(o.guid()).filter(|&g| g != 0);
+            let own = |via, type_id, field: usize| {
+                let instance = u32::from(o.fields[field]);
+                (instance != 0 && instance != 0xFFFF).then_some(Ref {
+                    site: field as u32,
+                    via,
+                    type_id,
+                    scope: OWN,
+                    instance,
+                    sub: None,
+                })
+            };
+            out.refs
+                .extend(own("interactions", TypeId::TTAB, objd::field::INTERACTION_TABLE_ID));
+            out.refs
+                .extend(own("catalog", TypeId::CTSS, objd::field::CATALOG_STRINGS_ID));
+            out.refs.extend(own("slots", TypeId::SLOT, objd::field::SLOTS_ID));
+        }
+        TypeId::GLOB => {
+            let Ok(glob) = Glob::parse(data) else { return out };
+            if let (Some(group), Some(name)) = (glob.semiglobal_group(), glob.semiglobal_name()) {
+                out.semiglobal = Some(group);
+                out.names
+                    .push(("semiglobal", String::from_utf8_lossy(name).trim().to_owned()));
+            }
+        }
+        TypeId::STR | TypeId::CTSS | TypeId::TTAS => {
+            let Ok(table) = StrTable::parse(data) else { return out };
+            for (i, e) in table.language(DEFAULT_LANGUAGE).enumerate() {
+                let text = String::from_utf8_lossy(&e.value);
+                if !text.trim().is_empty() {
+                    out.texts.push((i as u32, text.into_owned()));
+                }
+            }
+        }
+        _ => {}
+    }
+    out.names.retain(|(_, n)| !n.is_empty());
+    out
+}
+
+/// What [`Index::derive`] did.
+#[derive(Debug, Default)]
+pub struct Derivation {
+    pub contents: usize,
+    pub refs: usize,
+    pub texts: usize,
+    pub seconds: f64,
+}
+
+impl Index {
+    /// Derives references, names, GUIDs and text from every content not examined before,
+    /// reading each from one package that holds it.
+    pub fn derive(&mut self) -> Result<Derivation> {
+        let start = Instant::now();
+        let mut out = Derivation::default();
+        ensure_schema(&self.conn)?;
+        let types: Vec<String> = TYPES.iter().map(|t| t.0.to_string()).collect();
+        // One entry holding each content not examined yet: (package, entry index, type).
+        let mut todo: HashMap<[u8; 16], (i64, usize, u32)> = HashMap::new();
+        {
+            let mut stmt = self.conn.prepare(&format!(
+                "SELECT e.hash, e.package, e.idx, e.type FROM entry e
+                 WHERE e.type IN ({}) AND e.hash IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM derived d WHERE d.hash = e.hash)",
+                types.join(", ")
+            ))?;
+            let mut rows = stmt.query([])?;
+            while let Some(r) = rows.next()? {
+                todo.entry(r.get(0)?).or_insert((r.get(1)?, r.get(2)?, r.get(3)?));
+            }
+        }
+        let paths: HashMap<i64, String> = {
+            let mut stmt = self.conn.prepare("SELECT id, path FROM package")?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        // Package path → (entry index, hash, type) of the contents to read from it.
+        type Work = Vec<(usize, [u8; 16], u32)>;
+        let mut by_package: HashMap<&str, Work> = HashMap::new();
+        for (hash, (package, idx, type_id)) in &todo {
+            if let Some(path) = paths.get(package) {
+                by_package.entry(path).or_default().push((*idx, *hash, *type_id));
+            }
+        }
+        let (send, receive) = mpsc::sync_channel::<([u8; 16], Derived)>(4096);
+        let tx = self.conn.transaction()?;
+        std::thread::scope(|scope| -> Result<()> {
+            let packages: Vec<_> = by_package.into_iter().collect();
+            scope.spawn(move || {
+                packages.par_iter().for_each_with(send, |send, (path, items)| {
+                    let Ok(package) = Package::open(path) else { return };
+                    for &(idx, hash, type_id) in items {
+                        let derived = match package.entries.get(idx).map(|e| package.read(e)) {
+                            Some(Ok(data)) => derive(TypeId(type_id), &data),
+                            _ => Derived::default(),
+                        };
+                        let _ = send.send((hash, derived));
+                    }
+                });
+            });
+            let mut add_derived = tx.prepare("INSERT OR IGNORE INTO derived (hash) VALUES (?1)")?;
+            let mut add_ref = tx.prepare(
+                "INSERT INTO ref (hash, site, via, type, scope, instance, sub) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            let mut add_name = tx.prepare("INSERT INTO name (hash, kind, name) VALUES (?1, ?2, ?3)")?;
+            let mut add_name_search = tx.prepare("INSERT INTO name_search (rowid, name) VALUES (?1, ?2)")?;
+            let mut add_guid = tx.prepare("INSERT INTO guid (guid, hash) VALUES (?1, ?2)")?;
+            let mut add_semiglobal = tx.prepare("INSERT OR REPLACE INTO semiglobal (hash, grp) VALUES (?1, ?2)")?;
+            let mut add_text = tx.prepare("INSERT INTO string_search (text, hash, idx) VALUES (?1, ?2, ?3)")?;
+            for (hash, d) in receive {
+                if add_derived.execute([&hash])? == 0 {
+                    continue;
+                }
+                out.contents += 1;
+                for r in &d.refs {
+                    add_ref.execute(params![hash, r.site, r.via, r.type_id.0, r.scope, r.instance, r.sub])?;
+                }
+                out.refs += d.refs.len();
+                for (kind, name) in &d.names {
+                    add_name.execute(params![hash, kind, name])?;
+                    add_name_search.execute(params![tx.last_insert_rowid(), name])?;
+                }
+                if let Some(guid) = d.guid {
+                    add_guid.execute(params![guid, hash])?;
+                }
+                if let Some(group) = d.semiglobal {
+                    add_semiglobal.execute(params![hash, group])?;
+                }
+                for (idx, text) in &d.texts {
+                    add_text.execute(params![text, hash, idx])?;
+                }
+                out.texts += d.texts.len();
+            }
+            Ok(())
+        })?;
+        tx.commit()?;
+        out.seconds = start.elapsed().as_secs_f64();
+        Ok(out)
+    }
+}

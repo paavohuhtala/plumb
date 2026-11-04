@@ -8,8 +8,8 @@ use anyhow::{Result, bail};
 use plumb_api as api;
 use plumb_core::TypeId;
 use plumb_db::{
-    Copy, Diffed, Index, IndexPaths, KeyQuery, Layer, OverrideSummary, PackageRow, Role, Totals, Updated, history,
-    scan_install, scan_user,
+    Copy, Derivation, Diffed, Index, IndexPaths, KeyQuery, Layer, OverrideSummary, PackageRow, Role, Totals, Updated,
+    history, scan_install, scan_user,
 };
 use tokio::sync::broadcast;
 
@@ -176,6 +176,7 @@ pub struct GameRefreshed {
     pub updated: Updated,
     pub totals: Totals,
     pub history: Diffed,
+    pub derived: Derivation,
 }
 
 /// What updating the user-content index did.
@@ -183,6 +184,7 @@ pub struct UserRefreshed {
     pub updated: Updated,
     pub overrides: Diffed,
     pub summary: OverrideSummary,
+    pub derived: Derivation,
 }
 
 /// Updates the game index from the install and compares the fields of its pack history.
@@ -192,10 +194,12 @@ pub fn refresh_game(setup: &Setup) -> Result<GameRefreshed> {
     let updated = index.update(&found)?;
     let totals = index.totals()?;
     let history = index.diff_history()?;
+    let derived = index.derive()?;
     Ok(GameRefreshed {
         updated,
         totals,
         history,
+        derived,
     })
 }
 
@@ -208,6 +212,7 @@ pub fn refresh_user(setup: &Setup) -> Result<Option<UserRefreshed>> {
     let found = scan_user(user_dir);
     let mut index = Index::open(user_db)?;
     let updated = index.update(&found)?;
+    let derived = index.derive()?;
     index.attach_game(&setup.paths.game)?;
     let overrides = index.diff_overrides()?;
     let summary = index.override_summary()?;
@@ -215,6 +220,7 @@ pub fn refresh_user(setup: &Setup) -> Result<Option<UserRefreshed>> {
         updated,
         overrides,
         summary,
+        derived,
     }))
 }
 
@@ -418,5 +424,151 @@ pub fn pack_history(index: &Index, key: &str, fields: bool) -> Result<api::Histo
     Ok(api::History {
         key: query.to_string(),
         files: out,
+    })
+}
+
+fn scope_name(scope: u8) -> &'static str {
+    ["private", "semiglobal", "global", "own", "guid"]
+        .get(scope as usize)
+        .copied()
+        .unwrap_or("unknown")
+}
+
+/// What the winning copy of `key` refers to, and at most `limit` of the winning copies that
+/// refer to it.
+pub fn references(index: &Index, key: &str, limit: usize) -> Result<api::References> {
+    let query = parse_key(key)?;
+    let named = |k: &KeyQuery| -> Result<api::Named> {
+        Ok(api::Named {
+            key: k.to_string(),
+            name: index.name_of(k)?,
+        })
+    };
+    let outgoing = index
+        .references_from(&query)?
+        .into_iter()
+        .map(|r| {
+            Ok(api::OutgoingRef {
+                site: r.site,
+                via: r.via,
+                type_name: r.type_id.name(),
+                scope: scope_name(r.scope).to_owned(),
+                instance: r.instance,
+                sub: r.sub,
+                targets: r.targets.iter().map(named).collect::<Result<_>>()?,
+                depends_on_object: r.depends_on_object,
+            })
+        })
+        .collect::<Result<_>>()?;
+    let incoming = index.references_to(&query)?;
+    let more_incoming = incoming.len().saturating_sub(limit) as u32;
+    Ok(api::References {
+        key: query.to_string(),
+        name: index.name_of(&query)?,
+        outgoing,
+        incoming: incoming
+            .into_iter()
+            .take(limit)
+            .map(|r| api::IncomingRef {
+                key: r.key.to_string(),
+                name: r.name,
+                layer: layer(r.layer),
+                package: r.package,
+                pack: r.pack,
+                rel: r.rel,
+                site: r.site,
+                via: r.via,
+                sub: r.sub,
+            })
+            .collect(),
+        more_incoming,
+    })
+}
+
+/// Loaded resources matching `text`: a key URI or a GUID exactly, then names containing it and
+/// strings with its words, at most `limit` of each.
+pub fn search(index: &Index, text: &str, limit: usize) -> Result<Vec<api::SearchHit>> {
+    let mut out = Vec::new();
+    let mut exact = |key: &KeyQuery, kind: &str| -> Result<()> {
+        if let Some(w) = index.winner_of(key)? {
+            out.push(api::SearchHit {
+                key: key.to_string(),
+                kind: kind.to_owned(),
+                text: index.name_of(key)?.unwrap_or_default(),
+                index: None,
+                layer: layer(w.layer),
+                pack: w.pack,
+                rel: w.rel,
+            });
+        }
+        Ok(())
+    };
+    if let Ok(key) = text.trim().parse::<KeyQuery>() {
+        exact(&key, "key")?;
+    }
+    let hex = text.trim().trim_start_matches("0x").trim_start_matches("0X");
+    if hex.len() == 8
+        && let Ok(guid) = u32::from_str_radix(hex, 16)
+    {
+        for key in index.objects_with_guid(guid)? {
+            exact(&key, "guid")?;
+        }
+    }
+    for hit in index.search(text, limit)? {
+        out.push(api::SearchHit {
+            key: hit.key.to_string(),
+            kind: hit.kind,
+            text: hit.text,
+            index: hit.index,
+            layer: layer(hit.layer),
+            pack: hit.pack,
+            rel: hit.rel,
+        });
+    }
+    Ok(out)
+}
+
+/// The text form of the winning copy of `key`, written with names from its group, its
+/// semi-global library and the global group.
+pub fn read(index: &Index, key: &str) -> Result<api::ResourceText> {
+    let query = parse_key(key)?;
+    let Some(winner) = index.winner_of(&query)? else {
+        bail!(BadRequest(format!("{query} is not loaded")));
+    };
+    let scope = query.scope();
+    let groups = index.groups()?;
+    let mut scopes = vec![scope];
+    scopes.extend(groups.semiglobal_of(scope));
+    scopes.push(i64::from(plumb_db::GLOBAL_GROUP));
+    scopes.dedup();
+    let view = index.group_view(&scopes)?;
+    let group = u32::try_from(scope).unwrap_or(u32::MAX);
+    let resource_key = plumb_core::ResourceKey {
+        type_id: query.type_id,
+        group,
+        instance: query.instance,
+        resource: query.resource.unwrap_or(0),
+    };
+    let symbols = plumb_source::PackageSymbols::new(&view);
+    let layout = plumb_source::Layout::new(&view, &symbols, Some(&[group]));
+    let Some(file) = layout.resource_file(&view, &symbols, resource_key) else {
+        bail!("{query} can't be read");
+    };
+    let (form, note) = match &file.form {
+        plumb_source::Form::Sasm => ("sasm", None),
+        plumb_source::Form::Toml => ("toml", None),
+        plumb_source::Form::Group => ("group", None),
+        plumb_source::Form::Raw(why) => ("raw", why.clone()),
+    };
+    let text = (form != "raw").then(|| String::from_utf8_lossy(&file.data).into_owned());
+    Ok(api::ResourceText {
+        key: query.to_string(),
+        path: file.path,
+        form: form.to_owned(),
+        text,
+        note,
+        size: file.data.len() as u32,
+        layer: layer(winner.layer),
+        package: winner.path,
     })
 }

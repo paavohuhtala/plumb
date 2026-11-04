@@ -34,6 +34,39 @@ fn tools() -> Value {
             }
         },
         {
+            "name": "references",
+            "description": "What a resource refers to (trees it calls, constants and strings it reads, objects it names) and the loaded resources referring to it (callers, interactions and hooks running a tree, readers of a table, trees naming an object's GUID). Same as `plumb refs`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "key": key,
+                    "limit": {"type": "integer", "description": "Most referrers to list (default 200)"}
+                },
+                "required": ["key"]
+            }
+        },
+        {
+            "name": "search",
+            "description": "Find loaded resources by key URI, object GUID, name (trees, objects, constant tables, semi-global libraries; substring) or US English string text (words, the last one as a prefix). Same as `plumb search`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string"},
+                    "limit": {"type": "integer", "description": "Most names and most strings to list (default 50 each)"}
+                },
+                "required": ["text"]
+            }
+        },
+        {
+            "name": "read",
+            "description": "The text form of a loaded resource, as plumb unpack writes it: BHAVs as SimAntics assembly (.sasm) with names from context, other coding resources as TOML. Same as `plumb read`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"key": key},
+                "required": ["key"]
+            }
+        },
+        {
             "name": "history",
             "description": "A resource's versions across the expansion and stuff packs' copies of the files the game reads from the newest pack only (objects.package and others). Same as `plumb history`.",
             "inputSchema": {
@@ -83,6 +116,16 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
     let answer = match name {
         "overrides" => ws.with_index(|index| Ok(text::overrides(&workspace::overrides(index, key, fields)?))),
         "history" => ws.with_index(|index| Ok(text::history(&workspace::pack_history(index, key, fields)?))),
+        "read" => ws.with_index(|index| Ok(text::resource_text(&workspace::read(index, key)?))),
+        "references" => {
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(200) as usize;
+            ws.with_index(|index| Ok(text::references(&workspace::references(index, key, limit)?)))
+        }
+        "search" => {
+            let query = args.get("text").and_then(Value::as_str).unwrap_or_default();
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
+            ws.with_index(|index| Ok(text::search(&workspace::search(index, query, limit)?)))
+        }
         _ => Err(anyhow::anyhow!("no tool {name}")),
     };
     match answer {
