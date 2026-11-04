@@ -119,13 +119,14 @@ See [resource-types.md](resource-types.md#other-instance-conventions). Of note f
 
 ## English-only tables
 
-In an object's group (one with an OBJD), the game reads STR# `0x85` (3D object names), `0x87` (mesh group names), `0x88` (material names) and `0x8E` (light names) in US English only, whatever the game's language. They name other resources, so a translation would break them. The evidence:
+In an object's group (one with an OBJD), the game reads the tables that name other resources in US English only, whatever the game's language: a translation would break them. These are the model and animation name lists `0x81`–`0x92`, `0x94`–`0x97`, `0x99`–`0x9E` and `0x190`–`0x199` ([resource-types.md](resource-types.md#other-instance-conventions)): animations per age and species, 3D object, mesh group and material names, light sources, effects, bones and slots, reach animations, sound info, balloon icons, UI effects and cinematic cameras. Of that range, `0x93` (career levels) and `0x98` ("cannot place" messages) are translated text. The evidence:
 
 - Maxis made objects by copying existing ones and updated only the US English strings of these tables. 1,811 of the 2,199 differing name tables in UC object groups have the correct names in US English only and a stale copy of the template's in every other language: Sculpture - Cornucopia names its mesh `Flamingo`, the Menorah's materials are `Material Name 1`–`4`, holiday windows name `WallGeomWindowSingleHung`. Some translators even translated the names (`book` → `kirja` in Finnish in Controller - Dorm). The Cornucopia and the Menorah's lit candles were checked in a Finnish game: both work.
 - Pets and the stuff packs from Kitchen & Bath on ship nearly all these tables in US English only (Pets: 1,819 of 1,820 `0x85` tables), and so do nearly half of the base game's and those in 106 Downloads packages (mostly EA store content), all working in localized games.
 - About 50 of these tables per pack hold no strings at all.
+- In the other name tables, the languages that differ from US English hold stale lists (other objects' animations, `Towncar` where US English has `vehicleOWN-sedan`) or annotations (`thinkingHelmetGlow_1   (brightest)`). Only sound info (`0x94`) has translations, and only by the Russian and Hungarian translators (`wood` → `Древесина`), like the `kirja` above. Career levels (`0x93`) are the one table in the range translated throughout.
 
-The same instances in groups without an OBJD (UI tables in `Build.package` and `CAS.package`) are translated text. The other model and animation name tables (`0x81`–`0x9E`, [resource-types.md](resource-types.md#other-instance-conventions)) are probably read the same way, but this is unconfirmed.
+The same instances in groups without an OBJD (UI tables in `Build.package` and `CAS.package`) are translated text.
 
 Source trees keep only the US English strings of these tables ([source-tree.md](source-tree.md#string-tables)).
 

@@ -317,7 +317,7 @@ fn unpack(
     );
     if unpacked.english_only > 0 {
         println!(
-            "{} mesh, material or light name tables keep only US English, the language the game reads them in",
+            "{} model, animation and other name tables keep only US English, the language the game reads them in",
             unpacked.english_only
         );
     }

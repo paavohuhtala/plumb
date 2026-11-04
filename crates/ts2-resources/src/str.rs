@@ -161,7 +161,7 @@ impl StrTable {
     }
 
     /// The table with only its US English strings, if it is language-coded and has some or no
-    /// strings at all: the form of the tables in [`ENGLISH_ONLY_TABLES`].
+    /// strings at all: the form of the [English-only tables](is_english_only_table).
     pub fn english_only(&self) -> Option<Self> {
         let has_english = self.entries.is_empty() || self.entries.iter().any(|e| e.language == DEFAULT_LANGUAGE);
         (self.format == StrFormat::LanguageCoded && has_english).then(|| Self {
@@ -171,11 +171,14 @@ impl StrTable {
     }
 }
 
-/// STR# instances that the game reads only in US English when they're in an object's group:
-/// the names of its 3D objects, mesh groups, materials and lights, which name other resources.
-/// Their other languages are often stale copies from the object they were cloned from. See
+/// Whether the game reads this STR# instance only in US English when it's in an object's group:
+/// the model, animation, effect, light and sound name tables, which name other resources. Their
+/// other languages are often stale copies from the object they were cloned from. Career levels
+/// (`0x93`) and "cannot place" messages (`0x98`) are text. See
 /// `docs/formats/str.md#english-only-tables`.
-pub const ENGLISH_ONLY_TABLES: [u32; 4] = [0x85, 0x87, 0x88, 0x8E];
+pub fn is_english_only_table(instance: u32) -> bool {
+    matches!(instance, 0x81..=0x92 | 0x94..=0x97 | 0x99..=0x9E | 0x190..=0x199)
+}
 
 #[cfg(test)]
 mod tests {

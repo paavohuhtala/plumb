@@ -10,7 +10,7 @@ use simantics_asm::{Context, assemble_with, declared_trees, disassemble, forms};
 use ts2_core::dbpf::{Anomaly, Compression, Entry, IndexFormat, PackageWriter};
 use ts2_core::{Package, ResourceKey, TypeId};
 use ts2_resources::bin::filename_text;
-use ts2_resources::str::ENGLISH_ONLY_TABLES;
+use ts2_resources::str::is_english_only_table;
 use ts2_resources::{Bhav, Objd, StrTable};
 
 use crate::symbols::{GLOBAL_GROUP, PackageSymbols, Resources, tree_name};
@@ -314,9 +314,9 @@ pub fn unpack_groups(package: &Package, base: Option<&PackageSymbols>, only: Opt
 }
 
 /// `data` with only its US English strings, if it is a name table the game reads only in US
-/// English ([`ENGLISH_ONLY_TABLES`]) and `object_group` says its group has an OBJD.
+/// English ([`is_english_only_table`]) and `object_group` says its group has an OBJD.
 pub(crate) fn english_only(key: &ResourceKey, data: &[u8], object_group: bool) -> Option<Vec<u8>> {
-    let applies = key.type_id == TypeId::STR && key.resource == 0 && ENGLISH_ONLY_TABLES.contains(&key.instance);
+    let applies = key.type_id == TypeId::STR && key.resource == 0 && is_english_only_table(key.instance);
     if !applies || !object_group {
         return None;
     }
