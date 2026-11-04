@@ -165,7 +165,7 @@ Views, in the order they are built:
 9. **Previews**: catalog thumbnails and the 3D model viewer.
 10. **Overrides and conflicts** across Downloads (mockup 2).
 11. **Annotations** on decompiled Maxis code (mockup 3), stored in the annotation sidecars.
-12. **Debugger**: threads, stack, params, locals, temps, the stack object and object data, breakpoints and stepping, over the interpreter.
+12. **Debugger**: threads, stack, params, locals, temps, the stack object and object data, breakpoints and stepping, over the interpreter or the running game ([live-debugger.md](live-debugger.md)).
 
 ### VS Code extension
 
@@ -173,7 +173,7 @@ Views, in the order they are built:
 - **Game documents**: definitions in the game open as read-only `plumb-game:` documents, so following a call from a mod into Maxis code works like opening any file.
 - **TOML forms**: JSON schemas generated from the Rust form definitions give completion and validation in any TOML extension that reads schemas.
 - **Bridges to the web UI**: *Reveal in IDE* (the daemon tells the open web UI to navigate) and *Open in VS Code* from the web UI (`vscode://file/…`). Graph views open in VS Code webviews by embedding the daemon's own view pages.
-- **Debugging** through DAP over the interpreter, the same session the web UI's debugger shows.
+- **Debugging** through DAP over the interpreter or the running game, the same session the web UI's debugger shows.
 - **Commands**: extract, clone, build, deploy, switch workspace.
 
 ### MCP and CLI
