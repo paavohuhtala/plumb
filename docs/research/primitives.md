@@ -196,7 +196,7 @@ Opcodes 0x00–0x7E have names in Maxis' primitive STR# (0x8B); 60 are live prim
 | Op | Name | Operands | False exit | Yields? | World-dependent? |
 |---|---|---|---|---|---|
 | 0x00 | Sleep | param `w0` holds tick count | never (B) | yes (B): while param `w0` ≠ 0 | engine: scheduler/clock (H) |
-| 0x01 | Generic Sims Call | `b0` call ID (STR# 0xDC names, 0x1F2 descriptions; 0x00–0x91 listed, some from the console game Castaways). Inputs/outputs in temps/stack object per call | per call | maybe (B): only calls 4, 0x12 and 0x1D | engine (H); a few calls are data-only |
+| 0x01 | Generic Sims Call | `b0` call ID (STR# 0xDC names, 0x1F2 descriptions; 0x00–0x91 listed, some from the console game Castaways). Inputs/outputs in temps/stack object per call, tabulated from the descriptions in `crates/simantics-ir/src/generic.rs` | per call | maybe (B): only calls 4, 0x12 and 0x1D | engine (H); a few calls are data-only |
 | 0x02 | Expression | `DO(b6,w0)` lhs, `b5` operator, `DO(b7,w2)` rhs, `b4` unread | compare → false; assign never (B) | no (B) | pure, or data via owners (H) |
 | 0x03 | Find Best Interaction | `w0` motive bitmask (bit n = STR# 0x86 motive n); `b2` 0 = "N current worst motives", else `b2.0` "with remaining motives from the worst"; `b3`: 0x02 only in room in Temp 0, 0x04 include out-of-world objects, 0x08 only nested, 0x10 only current interaction object, 0x20 use location of object in Temp 1 | none found (B) | no (B) | engine: autonomy (H) |
 | 0x07 | Refresh | `w0` who (STR# 0xD3), `w2` what (STR# 0xD4) | never (B) | no (B) | engine: render/UI; no-op stub (M) |

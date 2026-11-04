@@ -16,6 +16,7 @@ plumb-resources.workspace = true
 plumb-server.workspace = true
 plumb-source.workspace = true
 simantics-asm.workspace = true
+simantics-ir.workspace = true
 anyhow.workspace = true
 dirs.workspace = true
 clap.workspace = true

@@ -519,7 +519,8 @@ fn implicit(e: &mut Effects, p: &Prim) {
             }
         }
         0x24 => {
-            // String indices taken from temps name the temp in the index's place.
+            // String indices taken from temps name the temp in the index's place (inferred).
+            // Maxis sets `message_from_temp` with message 255 too, so only 0–7 count.
             for (from, index) in [
                 ("message_from_temp", "message"),
                 ("button1_from_temp", "button1"),
@@ -527,7 +528,7 @@ fn implicit(e: &mut Effects, p: &Prim) {
                 ("title_from_temp", "title"),
                 ("button3_from_temp", "button3"),
             ] {
-                if let (true, Some(t)) = (flag(from), num(index)) {
+                if let (true, Some(t @ 0..8)) = (flag(from), num(index)) {
                     e.read_slot(Slot::Temp(t as u16));
                 }
             }
@@ -622,8 +623,10 @@ fn implicit(e: &mut Effects, p: &Prim) {
                 (0..4).for_each(|i| e.read_slot(Slot::Param(i)));
             }
         }
+        // Maxis sets the flag with slot 0xFFFF too, which can't be a temp, so the catalogue's
+        // reading of the flag is doubtful there; only small values count.
         0x2D if flag("slot_in_temp") => {
-            if let Some(t) = num("slot") {
+            if let Some(t @ 0..8) = num("slot") {
                 e.read_slot(Slot::Temp(t as u16));
             }
         }

@@ -5,9 +5,9 @@
 //! Trees are deduplicated by (group, instance), last copy wins: game packs in release order,
 //! with the folders only the newest pack's copy of is read (`Res/Objects` and friends, see
 //! `docs/research/r3-resource-loading.md`) taken from the newest pack only; Downloads in path
-//! order, overriding the install. Every number marked "approx" in the report rests on a
-//! hand-written table in this file (implicit temps, stack-object effects, yield and world
-//! classes from `docs/research/primitives.md`).
+//! order, overriding the install. Every number marked "approx" in the report rests on
+//! simantics-ir's primitive semantics table (implicit temps, stack-object effects, yield and
+//! world classes), including the facts it only infers.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -16,14 +16,14 @@ use std::path::Path;
 use std::time::Instant;
 
 use anyhow::Result;
-use rayon::prelude::*;
-use simantics_asm::operands::{CallArgs, CallMode, Expr};
-use simantics_asm::owner::DataRef;
-use simantics_asm::prim::{Kind, Prim, Value};
-use simantics_asm::prims;
 use plumb_core::{Package, TypeId, install};
 use plumb_resources::Glob;
 use plumb_resources::bhav::{Bhav, Target};
+use rayon::prelude::*;
+use simantics_asm::operands::{CallMode, Expr};
+use simantics_asm::prim::Value;
+use simantics_ir::ir::{self, Op};
+use simantics_ir::semantics::{Engine, FalseExit, Push, Slot, World, Write};
 
 use super::flow_cfg::{self as cfg, Graph, Tgt};
 use crate::config::Config;
@@ -469,33 +469,13 @@ fn resolve(ns: &Ns, caller_group: u32, opcode: u16) -> Res {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Per-node classification (tables from docs/research/primitives.md)
-
-/// Primitives whose handler never takes the false branch (plus 0x0A, which is just true).
-const NEVER_FALSE: &[u8] = &[
-    0x00, 0x07, 0x08, 0x0A, 0x0B, 0x0C, 0x0F, 0x11, 0x17, 0x1D, 0x21, 0x22, 0x23, 0x30, 0x31, 0x32, 0x69, 0x6B, 0x6C,
-    0x6D, 0x6F, 0x70, 0x72, 0x73, 0x75, 0x79, 0x7A,
-];
-
-/// Primitives the UC interpreter has a handler for.
-fn is_live_prim(op: u8) -> bool {
-    matches!(op, 0x00..=0x03 | 0x07 | 0x08 | 0x0A..=0x14 | 0x16 | 0x17 | 0x19..=0x25 | 0x2A | 0x2D | 0x2E | 0x30..=0x33 | 0x69..=0x7E)
-}
-
-const PURE_PRIMS: &[u8] = &[0x02, 0x0A, 0x0F, 0x73];
-const DATA_PRIMS: &[u8] = &[0x19, 0x1A, 0x1D, 0x1F, 0x20, 0x21, 0x25, 0x33, 0x76, 0x7C];
-const DYNAMIC_PRIMS: &[u8] = &[0x14, 0x1C, 0x1E];
-
-const PURE_OWNERS: &[u8] = &[0x07, 0x08, 0x09, 0x0A, 0x0B, 0x19, 0x1A, 0x2F];
-const STACK_OWNERS: &[u8] = &[
-    0x01, 0x04, 0x05, 0x0A, 0x0D, 0x0F, 0x10, 0x11, 0x13, 0x15, 0x16, 0x18, 0x1F, 0x20, 0x23, 0x25, 0x26, 0x28, 0x2A,
-    0x2C, 0x2E, 0x31, 0x32, 0x33,
-];
+// Per-node classification, from simantics-ir's primitive semantics table
 
 const CMP_OPS: &[u8] = &[0x00, 0x01, 0x02, 0x08, 0x0E, 0x0F, 0x10];
 const CMP_MODIFY_OPS: &[u8] = &[0x0B, 0x11];
-const RMW_OPS: &[u8] = &[0x03, 0x04, 0x06, 0x07, 0x09, 0x0A, 0x0C, 0x0D, 0x12, 0x13];
-const SET_OPS: &[u8] = &[0x05, 0x14, 0x15];
+const ASSIGN_OPS: &[u8] = &[
+    0x03, 0x04, 0x05, 0x06, 0x07, 0x09, 0x0A, 0x0C, 0x0D, 0x12, 0x13, 0x14, 0x15,
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Cat {
@@ -574,7 +554,6 @@ struct Eff {
 #[derive(Default)]
 struct Acc {
     e: Eff,
-    data_owner: bool,
     max_temp: i64,
     big_temp: bool,
     indirect_read: bool,
@@ -583,103 +562,14 @@ struct Acc {
 }
 
 impl Acc {
-    fn temp(&mut self, i: u32) -> u128 {
+    fn temp(&mut self, i: u16) -> u128 {
+        self.temp_refs.push(i);
         self.max_temp = self.max_temp.max(i as i64);
         if i < 127 {
             1u128 << i
         } else {
             self.big_temp = true;
             0
-        }
-    }
-
-    fn use_temp(&mut self, i: u32) {
-        let b = self.temp(i);
-        self.e.use_ |= b;
-    }
-
-    fn def_temp(&mut self, i: u32, must: bool) {
-        let b = self.temp(i);
-        self.e.maydef |= b;
-        if must {
-            self.e.def |= b;
-        }
-    }
-
-    /// Temps an owner reads just to address its value.
-    fn index_temps(&mut self, r: DataRef) {
-        match r.owner {
-            0x0B => {
-                self.use_temp(r.value as u32);
-                self.temp_refs.push(r.value);
-            }
-            0x2F => self.use_temp((r.value & 7) as u32),
-            0x11 | 0x1E | 0x1F | 0x30 | 0x31 => self.use_temp(r.value as u32),
-            0x17 | 0x2D | 0x2E => self.use_temp(0),
-            0x21 => {
-                self.use_temp(0);
-                self.use_temp(1);
-            }
-            _ => {}
-        }
-        if STACK_OWNERS.contains(&r.owner) {
-            self.e.use_ |= STACK;
-        }
-        if !PURE_OWNERS.contains(&r.owner) {
-            self.data_owner = true;
-        }
-    }
-
-    fn read(&mut self, r: DataRef) {
-        self.index_temps(r);
-        match r.owner {
-            0x08 => {
-                self.use_temp(r.value as u32);
-                self.temp_refs.push(r.value);
-            }
-            0x0B => self.indirect_read = true,
-            _ => {}
-        }
-    }
-
-    fn write(&mut self, r: DataRef, must: bool) {
-        match r.owner {
-            0x08 => {
-                self.def_temp(r.value as u32, must);
-                self.temp_refs.push(r.value);
-            }
-            0x0B => {
-                self.index_temps(r);
-                self.indirect_write = true;
-            }
-            0x0A => {
-                self.e.maydef |= STACK;
-                if must {
-                    self.e.def |= STACK;
-                }
-            }
-            0x04 if r.value == 0x0B => {
-                // PJSE shows 04:000B as the stack object ID.
-                self.e.maydef |= STACK;
-                if must {
-                    self.e.def |= STACK;
-                }
-            }
-            _ => self.index_temps(r),
-        }
-    }
-
-    fn read_word_pair(&mut self, r: DataRef) {
-        self.read(r);
-        if r.owner == 0x08 {
-            self.use_temp(r.value as u32 + 1);
-        }
-    }
-
-    fn write_word_pair(&mut self, r: DataRef) {
-        self.write(r, true);
-        if r.owner == 0x08 {
-            self.def_temp(r.value as u32 + 1, true);
         }
     }
 }
@@ -698,72 +588,15 @@ struct NodeFacts {
     engine: Option<usize>,
     data: bool,
     dynamic: bool,
-    /// Generic Sims Call or Lua: temps and stack effects unknown.
+    /// Lua, or a Generic Sims Call the table doesn't describe: may touch every temp.
     opaque: bool,
     expr: Option<Expr>,
     call: Option<(CallMode, Res)>,
     anomaly: Option<&'static str>,
 }
 
-fn flag_temps(op: u8, name: &str) -> (&'static [u32], &'static [u32]) {
-    const T01: &[u32] = &[0, 1];
-    const T23: &[u32] = &[2, 3];
-    const T45: &[u32] = &[4, 5];
-    const T: [&[u32]; 8] = [&[0], &[1], &[2], &[3], &[4], &[5], &[6], &[7]];
-    match (op, name) {
-        (0x20, "guid_to_temps") => (&[], T01),
-        (0x13 | 0x2A | 0x79, "guid_in_temps") => (T01, &[]),
-        (0x32, "guid_in_temps") => (T23, &[]),
-        (0x13, "thumbnail_in_temps") => (T23, &[]),
-        (0x70, "icon_guid_in_temps") => (T45, &[]),
-        (0x0D, "icon_object_in_temp4") => (T45, &[]),
-        (0x19, "amount_in_temps") => (T23, &[]),
-        (0x2A, "pass_temp0") => (T[0], &[]),
-        _ => match name.find("temp").map(|i| &name[i + 4..]) {
-            Some(rest) => match rest.chars().next().and_then(|c| c.to_digit(10)) {
-                Some(d) if (d as usize) < 8 => (T[d as usize], &[]),
-                _ => (&[], &[]),
-            },
-            None => (&[], &[]),
-        },
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Dir {
-    Read,
-    Write,
-    Maybe,
-}
-
-fn field_dir(op: u8, name: &str, p: &Prim) -> Dir {
-    let num = |n: &str| match p.value(n) {
-        Some(Value::Num(v)) => Some(*v),
-        _ => None,
-    };
-    let flag = |n: &str| matches!(p.value(n), Some(Value::Flag(true)));
-    match (op, name) {
-        (0x08 | 0x0B | 0x0C | 0x1F, "into") | (0x0D, "id_into") => Dir::Write,
-        (0x1A, "value") => {
-            if flag("write") {
-                Dir::Read
-            } else {
-                Dir::Write
-            }
-        }
-        (0x76, "value") => match num("op") {
-            Some(1) => Dir::Write,
-            Some(7..=0x0A) => Dir::Maybe,
-            _ => Dir::Read,
-        },
-        (0x76, "index") if num("op") == Some(0x0A) => Dir::Maybe,
-        (0x33, "value" | "count") => Dir::Maybe,
-        _ => Dir::Read,
-    }
-}
-
-fn node_facts(node: &plumb_resources::bhav::Node, format: u16, res: Option<Res>, callee_argc: Option<u8>) -> NodeFacts {
-    let ops = &node.operands;
+fn node_facts(node: &ir::Node, res: Option<Res>, callee_argc: Option<u8>) -> NodeFacts {
+    let e = simantics_ir::effects(node, callee_argc);
     let mut f = NodeFacts {
         cat: Cat::CanFalse,
         acc: Acc {
@@ -772,210 +605,84 @@ fn node_facts(node: &plumb_resources::bhav::Node, format: u16, res: Option<Res>,
         },
         yields: Yield::No,
         engine: None,
-        data: false,
-        dynamic: false,
-        opaque: false,
+        data: e.world == World::Data,
+        dynamic: matches!(
+            e.push,
+            Push::Function | Push::Named | Push::NamedSync | Push::FoundAction | Push::Script
+        ),
+        opaque: e.reads(Slot::AnyLocal),
         expr: None,
         call: None,
         anomaly: None,
     };
-    if node.opcode >= 0x100 {
-        f.cat = Cat::Call;
-        let args = CallArgs::decode(ops, format);
-        let mode = args.mode();
-        match &args {
-            CallArgs::Temps => {
-                if let Some(argc) = callee_argc {
-                    for i in 0..(argc as u32).min(8) {
-                        f.acc.use_temp(i);
-                    }
-                }
+    f.cat = match &node.op {
+        Op::Call { args, .. } => {
+            f.call = Some((args.mode(), res.unwrap_or(Res::OutOfRange)));
+            Cat::Call
+        }
+        Op::Expr(x) => {
+            f.expr = Some(*x);
+            if CMP_OPS.contains(&x.op) {
+                Cat::Compare
+            } else if CMP_MODIFY_OPS.contains(&x.op) {
+                Cat::CompareModify
+            } else if ASSIGN_OPS.contains(&x.op) {
+                Cat::Assign
+            } else {
+                Cat::ExprOther
             }
-            CallArgs::Values(refs) => {
-                for r in refs {
-                    f.acc.read(*r);
-                }
-            }
+        }
+        _ if e.error == Some(5) => Cat::Obsolete,
+        _ if e.false_exit == FalseExit::Never => Cat::NeverFalse,
+        _ => Cat::CanFalse,
+    };
+    // `temp[temp[i]]`; calls' and dynamic pushes' temps are the callee's business.
+    let direct = !f.opaque && e.push == Push::None;
+    let a = &mut f.acc;
+    for &s in &e.reads {
+        match s {
+            Slot::Temp(i) => a.e.use_ |= a.temp(i),
+            Slot::StackObject => a.e.use_ |= STACK,
+            Slot::AnyTemp if f.opaque => a.e.use_ |= 0xFF,
+            Slot::AnyTemp if direct => a.indirect_read = true,
             _ => {}
         }
-        f.call = Some((mode, res.unwrap_or(Res::OutOfRange)));
-        f.data = f.acc.data_owner;
-        return f;
     }
-    let op = node.opcode as u8;
-    if op == 0x02 {
-        let e = Expr::decode(ops);
-        f.expr = Some(e);
-        let a = &mut f.acc;
-        if CMP_OPS.contains(&e.op) {
-            f.cat = Cat::Compare;
-            a.read(e.lhs);
-            a.read(e.rhs);
-        } else if CMP_MODIFY_OPS.contains(&e.op) {
-            f.cat = Cat::CompareModify;
-            a.read(e.lhs);
-            a.read(e.rhs);
-            a.write(e.lhs, true);
-        } else if RMW_OPS.contains(&e.op) {
-            f.cat = Cat::Assign;
-            a.read(e.lhs);
-            a.read(e.rhs);
-            a.write(e.lhs, true);
-        } else if SET_OPS.contains(&e.op) {
-            f.cat = Cat::Assign;
-            if e.op == 0x15 {
-                a.read_word_pair(e.rhs);
-                a.write_word_pair(e.lhs);
-            } else {
-                a.read(e.rhs);
-                a.write(e.lhs, true);
+    for &(s, w) in &e.writes {
+        let must = w != Write::May;
+        let bits = match s {
+            Slot::Temp(i) => a.temp(i),
+            Slot::StackObject => STACK,
+            Slot::AnyTemp if f.opaque => 0xFF,
+            Slot::AnyTemp => {
+                a.indirect_write |= direct;
+                0
             }
-        } else {
-            f.cat = Cat::ExprOther;
-            a.read(e.lhs);
-            a.read(e.rhs);
-        }
-        f.data = f.acc.data_owner;
-        return f;
-    }
-    if !is_live_prim(op) {
-        f.cat = Cat::Obsolete;
-        return f;
-    }
-    f.cat = if NEVER_FALSE.contains(&op) {
-        Cat::NeverFalse
-    } else {
-        Cat::CanFalse
-    };
-    // World class.
-    if DYNAMIC_PRIMS.contains(&op) {
-        f.dynamic = true;
-    } else if DATA_PRIMS.contains(&op) {
-        f.data = true;
-    } else if !PURE_PRIMS.contains(&op) {
-        f.engine = Some(if op == 0x01 { 128 + ops[0] as usize } else { op as usize });
-    }
-    // Yields.
-    f.yields = match op {
-        0x00 | 0x11 | 0x16 | 0x1B | 0x23 | 0x2D | 0x6A | 0x74 => Yield::Yes,
-        0x01 if matches!(ops[0], 0x04 | 0x12 | 0x1D) => Yield::Yes,
-        0x12 if ops[0] == 0 && ops[2] & 1 == 0 => Yield::Yes,
-        0x13 if ops[9] & 1 != 0 => Yield::Yes,
-        0x24 if ops[7] & 1 == 0 => Yield::Yes,
-        0x6D if ops[13] & 0x22 != 0 => Yield::Yes,
-        0x14 => Yield::Dynamic,
-        0x1C if matches!(ops[5], 2 | 3) => Yield::Dynamic,
-        0x1E if ops[0] == 0 => Yield::Dynamic,
-        _ => Yield::No,
-    };
-    if matches!(op, 0x01 | 0x7E) {
-        f.opaque = true;
-    }
-    // Operand fields.
-    let Some(spec) = prims::spec(op) else {
-        return f;
-    };
-    let p = Prim::decode(spec, node.node_version, ops);
-    let a = &mut f.acc;
-    for (field, value) in p.fields.iter().zip(&p.values) {
-        let Some(value) = value else { continue };
-        let r = match (&field.kind, value) {
-            (Kind::Owner(..) | Kind::Choice(..) | Kind::Mode(..), Value::Ref(r)) => Some(*r),
-            (Kind::Fixed(owner, _), Value::Num(n)) => Some(DataRef::new(*owner, *n as u16)),
-            (Kind::Args(_), Value::Refs(rs)) => {
-                for r in rs {
-                    a.read(*r);
-                }
-                None
-            }
-            (Kind::Flag(..), Value::Flag(true)) => {
-                let (reads, writes) = flag_temps(op, field.name);
-                for &t in reads {
-                    a.use_temp(t);
-                }
-                for &t in writes {
-                    a.def_temp(t, true);
-                }
-                None
-            }
-            _ => None,
+            _ => 0,
         };
-        if let Some(r) = r {
-            match field_dir(op, field.name, &p) {
-                Dir::Read => a.read(r),
-                Dir::Write => a.write(r, true),
-                Dir::Maybe => {
-                    a.read(r);
-                    a.write(r, false);
-                }
-            }
+        a.e.maydef |= bits;
+        if must {
+            a.e.def |= bits;
         }
     }
-    let num = |n: &str| match p.value(n) {
-        Some(Value::Num(v)) => Some(*v),
+    f.engine = match e.world {
+        World::Engine(Engine::Generic(id)) => Some(128 + id as usize),
+        World::Engine(_) => Some(node.opcode as usize),
         _ => None,
     };
-    let flag = |n: &str| matches!(p.value(n), Some(Value::Flag(true)));
-    match op {
-        0x21 => (0..5).for_each(|t| a.def_temp(t, true)),
-        0x78 => a.def_temp(0, true),
-        0x24 => {
-            if let Some(t) = num("result_temp") {
-                a.def_temp(t, false);
-            }
-        }
-        0x2D if flag("slot_in_temp") => {
-            // Maxis sets the flag with slot 0xFFFF too, which can't be a temp index; the
-            // catalogue's reading of this flag is doubtful there, so only small values count.
-            match num("slot") {
-                Some(s) if s < 8 => a.use_temp(s),
-                _ => f.anomaly = Some("0x2D slot_in_temp with slot >= 8"),
-            }
-        }
-        0x2E if num("slot_from_temp1") == Some(1) => a.use_temp(1),
-        0x1C if num("how") == Some(3) => {
-            a.use_temp(0);
-            a.use_temp(1);
-        }
-        0x1F => match num("search") {
-            Some(0x0C) => a.use_temp(0),
-            Some(0x12) => {
-                a.use_temp(0);
-                a.use_temp(1);
-            }
-            Some(0x23 | 0x24) => a.use_temp(1),
-            _ => {}
-        },
-        _ => {}
-    }
-    // Implicit stack-object use and definition.
-    let uses_stack = match op {
-        0x0B | 0x0C | 0x0D | 0x14 | 0x1B | 0x1E | 0x1F | 0x25 | 0x31 | 0x2D | 0x2E => true,
-        0x10 => ops[2] & 1 != 0,
-        0x12 => ops[0] != 0,
-        0x17 => flag("from_stack_object"),
-        0x30 => ops[0] != 0 || ops[1] != 0,
-        0x1C => num("how") == Some(1),
-        _ => false,
+    f.yields = if e.yields {
+        Yield::Yes
+    } else if matches!(e.push, Push::Function | Push::Named | Push::FoundAction) {
+        Yield::Dynamic
+    } else {
+        Yield::No
     };
-    if uses_stack {
-        a.e.use_ |= STACK;
-    }
-    let defs_stack = match op {
-        0x2A | 0x0E => true,
-        0x1F => match p.value("into") {
-            None => true,
-            Some(Value::Ref(r)) => r.owner == 0x0A,
-            _ => false,
-        },
-        _ => false,
-    };
-    if defs_stack {
-        a.e.def |= STACK;
-        a.e.maydef |= STACK;
-    }
-    if PURE_PRIMS.contains(&op) && f.acc.data_owner {
-        f.data = true;
+    if let Op::Prim(p) = &node.op
+        && p.opcode == 0x2D
+        && matches!(p.value("slot_in_temp"), Some(Value::Flag(true)))
+        && matches!(p.value("slot"), Some(Value::Num(8..)))
+    {
+        f.anomaly = Some("0x2D slot_in_temp with slot >= 8");
     }
     f
 }
@@ -1120,7 +827,7 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
         .iter()
         .map(|nd| (tgt(b, nd.true_target), tgt(b, nd.false_target)))
         .collect();
-    let facts: Vec<NodeFacts> = b
+    let facts: Vec<NodeFacts> = ir::Tree::from_bhav(b)
         .nodes
         .iter()
         .map(|nd| {
@@ -1130,9 +837,9 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
                     Res::Found(id) => Some(trees[id].bhav.arg_count),
                     _ => None,
                 };
-                node_facts(nd, b.format, Some(res), argc)
+                node_facts(nd, Some(res), argc)
             } else {
-                node_facts(nd, b.format, None, None)
+                node_facts(nd, None, None)
             }
         })
         .collect();
@@ -1187,7 +894,7 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
             a.inc("nodes with true==false");
         }
         if facts[i].opaque {
-            a.inc("reachable opaque nodes (0x01, 0x7E)");
+            a.inc("reachable opaque nodes (Lua, undescribed 0x01)");
         }
     }
     for i in 0..n {
@@ -1445,7 +1152,7 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
         big_temp |= nf.acc.big_temp;
         indirect |= nf.acc.indirect_read || nf.acc.indirect_write;
         for &v in &nf.acc.temp_refs {
-            a.h("direct temp index referenced (owner 0x08/0x0B value)", v.min(64) as i64);
+            a.h("temp index referenced", v.min(64) as i64);
         }
         if nf.acc.indirect_write {
             a.inc("nodes writing temp[temp[i]]");
@@ -1541,7 +1248,7 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
         a.inc("trees with temp[temp[i]]");
     }
     if l.opaque {
-        a.inc("trees with reachable opaque nodes (0x01, 0x7E)");
+        a.inc("trees with reachable opaque nodes (Lua, undescribed 0x01)");
     }
 
     // Temps-mode calls: temps set in the straight-line run before the call.
