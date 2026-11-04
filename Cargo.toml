@@ -15,6 +15,7 @@ plumb-resources = { path = "crates/plumb-resources" }
 plumb-server = { path = "crates/plumb-server" }
 plumb-source = { path = "crates/plumb-source" }
 simantics-asm = { path = "crates/simantics-asm" }
+simantics-ir = { path = "crates/simantics-ir" }
 anyhow = "1"
 thiserror = "2"
 clap = { version = "4", features = ["derive"] }
