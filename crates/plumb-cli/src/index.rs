@@ -51,6 +51,11 @@ pub fn build(config: &Config, db: &Path) -> Result<()> {
         totals.contents,
         roles.join(", ")
     );
+    let diffed = index.diff_history()?;
+    println!(
+        "compared the fields of {} changed resources in pack history: {} field changes, {:.0} s",
+        diffed.pairs, diffed.changes, diffed.seconds
+    );
     let rel = "Res/Objects/objects.package";
     let counts = index.versions_by_count(rel)?;
     let counts: Vec<String> = counts.iter().map(|(n, keys)| format!("{n}: {keys}")).collect();
@@ -99,7 +104,10 @@ pub fn overrides(db: &Path, key: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn show_history(db: &Path, key: &str) -> Result<()> {
+/// Field changes shown per version.
+const MAX_FIELDS: usize = 40;
+
+pub fn show_history(db: &Path, key: &str, show_fields: bool) -> Result<()> {
     let index = Index::open(db)?;
     let key: KeyQuery = key.parse()?;
     let copies = index.copies(&key)?;
@@ -122,6 +130,7 @@ pub fn show_history(db: &Path, key: &str) -> Result<()> {
                 String::new()
             }
         );
+        let mut previous: Option<[u8; 16]> = None;
         for v in history(&copies, rel, resource, &index.packs_with(rel)?) {
             let packs = match v.packs.as_slice() {
                 [one] => one.clone(),
@@ -133,6 +142,22 @@ pub fn show_history(db: &Path, key: &str) -> Result<()> {
                 None => "absent".to_owned(),
             };
             println!("  {packs:<10} {what}");
+            if show_fields && let (Some(old), Some(new)) = (previous, v.hash) {
+                match index.diff_contents(key.type_id, &old, &new)? {
+                    Some(changes) => {
+                        for c in changes.iter().take(MAX_FIELDS) {
+                            let value =
+                                |v: &Option<toml::Value>| v.as_ref().map_or_else(|| "–".to_owned(), |v| v.to_string());
+                            println!("      {} {} → {}", c.path, value(&c.old), value(&c.new));
+                        }
+                        if changes.len() > MAX_FIELDS {
+                            println!("      … and {} more fields", changes.len() - MAX_FIELDS);
+                        }
+                    }
+                    None => println!("      (no fields to compare)"),
+                }
+            }
+            previous = v.hash;
         }
     }
     Ok(())

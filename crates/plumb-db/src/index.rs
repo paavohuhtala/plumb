@@ -14,7 +14,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::scan::Found;
 
 /// Bump when the schema or what is stored changes; an index of another version is rebuilt.
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 3;
 
 const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -53,6 +53,23 @@ CREATE TABLE entry (
 ) WITHOUT ROWID;
 CREATE INDEX entry_key ON entry (type, scope, instance, resource);
 CREATE INDEX entry_hash ON entry (hash);
+-- Pairs of contents of one type whose fields were compared: changes is the number that differ,
+-- NULL if either has no fields. The values are read from the contents when shown.
+CREATE TABLE diffed (
+    id INTEGER PRIMARY KEY,
+    old BLOB NOT NULL,
+    new BLOB NOT NULL,
+    changes INTEGER,
+    UNIQUE (old, new)
+);
+-- Field paths (`price`, `interaction[2].flags`).
+CREATE TABLE field (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE);
+CREATE TABLE field_change (
+    pair INTEGER NOT NULL REFERENCES diffed(id) ON DELETE CASCADE,
+    field INTEGER NOT NULL REFERENCES field(id),
+    PRIMARY KEY (pair, field)
+) WITHOUT ROWID;
+CREATE INDEX field_change_field ON field_change (field);
 ";
 
 pub struct Index {
@@ -390,6 +407,14 @@ mod tests {
         // objects.package keeps its local group.
         let local_copies = index.copies(&"STR#/FFFFFFFF/12D".parse().unwrap()).unwrap();
         assert_eq!(local_copies.len(), 1);
+
+        // The OBJD stand-ins have no fields; a BHAV that changes between packs does.
+        let diffed = index.diff_history().unwrap();
+        assert_eq!((diffed.pairs, diffed.changes), (1, 0));
+        let old = copies.iter().find(|c| c.pack == "EP1").unwrap().hash.unwrap();
+        let new = copies[0].hash.unwrap();
+        assert_eq!(index.changed_fields(&old, &new).unwrap(), None);
+        assert_eq!(index.diff_history().unwrap().pairs, 0, "compared once");
 
         let again = index.update(&set).unwrap();
         assert_eq!((again.read, again.unchanged), (0, 3));

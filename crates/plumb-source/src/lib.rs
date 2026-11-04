@@ -5,6 +5,7 @@
 mod build;
 mod diag;
 mod edit;
+mod fields;
 pub mod meta;
 mod naming;
 pub mod symbols;
@@ -16,6 +17,7 @@ use plumb_core::TypeId;
 pub use build::{BuildReport, Built, build, build_resources, check_file, read_toml_form};
 pub use diag::{Diagnostic, Diagnostics, Location};
 pub use edit::{TextEdit, set_field};
+pub use fields::{FieldChange, diff_fields, fields, has_fields};
 pub use naming::{group_toml, instance_token, raw_name, slug, text_file};
 pub use symbols::{GLOBAL_GROUP, PackageSymbols, Resources, tree_name};
 pub use tree::{GROUP_FILE, LOCAL_GROUP, MANIFEST, Manifest, Names, SourceTree};

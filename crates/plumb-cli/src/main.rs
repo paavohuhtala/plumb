@@ -64,6 +64,9 @@ enum Command {
     History {
         /// `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex, e.g. `OBJD/7F03B3AF/41A7`.
         key: String,
+        /// Also the fields that changed from version to version.
+        #[arg(long)]
+        fields: bool,
         #[arg(long)]
         db: Option<PathBuf>,
     },
@@ -292,9 +295,9 @@ fn main() -> Result<()> {
             let config = Config::load(cli.config.as_deref())?;
             index::overrides(&index::db_path(&config, db.as_deref())?, &key)
         }
-        Command::History { key, db } => {
+        Command::History { key, fields, db } => {
             let config = Config::load(cli.config.as_deref())?;
-            index::show_history(&index::db_path(&config, db.as_deref())?, &key)
+            index::show_history(&index::db_path(&config, db.as_deref())?, &key, fields)
         }
         Command::Inventory { out, recompress } => {
             let config = Config::load(cli.config.as_deref())?;

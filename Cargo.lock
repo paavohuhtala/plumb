@@ -364,8 +364,11 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "plumb-core",
+ "plumb-source",
  "rayon",
  "rusqlite",
+ "simantics-asm",
+ "toml",
  "walkdir",
  "xxhash-rust",
 ]
