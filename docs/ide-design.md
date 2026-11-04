@@ -34,7 +34,7 @@ Companion documents: [ts2-toolchain-plan.md](ts2-toolchain-plan.md) (components 
 - `ts2 serve [<project>]` is one process per workspace. It writes `.ts2/daemon.json` (port, token, pid) in the project folder; without a project it serves the game alone and keeps that file in the user cache directory.
 - `ts2 lsp`, `ts2 mcp` and `ts2 dap` are stdio proxies for the Language Server Protocol, the Model Context Protocol and the Debug Adapter Protocol (VS Code's protocol between the editor and a debugger): they find the workspace's daemon, start it if none is running, and forward the protocol. VS Code and agents configure a plain command (`ts2 mcp`), and every client shares one loaded game index and one live session.
 - The web UI is opened with `ts2 ide`, which prints or opens `http://127.0.0.1:<port>/#token=…`. Release builds embed the built frontend in the binary and serve it from the daemon. In development the Vite dev server serves the frontend with hot reload and proxies API and websocket requests to the daemon; the daemon then serves no frontend files.
-- Local only: binds to 127.0.0.1, checks the `Host` header, requires the session token. Writes are limited to the project folder and the annotations folder; the Documents folder is written only by an explicit deploy.
+- Local only: binds to 127.0.0.1, checks the `Host` header, requires the session token. Writes are limited to the project folder and the annotations folder; the game's user folder is written only by an explicit deploy.
 - The CLI keeps working without a daemon by calling the same library directly.
 
 ### Workspace and layers
@@ -43,7 +43,7 @@ The effective view of the game is an override stack per resource key, built from
 
 | Layer | Packages | Changes | Kept in |
 |---|---|---|---|
-| Game | the install's packs in load order (and `TS2Downloads/`), each package tagged with its pack and provenance: Maxis, or a mod placed in the install folder such as CEP | never | game index, built once per install |
+| Game | the install's packs in load order (and `TS2Downloads/`), each package tagged with its pack and provenance: Maxis, or a mod placed in the install folder such as CEP. `Objects/`, `ObjectScripts/`, `Text/`, `Overrides/`, `Materials/` and a few other folders are read from the newest pack only ([r3-resource-loading.md](research/r3-resource-loading.md)), so the older packs' copies of `objects.package` are not layers; they are [pack history](#pack-history) | never | game index, built once per install |
 | User content | every package under the user-data root in the game's scan order (`Downloads` and other root folders), except `Neighborhoods`, which is save data | when packages are added, removed or replaced | user-content index, updated per package |
 | Project | the open mod, parsed from its files | on every file change | memory |
 
@@ -59,7 +59,26 @@ The effective view of the game is an override stack per resource key, built from
 
 **A deployed copy of the project.** Deploy writes a marker file next to the built packages naming the project. The user-content indexer recognises the open project's deployment and leaves those packages out of the view: the live project layer takes their place, so the editor never shows the project twice or a stale copy overriding current files. The status bar shows whether the deployed build matches the files, which is what matters when testing in game. Deployments of other projects are ordinary user content, labelled with their project.
 
-**Profiles** enable layers and packages: *Maxis* (the game layer without install-folder mods, for reading and bug hunting), *game + project* (the default for modding, and the baseline `omit_unchanged` compares against), *installed* (game + user content, the player's setup, for conflicts), *installed + project* (compatibility testing). Single packages can be toggled within a profile. The profile is shown and switched in the status bar; every query answers in it, and a view of a shadowed resource says so and links to the effective one.
+Layers are the data model, not a user setting. Everything installed is always indexed and readable; what differs is which copy of a resource wins when several packages define it. That decides which copy opens, the code and values shown, cross-references (an override can call other trees) and diagnostics. People never pick it directly:
+
+| Concept | Where it lives | What it decides |
+|---|---|---|
+| **Game setup** | settings | the install folder and the game's user folder (under My Documents) the tool reads; usually one, a second for a clean test folder or another edition |
+| **Workspace** | the title bar's project menu | which copy wins: in *your game* as the game resolves it with everything installed, in a project against the project and its dependencies |
+| **Dependencies** | the project's `mod.toml` ([below](#dependencies)) | what a project may use |
+| **Filters** | the browser and search | which rows a list shows; never which copy wins |
+
+- **Your game** (no project open): resolves like the game, everything installed in load order. For finding conflicts, where something comes from, and what the game ran when it logged an error.
+- **A project**: resolves against the base game, the packs and mods the project depends on, and the project, so it is the same on every machine and matches what the compiler, linter, completion and `omit_unchanged` see. Installed mods outside the dependencies stay readable and appear as other copies in override stacks; checking the project against them is a conflict report, not a mode.
+- **Comparing copies** of one resource (the Maxis copy against a mod's, one pack's version against another) is per resource, through the override stack, [pack history](#pack-history) and diffs. Entity views show it per field once they have forms: which layer set each value, and what it was underneath.
+
+#### Pack history
+
+Each pack ships a nearly complete `objects.package` and the game reads only the newest, so the older copies show how Maxis changed every record from pack to pack. The index keeps them as history, not as layers:
+
+- A resource's history lists the packs whose copy contains it, from the one that introduced it to the current one, marking the packs where it changed. Any two versions can be diffed, as text or field by field.
+- A record's pack of origin is the first pack whose copy contains it; that is what "content from Seasons" means for objects and code. Folders read from every pack (catalog, meshes, effects) give their pack directly.
+- On the target, the fully patched game, every player runs the newest pack's copy of code and tuning, so an override always replaces the same Maxis version.
 
 **Save data** (the user-data root's `Neighborhoods`) is not a layer: it is read only by the neighbourhood and save-data views. The base neighbourhoods shipped in the install are game data.
 
@@ -95,7 +114,7 @@ The web UI's URL carries the key URI, so every view is a deep link; MCP results 
 People work with entities; resources and files are how they are stored. An entity is a typed view over a set of resources, defined once in the backend so every client gets the same model: the web UI renders it as a page with forms, MCP and the CLI as a text summary with links to its parts, the LSP as hover and symbols.
 
 - An entity's parts are resolved through the effective view, and each part keeps its key URI and file path, so any part opens as a file or in VS Code.
-- An entity view shows its parts, its override stack (per part: which layer each comes from) and its cross-references.
+- An entity view shows its parts, its override stack (per part: which package each comes from) and its cross-references.
 - Edits from an entity view are operations on the entity (`set price`, `add interaction`, `rename`), which the edit layer turns into edits of the files behind it ([below](#files-and-views-stay-in-sync)). An entity in the game is read-only; editing it offers to extract it into the project first.
 - An entity can span groups and packages: an object's code is in its group, its model and textures in other packages.
 
@@ -144,7 +163,7 @@ Views, in the order they are built:
 - **TOML forms**: JSON schemas generated from the Rust form definitions give completion and validation in any TOML extension that reads schemas.
 - **Bridges to the web UI**: *Reveal in IDE* (the daemon tells the open web UI to navigate) and *Open in VS Code* from the web UI (`vscode://file/…`). Graph views open in VS Code webviews by embedding the daemon's own view pages.
 - **Debugging** through DAP over the interpreter, the same session the web UI's debugger shows.
-- **Commands**: extract, clone, build, deploy, switch profile.
+- **Commands**: extract, clone, build, deploy, switch workspace.
 
 ### MCP and CLI
 
@@ -157,7 +176,7 @@ Views, in the order they are built:
 
 ## Mod projects
 
-A project has two manifests with different jobs: `mod.toml` describes the mod (name, version, authors, requirements, deployment), and each source tree's `package.toml` says how one `.package` is generated from its files.
+A project has two manifests with different jobs: `mod.toml` describes the mod (name, version, authors, dependencies, deployment), and each source tree's `package.toml` says how one `.package` is generated from its files.
 
 ```
 juggling-balls/
@@ -171,9 +190,16 @@ juggling-balls/
 name = "Juggling Balls"
 version = "1.0.0"
 authors = ["…"]
-requires = []                    # stuff packs and other mods; expansion packs are the baseline
 package = "package"              # the source tree
 output = "JugglingBalls.package"
+
+[dependencies]
+packs = ["seasons"]              # beyond the base game
+
+[[dependencies.mod]]
+name = "Juggling Base"
+version = "1.2"
+content = "sha256:4f1c9a…"       # the package's resources, not its file
 
 [deploy]
 folder = "Juggling Balls"        # Downloads/<folder>/
@@ -182,7 +208,23 @@ folder = "Juggling Balls"        # Downloads/<folder>/
 - A folder that holds only a `package.toml` opens as a project too, named after the folder.
 - `ts2 build` builds into `build/`; deploy copies the package into `Downloads/<folder>/` with a marker file naming the project ([layers](#workspace-and-layers)), and only ever replaces a folder holding its own marker.
 - The ID allocator and `.meta` sidecars ([toolchain plan](ts2-toolchain-plan.md#key-design-decisions)) work per project, consulting the game and user-content indexes for taken IDs and GUIDs.
-- **Multi-package projects** are out of the initial scope but shape the manifests: mods ship variants per expansion pack, or packages that differ from each other in one or two tuning values. That suggests variants sharing one source tree with per-variant overrides, rather than copies, and is designed later. `mod.toml` keeps project settings out of `package.toml` so that step adds to the format without moving keys.
+### Dependencies
+
+The toolchain targets the fully patched game ([toolchain plan](ts2-toolchain-plan.md#target-editions)): engine features are always available, and content beyond the base game is used only through a dependency.
+
+- **Packs**: expansion and stuff packs by name. The base game is always included.
+- **Mods**: identified by content, since people rename and move package files. `content` is a SHA-256 over the package's resources (keys and decompressed contents, in key order, without the compression directory), so a renamed, moved or recompressed copy still matches. `name` and `version` are for people. The daemon finds the package anywhere in the user folder by its content hash.
+- A dependency's resources are never built into the project's package, and `omit_unchanged` compares against them as well as the game, so a mod for a mod contains only what it changes.
+- **Missing mod**: an error on the project, with the steps to fix it:
+  - *Install into Downloads…* copies a chosen package there, so the editor and the game both load it.
+  - *Locate a copy…* points the editor at a package elsewhere, without copying it; the path is machine-specific and kept in `.ts2/`, not `mod.toml`. The game still doesn't load it, so the error becomes a warning ("Located, not installed in the game") until the package is in the user folder.
+  - *Remove dependency* edits `mod.toml`.
+- **Different version**: a package with the same name and different content is a warning, with a summary of what differs and *Use this version*, which updates the hash.
+- **Content outside the dependencies**: anything the project references or overrides that resolves only through a pack or mod it doesn't depend on is an error, with *Add dependency* as the fix. Removing a dependency turns every use of it into such an error; nothing is hidden.
+
+### Multi-package projects
+
+They are out of the initial scope but shape the manifests: mods ship variants per expansion pack, or packages that differ from each other in one or two tuning values. That suggests variants sharing one source tree with per-variant overrides, rather than copies, and is designed later. `mod.toml` keeps project settings out of `package.toml` so that step adds to the format without moving keys.
 
 ## Annotations
 
@@ -210,7 +252,7 @@ The IDE track runs alongside the source-tree and language work and takes over mi
 1. **Shell.** `ts2 serve` with discovery, token and websocket events; the stdio proxies; the frontend (Vite in development, embedded in release builds) with the docked shell, go to anything, URI routing and generated API types. Shows the install's packs and a package's resource list.
 2. **Game index and read-only browser.** Load order, override stacks, names, virtual game paths with text forms; game browser, object view, resource inspector, tree view with `.sasm` and links. `ts2 browse` is retired.
 3. **Cross-references, search and MCP.** Call, constant, string and GUID edges; search; call graph and graph view; MCP read tools and `reveal`. Agents can hunt bugs from here on.
-4. **Project layer.** `mod.toml`, watcher and VFS, profiles, diff against the game, data forms writing TOML, extract and clone in the UI, build and deploy, MCP write tools.
+4. **Project layer.** `mod.toml`, watcher and VFS, project workspaces and dependencies, diff against the game, data forms writing TOML, extract and clone in the UI, build and deploy, MCP write tools.
 5. **VS Code extension.** `.sasm` grammar and LSP, `ts2-game:` documents, reveal, TOML schemas.
 6. **Previews** (after R5).
 7. **Downloads and conflicts**: override report, conflict detail, mod-against-mod diffs.
@@ -228,6 +270,8 @@ The IDE track runs alongside the source-tree and language work and takes over mi
 
 - A desktop wrapper (Tauri) around the same frontend.
 - Multi-package projects and variants ([Mod projects](#mod-projects)).
+- **Lints beyond the project**: checks over the game and over save files, not only over the mod being built (Maxis bugs, broken references, save-file corruption). Problems then come from several sources (the project, the game, a save) and need grouping by source. A fix to the game produces a fix mod in a project; a fix to a save edits it, after a backup.
+- **Wizards** for multi-step tasks: object cloning, career creation, save-file cleanup.
 
 ## Open questions
 

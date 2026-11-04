@@ -27,9 +27,9 @@ Facts established so far; research should confirm or correct each.
 ## Target editions
 
 - **Ultimate Collection is the primary target for now.** Research, corpus tests and Ghidra analysis run against the UC install and its final executable (`Sims2EP9.exe`, Mansion & Garden), including Sims2RPC-patched builds.
-- **Baseline: every expansion pack installed.** The Legacy Collection, the only edition on sale, contains all eight expansion packs, and so does UC. Mods can therefore use any expansion-pack feature, Lua (Nightlife) included, without declaring it. Only stuff-pack content needs to be declared.
-- **Mods built by the toolchain must also work on the Legacy Collection.** The compiler and linter must not depend on content from the stuff packs missing in Legacy unless the mod declares those packs as requirements.
-- Legacy Collection testing is deferred until a Legacy install is available; edition-specific data stays keyed by edition throughout so adding it later is additive.
+- **Target: the fully patched game.** The toolchain supports only the final engine version, the one Mansion & Garden Stuff brought, which in practice means the Ultimate or Legacy Collection. Engine features, Lua through primitive `0x7E` included, are available to every mod.
+- **Content baseline: the base game.** A mod that uses content from an expansion or stuff pack (objects, trees, strings, constants, Maxis Lua scripts) declares that pack as a dependency; nothing beyond the base game is assumed. The IKEA Home Stuff and H&M Fashion Stuff packs missing from Legacy are therefore opt-in like every other pack.
+- Legacy Collection testing is deferred until a Legacy install is available.
 
 ## Architecture
 
