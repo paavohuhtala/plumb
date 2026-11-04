@@ -179,6 +179,8 @@ pub struct Package {
     pub holes: Vec<Hole>,
     pub anomalies: Vec<Anomaly>,
     data: Vec<u8>,
+    /// Each key's first entry.
+    by_key: HashMap<ResourceKey, usize>,
 }
 
 impl Package {
@@ -241,12 +243,17 @@ impl Package {
 
         apply_compression_directory(&data, format, &mut entries, &mut anomalies);
 
+        let mut by_key = HashMap::with_capacity(entries.len());
+        for (i, e) in entries.iter().enumerate() {
+            by_key.entry(e.key).or_insert(i);
+        }
         Ok(Self {
             header,
             entries,
             holes,
             anomalies,
             data,
+            by_key,
         })
     }
 
@@ -273,7 +280,7 @@ impl Package {
     }
 
     pub fn find(&self, key: &ResourceKey) -> Option<&Entry> {
-        self.entries.iter().find(|e| e.key == *key)
+        Some(&self.entries[*self.by_key.get(key)?])
     }
 
     pub fn entries_of_type(&self, type_id: TypeId) -> impl Iterator<Item = &Entry> {

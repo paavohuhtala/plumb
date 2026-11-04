@@ -17,7 +17,7 @@ pub use diag::{Diagnostic, Diagnostics, Location};
 pub use naming::{group_toml, instance_token, raw_name, slug, text_file};
 pub use symbols::{GLOBAL_GROUP, PackageSymbols, Resources, tree_name};
 pub use tree::{GROUP_FILE, LOCAL_GROUP, MANIFEST, Manifest, Names, SourceTree};
-pub use unpack::{Unpacked, english_only, mmat_file, unpack, unpack_groups};
+pub use unpack::{Form, Layout, ResourceFile, Unpacked, english_only, mmat_file, unpack, unpack_groups};
 
 const NREF: TypeId = TypeId::fourcc(b"NREF");
 

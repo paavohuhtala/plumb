@@ -1,10 +1,10 @@
 //! File and folder names in a source tree.
 
-use plumb_core::{Package, ResourceKey, TypeId};
+use plumb_core::{ResourceKey, TypeId};
 use plumb_resources::Objd;
 use plumb_resources::bin::filename_text;
 
-use crate::symbols::{GLOBAL_GROUP, PackageSymbols};
+use crate::symbols::{GLOBAL_GROUP, PackageSymbols, Resources};
 use crate::tree::LOCAL_GROUP;
 
 const SLUG_LEN: usize = 48;
@@ -29,13 +29,13 @@ pub fn text_file(folder: &str, dir: &str, instance: u32, name: &str, ext: &str) 
 
 /// The folder a group unpacks into, and the name it was given for.
 pub(crate) fn group_folder(
-    package: &Package,
+    resources: &dyn Resources,
     symbols: &PackageSymbols,
     group: u32,
-    entries: &[&plumb_core::dbpf::Entry],
+    keys: &[ResourceKey],
 ) -> (String, Option<String>) {
-    let mut objds: Vec<_> = entries.iter().filter(|e| e.key.type_id == TypeId::OBJD).collect();
-    objds.sort_by_key(|e| (e.key.instance, e.key.resource));
+    let mut objds: Vec<_> = keys.iter().filter(|k| k.type_id == TypeId::OBJD).collect();
+    objds.sort_by_key(|k| (k.instance, k.resource));
     let named = |role: &str, name: Option<String>| {
         let folder = match name.as_deref().map(slug).filter(|s| !s.is_empty()) {
             Some(s) => format!("{role}/{s}"),
@@ -44,9 +44,8 @@ pub(crate) fn group_folder(
         (folder, name)
     };
     if let Some(first) = objds.first() {
-        let name = package
-            .read(first)
-            .ok()
+        let name = resources
+            .get(first)
             .and_then(|d| Objd::parse(&d).ok())
             .map(|o| filename_text(&o.filename));
         named("objects", name)

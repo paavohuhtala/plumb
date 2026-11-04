@@ -1,10 +1,10 @@
-//! Package → source tree.
+//! Package → source tree, and any one resource → its file in one.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 
-use anyhow::{Result, bail};
-use plumb_core::dbpf::{Anomaly, Entry};
+use anyhow::{Result, anyhow, bail};
+use plumb_core::dbpf::Anomaly;
 use plumb_core::{Package, ResourceKey, TypeId};
 use plumb_resources::bin::filename_text;
 use plumb_resources::cpf::Value as CpfValue;
@@ -13,7 +13,7 @@ use plumb_resources::{Bhav, Cpf, StrTable};
 use simantics_asm::{Context, assemble_with, disassemble, forms};
 
 use crate::naming::{group_folder, group_toml, instance_token, raw_name, text_file};
-use crate::symbols::{PackageSymbols, tree_name};
+use crate::symbols::{PackageSymbols, Resources, tree_name};
 use crate::tree::{GROUP_FILE, MANIFEST, Manifest, Names, SourceTree};
 use crate::{NREF, TOML_FORMS};
 
@@ -43,15 +43,7 @@ pub fn unpack_groups(package: &Package, base: Option<&PackageSymbols>, only: Opt
         bail!("{key} occurs twice; a source tree holds one resource per key");
     }
     let symbols = PackageSymbols::layered(package, base);
-    let mut groups: BTreeMap<u32, Vec<_>> = BTreeMap::new();
-    let wanted = |g: u32| only.is_none_or(|o| o.contains(&g));
-    for e in package
-        .entries
-        .iter()
-        .filter(|e| e.key.type_id != TypeId::DIR && wanted(e.key.group))
-    {
-        groups.entry(e.key.group).or_default().push(e);
-    }
+    let layout = Layout::new(package, &symbols, only);
 
     let mut out = Unpacked::default();
     let manifest = Manifest {
@@ -62,150 +54,298 @@ pub fn unpack_groups(package: &Package, base: Option<&PackageSymbols>, only: Opt
     out.tree
         .files
         .insert(MANIFEST.to_owned(), manifest.to_toml().into_bytes());
-    let mut folders = HashSet::new();
-    for (&group, entries) in &groups {
-        let (folder, name) = group_folder(package, &symbols, group, entries);
-        let folder = if folders.insert(folder.clone()) {
-            folder
-        } else {
-            let unique = format!("{folder}-{group:08x}");
-            folders.insert(unique.clone());
-            unique
-        };
-        // The group's GLOB goes in its group.toml.
-        let mut absorbed = HashSet::new();
-        let globs: Vec<_> = entries.iter().filter(|e| e.key.type_id == TypeId::GLOB).collect();
-        let semiglobal = match globs.as_slice() {
-            [glob] if glob.key.resource == 0 => {
-                let value = forms::glob::to_value(glob.key.instance, &package.read(glob)?);
-                if value.is_some() {
-                    absorbed.insert(glob.key);
+    let mut written = HashSet::new();
+    for group in layout.groups() {
+        let mut files = vec![layout.group_file(package, group)];
+        for &key in layout.keys(group) {
+            if written.contains(&key) {
+                continue;
+            }
+            let file = match layout.resource_file(package, &symbols, key) {
+                Some(file) => file,
+                None => {
+                    // Reading it again gives the reason.
+                    let entry = package.find(&key).ok_or_else(|| anyhow!("{key} is missing"))?;
+                    package.read(entry)?;
+                    bail!("{key} can't be read");
                 }
-                value
+            };
+            written.extend(file.holds.iter().copied());
+            files.push(file);
+        }
+        for file in files {
+            out.english_only += usize::from(file.english_only);
+            match file.form {
+                Form::Sasm => out.sasm += 1,
+                Form::Toml => out.toml += 1,
+                Form::Raw(Some(why)) => out.kept_raw.push((file.holds[0], why)),
+                Form::Raw(None) | Form::Group => {}
+            }
+            out.tree.files.insert(file.path, file.data);
+        }
+    }
+    Ok(out)
+}
+
+/// Where each group of a set of resources goes in a source tree. The folders depend only on
+/// the set, so the same resources always get the same layout, whether they are one package or
+/// the whole game.
+pub struct Layout {
+    groups: BTreeMap<u32, Group>,
+}
+
+struct Group {
+    folder: String,
+    /// The object or semi-global the folder is named after.
+    name: Option<String>,
+    /// Sorted.
+    keys: Vec<ResourceKey>,
+}
+
+/// One file of a source tree, made from the resources it holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResourceFile {
+    /// The path in the tree.
+    pub path: String,
+    pub data: Vec<u8>,
+    pub form: Form,
+    /// The resources in the file: the one asked for and those folded into it (a BCON's TRCN, an
+    /// OBJD's NREF, a group's GLOB in its `group.toml`).
+    pub holds: Vec<ResourceKey>,
+    /// A name table that keeps only its US English strings.
+    pub english_only: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Form {
+    /// A BHAV as `.sasm`.
+    Sasm,
+    /// A TOML form, or a material override's XML.
+    Toml,
+    /// Under `raw/`, with why its text form didn't fit if it has one.
+    Raw(Option<String>),
+    /// A `group.toml`.
+    Group,
+}
+
+impl Layout {
+    /// The layout of `resources`, or of only the groups `only` lists.
+    pub fn new(resources: &dyn Resources, symbols: &PackageSymbols, only: Option<&[u32]>) -> Self {
+        let mut keys: BTreeMap<u32, Vec<ResourceKey>> = BTreeMap::new();
+        for key in resources.keys() {
+            if key.type_id != TypeId::DIR && only.is_none_or(|o| o.contains(&key.group)) {
+                keys.entry(key.group).or_default().push(key);
+            }
+        }
+        let mut folders = HashSet::new();
+        let groups = keys
+            .into_iter()
+            .map(|(group, mut keys)| {
+                keys.sort();
+                let (folder, name) = group_folder(resources, symbols, group, &keys);
+                let folder = if folders.insert(folder.clone()) {
+                    folder
+                } else {
+                    let unique = format!("{folder}-{group:08x}");
+                    folders.insert(unique.clone());
+                    unique
+                };
+                (group, Group { folder, name, keys })
+            })
+            .collect();
+        Self { groups }
+    }
+
+    pub fn groups(&self) -> impl Iterator<Item = u32> + '_ {
+        self.groups.keys().copied()
+    }
+
+    /// A group's folder, without a trailing `/`.
+    pub fn folder(&self, group: u32) -> Option<&str> {
+        Some(&self.groups.get(&group)?.folder)
+    }
+
+    /// A group's resources, sorted.
+    pub fn keys(&self, group: u32) -> &[ResourceKey] {
+        self.groups.get(&group).map_or(&[], |g| &g.keys)
+    }
+
+    /// A group's `group.toml`, holding its GLOB if it has the one a `semiglobal` key can say.
+    pub fn group_file(&self, resources: &dyn Resources, group: u32) -> ResourceFile {
+        let g = &self.groups[&group];
+        let glob = self.semiglobal(resources, group);
+        let semiglobal = glob.as_ref().map(|(_, text)| text.as_str());
+        ResourceFile {
+            path: format!("{}/{GROUP_FILE}", g.folder),
+            data: group_toml(group, g.name.as_deref(), semiglobal).into_bytes(),
+            form: Form::Group,
+            holds: glob.map(|(key, _)| key).into_iter().collect(),
+            english_only: false,
+        }
+    }
+
+    /// A group's GLOB and its `semiglobal` value, if it has exactly one and a value can say it.
+    fn semiglobal(&self, resources: &dyn Resources, group: u32) -> Option<(ResourceKey, String)> {
+        let mut globs = self.keys(group).iter().filter(|k| k.type_id == TypeId::GLOB);
+        match (globs.next(), globs.next()) {
+            (Some(&key), None) if key.resource == 0 => {
+                Some((key, forms::glob::to_value(key.instance, &resources.get(&key)?)?))
             }
             _ => None,
-        };
-        out.tree.files.insert(
-            format!("{folder}/{GROUP_FILE}"),
-            group_toml(group, name.as_deref(), semiglobal.as_deref()).into_bytes(),
-        );
+        }
+    }
 
-        let mut raw_names = HashSet::new();
-        let object_group = entries.iter().any(|e| e.key.type_id == TypeId::OBJD);
-        // TRCNs and NREFs last, so the BCON and OBJD forms that hold them are known.
-        let held = |e: &&&Entry| e.key.type_id == TypeId::TRCN || e.key.type_id == NREF;
-        let ordered = entries.iter().filter(|e| !held(e)).chain(entries.iter().filter(held));
-        for entry in ordered {
-            let key = entry.key;
-            if absorbed.contains(&key) {
-                continue;
-            }
-            let mut data = package.read(entry)?;
-            if let Some(english) = english_only(&key, &data, object_group)
-                && english != *data
-            {
-                data = Cow::Owned(english);
-                out.english_only += 1;
-            }
-            if key.type_id == TypeId::BHAV && key.resource == 0 {
-                match bhav_text(&symbols, key, &data) {
-                    Ok((name, text)) => {
-                        let file = text_file(&folder, "bhav", key.instance, &name.unwrap_or_default(), "sasm");
-                        out.tree.files.insert(file, text.into_bytes());
-                        out.sasm += 1;
-                        continue;
-                    }
-                    Err(why) => out.kept_raw.push((key, why)),
+    /// The file `key` is written to and what it holds, as [`unpack`] writes it; `None` if the
+    /// resource is not in the layout or can't be read.
+    pub fn resource_file(
+        &self,
+        resources: &dyn Resources,
+        symbols: &PackageSymbols,
+        key: ResourceKey,
+    ) -> Option<ResourceFile> {
+        let g = self.groups.get(&key.group)?;
+        let has = |key: &ResourceKey| g.keys.binary_search(key).is_ok();
+        if !has(&key) {
+            return None;
+        }
+        // Folded resources are written with the one that holds them, if it does.
+        let holder = match key.type_id {
+            TypeId::GLOB => {
+                if self
+                    .semiglobal(resources, key.group)
+                    .is_some_and(|(glob, _)| glob == key)
+                {
+                    return Some(self.group_file(resources, key.group));
                 }
+                None
             }
-            if key.type_id == TypeId::MMAT
-                && let Some((file, text)) = mmat_file(&folder, key, &data)
-            {
-                out.tree.files.insert(file, text);
-                out.toml += 1;
-                continue;
+            TypeId::TRCN => Some(TypeId::BCON),
+            t if t == NREF => Some(TypeId::OBJD),
+            _ => None,
+        };
+        if let Some(type_id) = holder
+            && let holder = (ResourceKey { type_id, ..key })
+            && has(&holder)
+            && let Some(file) = self.resource_file(resources, symbols, holder)
+            && file.holds.contains(&key)
+        {
+            return Some(file);
+        }
+        let data = resources.get(&key)?;
+        let object_group = g.keys.iter().any(|k| k.type_id == TypeId::OBJD);
+        let english = english_only(&key, &data, object_group).filter(|e| *e != *data);
+        let english_only = english.is_some();
+        let data = english.map_or(data, Cow::Owned);
+        let file = |path, data, form, holds| ResourceFile {
+            path,
+            data,
+            form,
+            holds,
+            english_only,
+        };
+
+        let mut why = None;
+        if key.type_id == TypeId::BHAV && key.resource == 0 {
+            match bhav_text(symbols, key, &data) {
+                Ok((name, text)) => {
+                    let path = text_file(&g.folder, "bhav", key.instance, &name.unwrap_or_default(), "sasm");
+                    return Some(file(path, text.into_bytes(), Form::Sasm, vec![key]));
+                }
+                Err(e) => why = Some(e),
             }
-            if let Some((_, dir)) = TOML_FORMS.iter().find(|(t, _)| *t == key.type_id)
-                && key.resource == 0
-            {
-                let form = if key.type_id == TypeId::BCON {
-                    let trcn_key = ResourceKey::new(TypeId::TRCN, key.group, key.instance, 0);
-                    let trcn = package.find(&trcn_key).map(|e| package.read(e)).transpose()?;
+        }
+        if key.type_id == TypeId::MMAT
+            && let Some((path, text)) = mmat_file(&g.folder, key, &data)
+        {
+            return Some(file(path, text, Form::Toml, vec![key]));
+        }
+        if let Some((_, dir)) = TOML_FORMS.iter().find(|(t, _)| *t == key.type_id)
+            && key.resource == 0
+        {
+            let mut holds = vec![key];
+            let form = match key.type_id {
+                TypeId::BCON => {
+                    let trcn_key = ResourceKey {
+                        type_id: TypeId::TRCN,
+                        ..key
+                    };
+                    let trcn = resources.get(&trcn_key);
                     forms::bcon::to_toml(&data, trcn.as_deref()).map(|(text, holds_trcn)| {
                         if holds_trcn {
-                            absorbed.insert(trcn_key);
+                            holds.push(trcn_key);
                         }
                         text
                     })
-                } else if key.type_id == TypeId::OBJD {
-                    let nref_key = ResourceKey::new(NREF, key.group, key.instance, 0);
-                    let nref = package.find(&nref_key).map(|e| package.read(e)).transpose()?;
+                }
+                TypeId::OBJD => {
+                    let nref_key = ResourceKey { type_id: NREF, ..key };
+                    let nref = resources.get(&nref_key);
                     forms::objd::to_toml(&data, nref.as_deref()).inspect(|_| {
                         if nref.is_some() {
-                            absorbed.insert(nref_key);
+                            holds.push(nref_key);
                         }
                     })
-                } else if key.type_id == TypeId::OBJF {
-                    let names = symbols.for_object(group);
+                }
+                TypeId::OBJF => {
+                    let names = symbols.for_object(key.group);
                     forms::objf::to_toml(&data, &|i| names.tree(i).map(str::to_owned))
-                } else if key.type_id == TypeId::TPRP {
-                    forms::tprp::to_toml(&data)
-                } else if key.type_id == TypeId::SLOT {
-                    forms::slot::to_toml(&data)
-                } else if key.type_id == TypeId::FWAV {
-                    forms::fwav::to_toml(&data)
-                } else if key.type_id == TypeId::TTAB {
-                    let names = symbols.for_object(group);
-                    let menu = menu_strings(package, ResourceKey::new(TypeId::TTAS, group, key.instance, 0));
+                }
+                TypeId::TPRP => forms::tprp::to_toml(&data),
+                TypeId::SLOT => forms::slot::to_toml(&data),
+                TypeId::FWAV => forms::fwav::to_toml(&data),
+                TypeId::TTAB => {
+                    let names = symbols.for_object(key.group);
+                    let menu = menu_strings(
+                        resources,
+                        ResourceKey {
+                            type_id: TypeId::TTAS,
+                            ..key
+                        },
+                    );
                     let notes = forms::ttab::Notes {
                         menu: &|i| menu.get(i as usize).cloned(),
                         tree: &|i| names.tree(i).map(str::to_owned),
                     };
                     forms::ttab::to_toml(&data, &notes)
-                } else {
-                    forms::str::to_toml(&data)
-                };
-                match form {
-                    Some(text) => {
-                        let mut name = data.first_chunk().map(filename_text).unwrap_or_default();
-                        // Sound references are named by the sound they name.
-                        if key.type_id == TypeId::FWAV && name.is_empty() {
-                            let sound = data.get(64..).unwrap_or_default();
-                            name = String::from_utf8_lossy(sound.split(|&b| b == 0).next().unwrap_or_default())
-                                .into_owned();
-                        }
-                        // Labels are usually unnamed; their tree's name says which they are.
-                        if key.type_id == TypeId::TPRP && name.is_empty() {
-                            let bhav = ResourceKey::new(TypeId::BHAV, group, key.instance, 0);
-                            name = package
-                                .find(&bhav)
-                                .and_then(|e| package.read(e).ok())
-                                .and_then(|d| d.first_chunk().map(filename_text))
-                                .unwrap_or_default();
-                        }
-                        let file = text_file(&folder, dir, key.instance, &name, "toml");
-                        let text = format!(
-                            "instance = 0x{}
-{text}",
-                            instance_token(key.instance)
-                        );
-                        out.tree.files.insert(file, text.into_bytes());
-                        out.toml += 1;
-                        continue;
-                    }
-                    None => out.kept_raw.push((key, "no exact TOML form".to_owned())),
                 }
+                _ => forms::str::to_toml(&data),
+            };
+            match form {
+                Some(text) => {
+                    let mut name = data.first_chunk().map(filename_text).unwrap_or_default();
+                    // Sound references are named by the sound they name.
+                    if key.type_id == TypeId::FWAV && name.is_empty() {
+                        let sound = data.get(64..).unwrap_or_default();
+                        name =
+                            String::from_utf8_lossy(sound.split(|&b| b == 0).next().unwrap_or_default()).into_owned();
+                    }
+                    // Labels are usually unnamed; their tree's name says which they are.
+                    if key.type_id == TypeId::TPRP && name.is_empty() {
+                        let bhav = ResourceKey::new(TypeId::BHAV, key.group, key.instance, 0);
+                        name = resources
+                            .get(&bhav)
+                            .and_then(|d| d.first_chunk().map(filename_text))
+                            .unwrap_or_default();
+                    }
+                    let path = text_file(&g.folder, dir, key.instance, &name, "toml");
+                    let text = format!("instance = 0x{}\n{text}", instance_token(key.instance));
+                    return Some(file(path, text.into_bytes(), Form::Toml, holds));
+                }
+                None => why = Some("no exact TOML form".to_owned()),
             }
-            let mut file = raw_name(key, false);
-            if !raw_names.insert(file.to_ascii_lowercase()) {
-                // Two FourCCs that differ only in case would share a file on Windows.
-                file = raw_name(key, true);
-                raw_names.insert(file.to_ascii_lowercase());
-            }
-            out.tree.files.insert(format!("{folder}/raw/{file}"), data.into_owned());
         }
+        // Two FourCCs that differ only in case would share a file on Windows; the first in key
+        // order keeps its FourCC.
+        let name = raw_name(key, false);
+        let clash = g
+            .keys
+            .iter()
+            .take_while(|k| **k != key)
+            .any(|k| raw_name(*k, false).eq_ignore_ascii_case(&name));
+        let name = if clash { raw_name(key, true) } else { name };
+        let path = format!("{}/raw/{name}", g.folder);
+        Some(file(path, data.into_owned(), Form::Raw(why), vec![key]))
     }
-    Ok(out)
 }
 
 /// `data` with only its US English strings, if it is a name table the game reads only in US
@@ -219,10 +359,9 @@ pub fn english_only(key: &ResourceKey, data: &[u8], object_group: bool) -> Optio
 }
 
 /// The US English strings of a TTAs, for comments.
-fn menu_strings(package: &Package, key: ResourceKey) -> Vec<String> {
-    package
-        .find(&key)
-        .and_then(|e| package.read(e).ok())
+fn menu_strings(resources: &dyn Resources, key: ResourceKey) -> Vec<String> {
+    resources
+        .get(&key)
         .and_then(|d| StrTable::parse(&d).ok())
         .map(|t| {
             t.language(plumb_resources::str::DEFAULT_LANGUAGE)
@@ -273,5 +412,43 @@ fn bhav_text(symbols: &PackageSymbols, key: ResourceKey, data: &[u8]) -> Result<
             Ok((data.get(..64).and_then(tree_name), text))
         }
         _ => Err("assembles to different bytes".to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::build::build;
+
+    #[test]
+    fn folded_resources_are_written_with_their_holder() {
+        let mut tree = SourceTree::default();
+        for (path, text) in [
+            (MANIFEST, "index = \"long\"\nnames = \"package\"\n"),
+            ("o/group.toml", "group = 0xFFFFFFFF\nsemiglobal = \"LampGlobals\"\n"),
+            (
+                "o/objd/1.toml",
+                "instance = 0x41A7\nversion = 0x8C\ntype = \"normal\"\nguid = 1\n",
+            ),
+            (
+                "o/bcon/1000.toml",
+                "instance = 0x1000\nvalues = [{ value = 4, label = \"b\" }]\n",
+            ),
+        ] {
+            tree.files.insert(path.to_owned(), text.as_bytes().to_vec());
+        }
+        let (writer, _) = build(&tree, None).unwrap();
+        let package = Package::parse(writer.write().unwrap()).unwrap();
+        let unpacked = unpack(&package, None).unwrap();
+        let symbols = PackageSymbols::new(&package);
+        let layout = Layout::new(&package, &symbols, None);
+        let path = |type_id| {
+            let key = package.entries_of_type(type_id).next().unwrap().key;
+            layout.resource_file(&package, &symbols, key).unwrap().path
+        };
+        assert_eq!(path(TypeId::GLOB), format!("objects/local/{GROUP_FILE}"));
+        assert_eq!(path(TypeId::TRCN), path(TypeId::BCON));
+        assert!(unpacked.tree.files.contains_key(&path(TypeId::BCON)));
+        assert_eq!(unpacked.toml, 2, "the OBJD and the BCON with its TRCN");
     }
 }
