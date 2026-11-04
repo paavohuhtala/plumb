@@ -1,6 +1,7 @@
 mod browse;
 mod config;
 mod corpus;
+mod index;
 mod inventory;
 mod sasm;
 mod survey;
@@ -43,6 +44,28 @@ enum Command {
         /// Language to print; 0 prints every entry.
         #[arg(long, default_value_t = 1)]
         language: u8,
+    },
+    /// Build or update the game index: every package of the install, its entries and a hash of
+    /// every resource's contents.
+    Index {
+        /// Index file (default: one per install in the user cache directory).
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
+    /// The live copies of a resource key in the game index, the winning one first.
+    Overrides {
+        /// `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex, e.g. `BHAV/7FD46CD0/2042`.
+        key: String,
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
+    /// A resource key's versions across the packs' copies of the folders the game reads from
+    /// the newest pack only.
+    History {
+        /// `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex, e.g. `OBJD/7F03B3AF/41A7`.
+        key: String,
+        #[arg(long)]
+        db: Option<PathBuf>,
     },
     /// Read every package in the install and Downloads and report statistics.
     Inventory {
@@ -260,6 +283,18 @@ fn main() -> Result<()> {
                 interaction.as_deref(),
                 &out,
             )
+        }
+        Command::Index { db } => {
+            let config = Config::load(cli.config.as_deref())?;
+            index::build(&config, &index::db_path(&config, db.as_deref())?)
+        }
+        Command::Overrides { key, db } => {
+            let config = Config::load(cli.config.as_deref())?;
+            index::overrides(&index::db_path(&config, db.as_deref())?, &key)
+        }
+        Command::History { key, db } => {
+            let config = Config::load(cli.config.as_deref())?;
+            index::show_history(&index::db_path(&config, db.as_deref())?, &key)
         }
         Command::Inventory { out, recompress } => {
             let config = Config::load(cli.config.as_deref())?;

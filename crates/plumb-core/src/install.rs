@@ -37,6 +37,8 @@ pub const UC_PACKS: &[Pack] = &[
     pack("EP7", "FreeTime", "Free Time"),
     pack("SP8", "IKEA Home Stuff", "University Life/SP8"),
     pack("EP8", "Apartment Life", "Apartment Life"),
+    // Planned as an expansion and shipped as a stuff pack, but with a new engine: the game
+    // calls it EP9 (`Sims2EP9.exe`).
     pack("SP9", "Mansion & Garden Stuff", "Fun with Pets/SP9"),
 ];
 

@@ -1,0 +1,402 @@
+//! Building and updating an index: one SQLite database holding every package of a set, its
+//! entries and the hash of every entry's decompressed contents.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::{Instant, UNIX_EPOCH};
+
+use anyhow::{Context as _, Result};
+use plumb_core::{Package, TypeId};
+use rayon::prelude::*;
+use rusqlite::{Connection, OptionalExtension, params};
+
+use crate::scan::Found;
+
+/// Bump when the schema or what is stored changes; an index of another version is rebuilt.
+const SCHEMA_VERSION: i64 = 1;
+
+const SCHEMA: &str = "
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- Every package of the set. position: the place in registration order among live packages,
+-- the last registered winning.
+CREATE TABLE package (
+    id INTEGER PRIMARY KEY,
+    path TEXT NOT NULL UNIQUE,
+    pack TEXT NOT NULL,
+    pack_order INTEGER NOT NULL,
+    rel TEXT NOT NULL,
+    role TEXT NOT NULL,
+    position INTEGER,
+    size INTEGER NOT NULL,
+    mtime INTEGER NOT NULL,
+    error TEXT
+);
+-- File stems that local-group (0xFFFFFFFF) resources are keyed by.
+CREATE TABLE local_group (id INTEGER PRIMARY KEY, stem TEXT NOT NULL UNIQUE);
+CREATE TABLE content (hash BLOB PRIMARY KEY, type INTEGER NOT NULL, size INTEGER NOT NULL) WITHOUT ROWID;
+-- idx: the entry's place in its package's index; of two entries with one key the first wins.
+-- scope: the group, or for a local-group resource the game moves to its file's group,
+-- 2^32 + local_group.id. hash: NULL if the contents can't be read.
+CREATE TABLE entry (
+    package INTEGER NOT NULL REFERENCES package(id) ON DELETE CASCADE,
+    idx INTEGER NOT NULL,
+    type INTEGER NOT NULL,
+    grp INTEGER NOT NULL,
+    instance INTEGER NOT NULL,
+    resource INTEGER NOT NULL,
+    scope INTEGER NOT NULL,
+    offset INTEGER NOT NULL,
+    stored INTEGER NOT NULL,
+    hash BLOB,
+    PRIMARY KEY (package, idx)
+) WITHOUT ROWID;
+CREATE INDEX entry_key ON entry (type, scope, instance, resource);
+CREATE INDEX entry_hash ON entry (hash);
+";
+
+pub struct Index {
+    pub(crate) conn: Connection,
+}
+
+/// What [`Index::update`] did.
+#[derive(Debug, Default)]
+pub struct Updated {
+    /// Packages read, because they are new or changed.
+    pub read: usize,
+    pub unchanged: usize,
+    pub removed: usize,
+    /// Entries of the packages read.
+    pub entries: usize,
+    /// Packages that couldn't be opened, and entries that couldn't be read.
+    pub errors: Vec<String>,
+    pub seconds: f64,
+}
+
+struct Row {
+    idx: u32,
+    type_id: u32,
+    group: u32,
+    instance: u32,
+    resource: u32,
+    offset: u32,
+    stored: u32,
+    content: Option<([u8; 16], u32)>,
+}
+
+struct ReadPackage {
+    found: usize,
+    size: u64,
+    mtime: i64,
+    /// Whether its local-group resources keep 0xFFFFFFFF.
+    keeps_local: bool,
+    rows: Result<Vec<Row>, String>,
+}
+
+impl Index {
+    /// Opens the index at `path`, creating it, or recreating it if it has another schema.
+    pub fn open(path: &Path) -> Result<Self> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let conn = Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "foreign_keys", true)?;
+        let version: Option<String> = conn
+            .query_row("SELECT value FROM meta WHERE key = 'schema'", [], |r| r.get(0))
+            .optional()
+            .unwrap_or(None);
+        if version.and_then(|v| v.parse().ok()) != Some(SCHEMA_VERSION) {
+            drop(conn);
+            for suffix in ["", "-wal", "-shm"] {
+                let file = PathBuf::from(format!("{}{suffix}", path.display()));
+                if file.exists() {
+                    std::fs::remove_file(&file)?;
+                }
+            }
+            let conn = Connection::open(path)?;
+            conn.pragma_update(None, "journal_mode", "WAL")?;
+            conn.pragma_update(None, "foreign_keys", true)?;
+            conn.execute_batch(SCHEMA)?;
+            conn.execute(
+                "INSERT INTO meta (key, value) VALUES ('schema', ?1)",
+                [SCHEMA_VERSION.to_string()],
+            )?;
+            return Ok(Self { conn });
+        }
+        Ok(Self { conn })
+    }
+
+    /// Makes the index hold exactly `found`: reads new and changed packages (by size and
+    /// modification time), drops removed ones, and refreshes every package's role and position.
+    pub fn update(&mut self, found: &[Found]) -> Result<Updated> {
+        let start = Instant::now();
+        let mut out = Updated::default();
+        let known: HashMap<String, (i64, u64, i64)> = {
+            let mut stmt = self.conn.prepare("SELECT path, id, size, mtime FROM package")?;
+            let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let stamp = |path: &Path| -> Option<(u64, i64)> {
+            let meta = std::fs::metadata(path).ok()?;
+            let mtime = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs() as i64;
+            Some((meta.len(), mtime))
+        };
+
+        // A crash mid-update loses at most the update: the index is rebuilt from the packages.
+        self.conn.pragma_update(None, "synchronous", "OFF")?;
+        let tx = self.conn.transaction()?;
+        let wanted: HashMap<String, usize> = found.iter().enumerate().map(|(i, f)| (path_key(&f.path), i)).collect();
+        for (path, (id, _, _)) in &known {
+            if !wanted.contains_key(path) {
+                tx.execute("DELETE FROM package WHERE id = ?1", [id])?;
+                out.removed += 1;
+            }
+        }
+        let mut to_read = Vec::new();
+        for (i, f) in found.iter().enumerate() {
+            let key = path_key(&f.path);
+            let now = stamp(&f.path);
+            match (known.get(&key), now) {
+                (Some(&(id, size, mtime)), Some(now)) if (size, mtime) == now => {
+                    tx.execute(
+                        "UPDATE package SET pack = ?2, pack_order = ?3, rel = ?4, role = ?5, position = ?6 WHERE id = ?1",
+                        params![id, f.pack, f.pack_order, f.rel, f.role.as_str(), f.position],
+                    )?;
+                    out.unchanged += 1;
+                }
+                (Some(&(id, _, _)), _) => {
+                    tx.execute("DELETE FROM package WHERE id = ?1", [id])?;
+                    to_read.push(i);
+                }
+                (None, _) => to_read.push(i),
+            }
+        }
+
+        // Packages are read in parallel and written here, one at a time.
+        let (send, receive) = mpsc::sync_channel::<ReadPackage>(32);
+        std::thread::scope(|scope| -> Result<()> {
+            scope.spawn(|| {
+                to_read.par_iter().for_each_with(send, |send, &i| {
+                    let f = &found[i];
+                    let (size, mtime) = stamp(&f.path).unwrap_or_default();
+                    let file = f
+                        .path
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_ascii_lowercase();
+                    let keeps_local = (f.rel.eq_ignore_ascii_case("Res/Objects/objects.package"))
+                        || file.ends_with(".bundle.package");
+                    let _ = send.send(ReadPackage {
+                        found: i,
+                        size,
+                        mtime,
+                        keeps_local,
+                        rows: read_package(&f.path),
+                    });
+                });
+            });
+            let mut local_groups: HashMap<String, i64> = {
+                let mut stmt = tx.prepare("SELECT stem, id FROM local_group")?;
+                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                rows.collect::<rusqlite::Result<_>>()?
+            };
+            let mut add_package = tx.prepare(
+                "INSERT INTO package (path, pack, pack_order, rel, role, position, size, mtime, error)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            )?;
+            let mut add_entry = tx.prepare(
+                "INSERT INTO entry (package, idx, type, grp, instance, resource, scope, offset, stored, hash)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            )?;
+            let mut add_content = tx.prepare("INSERT OR IGNORE INTO content (hash, type, size) VALUES (?1, ?2, ?3)")?;
+            let mut add_local = tx.prepare("INSERT INTO local_group (stem) VALUES (?1)")?;
+            for read in receive {
+                let f = &found[read.found];
+                let error = read.rows.as_ref().err();
+                add_package.execute(params![
+                    path_key(&f.path),
+                    f.pack,
+                    f.pack_order,
+                    f.rel,
+                    f.role.as_str(),
+                    f.position,
+                    read.size,
+                    read.mtime,
+                    error
+                ])?;
+                let package = tx.last_insert_rowid();
+                out.read += 1;
+                let rows = match read.rows {
+                    Ok(rows) => rows,
+                    Err(e) => {
+                        out.errors.push(format!("{}: {e}", f.path.display()));
+                        continue;
+                    }
+                };
+                let local = if read.keeps_local {
+                    None
+                } else {
+                    let stem = local_stem(&f.path);
+                    let id = match local_groups.get(&stem) {
+                        Some(&id) => id,
+                        None => {
+                            add_local.execute([&stem])?;
+                            let id = tx.last_insert_rowid();
+                            local_groups.insert(stem, id);
+                            id
+                        }
+                    };
+                    Some(id)
+                };
+                for row in rows {
+                    let scope = match local {
+                        Some(id) if row.group == u32::MAX => (1i64 << 32) + id,
+                        _ => i64::from(row.group),
+                    };
+                    let hash = row
+                        .content
+                        .map(|(hash, size)| add_content.execute(params![hash, row.type_id, size]).map(|_| hash));
+                    let hash = hash.transpose()?;
+                    if hash.is_none() {
+                        out.errors
+                            .push(format!("{}: entry {} can't be read", f.path.display(), row.idx));
+                    }
+                    add_entry.execute(params![
+                        package,
+                        row.idx,
+                        row.type_id,
+                        row.group,
+                        row.instance,
+                        row.resource,
+                        scope,
+                        row.offset,
+                        row.stored,
+                        hash
+                    ])?;
+                    out.entries += 1;
+                }
+            }
+            Ok(())
+        })?;
+        tx.commit()?;
+        out.seconds = start.elapsed().as_secs_f64();
+        Ok(out)
+    }
+}
+
+/// A package's entries, every one decompressed and hashed. The compression directory is left
+/// out: it describes the package, not a resource.
+fn read_package(path: &Path) -> Result<Vec<Row>, String> {
+    let package = Package::open(path).map_err(|e| e.to_string())?;
+    Ok(package
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.key.type_id != TypeId::DIR)
+        .map(|(idx, e)| Row {
+            idx: idx as u32,
+            type_id: e.key.type_id.0,
+            group: e.key.group,
+            instance: e.key.instance,
+            resource: e.key.resource,
+            offset: e.offset,
+            stored: e.size,
+            content: package
+                .read(e)
+                .ok()
+                .map(|d| (xxhash_rust::xxh3::xxh3_128(&d).to_le_bytes(), d.len() as u32)),
+        })
+        .collect())
+}
+
+/// The lower-cased file name without `.package`: packages with the same one share a local group.
+fn local_stem(path: &Path) -> String {
+    let name = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_ascii_lowercase();
+    name.strip_suffix(".package").unwrap_or(&name).to_owned()
+}
+
+fn path_key(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+#[cfg(test)]
+mod tests {
+    use plumb_core::ResourceKey;
+    use plumb_core::dbpf::{Compression, IndexFormat, PackageWriter};
+
+    use super::*;
+    use crate::query::{KeyQuery, history};
+    use crate::scan::Role;
+
+    fn package(path: &Path, resources: &[(ResourceKey, &[u8])]) {
+        let mut writer = PackageWriter::new(IndexFormat::Long);
+        for (key, data) in resources {
+            writer.add(*key, data, Compression::RefPack).unwrap();
+        }
+        std::fs::write(path, writer.write().unwrap()).unwrap();
+    }
+
+    fn found(path: PathBuf, pack: &'static str, pack_order: usize, role: Role, position: Option<usize>) -> Found {
+        Found {
+            path,
+            pack,
+            pack_order,
+            rel: "Res/Objects/objects.package".to_owned(),
+            role,
+            position,
+        }
+    }
+
+    #[test]
+    fn copies_history_and_updates() {
+        let dir = std::env::temp_dir().join(format!("plumb-db-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let objd = ResourceKey::new(TypeId::OBJD, 0x7F03_B3AF, 0x41A7, 0);
+        let local = ResourceKey::new(TypeId::STR, u32::MAX, 0x12D, 0);
+        let (a, b, c) = (
+            dir.join("a/objects.package"),
+            dir.join("b/objects.package"),
+            dir.join("c/objects.package"),
+        );
+        for p in [&a, &b, &c] {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        }
+        package(&a, &[(objd, b"price 350")]);
+        package(&b, &[(objd, b"price 350")]);
+        package(&c, &[(objd, b"price 299"), (local, b"hello")]);
+        let set = [
+            found(a, "Base", 0, Role::History, None),
+            found(b, "EP1", 1, Role::History, None),
+            found(c.clone(), "EP2", 2, Role::Live, Some(0)),
+        ];
+        let mut index = Index::open(&dir.join("game.db")).unwrap();
+        let first = index.update(&set).unwrap();
+        assert_eq!((first.read, first.entries), (3, 4));
+
+        let key: KeyQuery = "OBJD/7F03B3AF/41A7".parse().unwrap();
+        let copies = index.copies(&key).unwrap();
+        assert_eq!(copies[0].pack, "EP2", "the live copy first");
+        let packs = index.packs_with("Res/Objects/objects.package").unwrap();
+        let versions = history(&copies, "Res/Objects/objects.package", 0, &packs);
+        let runs: Vec<_> = versions.iter().map(|v| v.packs.join(",")).collect();
+        assert_eq!(runs, ["Base,EP1", "EP2"]);
+
+        // objects.package keeps its local group.
+        let local_copies = index.copies(&"STR#/FFFFFFFF/12D".parse().unwrap()).unwrap();
+        assert_eq!(local_copies.len(), 1);
+
+        let again = index.update(&set).unwrap();
+        assert_eq!((again.read, again.unchanged), (0, 3));
+        let removed = index.update(&set[1..]).unwrap();
+        assert_eq!(removed.removed, 1);
+        assert_eq!(index.copies(&key).unwrap().len(), 2);
+        drop(index);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

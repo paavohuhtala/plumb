@@ -1,0 +1,14 @@
+[package]
+name = "plumb-db"
+description = "The analysis database: every package of an install and its user content, by content hash"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+plumb-core.workspace = true
+anyhow.workspace = true
+rayon.workspace = true
+rusqlite.workspace = true
+walkdir.workspace = true
+xxhash-rust.workspace = true

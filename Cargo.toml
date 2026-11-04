@@ -9,6 +9,7 @@ license = "GPL-2.0-or-later"
 
 [workspace.dependencies]
 plumb-core = { path = "crates/plumb-core" }
+plumb-db = { path = "crates/plumb-db" }
 plumb-resources = { path = "crates/plumb-resources" }
 plumb-source = { path = "crates/plumb-source" }
 simantics-asm = { path = "crates/simantics-asm" }
@@ -22,3 +23,6 @@ toml_edit = "0.22"
 encoding_rs = "0.8"
 walkdir = "2"
 rayon = "1"
+rusqlite = { version = "0.41", features = ["bundled", "fallible_uint"] }
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+dirs = "6"

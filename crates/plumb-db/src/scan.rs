@@ -1,0 +1,179 @@
+//! Finding an install's packages, what each is to the game, and the order the game registers
+//! them in ([r3-resource-loading.md](../../../docs/research/r3-resource-loading.md)).
+
+use std::path::{Path, PathBuf};
+
+use plumb_core::install::{InstalledPack, find_uc_packs};
+use walkdir::WalkDir;
+
+/// What a package is to the game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// Loaded: a layer of the effective view.
+    Live,
+    /// An older pack's copy of a folder the game reads from the newest pack only.
+    History,
+    /// A `Res/Locale/<language>/` variant, read only for the game's language.
+    Locale,
+    /// Shipped save data and templates (`Res/UserData/`, `Res/NeighborhoodTemplate/`).
+    Template,
+}
+
+impl Role {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Live => "live",
+            Role::History => "history",
+            Role::Locale => "locale",
+            Role::Template => "template",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        [Role::Live, Role::History, Role::Locale, Role::Template]
+            .into_iter()
+            .find(|r| r.as_str() == s)
+    }
+}
+
+/// A package of the install.
+#[derive(Debug, Clone)]
+pub struct Found {
+    pub path: PathBuf,
+    /// Pack code (`Base`, `EP1`, …).
+    pub pack: &'static str,
+    /// The pack's place in release order.
+    pub pack_order: usize,
+    /// The path under the pack's `TSData`, with `/`.
+    pub rel: String,
+    pub role: Role,
+    /// The place in the game's registration order among live packages; the last registered
+    /// wins. `None` unless live.
+    pub position: Option<usize>,
+}
+
+/// Folders under `Res/` the game reads from the newest pack only.
+const NEWEST_ONLY: [&str; 8] = [
+    "Objects",
+    "ObjectScripts",
+    "Overrides",
+    "Text",
+    "Wants",
+    "Materials",
+    "GlobalLots",
+    "Config",
+];
+
+/// Folders under `Res/` in the order the game's content loader visits them, each across every
+/// pack before the next. Folders read by other routines (`Overrides`, `Wants`, `Lights`,
+/// `Movies`, …) come after, in name order: their place is not traced.
+/// `3D` is the path ID of `Sims3D` in the packs after the base game.
+const LOAD_SEQUENCE: [&str; 14] = [
+    "StuffPack",
+    "Objects",
+    "ObjectScripts",
+    "Catalog",
+    "LotTemplates",
+    "GlobalLots",
+    "Materials",
+    "Terrain",
+    "Effects",
+    "Lighting",
+    "Sims3D",
+    "Text",
+    "UI",
+    "Sound",
+];
+
+/// Every package of the Ultimate Collection install at `game_dir`, live ones in registration
+/// order first.
+pub fn scan_install(game_dir: &Path) -> Vec<Found> {
+    let packs = find_uc_packs(game_dir);
+    let newest = packs.last().map(|p| p.pack.code);
+    let mut found = Vec::new();
+    for (order, installed) in packs.iter().enumerate() {
+        for path in packages_in_scan_order(&installed.data_dir) {
+            let rel = relative(&installed.data_dir, &path);
+            let role = role(installed, &rel, newest);
+            found.push(Found {
+                path,
+                pack: installed.pack.code,
+                pack_order: order,
+                rel,
+                role,
+                position: None,
+            });
+        }
+    }
+    // Registration: folder by folder in the loader's sequence, each base game first, then the
+    // packs; within a folder, the order the folder is scanned in.
+    let folder = |f: &Found| {
+        f.rel
+            .strip_prefix("Res/")
+            .and_then(|r| r.split('/').next())
+            .map(str::to_owned)
+    };
+    let rank = |f: &Found| {
+        let name = match folder(f).unwrap_or_default() {
+            n if n.eq_ignore_ascii_case("3D") => "Sims3D".to_owned(),
+            n => n,
+        };
+        match LOAD_SEQUENCE.iter().position(|s| s.eq_ignore_ascii_case(&name)) {
+            Some(i) => (0, i, String::new()),
+            None => (1, 0, name.to_ascii_lowercase()),
+        }
+    };
+    let mut live: Vec<usize> = (0..found.len()).filter(|&i| found[i].role == Role::Live).collect();
+    // Stable: within a folder and pack, the scan order found them in.
+    live.sort_by_key(|&i| (rank(&found[i]), found[i].pack_order));
+    for (position, i) in live.into_iter().enumerate() {
+        found[i].position = Some(position);
+    }
+    found.sort_by_key(|f| (f.position.is_none(), f.position, f.pack_order));
+    found
+}
+
+fn role(installed: &InstalledPack, rel: &str, newest: Option<&str>) -> Role {
+    let folder = rel
+        .strip_prefix("Res/")
+        .and_then(|r| r.split('/').next())
+        .unwrap_or_default();
+    let is = |name: &str| folder.eq_ignore_ascii_case(name);
+    if is("Locale") {
+        Role::Locale
+    } else if is("UserData") || is("NeighborhoodTemplate") {
+        Role::Template
+    } else if NEWEST_ONLY.iter().any(|f| is(f)) && Some(installed.pack.code) != newest {
+        Role::History
+    } else {
+        Role::Live
+    }
+}
+
+fn relative(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+/// The `.package` files under `dir` in the order the game's scanner reaches them: each folder's
+/// entries in case-insensitive name order, files and folders mixed, a folder's contents where
+/// it appears. `*.files` and `*.sgfiles` folders hold loose files, not packages.
+pub fn packages_in_scan_order(dir: &Path) -> Vec<PathBuf> {
+    WalkDir::new(dir)
+        .sort_by(|a, b| {
+            let key = |e: &walkdir::DirEntry| e.file_name().to_string_lossy().to_uppercase();
+            key(a).cmp(&key(b))
+        })
+        .into_iter()
+        .filter_entry(|e| {
+            let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+            !(e.file_type().is_dir() && (name.ends_with(".files") || name.ends_with(".sgfiles")))
+        })
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file())
+        .map(|e| e.into_path())
+        .filter(|p| p.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("package")))
+        .collect()
+}

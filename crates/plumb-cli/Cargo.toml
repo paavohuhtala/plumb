@@ -11,10 +11,12 @@ path = "src/main.rs"
 
 [dependencies]
 plumb-core.workspace = true
+plumb-db.workspace = true
 plumb-resources.workspace = true
 plumb-source.workspace = true
 simantics-asm.workspace = true
 anyhow.workspace = true
+dirs.workspace = true
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
