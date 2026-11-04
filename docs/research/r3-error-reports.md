@@ -14,7 +14,7 @@ What the game shows and writes when a SimAntics thread raises a VM error, from a
 - **Confirmed:** the error handler shows the dialog and writes the log only when a game-wide debug flag is set, or a tracer (Edith's debugger, absent in retail) is attached. Otherwise it writes and shows nothing: it clears the error detail text (below) and resets the object, the same reset as the dialog's Reset button.
 - **Inferred:** that flag is `testingcheatsenabled`. The same flag adds "Force Error" (and "Dump Happy Log" for Sims) to the debug pie menu and controls whether some developer command-line switches are read. Its implementation sits in SecuROM-relocated code and was not read. All real logs seen end with `testingcheatsenabled = true`.
 - So without testing cheats a broken object silently resets and leaves no trace.
-- **Confirmed:** "Force Error" runs global BHAV `0x2DA` ("Interaction - Object Error"). **Inferred:** its check tree, global `0x2DC` ("CT - Object Error"), hits a Break Point primitive, so a forced error always reports error 91 "Hit Break Point Primitive." with these trees on top of the stack. Players use it to get a log of an object's state on demand; such logs say nothing about a real fault.
+- **Confirmed:** "Force Error" runs global BHAV `0x2DA` ("Interaction - Object Error"). Its check tree, global `0x2DC` ("CT - Object Error"), is a single disabled Break Point node whose operand owner word is `0xFFFF`; reading that owner raises error 91 "Hit Break Point Primitive." ([primitives.md](primitives.md#catalogue)), so a forced error always reports 91 at node 0 of `0x2DC`, also seen in the game. Players use it to get a log of an object's state on demand; such logs say nothing about a real fault.
 
 ## The dialog
 
@@ -30,7 +30,7 @@ If the log file can't be created, the first line is followed by " The stack trac
 
 `<message>` is the message from the code table. If an error detail text is set, it follows on a new line; for codes 155 and 161 it replaces the table message. **Confirmed:** Lua's `ObjectError(message)` sets the detail text to its argument and raises 155, so the dialog shows the script's own message. Other Lua bindings raise specific codes (e.g. 20, 55, 104) without a detail text. Codes with no table entry give an empty message. The detail text is cleared after every report.
 
-**Inferred:** the simulation is paused while the dialog is open.
+**Confirmed** in the game: the simulation is paused while the dialog is open; no node runs until it closes.
 
 ### Buttons
 
@@ -43,7 +43,7 @@ If the log file can't be created, the first line is followed by " The stack trac
 
 - **Reset** reinitialises the object's data, stack and state, the same reset as the silent one.
 - **Delete** removes the object from the lot.
-- **Cancel** in the normal case clears the thread's error code and nothing else. The stack is kept, so the thread resumes at the failing node, which runs again next tick (**inferred:** and usually fails again). In the synchronous case Cancel leaves the error code on the thread.
+- **Cancel** in the normal case clears the thread's error code and nothing else. The stack is kept, so the thread resumes at the failing node, which runs again next tick and, if nothing changed, fails again. Seen in the game with Force Error on an ordinary object: every Cancel reran node 0 of `0x2DC` (still on the object's stack, though it was a check tree) and raised 91 again; Reset ended it. In the synchronous case Cancel leaves the error code on the thread.
 - With a tracer attached, a Trace button replaces Cancel. Not reachable in retail.
 - **Confirmed:** a startup option `objecterror` (read like `edithDebug` and `noVisitors`, presumably a command-line switch) with the value `reset`, `delete` or `trace` applies that choice without showing the dialog; any other value counts as Cancel. The log is still written.
 
