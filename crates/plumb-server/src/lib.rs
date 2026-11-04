@@ -37,6 +37,7 @@ pub fn serve(setup: Setup, port: u16) -> Result<()> {
             token: token.clone(),
             pid: std::process::id(),
             version: env!("CARGO_PKG_VERSION").to_owned(),
+            build: daemon::build(),
         };
         std::fs::write(&daemon, serde_json::to_string_pretty(&file)?)
             .with_context(|| format!("writing {}", daemon.display()))?;
@@ -80,9 +81,11 @@ pub fn stop(daemon: &Path) -> Result<bool> {
 
 /// `plumb mcp`: forwards MCP messages, one JSON-RPC message per line, from stdin to the daemon at
 /// `daemon` and its answers to stdout, starting it with `start` if none is running, and again
-/// if it goes away.
+/// if it goes away. When the daemon it reaches is another build than before, it tells the
+/// client the tool list changed, so an update shows up without restarting the session.
 pub fn proxy_mcp(daemon: &Path, start: &dyn Fn() -> Result<()>) -> Result<()> {
     let mut found: Option<DaemonFile> = None;
+    let mut build: Option<String> = None;
     let stdout = std::io::stdout();
     for line in std::io::stdin().lock().lines() {
         let line = line?;
@@ -119,11 +122,17 @@ pub fn proxy_mcp(daemon: &Path, start: &dyn Fn() -> Result<()>) -> Result<()> {
                 None => String::new(),
             },
         };
+        let mut out = stdout.lock();
         if !answer.trim().is_empty() {
-            let mut out = stdout.lock();
             writeln!(out, "{}", answer.trim())?;
-            out.flush()?;
         }
+        if let Some(d) = &found {
+            if build.as_ref().is_some_and(|b| *b != d.build) {
+                writeln!(out, "{}", json!({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}))?;
+            }
+            build = Some(d.build.clone());
+        }
+        out.flush()?;
     }
     Ok(())
 }

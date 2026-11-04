@@ -15,6 +15,9 @@ pub struct DaemonFile {
     pub token: String,
     pub pid: u32,
     pub version: String,
+    /// The build of the daemon's executable, so clients notice when a newer one replaced it.
+    #[serde(default)]
+    pub build: String,
 }
 
 impl DaemonFile {
@@ -93,6 +96,22 @@ impl Lock {
             Ok(()) => Ok(Self { _file: file }),
             Err(_) => bail!("another daemon is running for this workspace ({})", daemon.display()),
         }
+    }
+}
+
+/// This executable's build: its size and modification time, which change with every install.
+pub fn build() -> String {
+    let meta = std::env::current_exe().and_then(std::fs::metadata);
+    match meta {
+        Ok(m) => {
+            let modified = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_secs());
+            format!("{}-{modified}", m.len())
+        }
+        Err(_) => String::new(),
     }
 }
 

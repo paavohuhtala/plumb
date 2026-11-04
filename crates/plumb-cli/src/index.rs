@@ -113,7 +113,11 @@ pub fn start_daemon(config: &Config, setup: &Setup, db: Option<&Path>) -> Result
     use std::process::{Command, Stdio};
     let daemon = plumb_server::daemon_path(&setup.paths.game);
     let log = std::fs::File::create(plumb_server::log_path(&daemon))?;
-    let mut command = Command::new(std::env::current_exe()?);
+    // `plumb.exe` next to this one: after an update renamed this running copy aside, that is
+    // the new build.
+    let exe = std::env::current_exe()?;
+    let installed = exe.with_file_name(format!("plumb{}", std::env::consts::EXE_SUFFIX));
+    let mut command = Command::new(if installed.is_file() { installed } else { exe });
     command.arg("--config").arg(&config.path).arg("serve");
     if let Some(db) = db {
         command.arg("--db").arg(std::path::absolute(db)?);
