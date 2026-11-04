@@ -1,6 +1,6 @@
 # R2: BHAV corpus survey (Ultimate Collection)
 
-Produced by `ts2 survey bhav` over every package of a UC install (all 17 packs). Counts are per stored resource: each pack ships its own full `objects.package`, so most trees are counted once per pack they appear in. Deduplicated counts need the override database (milestone 3). Statistics for the user's Downloads are kept out of the repo.
+Produced by `plumb survey bhav` over every package of a UC install (all 17 packs). Counts are per stored resource: each pack ships its own full `objects.package`, so most trees are counted once per pack they appear in. Deduplicated counts need the override database (milestone 3). Statistics for the user's Downloads are kept out of the repo.
 
 ## Round trip
 
@@ -9,7 +9,7 @@ Produced by `ts2 survey bhav` over every package of a UC install (all 17 packs).
 
 ## Assembly round trip
 
-`ts2 survey sasm` disassembles every BHAV to [`.sasm`](../formats/sasm.md), assembles the text and compares bytes: **552,275 BHAVs (5.39M nodes), 0 assemble errors, 0 byte mismatches**, in about 2 seconds on 16 threads. Downloads behave the same. The text is about 2.4 times the size of the binary resources. Maxis node order rarely follows control flow: in the base `objects.package` 27% of nodes fall through to the next node on true, and about 60% of nodes are jump targets that need a label.
+`plumb survey sasm` disassembles every BHAV to [`.sasm`](../formats/sasm.md), assembles the text and compares bytes: **552,275 BHAVs (5.39M nodes), 0 assemble errors, 0 byte mismatches**, in about 2 seconds on 16 threads. Downloads behave the same. The text is about 2.4 times the size of the binary resources. Maxis node order rarely follows control flow: in the base `objects.package` 27% of nodes fall through to the next node on true, and about 60% of nodes are jump targets that need a label.
 
 Operand forms the disassembler prints, by share of nodes:
 
@@ -74,7 +74,7 @@ Per-opcode counts are in the local survey output (`docs/local/survey/bhav.md`); 
 
 ## Control and data flow
 
-From `ts2 survey flow` (`crates/ts2-cli/src/survey/flow.rs`), over **unique** trees. Each key counts once, taking the newest pack's `Res/Objects` plus Catalog, StuffPack and Overrides, with neighbourhood data left out: 48,926 trees, 466k nodes. False edges of nodes that never take them (never-false primitives, Expression assignments) are dropped before the CFG is built.
+From `plumb survey flow` (`crates/ts2-cli/src/survey/flow.rs`), over **unique** trees. Each key counts once, taking the newest pack's `Res/Objects` plus Catalog, StuffPack and Overrides, with neighbourhood data left out: 48,926 trees, 466k nodes. False edges of nodes that never take them (never-false primitives, Expression assignments) are dropped before the CFG is built.
 
 | Measure | Value |
 |---|---|

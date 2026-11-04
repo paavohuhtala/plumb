@@ -1,4 +1,4 @@
-//! `ts2 extract` and `ts2 clone`: the object workshop. Extract writes a game object's group as a
+//! `plumb extract` and `plumb clone`: the object workshop. Extract writes a game object's group as a
 //! source tree that overrides it; clone turns a tree into a standalone copy of the object. See
 //! `docs/formats/source-tree.md#extract-and-clone`.
 

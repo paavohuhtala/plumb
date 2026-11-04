@@ -1,4 +1,4 @@
-//! `ts2 survey flow`: control flow, data flow and call-graph measurements over the unique
+//! `plumb survey flow`: control flow, data flow and call-graph measurements over the unique
 //! BHAVs of the install and of the Downloads, to inform the design of a compiler, a
 //! structuring decompiler and a partial interpreter.
 //!

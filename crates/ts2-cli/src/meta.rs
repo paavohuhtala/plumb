@@ -1,9 +1,9 @@
-//! `.meta` sidecars: the instances `ts2 build` allocates for the trees of a `.sasm` file that
+//! `.meta` sidecars: the instances `plumb build` allocates for the trees of a `.sasm` file that
 //! don't give one, recorded next to the file so they stay the same from build to build. The
 //! format is specified in `docs/formats/source-tree.md#allocated-instances`.
 //!
 //! ```toml
-//! # Instances ts2 build allocated for this file's trees. Keep this file next to it.
+//! # Instances plumb build allocated for this file's trees. Keep this file next to it.
 //! [bhav]
 //! "Interaction - Dance" = 0x1012
 //! ```
@@ -44,7 +44,7 @@ impl Sidecar {
 
     pub fn to_toml(&self) -> String {
         let mut o =
-            String::from("# Instances ts2 build allocated for this file's trees. Keep this file next to it.\n[bhav]\n");
+            String::from("# Instances plumb build allocated for this file's trees. Keep this file next to it.\n[bhav]\n");
         for (name, instance) in &self.trees {
             writeln!(o, "{} = 0x{instance:04X}", toml::Value::String(name.clone())).unwrap();
         }

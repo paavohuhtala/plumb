@@ -1,4 +1,4 @@
-//! `ts2 survey resources`: parses every non-BHAV coding resource in the corpus, checks that it
+//! `plumb survey resources`: parses every non-BHAV coding resource in the corpus, checks that it
 //! re-serializes to the identical bytes, and tags each one with the layout variant it uses.
 
 use std::collections::BTreeMap;

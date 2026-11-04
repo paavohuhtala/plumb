@@ -1,4 +1,4 @@
-//! `ts2 survey sasm`: disassembles every BHAV in the corpus, assembles the text again and
+//! `plumb survey sasm`: disassembles every BHAV in the corpus, assembles the text again and
 //! checks that the result is byte-identical. Also counts which operand forms the disassembler
 //! printed, to show where decoders are still missing.
 

@@ -18,7 +18,7 @@ What three community projects do, what to reuse or learn from them, and where th
 
 **Learn from**
 
-- BHAV Finder's filters as a checklist for `ts2 query`.
+- BHAV Finder's filters as a checklist for `plumb query`.
 - HCDU Plus's report shape: package pairs, the overlapping keys, a regex list of known conflicts, toggles for known noise.
 - WhatCausedThis's matching of packages to an ObjectError log.
 - Extender's address lookup comments name the functions it hooks, apparently with the Mac build's symbol names. They can name functions in our Ghidra project.
@@ -161,7 +161,7 @@ Combinable filters (**read**): BHAV name regex, parameter and local count; exact
 ### WhatCausedThis and the rest
 
 - **WhatCausedThis** (`WhatCausedThisForm.cs`, **read**) parses ObjectError logs with regexes on `Error:`, `  Frame N:`, `    Node: N`, `    Tree: id N name '…'` and `    from …`, matching [r3-error-reports.md](r3-error-reports.md). It maps `from global` to `0x7FD46CD0`, `from <X>Globals` to a semi-global group by name, and other values to a package whose NREF or file stem has that name. A package is a probable culprit when instance, tree name and group match and the node index is within the tree. This fits the inference that private `from` names are the owning object file's name.
-- Not reviewed in depth: DbpfCompare, DbpfScripter, ObjectRelocator, SceneGraphPlus, SgChecker, LogWatcher. DbpfCompare's per-resource diff summary may be worth copying as an output format for `ts2 diff`.
+- Not reviewed in depth: DbpfCompare, DbpfScripter, ObjectRelocator, SceneGraphPlus, SgChecker, LogWatcher. DbpfCompare's per-resource diff summary may be worth copying as an output format for `plumb diff`.
 
 ## BHAV → Mermaid
 

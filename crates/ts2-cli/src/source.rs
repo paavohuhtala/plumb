@@ -1,4 +1,4 @@
-//! Source trees: `ts2 unpack` turns a package into one and `ts2 build` turns one back into a
+//! Source trees: `plumb unpack` turns a package into one and `plumb build` turns one back into a
 //! package. The layout is specified in `docs/formats/source-tree.md`.
 
 use std::borrow::Cow;
@@ -24,7 +24,7 @@ pub(crate) const LOCAL_GROUP: u32 = 0xFFFF_FFFF;
 const SLUG_LEN: usize = 48;
 const NREF: TypeId = TypeId::fourcc(b"NREF");
 
-/// Types no Maxis package stores compressed; `ts2 build` doesn't compress them either.
+/// Types no Maxis package stores compressed; `plumb build` doesn't compress them either.
 const NEVER_COMPRESSED: [TypeId; 15] = [
     NREF,
     TypeId::fourcc(b"PTBP"),
@@ -111,7 +111,7 @@ impl Manifest {
             Names::Package => "package",
         };
         let mut text = format!(
-            "# A ts2 source tree: `ts2 build` turns it into a package.\n\
+            "# A Plumb source tree: `plumb build` turns it into a package.\n\
              \n\
              # DBPF index format: \"long\" stores a resource word in every key, \"short\" doesn't.\n\
              index = \"{index}\"\n\

@@ -1,4 +1,4 @@
-# Copy to ts2.local.toml (gitignored) and adjust the paths.
+# Copy to plumb.local.toml (gitignored) and adjust the paths.
 
 # Game install root: the folder that contains the pack folders
 # ("Double Deluxe", "University Life", ... in the Ultimate Collection).

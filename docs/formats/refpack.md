@@ -30,4 +30,4 @@ The stream ends with exactly one `0xFC–0xFF` command.
 
 - Decompression of every compressed resource in the UC install (about 2.8 million) succeeds and matches the declared size.
 - Our compressor's output decompresses back to the original for every one of those resources. About a third come out byte-identical to the Maxis compressor's output; overall our output is about 3% smaller. Byte-identical recompression is not a goal: unchanged resources are copied through as stored bytes.
-- Whether the game accepts every encoding our compressor emits (e.g. maximum-distance long copies) still has to be confirmed in game once `ts2 build` exists.
+- Whether the game accepts every encoding our compressor emits (e.g. maximum-distance long copies) still has to be confirmed in game once `plumb build` exists.

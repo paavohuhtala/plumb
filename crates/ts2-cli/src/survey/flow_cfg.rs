@@ -1,4 +1,4 @@
-//! Graph algorithms for `ts2 survey flow`: dominators, natural loops, short-circuit
+//! Graph algorithms for `plumb survey flow`: dominators, natural loops, short-circuit
 //! collapsing and a structurer that counts the jumps a structured language can't express.
 //!
 //! The structurer follows Ramsey, "Beyond Relooper" (ICFP 2022): code for a node is placed by

@@ -1,6 +1,6 @@
 # Source trees
 
-A package as a folder of text and raw files, grouped by meaning. `ts2 unpack <package> -o <dir>` writes one; `ts2 build <dir> -o <package>` turns it back into a package. Implementation: `crates/ts2-cli/src/source.rs`.
+A package as a folder of text and raw files, grouped by meaning. `plumb unpack <package> -o <dir>` writes one; `plumb build <dir> -o <package>` turns it back into a package. Implementation: `crates/ts2-cli/src/source.rs`.
 
 ## Example
 
@@ -39,9 +39,9 @@ index = "long"    # DBPF index format: "short" or "long" (keys with a resource w
 names = "game"    # names in .sasm resolve against the tree and the game's objects.package
 ```
 
-`names = "package"` (`ts2 unpack --no-game-names`) resolves names against the tree's own resources only, so the tree builds without a game install. With `"game"`, `ts2 build` reads the newest pack's `objects.package` from the configured install, so calls to global and semi-global trees, their constants and objects referred to by GUID can be written by name.
+`names = "package"` (`plumb unpack --no-game-names`) resolves names against the tree's own resources only, so the tree builds without a game install. With `"game"`, `plumb build` reads the newest pack's `objects.package` from the configured install, so calls to global and semi-global trees, their constants and objects referred to by GUID can be written by name.
 
-`omit_unchanged = "game"`, written by `ts2 extract`, leaves out of the package every resource whose bytes equal the game's `objects.package` copy under the same key, so an override replaces only what was edited. The comparison is always against the game, never against installed mods, so a tree can't come to depend on another mod by accident. Without the key every resource is built.
+`omit_unchanged = "game"`, written by `plumb extract`, leaves out of the package every resource whose bytes equal the game's `objects.package` copy under the same key, so an override replaces only what was edited. The comparison is always against the game, never against installed mods, so a tree can't come to depend on another mod by accident. Without the key every resource is built.
 
 ## Group folders
 
@@ -63,7 +63,7 @@ The folder name is derived from the group's role:
 | `global/` | `0x7FD46CD0`, the global trees |
 | `other/<group>/` | anything else, named by the group in hex (`local` for `0xFFFFFFFF`) |
 
-Names become lowercase ASCII with other characters replaced by `-`, at most 48 characters. A second group with the same folder name gets `-<group>` appended. `ts2 build` reads the group from `group.toml` only, so folders can be renamed and moved freely.
+Names become lowercase ASCII with other characters replaced by `-`, at most 48 characters. A second group with the same folder name gets `-<group>` appended. `plumb build` reads the group from `group.toml` only, so folders can be renamed and moved freely.
 
 Inside a group folder:
 
@@ -240,7 +240,7 @@ sv = [
 - A string is a TOML string, or a table with `value`, `description` (a comment in most tables, Lua source in Lua tables), `encoding` and the hex fallbacks `value_hex` / `description_hex`. Text with line breaks is written as a multi-line string; every other control character is escaped, so a CRLF line-ending conversion of the file doesn't change the strings.
 - Strings are UTF-8. A string in a legacy code page ([str.md](str.md#text-encoding)) is decoded with its language's code page (`windows-1252` for Western languages, `shift_jis` for Japanese, …) and `encoding` names it; bytes no code page reproduces exactly are written as hex.
 - **`all`:** the list most languages share is written once as `all`, and only the languages that differ from it get their own arrays. It is often not US English: the other languages commonly share a stale or placeholder list while US English has the real one. `languages` lists the languages the table has, when that isn't IDs 1–44 (every standard language, most tables' set); a language with its own array is included either way. This halves the corpus' STR# text.
-- **English only:** in a group with an OBJD, the tables that name models, animations, effects and other resources (STR# `0x81`–`0x9E` except career levels `0x93` and messages `0x98`, and `0x190`–`0x199`) are unpacked with their US English strings only, since the game reads nothing else ([str.md](str.md#english-only-tables)), and build writes them that way. This is the one place a tree doesn't reproduce a resource: `ts2 survey unpack` and `omit_unchanged` compare these tables by their US English strings.
+- **English only:** in a group with an OBJD, the tables that name models, animations, effects and other resources (STR# `0x81`–`0x9E` except career levels `0x93` and messages `0x98`, and `0x190`–`0x199`) are unpacked with their US English strings only, since the game reads nothing else ([str.md](str.md#english-only-tables)), and build writes them that way. This is the one place a tree doesn't reproduce a resource: `plumb survey unpack` and `omit_unchanged` compare these tables by their US English strings.
 - Tables whose entries are not grouped by ascending language (a few hundred Maxis tables) use one `entries` array in stored order, each entry with a `language` key.
 - Table keys: `name` (or `name_hex`) and `name_tail` (bytes after the name's NUL) for the 64-byte filename; `format` when not the usual language-coded one: `value-comment`, `plain` or `pascal`; `trailing` for padding after the last entry (hex). Build rejects strings a format can't store (other languages, descriptions, NUL bytes, more than 255 Pascal strings).
 - Format `0xFFF6` (141 Maxis "Suit primitive strings" tables) has no TOML form and stays raw. Any other file in a group folder is an error, as is a key that two files define.
@@ -273,12 +273,12 @@ type = "modelMaterial"
 
 ## Allocated instances
 
-A new tree can leave out its instance, `bhav "Interaction - Wave" { … }`, and `ts2 build` gives it the lowest one free in its group's range: `0x1000`–`0x1FFF` in an object's group (one with an OBJD), `0x2000`–`0x2710` in a semi-global's (one a GLOB names). Free means no tree of the source tree has it and, when the build reads the game, no tree of the same group in the game's `objects.package`. Global trees always need their instance, since every object and mod shares that range.
+A new tree can leave out its instance, `bhav "Interaction - Wave" { … }`, and `plumb build` gives it the lowest one free in its group's range: `0x1000`–`0x1FFF` in an object's group (one with an OBJD), `0x2000`–`0x2710` in a semi-global's (one a GLOB names). Free means no tree of the source tree has it and, when the build reads the game, no tree of the same group in the game's `objects.package`. Global trees always need their instance, since every object and mod shares that range.
 
 Build records the instance in a sidecar next to the file, `bhav/wave.sasm.meta`, and reads it back on later builds, so the tree keeps its instance:
 
 ```toml
-# Instances ts2 build allocated for this file's trees. Keep this file next to it.
+# Instances plumb build allocated for this file's trees. Keep this file next to it.
 [bhav]
 "Interaction - Wave" = 0x1007
 ```
@@ -292,22 +292,22 @@ Build records the instance in a sidecar next to the file, `bhav/wave.sasm.meta`,
 ## Unpack
 
 - A BHAV whose `.sasm` does not assemble back to its exact bytes is kept as `raw/BHAV-….bin` and reported. No BHAV in the corpus needs this.
-- The compression directory (DIR) is not unpacked; `ts2 build` generates it.
+- The compression directory (DIR) is not unpacked; `plumb build` generates it.
 - A package that holds the same key twice is refused (6 in the corpus, none of them with BHAVs).
 
 ## Build
 
 Every resource is built from its file, and the package is written with entries in key order. A resource is RefPack-compressed when that makes it smaller, except for the types no Maxis package stores compressed (NREF and a few unnamed types). Entry order, compression and the DBPF header therefore follow the writer, not the original package; the resources' contents are identical, except the [English-only name tables](#string-tables).
 
-`ts2 survey unpack` checks this over the corpus, and counts the raw files left by type: it unpacks every package with BHAVs in memory, builds the resources again and compares them with the original's decompressed contents. `--all` includes the packages without BHAVs.
+`plumb survey unpack` checks this over the corpus, and counts the raw files left by type: it unpacks every package with BHAVs in memory, builds the resources again and compares them with the original's decompressed contents. `--all` includes the packages without BHAVs.
 
 ## Extract and clone
 
 The object workshop, the SimPE features for modifying and cloning objects, works on source trees. Behaviour, strings and colour options are covered; meshes and textures stay in the game's packages and are found by name.
 
-`ts2 extract <query> -o <dir>` finds an object in the game's `objects.package` by OBJD filename or catalog name (an exact match wins; several partial matches are listed, and `--group` picks one) and unpacks its group: OBJDs, private BHAVs, string tables, TTAB, BCONs, GLOB and the rest. `--semiglobal` also unpacks the semi-global group the GLOB names; building that overrides the semi-global for every object using it. The manifest gets `omit_unchanged = "game"`, so `ts2 build` makes an override of only the edited resources, under the object's own keys.
+`plumb extract <query> -o <dir>` finds an object in the game's `objects.package` by OBJD filename or catalog name (an exact match wins; several partial matches are listed, and `--group` picks one) and unpacks its group: OBJDs, private BHAVs, string tables, TTAB, BCONs, GLOB and the rest. `--semiglobal` also unpacks the semi-global group the GLOB names; building that overrides the semi-global for every object using it. The manifest gets `omit_unchanged = "game"`, so `plumb build` makes an override of only the edited resources, under the object's own keys.
 
-`ts2 clone <tree> -o <dir> --name <name> [--description <text>] [--guid <hex>]` turns the tree's object into a standalone object:
+`plumb clone <tree> -o <dir> --name <name> [--description <text>] [--guid <hex>]` turns the tree's object into a standalone object:
 
 - The object's group folder moves to `objects/<name>/` with group `0xFFFFFFFF`, the package's own group. The GLOB stays, so semi-global calls keep working; private trees, strings and constants keep their instances.
 - Every OBJD gets a new GUID, derived from the name and the tile's position (FNV-1a) and checked against every OBJD GUID in the game and in Downloads, so cloning again under the same name gives the same GUIDs. A GUID held in Downloads by an object with the tile's own new filename counts as an earlier build of the same clone and is reused, so rebuilding an installed clone keeps the objects placed in saved lots. `--guid` sets the first tile's. Selector, proxy and job-object GUIDs that name one of the object's own tiles follow; `original_guid`, when zero, becomes the source's GUID.

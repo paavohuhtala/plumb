@@ -1,4 +1,4 @@
-//! `ts2 survey packages`: repacks every package with the DBPF writer and checks that every
+//! `plumb survey packages`: repacks every package with the DBPF writer and checks that every
 //! resource reads back with the same stored bytes and compression.
 
 use std::collections::BTreeMap;

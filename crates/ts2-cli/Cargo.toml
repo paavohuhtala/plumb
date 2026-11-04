@@ -1,12 +1,12 @@
 [package]
 name = "ts2-cli"
-description = "Command-line interface for the TS2 modding toolchain"
+description = "Plumb, a modding toolchain for The Sims 2: the command-line interface"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "ts2"
+name = "plumb"
 path = "src/main.rs"
 
 [dependencies]

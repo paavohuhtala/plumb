@@ -1,6 +1,6 @@
 # R2: coding resource corpus survey (Ultimate Collection)
 
-Produced by `ts2 survey resources` over every package of a UC install (all 17 packs). It parses each TTAB, TTAs, STR#, CTSS, OBJD, OBJf, BCON, GLOB, TPRP and TRCN with `ts2-resources`, serializes it again and compares bytes. Counts are per stored copy, as in [r2-bhav-corpus.md](r2-bhav-corpus.md). Statistics for the user's Downloads are kept out of the repo.
+Produced by `plumb survey resources` over every package of a UC install (all 17 packs). It parses each TTAB, TTAs, STR#, CTSS, OBJD, OBJf, BCON, GLOB, TPRP and TRCN with `ts2-resources`, serializes it again and compares bytes. Counts are per stored copy, as in [r2-bhav-corpus.md](r2-bhav-corpus.md). Statistics for the user's Downloads are kept out of the repo.
 
 ## Round trip
 

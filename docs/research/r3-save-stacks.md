@@ -105,7 +105,7 @@ The "Probably a reset() problem" in 1102/1103 fits: these are the errors a save 
   - its parameter and local counts, or at least not grow them.
 - BHAVs that never yield (guards, pure functions) are never on a saved stack and can be renumbered and relaid freely. The yield analysis that tells them apart is needed anyway ([primitives.md](primitives.md#catalogue)).
 - The definition is found by GUID, so a mod must keep its OBJD GUIDs. The OBJD's group and instance don't matter to saved frames, but its group (private trees) and GLOB (semi-global trees) decide what the saved IDs resolve to.
-- `ts2 build` can enforce this with the `.meta` sidecars: record each persistent BHAV's instance ID and the node index of each stop point, and report a build that would move them. Otherwise release notes have to tell players to reset affected objects before updating.
+- `plumb build` can enforce this with the `.meta` sidecars: record each persistent BHAV's instance ID and the node index of each stop point, and report a build that would move them. Otherwise release notes have to tell players to reset affected objects before updating.
 
 ## Open
 

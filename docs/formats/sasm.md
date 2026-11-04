@@ -1,6 +1,6 @@
 # `.sasm` — SimAntics assembly
 
-A lossless text form of BHAV resources ([bhav.md](bhav.md)). `ts2 disasm` writes it and `ts2 asm` reads it; assembling the disassembly of any BHAV gives back the identical bytes. Implementation: `crates/simantics-asm`.
+A lossless text form of BHAV resources ([bhav.md](bhav.md)). `plumb disasm` writes it and `plumb asm` reads it; assembling the disassembly of any BHAV gives back the identical bytes. Implementation: `crates/simantics-asm`.
 
 The syntax is a conventional one-instruction-per-line assembly, written to look like the Sima language where the two overlap (`me`, `.field[…]` access, `=`/`+=`/`==` operators, `//` comments, `true`/`false` exits). It is specific to BHAVs: other coding resources get TOML text forms.
 
@@ -48,7 +48,7 @@ With the object's resources at hand, attributes, constants and calls read by nam
 
 ## Blocks and header
 
-A file is a sequence of `bhav <instance> "<name>" { … }` blocks. The instance is the resource instance (u32); the group is not part of the block and comes from the context (the `--group` of `ts2 asm`, or the source tree). In a [source tree](source-tree.md#allocated-instances) a block can leave out the instance, `bhav "<name>" { … }`, and `ts2 build` allocates one; `ts2 asm` needs it. The name is the 64-byte filename field up to its first NUL.
+A file is a sequence of `bhav <instance> "<name>" { … }` blocks. The instance is the resource instance (u32); the group is not part of the block and comes from the context (the `--group` of `plumb asm`, or the source tree). In a [source tree](source-tree.md#allocated-instances) a block can leave out the instance, `bhav "<name>" { … }`, and `plumb build` allocates one; `plumb asm` needs it. The name is the 64-byte filename field up to its first NUL.
 
 Header fields come first, each at most once:
 
@@ -75,7 +75,7 @@ The disassembler always prints `format`, `args`, `locals` and `tree_version` and
 - **Targets**: without `->` the true branch falls through to the next node; without `else` the false branch goes to `error`, the usual target of a primitive's failure branch. A target is a label, one of the exits `true`, `false`, `error`, or `invalid(0x…)`, which stores any other value verbatim: an index past the last node, or a value the format gives no meaning (8-bit `0xFC`, 16-bit `0xFFFF`). The last node can't fall through.
 - **Labels** go on the line before a node, or before the instruction on the same line. The disassembler labels only nodes that an explicit target names, as `n<index>`, so the index of every jump target stays visible. `true`, `false`, `error`, `invalid`, `else` and `unused` can't be labels.
 - **Node versions** follow the mnemonic directly: `call.v1`, `dialog.v2`, `expr.v1 …`. Version 0 is not written; formats below 0x8005 have no version byte.
-- **`unused(b3: 0x20, …)`** keeps the operand bits a decoded form doesn't cover, by operand byte (`b0`–`b15`, within the node's 16-byte operand block), listing only bytes where such bits are set. Bits a field covers read as 0 there. For Expression and calls these are positions the interpreter never reads; editors leave earlier operands behind when a node changes primitive. For primitives they are bits no known field describes, which can include fields the game reads but no decoder knows yet (`ts2 survey sasm` lists them per primitive and byte).
+- **`unused(b3: 0x20, …)`** keeps the operand bits a decoded form doesn't cover, by operand byte (`b0`–`b15`, within the node's 16-byte operand block), listing only bytes where such bits are set. Bits a field covers read as 0 there. For Expression and calls these are positions the interpreter never reads; editors leave earlier operands behind when a node changes primitive. For primitives they are bits no known field describes, which can include fields the game reads but no decoder knows yet (`plumb survey sasm` lists them per primitive and byte).
 
 ### Instructions
 
@@ -182,7 +182,7 @@ Indexed values can be written by name, and the disassembler uses a name wherever
 
 Flag fields name their bits in the flag methods: `me.data.flags.has_flag(in_use)` for flag 6 of object data field 8. Names come from PJSE's tables, snake_cased; entries without a usable name (`unused`, duplicates) stay numbered.
 
-**Names from the object's resources** need those resources, so the disassembler and assembler take them from a context: the package being disassembled, `ts2 asm --context <package>`, or the object a `ts2 browse` page shows.
+**Names from the object's resources** need those resources, so the disassembler and assembler take them from a context: the package being disassembled, `plumb asm --context <package>`, or the object a `plumb browse` page shows.
 
 | Spelling | Instead of | Source |
 |---|---|---|
@@ -196,7 +196,7 @@ Flag fields name their bits in the flag methods: `me.data.flags.has_flag(in_use)
 - Labels become identifiers: lower case, words joined by `_`, notes in brackets or after `--` dropped (`Power (Off/On)` → `power`), at most six words. A label that gives no identifier, repeats another one in the same table, or would read as a keyword, mnemonic or owner stays numbered.
 - A tree is called by name only when the name is unique in its scope; otherwise the call keeps its opcode and the name follows as a comment.
 - `stack.attr` and `stack.semi_attr` stay numbered: the stack object's type isn't known.
-- Which objects' names apply depends on the tree. Disassembling a package, a private tree runs for its group's object, so its attributes, constants and calls of all three scopes resolve; a semi-global tree runs for objects not known there, so only its semi-global and the global names resolve, and private references stay numbered. On a `ts2 browse` page every tree runs for the page's object, so everything resolves.
+- Which objects' names apply depends on the tree. Disassembling a package, a private tree runs for its group's object, so its attributes, constants and calls of all three scopes resolve; a semi-global tree runs for objects not known there, so only its semi-global and the global names resolve, and private references stay numbered. On a `plumb browse` page every tree runs for the page's object, so everything resolves.
 - `objects.package` ships no TPRP or TRCN resources, so Maxis objects' parameters and locals stay numbered and their constants are written `table[i]`. Stuff-pack objects, overrides and mods often have both.
 
 **Notes.** After an instruction, a `//` comment says what its numbers refer to: the animation name for `animate_*` (the anim table in the tree's group; `global_adult` is STR# 0x81 of the global group), the dialog message, the tree a `run_tree_by_name` names, and the object a `guid` names. The assembler ignores them.
@@ -246,4 +246,4 @@ With a context, the disassembler writes the callee by name when that name is uni
 
 ## Round trip
 
-`ts2 survey sasm` disassembles and reassembles every BHAV of the install and the Downloads folder and compares bytes; see [r2-bhav-corpus.md](../research/r2-bhav-corpus.md#assembly-round-trip).
+`plumb survey sasm` disassembles and reassembles every BHAV of the install and the Downloads folder and compares bytes; see [r2-bhav-corpus.md](../research/r2-bhav-corpus.md#assembly-round-trip).

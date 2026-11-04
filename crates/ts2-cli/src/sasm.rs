@@ -1,4 +1,4 @@
-//! `ts2 disasm` and `ts2 asm`: BHAVs between packages and `.sasm` text.
+//! `plumb disasm` and `plumb asm`: BHAVs between packages and `.sasm` text.
 
 use std::fmt::Write as _;
 use std::path::Path;

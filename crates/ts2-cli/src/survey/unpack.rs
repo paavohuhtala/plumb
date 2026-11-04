@@ -1,7 +1,7 @@
-//! `ts2 survey unpack`: unpacks every package with BHAVs (or, with `--all`, every package) into
+//! `plumb survey unpack`: unpacks every package with BHAVs (or, with `--all`, every package) into
 //! a source tree in memory, with names from the game's objects.package, builds the tree's
 //! resources again and checks that they are the package's keys with the same decompressed
-//! contents. Packing (compression, DBPF layout) is `ts2 survey packages`' job.
+//! contents. Packing (compression, DBPF layout) is `plumb survey packages`' job.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};

@@ -1,4 +1,4 @@
-//! `ts2 inventory`: reads every package in the install and Downloads, verifies that all
+//! `plumb inventory`: reads every package in the install and Downloads, verifies that all
 //! compressed resources decompress, and reports counts per pack and resource type.
 
 use std::collections::BTreeMap;

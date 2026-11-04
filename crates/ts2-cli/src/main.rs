@@ -20,9 +20,9 @@ use crate::config::Config;
 use crate::symbols::PackageSymbols;
 
 #[derive(Parser)]
-#[command(name = "ts2", about = "The Sims 2 modding toolchain")]
+#[command(name = "plumb", about = "Plumb, a modding toolchain for The Sims 2")]
 struct Cli {
-    /// Config file with machine-specific paths (default: $TS2_CONFIG or ./ts2.local.toml).
+    /// Config file with machine-specific paths (default: $PLUMB_CONFIG or ./plumb.local.toml).
     #[arg(long, global = true)]
     config: Option<PathBuf>,
     #[command(subcommand)]
@@ -118,7 +118,7 @@ enum Command {
     /// Clone the object in a source tree into a standalone object: new GUIDs, the package's own
     /// group, the new name in its OBJDs and catalog strings.
     Clone {
-        /// Source tree holding the object, e.g. from `ts2 extract`.
+        /// Source tree holding the object, e.g. from `plumb extract`.
         source: PathBuf,
         /// Folder to create (must not exist or be empty).
         #[arg(short, long)]

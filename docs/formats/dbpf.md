@@ -1,6 +1,6 @@
 # DBPF package format (The Sims 2)
 
-All integers are little-endian unsigned 32-bit unless stated. Sources: SimPE `fullsimpe/SimPe Packages/` (`HeaderData.cs`, `File.cs`, `PackedFileDescription.cs`), `fullsimpe/SimPe Clst/` (compression directory), verified by reading every package of an Ultimate Collection install with `ts2 inventory`.
+All integers are little-endian unsigned 32-bit unless stated. Sources: SimPE `fullsimpe/SimPe Packages/` (`HeaderData.cs`, `File.cs`, `PackedFileDescription.cs`), `fullsimpe/SimPe Clst/` (compression directory), verified by reading every package of an Ultimate Collection install with `plumb inventory`.
 
 Implementation: `crates/ts2-core/src/dbpf.rs`.
 
@@ -71,4 +71,4 @@ Observed irregularities, all outside object/code packages:
 - A resource is either compressed by the writer (only if that makes it smaller and it fits RefPack's 24-bit size) or copied through as stored, so repacking never recompresses unchanged resources.
 - The writer refuses duplicate keys, a caller-supplied compression directory, and a nonzero resource word in a short index.
 
-`ts2 survey packages` repacks every package of the install and Downloads and checks that every resource keeps its stored bytes and compression flag. All resources survive; the only packages refused are the six with duplicate keys (neighbourhood packages and two custom-content packages).
+`plumb survey packages` repacks every package of the install and Downloads and checks that every resource keeps its stored bytes and compression flag. All resources survive; the only packages refused are the six with duplicate keys (neighbourhood packages and two custom-content packages).

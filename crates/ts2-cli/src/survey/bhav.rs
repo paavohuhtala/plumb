@@ -1,4 +1,4 @@
-//! `ts2 survey bhav`: parses every BHAV in the corpus, checks that it re-serializes to the
+//! `plumb survey bhav`: parses every BHAV in the corpus, checks that it re-serializes to the
 //! identical bytes, and collects histograms of header fields and node contents.
 
 use std::collections::BTreeMap;

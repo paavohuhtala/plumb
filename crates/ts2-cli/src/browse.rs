@@ -1,4 +1,4 @@
-//! `ts2 browse`: an HTML page per object with its interactions, its entry points and every BHAV
+//! `plumb browse`: an HTML page per object with its interactions, its entry points and every BHAV
 //! they reach, disassembled as `.sasm` with calls and jumps linked.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};

@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use ts2_core::install::find_uc_packs;
 
-/// Machine-specific settings, read from `ts2.local.toml` (gitignored) unless `--config` or
-/// `TS2_CONFIG` names another file.
+/// Machine-specific settings, read from `plumb.local.toml` (gitignored) unless `--config` or
+/// `PLUMB_CONFIG` names another file.
 #[derive(Debug, serde::Deserialize)]
 pub struct Config {
     /// Game install root (the folder containing the pack folders).
@@ -17,10 +17,10 @@ impl Config {
     pub fn load(explicit: Option<&Path>) -> Result<Self> {
         let path = explicit
             .map(Path::to_path_buf)
-            .or_else(|| std::env::var_os("TS2_CONFIG").map(PathBuf::from))
-            .unwrap_or_else(|| PathBuf::from("ts2.local.toml"));
+            .or_else(|| std::env::var_os("PLUMB_CONFIG").map(PathBuf::from))
+            .unwrap_or_else(|| PathBuf::from("plumb.local.toml"));
         let text = std::fs::read_to_string(&path)
-            .with_context(|| format!("reading config {} (see ts2.example.toml)", path.display()))?;
+            .with_context(|| format!("reading config {} (see plumb.example.toml)", path.display()))?;
         toml::from_str(&text).with_context(|| format!("parsing config {}", path.display()))
     }
 
