@@ -111,10 +111,10 @@ One byte per node, present from format 0x8005. It is a per-primitive operand-lay
 | Quantity | Hard limit from encoding | What PJSE enforces / assumes | Status |
 |---|---|---|---|
 | Nodes, format < 0x8007 | 253 addressable (0x00–0xFC; 0xFD–0xFF are exits); count field is u16 | 128 (`Add` refuses more) | Origin of 128 unknown — possibly a game limit, possibly PJSE caution. **Unverified** |
-| Nodes, format ≥ 0x8007 | 65532 addressable (0x0000–0xFFFB) | 32768 | **Unverified** |
+| Nodes, format ≥ 0x8007 | 65532 addressable (0x0000–0xFFFB) | 32768 | The game reads the count as signed: 32,767 at most; `0x8000` or more loads no nodes |
 | Args | 255 (u8) | — | Calls can only pass 8 values explicitly (4 with data-owner args); see primitives.md |
-| Locals | 255 (u8) | — | **Unverified** whether the VM caps lower |
-| Temps | not in header | Decoders address temps 0–7 via 3-bit fields; some primitives use temps up to 6/7 | Real count is an R3 question (TSO had 20; Sims 1 had 8) |
+| Locals | 255 (u8) | — | No lower cap; all 255 work, start at 0, and access past the count raises VM error 8 ([r3-vm-runtime.md](../research/r3-vm-runtime.md)) |
+| Temps | not in header | Decoders address temps 0–7 via 3-bit fields; some primitives use temps up to 6/7 | 8 per thread, shared by all frames; index 8 or more raises VM error 2 |
 | Call stack depth | not in format | not handled | 1,000 frames; deeper raises VM error 1106 ([r3-vm-runtime.md](../research/r3-vm-runtime.md)) |
 | Loop/iteration limit | not in format | not handled | 100,000 nodes per thread (300,000 with simulator global `0x33` bit 0); more raises VM error 1101 |
 

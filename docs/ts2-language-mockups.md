@@ -56,38 +56,39 @@ Still to come: the operand fields only the game's handlers reveal.
 - `i16` is the integer type: every slot is a signed 16-bit word.
 - `bool`, enums (`Age`, `Motive`, per-mod enums), object types (`Person`, `JugglingBalls`, `Object`) and their IDs, string references and constant references.
 - `Money` and motive levels are opaque built-in types, because the VM stores neither as a plain word ([r3-vm-runtime.md](research/r3-vm-runtime.md#values)). Money is a 32-bit engine value that trees exchange as a ten-thousands/units pair; it offers operations (`can_afford`, `spend`, `earn`, read into a pair), not arithmetic on the balance. A motive is a float clamped to −100…100: it is changed in place, never through a copy, and reading it into an `i16` is an explicit rounding conversion.
-- Values live in params, locals and temps. Structs and tuples desugar into several locals; they don't appear in function signatures, because a call carries at most 8 arguments (at most 4 computed ones unless they are passed through temps).
+- Values live in params, locals and temps. Tuples and `Option` are values with a fixed layout of one or more words: they can be stored in locals, matched, passed (one argument slot per word, at most 8, at most 4 computed unless passed through temps) and returned (one temp per word). `Option<T>` needs no extra word when `T` has an unused value, as object IDs have 0.
 - Closures, function values, references and heap data are outside the model. Call targets are static, apart from tree-by-name.
 
 ### Objects and constants
 
 ```sima
+#[semiglobal(ToyGlobals)]
 object JugglingBalls {
-    semiglobal "ToyGlobals"
-
     // Named, typed object attributes; indices are allocated and kept in the .meta
-    attr times_juggled: i16
-    attr last_juggler:  Person
-    attr in_use:        bool
+    times_juggled: i16,
+    last_juggler: Option<Person>,
+    in_use: bool,
 }
 
-const JUGGLE_MIN_ENERGY = 20          // inlined as a literal
+const JUGGLE_MIN_ENERGY: i16 = 20;          // inlined as a literal
 
 #[tunable]
-const JUGGLE_FUN_GAIN = 12            // stored in this object's BCON, editable without recompiling
+const JUGGLE_FUN_GAIN: i16 = 12;            // stored in this object's BCON, editable without recompiling
 ```
 
 ### Objects are named values
 
 There is no implicit receiver. Every object a function touches is a named value: a parameter, `me`, an attribute or a local.
 
-SimAntics can only read and write fields of two objects directly, "Me" (the object running the thread) and the thread's single "stack object" register. A field access on any other value therefore compiles to "load it into the stack object, then access the stack object's field". The compiler treats the stack-object register as clobbered by calls and by primitives that set it, and reloads it as needed.
+SimAntics can only read and write fields of two objects directly, "Me" (the object running the thread) and the thread's single "stack object" register. A field access on any other value therefore compiles to "load it into the stack object, then access the stack object's field". The register belongs to the call frame: a callee starts with the caller's stack object and the caller gets its own back on return, so calls never clobber it. Only primitives in the same function that set it do, and the compiler reloads it after those.
 
 A function that needs Me declares it as a `me` parameter, which binds to the thread's Me instead of taking an argument slot:
 
 ```sima
-fn wear_out(me: JugglingBalls) {
-    me.times_juggled += 1               // My attribute, no stack-object traffic
+impl JugglingBalls {
+    fn wear_out(me: JugglingBalls) {
+        me.times_juggled += 1;              // My attribute, no stack-object traffic
+    }
 }
 ```
 
@@ -96,6 +97,7 @@ fn wear_out(me: JugglingBalls) {
 A SimAntics function exits with true, false or error. In Sima:
 
 - `-> bool` maps directly to the true/false exit.
+- `-> Option<T>` exits false for `None` and true with the value.
 - `-> T` for any other type returns the value in temps by convention (temp 0, then temp 1, …) and exits true. Temps are shared by the whole thread, so the caller copies a result into a local before the next call. Calls to Maxis functions use the same convention, with the temps each function writes declared in its signature.
 - Plain parameters are copied into the callee; there are no out-parameters.
 
@@ -108,15 +110,15 @@ Failure handling follows the platform's use of the false exit to mean "didn't ha
 ```sima
 fn can_juggle(sim: Person) -> bool {
     if sim.age < Age::Child {
-        return false
+        return false;
     }
     sim.motive(Motive::Energy) > JUGGLE_MIN_ENERGY
 }
 
 fn fun_gain(sim: Person) -> i16 {
-    let mut gain = JUGGLE_FUN_GAIN
+    let mut gain = JUGGLE_FUN_GAIN;
     if sim.personality(Trait::Playful) > 700 {
-        gain = gain * 3 / 2             // three in-place Expression nodes on a local
+        gain = gain * 3 / 2;            // three in-place Expression nodes on a local
     }
     gain                                // returned in temp 0
 }
@@ -150,30 +152,30 @@ One declaration generates the TTAB entry, its strings, and the guard and action 
 
 ```sima
 interaction Juggle on JugglingBalls {
-    name     "Juggle"
-    ages     [Child, Teen, YoungAdult, Adult, Elder]
-    autonomy 50
-    advertise Fun = 40, Energy = -5
+    name = "Juggle";
+    ages = [Child, Teen, YoungAdult, Adult, Elder];
+    autonomy = 50;
+    advertise = { Fun: 40, Energy: -5 };
 
-    guard(sim, balls) {
+    guard(sim, balls, autonomous) {
         can_juggle(sim) && !balls.in_use
     }
 
     action(sim, balls) {
-        await sim.route_to(balls, slot 0)?      // routing failure ends the interaction
-        balls.in_use = true
+        await sim.route_to(balls, slot: 0)?;    // routing failure ends the interaction
+        balls.in_use = true;
 
         loop {
-            await sim.animate("a-juggle-loop")?
-            sim.add_motive(Motive::Fun, fun_gain(sim))
-            balls.times_juggled += 1
+            await sim.animate("a-juggle-loop")?;
+            sim.add_motive(Motive::Fun, fun_gain(sim));
+            balls.times_juggled += 1;
             if sim.motive(Motive::Fun) > 90 || sim.wants_to_stop() {
-                break
+                break;
             }
         }
 
-        balls.in_use = false
-        balls.last_juggler = sim
+        balls.in_use = false;
+        balls.last_juggler = Some(sim);
     }
 }
 ```
@@ -187,7 +189,7 @@ Animation names, dialog text and other strings compile into the object's string 
 ```sima
 wrap semiglobal "PersonGlobals"::0x2xyz "Social - Dance - Test" (actor: Person, target: Person) -> bool {
     if target.has_flag(MyMod::NoDancing) {
-        return false
+        return false;
     }
     original(actor, target)
 }
@@ -232,10 +234,12 @@ The decompiler renders Maxis trees in the same syntax. Control flow that doesn't
 
 ```sima
 fn "Social - Dance - Test"(actor: Person, target: Person) -> bool {
-    if target.age < Age::Teen { goto reject }
+    if target.age < Age::Teen {
+        goto reject;
+    }
     …
 reject:
-    return false
+    return false;
 }
 ```
 
@@ -260,22 +264,18 @@ uid = "01J9Z3K8V4Q2W7"
 
 ## 5. Annotation sidecar for decompiled Maxis code
 
-Keyed by edition, group and instance; node-level notes keyed by node index so they survive regeneration of the decompiled view.
+What lives inside one tree, keyed by edition, group and instance; node-level notes keyed by node index so they survive regeneration of the decompiled view. The tree's name, parameters and results are its signature and live in the library's binding declaration instead ([sima-design.md](sima-design.md#primitives-and-the-standard-library)):
+
+```sima
+/// Autonomy and menu test for the Dance social.
+#[bhav(semiglobal PersonGlobals 0x2xyz)]
+extern fn social_dance_test(actor: Person, target: Person) -> bool;
+```
 
 ```toml
 # annotations/uc/PersonGlobals/0x2xyz.toml
-name    = "Social - Dance - Test"
-summary = "Autonomy and menu test for the Dance social."
-
-[params]
-0 = "actor"
-1 = "target"
-
 [locals]
 0 = { name = "relationship_daily", type = "i16" }   # renamed and retyped in the IDE
-
-[results]
-temp0 = { name = "score", type = "i16" }
 
 [nodes.7]
 note = "Teen ↔ adult check — compare with the Teen guard in 'Social - Flirt - Test'."
@@ -287,23 +287,23 @@ tags = ["suspected-bug"]
 ```sima
 // tests/juggle.test.sima — runs on the partial interpreter
 test "elders with low energy can't juggle" {
-    let sim = mock Person { age: Elder, motives: { Energy: 15 } }
-    assert !can_juggle(sim)
+    let sim = mock Person { age: Elder, motives: { Energy: 15 } };
+    assert !can_juggle(sim);
 }
 
 test "juggling increments the counter and stops when fun is high" {
-    let sim   = mock Person { age: Adult, motives: { Fun: 85, Energy: 80 } }
-    let balls = spawn JugglingBalls
+    let sim = mock Person { age: Adult, motives: { Fun: 85, Energy: 80 } };
+    let balls = spawn JugglingBalls;
 
-    stub sim.route_to(_, _) => true
-    stub sim.animate(_)     => true
+    stub sim.route_to(_, _) => true;
+    stub sim.animate(_) => true;
 
-    run interaction Juggle on balls by sim
+    run interaction Juggle on balls by sim;
 
-    assert balls.times_juggled == 1
-    assert !balls.in_use
-    assert_called sim.animate("a-juggle-loop") times 1
-    snapshot sim.motives
+    assert balls.times_juggled == 1;
+    assert !balls.in_use;
+    assert_called sim.animate("a-juggle-loop") times 1;
+    snapshot sim.motives;
 }
 ```
 

@@ -17,6 +17,9 @@ A thread runs one node per interpreter step, on its top stack frame. **Confirmed
 - **Iteration limit.** Each executed node increments a per-thread counter; reaching the limit raises 1101 "Too many iterations." The counter is reset at the start of every tick, so the limit applies to the nodes run between two yields, not to the thread's lifetime: a long loop that sleeps now and then never reaches it. The limit is 100,000 nodes, raised to 300,000 while bit 0 of simulator global `0x33` ("Object Error Flags") is set. Synchronous runs (below) count separately.
 - **Stack depth.** Pushing a frame beyond 1,000 frames raises 1106 "Max stack depth exceeded."; a push that fails otherwise raises 1000 "Stack overflow." Returning or stepping with no frame left below raises 1001 "Stack underflow."
 - **Missing code.** A call whose BHAV can't be found raises 17 "Bad gosub tree number."; failing to resolve the running tree raises 1102/1103 ("Behavior not found" / "Tree not found. Probably a reset() problem.").
+- **Threads and frames.** Every object has one thread. The thread owns the frame stack, the iteration counter, the pending error and **8 temps** (signed 16-bit), which every frame of the thread shares. A frame holds its tree ID, node index, primitive state word, **stack object**, running object, running-on object, tree table, and its param and local arrays. Primitives run against the thread's own object, so Me (owner `0x00` and the other "My" owners) is always the object whose thread runs, whoever's tree it is. The stack object, params and locals are read from the top frame.
+- **Temps:** an index outside 0–7 raises 2 "Temporary reference out of range.", also for the temp-indexed owners `0x0B`, `0x11`, `0x1F` and for Lua `GetTemp`/`SetTemp`.
+- **Params and locals:** reading or writing an index beyond the frame's count raises 8 "Stack number out of range." Error 51 "Local out of range." belongs to primitives that take a local index as an operand (Push Interaction, Find Location For). A missing stack object raises 10 for owners `0x01`, `0x04`, `0x05`, `0x0D`, `0x15`, `0x23`, `0x25` and 21 for `0x0F`, `0x10`, `0x11`, `0x13`, `0x1F`.
 - Errors are thrown as C++ exceptions carrying the code. The full code → message table is in [vm-errors.md](vm-errors.md), and what the error dialog and log record is in [r3-error-reports.md](r3-error-reports.md).
 
 ## Values
@@ -28,6 +31,8 @@ A thread runs one node per interpreter step, on its top stack frame. **Confirmed
 - Only the three motive owners (`0x0E` My motive, `0x0F` Stack Object's motive, `0x11` Stack Object's motive [temp]) are backed by floats, and only on Sims (otherwise error 28). Expression does the arithmetic on the float itself, so `/=` and other fractional results persist in the stored value, and the result is clamped to −100…100. Reads round to the nearest integer, halves away from zero. Exception: `++ and <` and `-- and >` compare the truncated value. Every other owner, person data included, is a plain word.
 - There is no 32-bit arithmetic. "Assign 32bit Value" (operator `0x15`) copies two adjacent words to two adjacent words and raises 19 or 120 if either side isn't two writable words.
 - `mod=` stores |lhs| mod |rhs|, never negative. `/=` and `mod=` by zero raise 38. Flag operators take bit numbers 1–16 and raise 13 beyond that.
+- Operator `0x14` is absolute value: lhs = |rhs|, truncated to 16 bits, so |−32768| stays −32768. A motive on the left raises 19. Operators above `0x15` raise 1 "Bad operator."
+- A constant reference (owner `0x1A`) that doesn't decode, names a BCON that doesn't exist in the scope group, or an entry at or past the BCON's count raises 46 "Invalid constant." It never reads as 0.
 
 Money is a 32-bit engine value outside the variable space. Trees see it in a decimal split, ten-thousands and units, in two words:
 
@@ -50,6 +55,8 @@ This matches the layout PJSE decodes ([primitives.md](primitives.md#calling-othe
 
 **Confirmed** for the pushed frame:
 
+- Its param count is the callee's argument count and its local count the callee's local count; both arrays start at 0, and then the callee's argument count of words is copied from the source the mode selects. A callee with more than 8 arguments reads past the source: thread fields after the temps, operand bytes past the node, or past an 8-word buffer for values and caller's-parameters modes. In data-owner mode with operand bytes 0–7 all `0xFF` every argument is 0. Nothing else is checked at push, so generated code must keep to 8 arguments (4 in data-owner mode).
+- It copies the caller's stack object, running object and running-on object. A return copies nothing back, so **the caller keeps its own stack object** whatever the callee did with its own.
 - It starts at node 0, except in a tree of type 4 ("Switch" in Maxis' tree-type names): there the first argument selects the start node, clamped to the last node. With temps as arguments, that is Temp 0. Type 4 is the only tree type the interpreter tests, and no Maxis BHAV in the install has it (they have 0 or 22; see [r2-bhav-corpus.md](r2-bhav-corpus.md)), so type 22 behaves like 0.
 - Calling a BHAV with no nodes fails the push and raises 1000 "Stack overflow.", the same error as a failed push for other reasons.
 
@@ -68,6 +75,7 @@ This matches the layout PJSE decodes ([primitives.md](primitives.md#calling-othe
   | anything else | none |
 
   No call can reach an ID above `0x2710` (10,000), even though the BHAV format allows them; the call raises 17 "Bad gosub tree number." No BHAV in the install or the Downloads checked has an instance outside `0x0100`–`0x2710`. Maxis trees contain 138 calls to `0x7FFF`, which can't resolve; the groups seen include a family-editing debug object and Open for Business's salon chair. Whether those nodes are reachable is not checked.
+- Run Functional Tree and Run Tree by Name push onto the same thread with the target's tree table and set the callee frame's stack object to the target: for `0x14` the caller's stack object, for `0x1C` the object whose definition was searched (which object that is per operand mode is **inferred**). The caller's stack object is unchanged on return.
 - So "private" and "semi-global" are relative to the running object, not to the tree that makes the call. A semi-global tree that calls a private ID calls the running object's own private tree; Maxis semi-globals do this 243 times. A global tree can do the same.
 - The semi-global group comes from the first GLOB resource in the object definition's group (any instance). Its name is read from offset `0x40`: as a length byte and that many characters, unless the resource's last byte is zero, in which case as a NUL-terminated string. That covers all three GLOB layouts in [small-resources.md](../formats/small-resources.md#glob). The name becomes a group through the resource manager; the executable's group-name hash is the CRC-24 `GroupHash` of [resource-types.md](../formats/resource-types.md#group-hash), and that's presumably what it uses (**inferred**). An object with no GLOB has no semi-global group, so its semi-global calls raise 17 (**inferred**: the lookup then asks for group 0, which holds no BHAVs).
 - A frame stores its tree's ID, not the tree. The interpreter looks the tree up again through the frame's table at every step and raises 1103 "Tree not found." if it's gone.
@@ -107,6 +115,26 @@ This matches the layout PJSE decodes ([primitives.md](primitives.md#calling-othe
 
 A second entry point runs a tree to completion within one call, for check (guard) trees and the like. **Confirmed:** it saves the thread's iteration counter and starts its own from zero, restoring the thread's afterwards; it runs steps until the pushed frame returns, and raises 1105 "Check tree primitive blocked completion." if any primitive yields or returns an invalid result. So a guard must not reach a yielding primitive, directly or through calls. **Inferred:** Lua's `RunTree` uses the same path; to be checked through the Lua bindings.
 
+**Confirmed:** a synchronous run uses the caller thread's stack: it pushes a sentinel frame (tree `0xFFFF`, stack object 0), then the tree, whose stack object is set to the run's target object rather than inherited. It shares the thread's temps, so a check tree's temp writes are visible afterwards. The object-level wrapper can save and restore the 8 temps around the run; the callers seen (timer callbacks, Lua `RunTree`) don't ask for it, and whether the TTAB guard path does is open.
+
+## Interaction trees
+
+- **Action tree, confirmed:** Idle for Input on a Sim pushes it on the Sim's thread, so Me is the Sim. The stack object is the interaction's target object, the tree table is the target's (private and semi-global IDs and constants resolve against the target's OBJD group and GLOB), and the params are the interaction's 4 argument words.
+- **Guard tree, partly inferred.** **Confirmed:**
+  - The guard's ID comes from the TTAB entry. It runs synchronously with the target's tree table.
+  - It gets a 4-word argument block: arg 0 is 1 in a mode the caller flags (presumably autonomous), arg 1 is 1 for one kind of interaction, arg 2 is a value from the caller, arg 3 is 0. Maxis guards read param 0 as "autonomous".
+  - The evaluator clears object data fields `0x06`, `0x32`, `0x65` and `0x68` before the run and reads them back afterwards as the interaction's outputs.
+
+  **Not confirmed:** that Me is the Sim and the stack object is the target, as for actions.
+
+## Loading BHAVs
+
+**Confirmed** from the BHAV reader:
+
+- No check on argument count, local count or node count. The node count is read as signed, so `0x8000` or more loads no nodes, and calling the tree raises 1000. The practical limit is 32,767 nodes.
+- The header flag byte is forced to 0 below format `0x8008`, and its bit 0 is always cleared on load.
+- A format word below `0x8000` is taken as a headerless legacy tree: the word is the node count, with 4 arguments and 4 locals.
+
 ## Lua surface
 
 Lua 5.0 is linked in. **Confirmed** from the registration code:
@@ -126,4 +154,5 @@ Argument counts and conventions per function are not recorded yet.
 - Who reads the per-tree flag bits and the write classifier.
 - Alter Budget's direction flag, and who writes globals `0x0D`/`0x0E` ("Budget Mod/Div 10000").
 - Where animation event trees run, and whether Create New Object Instance runs the new object's init inline.
-- From the R4 review ([r4-freeso-opents2.md](r4-freeso-opents2.md#follow-ups-for-r3)): the number of temps, whether Expression operator `0x14` is abs or square root, what a missing BCON reads as, and whether check trees share the caller's temps.
+- Guards: Me and stack object binding, and whether the guard path saves and restores temps.
+- Run Tree by Name: which object each operand mode targets.

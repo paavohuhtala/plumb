@@ -72,8 +72,34 @@ Node versions on primitives PJSE doesn't version-check may change operand meanin
 
 Per-opcode counts are in the local survey output (`docs/local/survey/bhav.md`); they will feed the primitive catalogue once the catalogue's "yields?" and "world-dependent?" columns are confirmed.
 
+## Control and data flow
+
+From `ts2 survey flow` (`crates/ts2-cli/src/survey/flow.rs`), over **unique** trees. Each key counts once, taking the newest pack's `Res/Objects` plus Catalog, StuffPack and Overrides, with neighbourhood data left out: 48,926 trees, 466k nodes. False edges of nodes that never take them (never-false primitives, Expression assignments) are dropped before the CFG is built.
+
+| Measure | Value |
+|---|---|
+| Node count | median 5, p90 23, p99 63, max 393 |
+| Trees with unreachable nodes | 8.4% (3.8% of all nodes) |
+| Irreducible trees | 151 (0.3%) |
+| Trees with loops | 23.5%; 16,203 loops, max nesting 4; 15.7% of loops have two or more exit targets in the tree |
+| Loops with no exit | 1,019 of them are `break_point(value: 1) -> self`, Maxis' assertion trap, which spins until error 1101 |
+| Join points | in 37.7% of trees |
+| Trees that need a `goto` | 6.5% with if/else, loops, break/continue and early return; 4.3% with short-circuit conditions; **2.3%** when exit tails of up to 3 nodes are also duplicated (p99 2 gotos per tree) |
+| False → Error | primitives that never take it 99.6%; Expression assignments 100%; calls 50.3%, which is 99.8% where the callee never returns false and 0.15% where it can |
+| Exits used | only true 54.7%, true and false 37.8%, only false 0.6%, neither 7.0% (main loops) |
+| `==` chains on one value | 5,696 of length ≥2, 2,610 of ≥3, max 94 |
+| Short-circuit shapes | 7,148 "and", 7,054 "or" over a shared node; 9,709 "and" into Error |
+| Temps | highest index used anywhere is 7; 27.8% of calls are followed by a result-temp read (mostly temp 0); 18.1% of trees read a temp before writing it |
+| Temps-mode calls | 96% go to callees without parameters: all-`FF` is the "no arguments" default |
+| Stack object | 38.4% of trees write it; 57.7% read it before setting it (it is inherited from the caller) |
+| Argument modes | values 51.9%, temps 36.2%, literals 11.8%, caller's params 0.1%; 1,043 trees take more than 4 parameters, 23 more than 8 |
+| Locals | p99 7, max 36 |
+| May yield | 29.6%; 8.2% reach a dynamic or unresolved call |
+| Engine subsystems reachable | none 28.5%, 1–2 45.6%, 3–5 13.2%, more 12.6%; only pure and data primitives 25.2% |
+
+Goto counts are an upper bound for a smarter structurer: there's no node splitting, switch reconstruction or flag variables. Temp and stack-object counts use a hand table of implicit operands built from the catalogue, and Generic Sims Call and Lua count as touching no temps. Yields and testability use the catalogue's classifications, don't follow dynamic calls, and resolve calls against the calling tree's own group and GLOB.
+
 ## Follow-ups
 
 - Tree type 22 (no effect at run time, see R3) and zero-node trees (calling one raises VM error 1000): list examples by name and pack.
-- Temp usage per tree requires operand decoding (Expression and data-owner fields); next survey step after the operand decoders exist.
-- Deduplicate by (group, instance) through the override stack to get unique-tree counts and per-pack deltas.
+- Per-pack deltas through the override stack (the flow survey deduplicates by key, but doesn't report what each pack changes).

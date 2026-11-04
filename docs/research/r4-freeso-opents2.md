@@ -131,8 +131,6 @@ Confirmations: call resolution relative to the running object; BCON packing; Exp
 
 ## Follow-ups for R3
 
-- UC's temp count.
-- Expression operator `0x14` (abs or square root).
-- What a missing BCON reads as.
-- Whether check trees share the caller's temps.
+Answered in [r3-vm-runtime.md](r3-vm-runtime.md): 8 temps per thread; operator `0x14` is abs; a missing BCON raises 46; check trees share the caller's temps. Still open:
+
 - Whether the game checks the RefPack length field.
