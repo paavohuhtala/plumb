@@ -15,10 +15,10 @@ use std::ops::RangeInclusive;
 use anyhow::{Result, anyhow, bail};
 
 /// A sidecar's file name is its file's with this appended.
-pub(crate) const SUFFIX: &str = ".meta";
+pub const SUFFIX: &str = ".meta";
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub(crate) struct Sidecar {
+pub struct Sidecar {
     /// Tree name → instance.
     pub trees: BTreeMap<String, u32>,
 }
@@ -43,8 +43,9 @@ impl Sidecar {
     }
 
     pub fn to_toml(&self) -> String {
-        let mut o =
-            String::from("# Instances plumb build allocated for this file's trees. Keep this file next to it.\n[bhav]\n");
+        let mut o = String::from(
+            "# Instances plumb build allocated for this file's trees. Keep this file next to it.\n[bhav]\n",
+        );
         for (name, instance) in &self.trees {
             writeln!(o, "{} = 0x{instance:04X}", toml::Value::String(name.clone())).unwrap();
         }
@@ -55,7 +56,7 @@ impl Sidecar {
 /// The sidecar's instance for each of a file's trees without one, by name. When exactly one
 /// tree and one entry are left unmatched, the tree was renamed and keeps the entry's instance,
 /// unless another tree has `taken` it since.
-pub(crate) fn match_trees(names: &[String], sidecar: &Sidecar, taken: impl Fn(u32) -> bool) -> Vec<Option<u32>> {
+pub fn match_trees(names: &[String], sidecar: &Sidecar, taken: impl Fn(u32) -> bool) -> Vec<Option<u32>> {
     let mut out: Vec<_> = names.iter().map(|n| sidecar.trees.get(n).copied()).collect();
     let unmatched: Vec<u32> = sidecar
         .trees
@@ -71,7 +72,7 @@ pub(crate) fn match_trees(names: &[String], sidecar: &Sidecar, taken: impl Fn(u3
 }
 
 /// The lowest instance in `range` that isn't `used`.
-pub(crate) fn lowest_free(range: RangeInclusive<u32>, used: &BTreeSet<u32>) -> Option<u32> {
+pub fn lowest_free(range: RangeInclusive<u32>, used: &BTreeSet<u32>) -> Option<u32> {
     range.into_iter().find(|i| !used.contains(i))
 }
 

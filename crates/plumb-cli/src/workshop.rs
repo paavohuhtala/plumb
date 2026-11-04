@@ -6,16 +6,15 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
-use simantics_asm::forms;
 use plumb_core::dbpf::IndexFormat;
 use plumb_core::{Package, ResourceKey, TypeId};
 use plumb_resources::bin::{FILENAME_LEN, filename_text};
 use plumb_resources::objd::field;
 use plumb_resources::{Cpf, Objd, StrTable};
+use simantics_asm::forms;
 
 use crate::config::Config;
-use crate::source::{self, GROUP_FILE, LOCAL_GROUP, MANIFEST, SourceTree};
-use crate::symbols::PackageSymbols;
+use plumb_source::{self as source, GROUP_FILE, LOCAL_GROUP, MANIFEST, PackageSymbols, SourceTree};
 
 /// OBJD fields that hold another object's GUID; a clone points the ones naming its own tiles at
 /// the new GUIDs.

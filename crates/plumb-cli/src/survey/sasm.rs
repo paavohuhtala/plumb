@@ -8,16 +8,16 @@ use std::path::Path;
 use std::time::Instant;
 
 use anyhow::Result;
+use plumb_core::{Package, TypeId};
+use plumb_resources::Bhav;
 use rayon::prelude::*;
 use simantics_asm::operands::{CallArgs, Form};
 use simantics_asm::{Context, assemble_with, disassemble};
-use plumb_core::{Package, TypeId};
-use plumb_resources::Bhav;
 
 use super::{Histogram, merge_hist};
 use crate::config::Config;
 use crate::corpus::{self, PackageFile};
-use crate::symbols::PackageSymbols;
+use plumb_source::PackageSymbols;
 
 const MAX_EXAMPLES: usize = 20;
 const MAX_SAMPLES: usize = 8;

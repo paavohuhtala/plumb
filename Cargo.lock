@@ -227,6 +227,7 @@ dependencies = [
  "clap",
  "plumb-core",
  "plumb-resources",
+ "plumb-source",
  "rayon",
  "serde",
  "serde_json",
@@ -251,6 +252,19 @@ dependencies = [
  "plumb-core",
  "serde",
  "thiserror",
+]
+
+[[package]]
+name = "plumb-source"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "plumb-core",
+ "plumb-resources",
+ "serde",
+ "simantics-asm",
+ "toml",
+ "walkdir",
 ]
 
 [[package]]

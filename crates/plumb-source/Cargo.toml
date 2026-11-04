@@ -1,0 +1,15 @@
+[package]
+name = "plumb-source"
+description = "Source trees: packages as folders of text and raw files, unpacked and built"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+plumb-core.workspace = true
+plumb-resources.workspace = true
+simantics-asm.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+toml.workspace = true
+walkdir.workspace = true

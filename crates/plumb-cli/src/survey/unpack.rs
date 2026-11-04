@@ -10,13 +10,12 @@ use std::path::Path;
 use std::time::Instant;
 
 use anyhow::Result;
-use rayon::prelude::*;
 use plumb_core::{Package, TypeId};
+use rayon::prelude::*;
 
 use crate::config::Config;
 use crate::corpus::{self, PackageFile};
-use crate::source;
-use crate::symbols::PackageSymbols;
+use plumb_source::{self as source, PackageSymbols};
 
 const MAX_EXAMPLES: usize = 20;
 

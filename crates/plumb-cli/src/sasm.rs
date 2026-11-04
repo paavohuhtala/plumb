@@ -4,12 +4,12 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
-use simantics_asm::{Context, assemble_with, disassemble};
 use plumb_core::dbpf::{Compression, IndexFormat, PackageWriter};
 use plumb_core::{Package, ResourceKey, TypeId};
 use plumb_resources::Bhav;
+use simantics_asm::{Context, assemble_with, disassemble};
 
-use crate::symbols::PackageSymbols;
+use plumb_source::PackageSymbols;
 
 pub fn disasm(package: &Path, group: Option<u32>, instance: Option<u32>, out: Option<&Path>) -> Result<()> {
     let package = Package::open(package)?;

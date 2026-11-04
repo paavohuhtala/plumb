@@ -2,11 +2,8 @@ mod browse;
 mod config;
 mod corpus;
 mod inventory;
-mod meta;
 mod sasm;
-mod source;
 mod survey;
-mod symbols;
 mod workshop;
 
 use std::path::PathBuf;
@@ -17,7 +14,8 @@ use plumb_core::{Package, TypeId};
 use plumb_resources::StrTable;
 
 use crate::config::Config;
-use crate::symbols::PackageSymbols;
+use plumb_source as source;
+use plumb_source::PackageSymbols;
 
 #[derive(Parser)]
 #[command(name = "plumb", about = "Plumb, a modding toolchain for The Sims 2")]

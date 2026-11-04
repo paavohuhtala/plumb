@@ -6,7 +6,6 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use simantics_asm::{Context as NameContext, Frame, Symbols, disassemble, mnemonic, names::ENTRY_POINTS};
 use plumb_core::dbpf::Entry;
 use plumb_core::{Package, ResourceKey, TypeId};
 use plumb_resources::bin::filename_text;
@@ -14,9 +13,10 @@ use plumb_resources::objd::field;
 use plumb_resources::trcn::TrcnBody;
 use plumb_resources::ttab::TtabBody;
 use plumb_resources::{Bcon, Bhav, Glob, Objd, Objf, StrTable, Trcn, Ttab};
+use simantics_asm::{Context as NameContext, Frame, Symbols, disassemble, mnemonic, names::ENTRY_POINTS};
 
 use crate::config::Config;
-use crate::symbols::PackageSymbols;
+use plumb_source::PackageSymbols;
 
 /// Group of the global BHAVs in `objects.package`.
 const GLOBAL_GROUP: u32 = 0x7FD4_6CD0;
