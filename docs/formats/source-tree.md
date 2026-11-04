@@ -299,7 +299,13 @@ Build records the instance in a sidecar next to the file, `bhav/wave.sasm.meta`,
 
 Every resource is built from its file, and the package is written with entries in key order. A resource is RefPack-compressed when that makes it smaller, except for the types no Maxis package stores compressed (NREF and a few unnamed types). Entry order, compression and the DBPF header therefore follow the writer, not the original package; the resources' contents are identical, except the [English-only name tables](#string-tables).
 
+A tree with problems builds nothing: `plumb build` lists every problem with its file and, where it has one, line and column: the `.sasm` token, the TOML key or value. Trees are allocated and assembled only when every `group.toml` and `.sasm` header reads, so one broken file doesn't also turn every call to its trees into a problem.
+
 `plumb survey unpack` checks this over the corpus, and counts the raw files left by type: it unpacks every package with BHAVs in memory, builds the resources again and compares them with the original's decompressed contents. `--all` includes the packages without BHAVs.
+
+## Editing values
+
+`plumb set <file> <key> <value>` sets one value in a TOML file of a tree, and `--remove` removes the key. The key is a path into the file (`price`, `interaction[2].flags`, `labels.version`), the value is TOML (`120`, `'"Lamp"'`, `'["adults", "teens"]'`). Only the value's text changes: comments, layout and line endings stay, an integer written in hex stays hex, and a missing key is added at the end of its table. The edit is refused if the file would no longer read as its form; interaction and function tables, which can name trees, are checked by `plumb build`.
 
 ## Extract and clone
 

@@ -121,7 +121,7 @@ fn key_span(text: &str, path: &str) -> Option<Range<usize>> {
 }
 
 /// The offset in `text` of `offset` in `text` with its CRLFs turned into LFs.
-fn denormalized(text: &str, offset: usize) -> usize {
+pub(crate) fn denormalized(text: &str, offset: usize) -> usize {
     let mut normalized = 0;
     for (i, b) in text.bytes().enumerate() {
         if normalized == offset {

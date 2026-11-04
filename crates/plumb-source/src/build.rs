@@ -71,6 +71,7 @@ pub fn read_toml_form(path: &str, data: &[u8]) -> Result<(u32, toml::Table), Dia
 
 /// The resources of a tree being built: raw files, and the names of the trees its `.sasm`
 /// files declare.
+#[derive(Default)]
 struct SourceResources<'t> {
     resources: BTreeMap<ResourceKey, Cow<'t, [u8]>>,
     trees: BTreeMap<ResourceKey, Vec<u8>>,
@@ -163,6 +164,7 @@ struct SasmFile<'t> {
 }
 
 /// What the files of a tree hold, gathered before trees get their instances and are assembled.
+#[derive(Default)]
 struct Gathered<'t> {
     source: SourceResources<'t>,
     /// The file each key comes from, so no two files build the same key.
@@ -330,15 +332,7 @@ pub fn build_resources<'t>(tree: &'t SourceTree, base: Option<&PackageSymbols>) 
     // Group folders by path, without their group if their group.toml has problems.
     let mut groups: BTreeMap<&str, Option<u32>> = BTreeMap::new();
     let mut names_complete = true;
-    let mut g = Gathered {
-        source: SourceResources {
-            resources: BTreeMap::new(),
-            trees: BTreeMap::new(),
-        },
-        origin: BTreeMap::new(),
-        sasm: Vec::new(),
-        naming_trees: Vec::new(),
-    };
+    let mut g = Gathered::default();
     for (path, data) in &tree.files {
         if let Some(folder) = group_folder(path) {
             let read = problems.take(read_group(path, data));
@@ -438,6 +432,20 @@ pub fn build_resources<'t>(tree: &'t SourceTree, base: Option<&PackageSymbols>) 
         origin,
         report,
     })
+}
+
+/// Checks one file of a group folder on its own, as far as it can be without the rest of the
+/// tree: that it reads and, for TOML forms other than the interaction and function tables, which
+/// can name trees, that it is a valid form.
+pub fn check_file(path: &str, data: &[u8]) -> Result<(), Diagnostic> {
+    if group_folder(path).is_some() {
+        return read_group(path, data).map(|_| ());
+    }
+    let mut parts = path.rsplitn(3, '/');
+    let (Some(file), Some(dir)) = (parts.next(), parts.next()) else {
+        return Err(Diagnostic::file(path, "not in a group folder"));
+    };
+    Gathered::default().read_file(path, &format!("{dir}/{file}"), data, 0)
 }
 
 /// The folder of a `group.toml`, with its trailing `/`, if `path` is one.

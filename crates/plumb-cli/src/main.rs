@@ -8,7 +8,7 @@ mod workshop;
 
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use clap::{Parser, Subcommand};
 use plumb_core::{Package, TypeId};
 use plumb_resources::StrTable;
@@ -97,6 +97,18 @@ enum Command {
         /// Package to write.
         #[arg(short, long)]
         out: PathBuf,
+    },
+    /// Set or remove one value in a source tree's TOML file, keeping the rest of the file as it is.
+    Set {
+        file: PathBuf,
+        /// The value's key, such as `price` or `interaction[2].flags`.
+        key: String,
+        /// The new value in TOML: `120`, `'"Lamp"'`, `'["adults"]'`.
+        #[arg(required_unless_present = "remove")]
+        value: Option<String>,
+        /// Remove the key instead.
+        #[arg(long, conflicts_with = "value")]
+        remove: bool,
     },
     /// Extract a game object's group from objects.package into a source tree that overrides it.
     Extract {
@@ -208,6 +220,7 @@ fn main() -> Result<()> {
             no_game_names,
         } => unpack(cli.config.as_deref(), &package, &out, no_game_names),
         Command::Build { source, out } => build(cli.config.as_deref(), &source, &out),
+        Command::Set { file, key, value, .. } => set(&file, &key, value.as_deref()),
         Command::Extract {
             query,
             out,
@@ -357,6 +370,17 @@ fn build(config: Option<&std::path::Path>, dir: &std::path::Path, out: &std::pat
             out.display()
         ),
     }
+    Ok(())
+}
+
+fn set(file: &std::path::Path, key: &str, value: Option<&str>) -> Result<()> {
+    let text = std::fs::read_to_string(file)?;
+    let name = file.display().to_string();
+    let edited = source::set_field(&name, &text, key, value)?.apply(&text);
+    // The file's place in its tree says which form it is.
+    let path = name.replace('\\', "/");
+    source::check_file(&path, edited.as_bytes()).with_context(|| format!("{name} is left as it was"))?;
+    std::fs::write(file, edited)?;
     Ok(())
 }
 
