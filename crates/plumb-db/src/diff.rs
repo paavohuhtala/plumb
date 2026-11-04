@@ -44,11 +44,7 @@ impl Index {
             rows.collect::<rusqlite::Result<_>>()?
         };
         let tx = self.conn.transaction()?;
-        let mut field_ids: HashMap<String, i64> = {
-            let mut stmt = tx.prepare("SELECT path, id FROM field")?;
-            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            rows.collect::<rusqlite::Result<_>>()?
-        };
+        let mut field_ids = field_ids(&tx)?;
         for rel in rels {
             let copies: Vec<(i64, String)> = {
                 let mut stmt =
@@ -100,28 +96,85 @@ impl Index {
                         (p, changes)
                     })
                     .collect();
-                let mut add_pair = tx.prepare("INSERT INTO diffed (old, new, changes) VALUES (?1, ?2, ?3)")?;
-                let mut add_field = tx.prepare("INSERT INTO field (path) VALUES (?1)")?;
-                let mut add_change = tx.prepare("INSERT OR IGNORE INTO field_change (pair, field) VALUES (?1, ?2)")?;
-                for (p, changes) in diffs {
-                    add_pair.execute(params![p.old, p.new, changes.as_ref().map(Vec::len)])?;
-                    let pair = tx.last_insert_rowid();
-                    out.pairs += 1;
-                    for c in changes.into_iter().flatten() {
-                        let field = match field_ids.get(&c.path) {
-                            Some(&id) => id,
-                            None => {
-                                add_field.execute([&c.path])?;
-                                let id = tx.last_insert_rowid();
-                                field_ids.insert(c.path, id);
-                                id
-                            }
-                        };
-                        add_change.execute(params![pair, field])?;
-                        out.changes += 1;
-                    }
+                let diffs = diffs.into_iter().map(|(p, changes)| (p.old, p.new, changes));
+                store(&tx, &mut field_ids, diffs, &mut out)?;
+            }
+        }
+        tx.commit()?;
+        out.seconds = start.elapsed().as_secs_f64();
+        Ok(out)
+    }
+
+    /// Compares the fields of every live resource in this user-content index that overrides a
+    /// different copy in the attached game index with the game's winning copy, skipping pairs
+    /// compared before.
+    pub fn diff_overrides(&mut self) -> Result<Diffed> {
+        let start = Instant::now();
+        let mut out = Diffed::default();
+        if !self.game {
+            return Err(anyhow!("no game index attached"));
+        }
+        let tx = self.conn.transaction()?;
+        let mut field_ids = field_ids(&tx)?;
+        // (type, game copy, user copy, game package, game idx, user package, user idx)
+        type Row = (u32, [u8; 16], [u8; 16], String, usize, String, usize);
+        let rows: Vec<Row> = {
+            let mut stmt = tx.prepare(
+                "WITH top AS (
+                     SELECT g.type, g.scope, g.instance, g.resource, g.hash, gp.path, g.idx,
+                            ROW_NUMBER() OVER (PARTITION BY g.type, g.scope, g.instance, g.resource
+                                               ORDER BY gp.position DESC, g.idx) AS n
+                     FROM game.entry g JOIN game.package gp ON gp.id = g.package
+                     WHERE gp.role = 'live'
+                       AND (g.type, g.scope, g.instance, g.resource) IN
+                           (SELECT type, scope, instance, resource FROM main.entry))
+                 SELECT u.type, t.hash, u.hash, t.path, t.idx, up.path, MIN(u.idx)
+                 FROM main.entry u JOIN main.package up ON up.id = u.package
+                 JOIN top t ON t.n = 1 AND t.type = u.type AND t.scope = u.scope AND t.instance = u.instance
+                           AND t.resource = u.resource
+                 WHERE up.role = 'live' AND u.hash != t.hash
+                   AND NOT EXISTS (SELECT 1 FROM main.diffed d WHERE d.old = t.hash AND d.new = u.hash)
+                 GROUP BY t.hash, u.hash
+                 ORDER BY up.path",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                ))
+            })?;
+            rows.collect::<rusqlite::Result<Vec<Row>>>()?
+                .into_iter()
+                .filter(|r| plumb_source::has_fields(TypeId(r.0)))
+                .collect()
+        };
+        let mut game: HashMap<String, Package> = HashMap::new();
+        for user_rows in rows.chunk_by(|a, b| a.5 == b.5) {
+            let user = Package::open(&user_rows[0].5)?;
+            for r in user_rows {
+                if !game.contains_key(&r.3) {
+                    game.insert(r.3.clone(), Package::open(&r.3)?);
                 }
             }
+            let diffs: Vec<_> = user_rows
+                .par_iter()
+                .map(|(type_id, old, new, game_path, game_idx, _, user_idx)| {
+                    let read = |package: &Package, idx: usize| {
+                        let data = package.read(&package.entries[idx]).ok()?;
+                        fields(TypeId(*type_id), &data)
+                    };
+                    let changes = read(&game[game_path], *game_idx)
+                        .zip(read(&user, *user_idx))
+                        .map(|(a, b)| diff_fields(&a, &b));
+                    (*old, *new, changes)
+                })
+                .collect();
+            store(&tx, &mut field_ids, diffs.into_iter(), &mut out)?;
         }
         tx.commit()?;
         out.seconds = start.elapsed().as_secs_f64();
@@ -149,19 +202,28 @@ impl Index {
         Ok(Some(rows.collect::<rusqlite::Result<_>>()?))
     }
 
-    /// The decompressed contents with hash `hash`, read from a package that holds them.
+    /// The decompressed contents with hash `hash`, read from a package in this index or the
+    /// attached game index that holds them.
     pub fn read_content(&self, hash: &[u8; 16]) -> Result<Vec<u8>> {
-        let (path, idx): (String, usize) = self
-            .conn
-            .query_row(
-                "SELECT p.path, e.idx FROM entry e JOIN package p ON p.id = e.package WHERE e.hash = ?1 LIMIT 1",
-                [hash],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?
-            .ok_or_else(|| anyhow!("no package holds these contents"))?;
-        let package = Package::open(&path)?;
-        Ok(package.read(&package.entries[idx])?.into_owned())
+        let schemas: &[&str] = if self.game { &["main", "game"] } else { &["main"] };
+        for schema in schemas {
+            let found: Option<(String, usize)> = self
+                .conn
+                .query_row(
+                    &format!(
+                        "SELECT p.path, e.idx FROM {schema}.entry e JOIN {schema}.package p ON p.id = e.package
+                         WHERE e.hash = ?1 LIMIT 1"
+                    ),
+                    [hash],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            if let Some((path, idx)) = found {
+                let package = Package::open(&path)?;
+                return Ok(package.read(&package.entries[idx])?.into_owned());
+            }
+        }
+        Err(anyhow!("no package holds these contents"))
     }
 
     /// The field differences between two contents of `type_id`, with their values; `None` if
@@ -171,6 +233,46 @@ impl Index {
         let new = fields(type_id, &self.read_content(new)?);
         Ok(old.zip(new).map(|(a, b)| diff_fields(&a, &b)))
     }
+}
+
+/// Field path → id, for interning paths.
+fn field_ids(tx: &rusqlite::Transaction) -> Result<HashMap<String, i64>> {
+    let mut stmt = tx.prepare("SELECT path, id FROM field")?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Records compared pairs of contents and the paths of their changed fields.
+fn store(
+    tx: &rusqlite::Transaction,
+    field_ids: &mut HashMap<String, i64>,
+    diffs: impl Iterator<Item = ([u8; 16], [u8; 16], Option<Vec<FieldChange>>)>,
+    out: &mut Diffed,
+) -> Result<()> {
+    let mut add_pair = tx.prepare("INSERT OR IGNORE INTO diffed (old, new, changes) VALUES (?1, ?2, ?3)")?;
+    let mut add_field = tx.prepare("INSERT INTO field (path) VALUES (?1)")?;
+    let mut add_change = tx.prepare("INSERT OR IGNORE INTO field_change (pair, field) VALUES (?1, ?2)")?;
+    for (old, new, changes) in diffs {
+        if add_pair.execute(params![old, new, changes.as_ref().map(Vec::len)])? == 0 {
+            continue;
+        }
+        let pair = tx.last_insert_rowid();
+        out.pairs += 1;
+        for c in changes.into_iter().flatten() {
+            let field = match field_ids.get(&c.path) {
+                Some(&id) => id,
+                None => {
+                    add_field.execute([&c.path])?;
+                    let id = tx.last_insert_rowid();
+                    field_ids.insert(c.path, id);
+                    id
+                }
+            };
+            add_change.execute(params![pair, field])?;
+            out.changes += 1;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -216,6 +318,77 @@ mod tests {
         let values = index.diff_contents(key.type_id, &old, &new).unwrap().unwrap();
         assert_eq!(values[0].new, Some(toml::Value::Integer(2)));
         drop(index);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn bhav_package(path: &std::path::Path, locals: u8) {
+        let key = ResourceKey::new(plumb_core::TypeId::BHAV, 0x7FD4_6CD0, 0x109, 0);
+        let src = format!("bhav 0x109 \"T\" {{\n    locals {locals}\n    local[0] = 1 -> true else false\n}}");
+        let bhav = simantics_asm::assemble(&src).unwrap()[0].bhav.to_bytes();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut writer = PackageWriter::new(IndexFormat::Long);
+        writer.add(key, &bhav, Compression::RefPack).unwrap();
+        std::fs::write(path, writer.write().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn compares_user_overrides_with_the_game() {
+        let dir = std::env::temp_dir().join(format!("plumb-db-user-{}", std::process::id()));
+        let game_package = dir.join("game/objects.package");
+        bhav_package(&game_package, 1);
+        let mut game = Index::open(&dir.join("game.db")).unwrap();
+        game.update(&[Found {
+            path: game_package,
+            pack: "Base",
+            pack_order: 0,
+            rel: "Res/Objects/objects.package".into(),
+            role: Role::Live,
+            position: Some(0),
+        }])
+        .unwrap();
+        drop(game);
+
+        let user_dir = dir.join("user");
+        bhav_package(&user_dir.join("Downloads/a.package"), 2);
+        bhav_package(&user_dir.join("Downloads/b.package"), 1);
+        bhav_package(&user_dir.join("Neighborhoods/N001/N001_Neighborhood.package"), 3);
+        let found = crate::scan_user(&user_dir);
+        let roles: Vec<_> = found.iter().map(|f| (f.rel.as_str(), f.role, f.position)).collect();
+        assert_eq!(
+            roles,
+            [
+                ("Downloads/a.package", Role::Live, Some(0)),
+                ("Downloads/b.package", Role::Live, Some(1)),
+                ("Neighborhoods/N001/N001_Neighborhood.package", Role::Template, None)
+            ]
+        );
+        let mut user = Index::open(&dir.join("user.db")).unwrap();
+        user.update(&found).unwrap();
+        user.attach_game(&dir.join("game.db")).unwrap();
+        let diffed = user.diff_overrides().unwrap();
+        assert_eq!((diffed.pairs, diffed.changes), (1, 1), "a.package against the game");
+        let summary = user.override_summary().unwrap();
+        assert_eq!(
+            (
+                summary.overrides,
+                summary.identical,
+                summary.shared,
+                summary.conflicting
+            ),
+            (2, 1, 1, 1)
+        );
+        let copies = user.copies(&"BHAV/7FD46CD0/109".parse().unwrap()).unwrap();
+        let order: Vec<_> = copies.iter().map(|c| (c.layer, c.rel.as_str())).collect();
+        assert_eq!(
+            order,
+            [
+                (crate::Layer::User, "Downloads/b.package"),
+                (crate::Layer::User, "Downloads/a.package"),
+                (crate::Layer::Game, "Res/Objects/objects.package"),
+                (crate::Layer::User, "Neighborhoods/N001/N001_Neighborhood.package"),
+            ]
+        );
+        drop(user);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -45,17 +45,22 @@ enum Command {
         #[arg(long, default_value_t = 1)]
         language: u8,
     },
-    /// Build or update the game index: every package of the install, its entries and a hash of
-    /// every resource's contents.
+    /// Build or update the game index and the user-content index: every package, its entries and
+    /// a hash of every resource's contents, with the fields that changed between packs and those
+    /// that installed mods change.
     Index {
-        /// Index file (default: one per install in the user cache directory).
+        /// Game index file (default: one per install in the user cache directory; the
+        /// user-content index goes next to it).
         #[arg(long)]
         db: Option<PathBuf>,
     },
-    /// The live copies of a resource key in the game index, the winning one first.
+    /// The live copies of a resource key in the game and user content, the winning one first.
     Overrides {
         /// `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex, e.g. `BHAV/7FD46CD0/2042`.
         key: String,
+        /// Also the fields each copy changes in the one beneath it.
+        #[arg(long)]
+        fields: bool,
         #[arg(long)]
         db: Option<PathBuf>,
     },
@@ -289,15 +294,15 @@ fn main() -> Result<()> {
         }
         Command::Index { db } => {
             let config = Config::load(cli.config.as_deref())?;
-            index::build(&config, &index::db_path(&config, db.as_deref())?)
+            index::build(&config, &index::paths(&config, db.as_deref())?)
         }
-        Command::Overrides { key, db } => {
+        Command::Overrides { key, fields, db } => {
             let config = Config::load(cli.config.as_deref())?;
-            index::overrides(&index::db_path(&config, db.as_deref())?, &key)
+            index::overrides(&index::paths(&config, db.as_deref())?, &key, fields)
         }
         Command::History { key, fields, db } => {
             let config = Config::load(cli.config.as_deref())?;
-            index::show_history(&index::db_path(&config, db.as_deref())?, &key, fields)
+            index::show_history(&index::paths(&config, db.as_deref())?, &key, fields)
         }
         Command::Inventory { out, recompress } => {
             let config = Config::load(cli.config.as_deref())?;

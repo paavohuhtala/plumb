@@ -1,10 +1,12 @@
 //! Queries over an index: the copies of a key, its pack history, and corpus measurements.
 
+use std::cmp::Ordering;
+
 use anyhow::{Result, anyhow, bail};
 use plumb_core::TypeId;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::params;
 
-use crate::index::Index;
+use crate::index::{Index, local_scope};
 use crate::scan::Role;
 
 /// A key to look up: `BHAV/7FD46CD0/2042`, optionally with a resource word
@@ -54,9 +56,17 @@ impl std::str::FromStr for KeyQuery {
     }
 }
 
+/// Which index a copy comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Layer {
+    Game,
+    User,
+}
+
 /// One package's copy of a key.
 #[derive(Debug, Clone)]
 pub struct Copy {
+    pub layer: Layer,
     pub path: String,
     pub pack: String,
     pub pack_order: usize,
@@ -68,6 +78,20 @@ pub struct Copy {
     /// The entry's place in the package's index; a package's first entry for a key wins.
     pub idx: u32,
     pub hash: Option<[u8; 16]>,
+}
+
+/// How a user-content index's live packages relate to the game and to each other, counted per
+/// package and key.
+#[derive(Debug, Clone, Default)]
+pub struct OverrideSummary {
+    /// Copies of a key the game has too.
+    pub overrides: usize,
+    /// Of those, the ones identical to the game's winning copy.
+    pub identical: usize,
+    /// Keys more than one package has.
+    pub shared: usize,
+    /// Of those, the ones whose copies differ: the load order decides which one the game uses.
+    pub conflicting: usize,
 }
 
 /// The size of an index.
@@ -89,30 +113,41 @@ pub struct Version {
 }
 
 impl Index {
-    /// Every copy of `key` in the index: live ones in registration order, topmost first, then the
-    /// others by pack.
+    /// Every copy of `key` in the index and the game index attached beneath it: live ones in
+    /// registration order, topmost first, then the others by pack.
     pub fn copies(&self, key: &KeyQuery) -> Result<Vec<Copy>> {
+        let mut copies = self.copies_in("main", Layer::User, key)?;
+        if self.game {
+            copies.extend(self.copies_in("game", Layer::Game, key)?);
+        } else {
+            copies.iter_mut().for_each(|c| c.layer = Layer::Game);
+        }
+        copies.sort_by(|a, b| {
+            let live = |c: &Copy| c.position.map(|p| (c.layer, p));
+            match (live(a), live(b)) {
+                // A package's first entry for a key wins.
+                (Some(x), Some(y)) => y.cmp(&x).then(a.idx.cmp(&b.idx)),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => (a.pack_order, &a.rel, a.idx).cmp(&(b.pack_order, &b.rel, b.idx)),
+            }
+        });
+        Ok(copies)
+    }
+
+    fn copies_in(&self, schema: &str, layer: Layer, key: &KeyQuery) -> Result<Vec<Copy>> {
         let scope: i64 = match &key.group {
             GroupQuery::Group(g) => i64::from(*g),
-            GroupQuery::Local(stem) => {
-                let id: Option<i64> = self
-                    .conn
-                    .query_row("SELECT id FROM local_group WHERE stem = ?1", [stem], |r| r.get(0))
-                    .optional()?;
-                match id {
-                    Some(id) => (1 << 32) + id,
-                    None => return Ok(Vec::new()),
-                }
-            }
+            GroupQuery::Local(stem) => local_scope(stem),
         };
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare(&format!(
             "SELECT p.path, p.pack, p.pack_order, p.rel, p.role, p.position, e.resource, e.idx, e.hash
-             FROM entry e JOIN package p ON p.id = e.package
-             WHERE e.type = ?1 AND e.scope = ?2 AND e.instance = ?3 AND (?4 IS NULL OR e.resource = ?4)
-             ORDER BY p.position IS NULL, p.position DESC, p.pack_order, p.rel, e.idx",
-        )?;
+             FROM {schema}.entry e JOIN {schema}.package p ON p.id = e.package
+             WHERE e.type = ?1 AND e.scope = ?2 AND e.instance = ?3 AND (?4 IS NULL OR e.resource = ?4)"
+        ))?;
         let rows = stmt.query_map(params![key.type_id.0, scope, key.instance, key.resource], |r| {
             Ok(Copy {
+                layer,
                 path: r.get(0)?,
                 pack: r.get(1)?,
                 pack_order: r.get(2)?,
@@ -127,11 +162,51 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The packs whose copy of the file at `rel` (`Res/Objects/objects.package`), in pack order.
+    /// How this user-content index's live packages override the attached game index and each
+    /// other.
+    pub fn override_summary(&self) -> Result<OverrideSummary> {
+        if !self.game {
+            bail!("no game index attached");
+        }
+        let (overrides, identical): (usize, Option<usize>) = self.conn.query_row(
+            "WITH u AS (
+                 SELECT DISTINCT e.package, e.type, e.scope, e.instance, e.resource, e.hash
+                 FROM main.entry e JOIN main.package p ON p.id = e.package WHERE p.role = 'live'),
+             g AS (
+                 SELECT e.type, e.scope, e.instance, e.resource, e.hash,
+                        ROW_NUMBER() OVER (PARTITION BY e.type, e.scope, e.instance, e.resource
+                                           ORDER BY p.position DESC, e.idx) AS n
+                 FROM game.entry e JOIN game.package p ON p.id = e.package
+                 WHERE p.role = 'live' AND (e.type, e.scope, e.instance, e.resource) IN
+                       (SELECT type, scope, instance, resource FROM u))
+             SELECT COUNT(*), SUM(u.hash = g.hash) FROM u JOIN g ON g.n = 1 AND g.type = u.type
+                 AND g.scope = u.scope AND g.instance = u.instance AND g.resource = u.resource",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let (shared, conflicting): (usize, Option<usize>) = self.conn.query_row(
+            "SELECT COUNT(*), SUM(contents > 1) FROM (
+                 SELECT COUNT(DISTINCT e.package) AS packages, COUNT(DISTINCT e.hash) AS contents
+                 FROM main.entry e JOIN main.package p ON p.id = e.package WHERE p.role = 'live'
+                 GROUP BY e.type, e.scope, e.instance, e.resource HAVING packages > 1)",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(OverrideSummary {
+            overrides,
+            identical: identical.unwrap_or(0),
+            shared,
+            conflicting: conflicting.unwrap_or(0),
+        })
+    }
+
+    /// The packs with a copy of the file at `rel` (`Res/Objects/objects.package`) in the game
+    /// index, in pack order.
     pub fn packs_with(&self, rel: &str) -> Result<Vec<String>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT pack FROM package WHERE rel = ?1 ORDER BY pack_order")?;
+        let schema = if self.game { "game" } else { "main" };
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT pack FROM {schema}.package WHERE rel = ?1 ORDER BY pack_order"
+        ))?;
         let rows = stmt.query_map([rel], |r| r.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }

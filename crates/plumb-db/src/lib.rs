@@ -8,5 +8,5 @@ pub mod scan;
 
 pub use diff::Diffed;
 pub use index::{Index, Updated};
-pub use query::{Copy, GroupQuery, KeyQuery, Totals, Version, history};
-pub use scan::{Found, Role, scan_install};
+pub use query::{Copy, GroupQuery, KeyQuery, Layer, OverrideSummary, Totals, Version, history};
+pub use scan::{Found, Role, scan_install, scan_user};

@@ -14,7 +14,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::scan::Found;
 
 /// Bump when the schema or what is stored changes; an index of another version is rebuilt.
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -33,11 +33,11 @@ CREATE TABLE package (
     error TEXT
 );
 -- File stems that local-group (0xFFFFFFFF) resources are keyed by.
-CREATE TABLE local_group (id INTEGER PRIMARY KEY, stem TEXT NOT NULL UNIQUE);
+CREATE TABLE local_group (scope INTEGER PRIMARY KEY, stem TEXT NOT NULL UNIQUE);
 CREATE TABLE content (hash BLOB PRIMARY KEY, type INTEGER NOT NULL, size INTEGER NOT NULL) WITHOUT ROWID;
 -- idx: the entry's place in its package's index; of two entries with one key the first wins.
 -- scope: the group, or for a local-group resource the game moves to its file's group,
--- 2^32 + local_group.id. hash: NULL if the contents can't be read.
+-- its local_group.scope, the same in every index. hash: NULL if the contents can't be read.
 CREATE TABLE entry (
     package INTEGER NOT NULL REFERENCES package(id) ON DELETE CASCADE,
     idx INTEGER NOT NULL,
@@ -74,6 +74,8 @@ CREATE INDEX field_change_field ON field_change (field);
 
 pub struct Index {
     pub(crate) conn: Connection,
+    /// Whether a game index is attached as schema `game`, the layer beneath this one.
+    pub(crate) game: bool,
 }
 
 /// What [`Index::update`] did.
@@ -139,9 +141,19 @@ impl Index {
                 "INSERT INTO meta (key, value) VALUES ('schema', ?1)",
                 [SCHEMA_VERSION.to_string()],
             )?;
-            return Ok(Self { conn });
+            return Ok(Self { conn, game: false });
         }
-        Ok(Self { conn })
+        Ok(Self { conn, game: false })
+    }
+
+    /// Attaches the game index at `path` beneath this one, a user-content index: copies and
+    /// contents are then looked up in both, and [`diff_overrides`](Self::diff_overrides) compares
+    /// this index's overrides with the game's copies.
+    pub fn attach_game(&mut self, path: &Path) -> Result<()> {
+        let path = path.to_string_lossy();
+        self.conn.execute("ATTACH DATABASE ?1 AS game", [path.as_ref()])?;
+        self.game = true;
+        Ok(())
     }
 
     /// Makes the index hold exactly `found`: reads new and changed packages (by size and
@@ -203,7 +215,9 @@ impl Index {
                         .unwrap_or_default()
                         .to_string_lossy()
                         .to_ascii_lowercase();
-                    let keeps_local = (f.rel.eq_ignore_ascii_case("Res/Objects/objects.package"))
+                    let rel = f.rel.to_ascii_lowercase();
+                    let keeps_local = rel == "res/objects/objects.package"
+                        || (rel.starts_with("packed/objects/") && file.starts_with("scobjects"))
                         || file.ends_with(".bundle.package");
                     let _ = send.send(ReadPackage {
                         found: i,
@@ -214,11 +228,6 @@ impl Index {
                     });
                 });
             });
-            let mut local_groups: HashMap<String, i64> = {
-                let mut stmt = tx.prepare("SELECT stem, id FROM local_group")?;
-                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-                rows.collect::<rusqlite::Result<_>>()?
-            };
             let mut add_package = tx.prepare(
                 "INSERT INTO package (path, pack, pack_order, rel, role, position, size, mtime, error)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -228,7 +237,7 @@ impl Index {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             )?;
             let mut add_content = tx.prepare("INSERT OR IGNORE INTO content (hash, type, size) VALUES (?1, ?2, ?3)")?;
-            let mut add_local = tx.prepare("INSERT INTO local_group (stem) VALUES (?1)")?;
+            let mut add_local = tx.prepare("INSERT OR IGNORE INTO local_group (scope, stem) VALUES (?1, ?2)")?;
             for read in receive {
                 let f = &found[read.found];
                 let error = read.rows.as_ref().err();
@@ -256,20 +265,13 @@ impl Index {
                     None
                 } else {
                     let stem = local_stem(&f.path);
-                    let id = match local_groups.get(&stem) {
-                        Some(&id) => id,
-                        None => {
-                            add_local.execute([&stem])?;
-                            let id = tx.last_insert_rowid();
-                            local_groups.insert(stem, id);
-                            id
-                        }
-                    };
-                    Some(id)
+                    let scope = local_scope(&stem);
+                    add_local.execute(params![scope, stem])?;
+                    Some(scope)
                 };
                 for row in rows {
                     let scope = match local {
-                        Some(id) if row.group == u32::MAX => (1i64 << 32) + id,
+                        Some(scope) if row.group == u32::MAX => scope,
                         _ => i64::from(row.group),
                     };
                     let hash = row
@@ -326,6 +328,12 @@ fn read_package(path: &Path) -> Result<Vec<Row>, String> {
                 .map(|d| (xxhash_rust::xxh3::xxh3_128(&d).to_le_bytes(), d.len() as u32)),
         })
         .collect())
+}
+
+/// The scope of the local group of packages with file stem `stem`: 2^32 plus a hash of the stem,
+/// so it is the same in every index.
+pub fn local_scope(stem: &str) -> i64 {
+    (1 << 32) + i64::from(xxhash_rust::xxh3::xxh3_64(stem.as_bytes()) as u32)
 }
 
 /// The lower-cased file name without `.package`: packages with the same one share a local group.

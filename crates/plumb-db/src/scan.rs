@@ -15,7 +15,8 @@ pub enum Role {
     History,
     /// A `Res/Locale/<language>/` variant, read only for the game's language.
     Locale,
-    /// Shipped save data and templates (`Res/UserData/`, `Res/NeighborhoodTemplate/`).
+    /// Save data: shipped templates (`Res/UserData/`, `Res/NeighborhoodTemplate/`) and the user's
+    /// `Neighborhoods`.
     Template,
 }
 
@@ -85,6 +86,43 @@ const LOAD_SEQUENCE: [&str; 14] = [
     "Sound",
 ];
 
+/// Folders the game skips anywhere under the user-data root.
+const USER_SKIPPED: [&str; 3] = ["characters", "lots", "lotcatalog"];
+
+/// Every package under the user-data root `user_dir` (the Sims 2 folder in Documents), in the
+/// order the game registers them, all after the game's. `Neighborhoods` holds save data, not
+/// layers.
+pub fn scan_user(user_dir: &Path) -> Vec<Found> {
+    let mut found: Vec<Found> = packages_in_scan_order(user_dir, &USER_SKIPPED)
+        .into_iter()
+        .map(|path| {
+            let rel = relative(user_dir, &path);
+            let saves = rel
+                .split('/')
+                .next()
+                .is_some_and(|f| f.eq_ignore_ascii_case("Neighborhoods"));
+            Found {
+                path,
+                pack: USER_PACK,
+                pack_order: USER_PACK_ORDER,
+                rel,
+                role: if saves { Role::Template } else { Role::Live },
+                position: None,
+            }
+        })
+        .collect();
+    let mut position = 0;
+    for f in found.iter_mut().filter(|f| f.role == Role::Live) {
+        f.position = Some(position);
+        position += 1;
+    }
+    found
+}
+
+/// The pack name and order of user content.
+pub const USER_PACK: &str = "User";
+const USER_PACK_ORDER: usize = 1000;
+
 /// Every package of the Ultimate Collection install at `game_dir`, live ones in registration
 /// order first.
 pub fn scan_install(game_dir: &Path) -> Vec<Found> {
@@ -92,7 +130,7 @@ pub fn scan_install(game_dir: &Path) -> Vec<Found> {
     let newest = packs.last().map(|p| p.pack.code);
     let mut found = Vec::new();
     for (order, installed) in packs.iter().enumerate() {
-        for path in packages_in_scan_order(&installed.data_dir) {
+        for path in packages_in_scan_order(&installed.data_dir, &[]) {
             let rel = relative(&installed.data_dir, &path);
             let role = role(installed, &rel, newest);
             found.push(Found {
@@ -159,8 +197,9 @@ fn relative(root: &Path, path: &Path) -> String {
 
 /// The `.package` files under `dir` in the order the game's scanner reaches them: each folder's
 /// entries in case-insensitive name order, files and folders mixed, a folder's contents where
-/// it appears. `*.files` and `*.sgfiles` folders hold loose files, not packages.
-pub fn packages_in_scan_order(dir: &Path) -> Vec<PathBuf> {
+/// it appears. `*.files`, `*.sgfiles` and `Thumbnails` folders hold loose files, not packages, and
+/// folders named in `skip` (lower case) are left out.
+pub fn packages_in_scan_order(dir: &Path, skip: &[&str]) -> Vec<PathBuf> {
     WalkDir::new(dir)
         .sort_by(|a, b| {
             let key = |e: &walkdir::DirEntry| e.file_name().to_string_lossy().to_uppercase();
@@ -169,7 +208,8 @@ pub fn packages_in_scan_order(dir: &Path) -> Vec<PathBuf> {
         .into_iter()
         .filter_entry(|e| {
             let name = e.file_name().to_string_lossy().to_ascii_lowercase();
-            !(e.file_type().is_dir() && (name.ends_with(".files") || name.ends_with(".sgfiles")))
+            let loose = name.ends_with(".files") || name.ends_with(".sgfiles") || name == "thumbnails";
+            !(e.file_type().is_dir() && e.depth() > 0 && (loose || skip.contains(&name.as_str())))
         })
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_file())
