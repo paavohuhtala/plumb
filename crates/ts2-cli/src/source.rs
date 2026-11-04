@@ -161,7 +161,7 @@ impl Manifest {
 }
 
 /// Resource types with a TOML form, and the folder their files go in.
-const TOML_FORMS: [(TypeId, &str); 7] = [
+const TOML_FORMS: [(TypeId, &str); 8] = [
     (TypeId::STR, "str"),
     (TypeId::TTAS, "ttas"),
     (TypeId::CTSS, "ctss"),
@@ -169,6 +169,7 @@ const TOML_FORMS: [(TypeId, &str); 7] = [
     (TypeId::OBJD, "objd"),
     (TypeId::TTAB, "ttab"),
     (TypeId::OBJF, "objf"),
+    (TypeId::TPRP, "tprp"),
 ];
 
 /// What [`unpack`] wrote.
@@ -302,6 +303,8 @@ pub fn unpack_groups(package: &Package, base: Option<&PackageSymbols>, only: Opt
                 } else if key.type_id == TypeId::OBJF {
                     let names = symbols.for_object(group);
                     forms::objf::to_toml(&data, &|i| names.tree(i).map(str::to_owned))
+                } else if key.type_id == TypeId::TPRP {
+                    forms::tprp::to_toml(&data)
                 } else if key.type_id == TypeId::TTAB {
                     let names = symbols.for_object(group);
                     let menu = menu_strings(package, ResourceKey::new(TypeId::TTAS, group, key.instance, 0));
@@ -315,7 +318,16 @@ pub fn unpack_groups(package: &Package, base: Option<&PackageSymbols>, only: Opt
                 };
                 match form {
                     Some(text) => {
-                        let name = data.first_chunk().map(filename_text).unwrap_or_default();
+                        let mut name = data.first_chunk().map(filename_text).unwrap_or_default();
+                        // Labels are usually unnamed; their tree's name says which they are.
+                        if key.type_id == TypeId::TPRP && name.is_empty() {
+                            let bhav = ResourceKey::new(TypeId::BHAV, group, key.instance, 0);
+                            name = package
+                                .find(&bhav)
+                                .and_then(|e| package.read(e).ok())
+                                .and_then(|d| d.first_chunk().map(filename_text))
+                                .unwrap_or_default();
+                        }
                         let file = text_file(&folder, dir, key.instance, &name, "toml");
                         let text = format!(
                             "instance = 0x{}
@@ -704,6 +716,8 @@ pub fn build_resources<'t>(
                     [Some((key, forms::ttab::from_table(table)?)), None]
                 } else if *type_id == TypeId::OBJF {
                     [Some((key, forms::objf::from_table(table)?)), None]
+                } else if *type_id == TypeId::TPRP {
+                    [Some((key, forms::tprp::from_table(table)?)), None]
                 } else {
                     [Some((key, forms::str::from_table(table)?)), None]
                 })
@@ -714,7 +728,7 @@ pub fn build_resources<'t>(
             }
         } else {
             bail!(
-                "{path}: unknown file; group folders hold bhav/*.sasm, bcon/, objd/, objf/, ttab/, str/, ttas/ and ctss/*.toml, mmat/*.toml and *.xml, and raw/*.bin"
+                "{path}: unknown file; group folders hold bhav/*.sasm, bcon/, objd/, objf/, tprp/, ttab/, str/, ttas/ and ctss/*.toml, mmat/*.toml and *.xml, and raw/*.bin"
             );
         }
     }

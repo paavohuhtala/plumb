@@ -25,8 +25,7 @@ simblender/
 │       │   └── …
 │       ├── ttas/0081 pie-menu-strings.toml
 │       ├── ctss/07D0.toml
-│       └── raw/
-│           └── TPRP-00001058.bin
+│       └── tprp/1058 memory-potty-training.toml
 └── other/
     └── 7f1d0f49/
         ├── group.toml                   # group = 0x7F1D0F49
@@ -71,6 +70,7 @@ Inside a group folder:
 - `bhav/<instance> <name>.sasm`: one BHAV in [`.sasm`](sasm.md). The instance and name in the file name are informational; the `bhav` header inside the file decides. A file may hold several `bhav` blocks.
 - `objd/<instance> <name>.toml`: object definitions with their name references ([below](#object-definitions)).
 - `objf/<instance> <name>.toml`: function tables ([below](#function-tables)).
+- `tprp/<instance> <name>.toml`: a tree's parameter and local labels ([below](#tree-labels)), named after the tree when the TPRP has no name of its own.
 - `ttab/<instance> <name>.toml`: interaction tables ([below](#interaction-tables)).
 - `bcon/<instance> <name>.toml`: constant tables with their TRCN labels ([below](#constant-tables)).
 - `str/`, `ttas/`, `ctss/<instance> <name>.toml`: string tables ([below](#string-tables)).
@@ -117,6 +117,22 @@ utility_state_change = 0x201A  # Function - Utility Change
 - Event names are Maxis' (STR# `0xF5`) in snake case, `init` (0) to `on_click` (`0x3A`); later events are `event_N`. A hook is the action tree's instance, or a table with `action` and `guard` when it has a guard. Unpack writes the trees' names as comments.
 - `events` is the number of event slots the table stores, when that is more than the last hook needs: Maxis tables end at the last event their pack knew, so most carry empty slots after the last hook.
 - `magic` (when not `OBJf`), `unknown` (the two words before it, when not zero) and `trailing` (hex) cover the odd copies, e.g. the 232 all-zero ones.
+
+## Tree labels
+
+A TPRP ([small-resources.md](small-resources.md#tprp)) holds the labels of the parameters and locals of the BHAV with the same instance:
+
+```toml
+instance = 0x1058
+name = "Memory - Potty Training"
+version = 0x4E
+params = ["Toddler Obj Id", "Adult Obj Id"]
+locals = ["Local 0", "Local 1", "Local 2", "Local 3"]
+```
+
+- The `.sasm` of the tree spells these as identifiers (`args toddler_obj_id, adult_obj_id`, [sasm.md](sasm.md#names)), the way it spells a BCON's TRCN labels; renaming a label renames the identifier, so the code using it must follow.
+- `version` is the version of the editor that saved the TPRP, written always since it varies (`0x3F`–`0x56`). A label that isn't UTF-8 is `{ hex = "…" }`.
+- The rest is written only when it differs from what nearly every TPRP has: `param_data` (one number per parameter, normally all 1), `trailer` (normally `[5, 0]`), `zero`, `reserved` and `trailing` (hex). A TPRP in the legacy layout (24 PJSE label copies, none in the game or Downloads) stays raw.
 
 ## Interaction tables
 

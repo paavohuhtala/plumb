@@ -7,6 +7,7 @@ pub mod glob;
 pub mod objd;
 pub mod objf;
 pub mod str;
+pub mod tprp;
 pub mod ttab;
 
 use std::fmt::Write as _;
