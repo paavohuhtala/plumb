@@ -18,14 +18,16 @@ use std::time::Instant;
 use anyhow::Result;
 use plumb_core::{Package, TypeId, install};
 use plumb_resources::Glob;
-use plumb_resources::bhav::{Bhav, Target};
+use plumb_resources::bhav::Bhav;
 use rayon::prelude::*;
 use simantics_asm::operands::{CallMode, Expr};
 use simantics_asm::prim::Value;
 use simantics_ir::ir::{self, Op};
 use simantics_ir::semantics::{Engine, FalseExit, Push, Slot, World, Write};
 
-use super::flow_cfg::{self as cfg, Graph, Tgt};
+use simantics_ir::cfg::{Exit, Graph, Succ, dominators, loops};
+
+use super::flow_cfg as cfg;
 use crate::config::Config;
 
 const GLOBAL_GROUP: u32 = 0x7FD4_6CD0;
@@ -699,8 +701,8 @@ struct CallSite {
 /// Facts a later, interprocedural pass needs.
 struct Local {
     n: usize,
-    live_edges: Vec<(Tgt, Option<Tgt>)>,
-    live_succ: Vec<Vec<Tgt>>,
+    live_edges: Vec<(Succ, Option<Succ>)>,
+    live_succ: Vec<Vec<Succ>>,
     live_preds: Vec<Vec<u32>>,
     reach: Vec<bool>,
     eff: Vec<Eff>,
@@ -750,17 +752,11 @@ impl Local {
     }
 }
 
-fn tgt(bhav: &Bhav, raw: u16) -> Tgt {
-    match bhav.target(raw) {
-        Target::Node(i) => Tgt::N(i as u32),
-        Target::True => Tgt::X(0),
-        Target::False => Tgt::X(1),
-        Target::Error => Tgt::X(2),
-        Target::Invalid(_) => Tgt::X(3),
-    }
+fn tgt(bhav: &Bhav, raw: u16) -> Succ {
+    Succ::from(bhav.target(raw))
 }
 
-fn reach_from0(succ: &[Vec<Tgt>]) -> Vec<bool> {
+fn reach_from0(succ: &[Vec<Succ>]) -> Vec<bool> {
     let mut seen = vec![false; succ.len()];
     if succ.is_empty() {
         return seen;
@@ -769,7 +765,7 @@ fn reach_from0(succ: &[Vec<Tgt>]) -> Vec<bool> {
     seen[0] = true;
     while let Some(x) = work.pop() {
         for t in &succ[x as usize] {
-            if let Tgt::N(y) = *t
+            if let Succ::Node(y) = *t
                 && !seen[y as usize]
             {
                 seen[y as usize] = true;
@@ -780,7 +776,7 @@ fn reach_from0(succ: &[Vec<Tgt>]) -> Vec<bool> {
     seen
 }
 
-fn distinct(t: Tgt, f: Option<Tgt>) -> Vec<Tgt> {
+fn distinct(t: Succ, f: Option<Succ>) -> Vec<Succ> {
     match f {
         Some(f) if f != t => vec![t, f],
         _ => vec![t],
@@ -822,7 +818,7 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
     a.c("nodes", n as u64);
 
     // Raw and live edges.
-    let raw: Vec<(Tgt, Tgt)> = b
+    let raw: Vec<(Succ, Succ)> = b
         .nodes
         .iter()
         .map(|nd| (tgt(b, nd.true_target), tgt(b, nd.false_target)))
@@ -843,13 +839,13 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
             }
         })
         .collect();
-    let struct_succ: Vec<Vec<Tgt>> = raw.iter().map(|&(t, f)| distinct(t, Some(f))).collect();
-    let live_edges: Vec<(Tgt, Option<Tgt>)> = raw
+    let struct_succ: Vec<Vec<Succ>> = raw.iter().map(|&(t, f)| distinct(t, Some(f))).collect();
+    let live_edges: Vec<(Succ, Option<Succ>)> = raw
         .iter()
         .zip(&facts)
         .map(|(&(t, f), nf)| (t, if nf.cat.false_dead() && f != t { None } else { Some(f) }))
         .collect();
-    let live_succ: Vec<Vec<Tgt>> = live_edges.iter().map(|&(t, f)| distinct(t, f)).collect();
+    let live_succ: Vec<Vec<Succ>> = live_edges.iter().map(|&(t, f)| distinct(t, f)).collect();
     let sreach = reach_from0(&struct_succ);
     let reach = reach_from0(&live_succ);
     let sr = sreach.iter().filter(|&&r| r).count();
@@ -882,11 +878,11 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
         let cn = cat.name();
         a.inc(&format!("exits/{cn}/nodes"));
         let fk = match ft {
-            Tgt::X(0) => "True",
-            Tgt::X(1) => "False",
-            Tgt::X(2) => "Error",
-            Tgt::X(_) => "invalid",
-            Tgt::N(_) => "node",
+            Succ::Exit(Exit::True) => "True",
+            Succ::Exit(Exit::False) => "False",
+            Succ::Exit(Exit::Error) => "Error",
+            Succ::Exit(_) => "invalid",
+            Succ::Node(_) => "node",
         };
         a.inc(&format!("exits/{cn}/false->{fk}"));
         if tt == ft {
@@ -904,8 +900,8 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
         let (tt, ft) = live_edges[i];
         for x in std::iter::once(tt).chain(ft) {
             match x {
-                Tgt::X(0) => can_true = true,
-                Tgt::X(1) => can_false = true,
+                Succ::Exit(Exit::True) => can_true = true,
+                Succ::Exit(Exit::False) => can_false = true,
                 _ => {}
             }
         }
@@ -925,12 +921,12 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
     let g = Graph {
         succ: live_succ.clone(),
     };
-    let dom = cfg::dominators(&g, 0);
-    let li = cfg::loops(&g, &dom);
+    let dom = dominators(&g, 0);
+    let li = loops(&g, &dom);
     let mut live_preds = vec![Vec::new(); n];
     for &x in &dom.order {
         for t2 in &live_succ[x as usize] {
-            if let Tgt::N(y) = *t2 {
+            if let Succ::Node(y) = *t2 {
                 live_preds[y as usize].push(x);
             }
         }
@@ -1057,7 +1053,7 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
     let link = |i: usize| -> Option<usize> {
         let e = facts[i].expr.filter(|e| e.op == 0x02)?;
         let (_, f) = live_edges[i];
-        let Some(Tgt::N(j)) = f else { return None };
+        let Some(Succ::Node(j)) = f else { return None };
         let j = j as usize;
         let ej = facts[j].expr.filter(|ej| ej.op == 0x02)?;
         (ej.lhs == e.lhs && live_preds[j].len() == 1 && j != i).then_some(j)
@@ -1101,7 +1097,7 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
             continue;
         }
         for (k, bt) in [ta, fa].into_iter().enumerate() {
-            let Tgt::N(bn) = bt else { continue };
+            let Succ::Node(bn) = bt else { continue };
             let bn = bn as usize;
             if bn == i || bn == 0 || live_preds[bn].len() != 1 {
                 continue;
@@ -1125,11 +1121,11 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
                 _ => "mixed polarity",
             };
             let xk = match x {
-                Tgt::N(_) => "node",
-                Tgt::X(0) => "True",
-                Tgt::X(1) => "False",
-                Tgt::X(2) => "Error",
-                Tgt::X(_) => "invalid",
+                Succ::Node(_) => "node",
+                Succ::Exit(Exit::True) => "True",
+                Succ::Exit(Exit::False) => "False",
+                Succ::Exit(Exit::Error) => "Error",
+                Succ::Exit(_) => "invalid",
             };
             a.inc(&format!("short-circuit/{shape}/X={xk}"));
         }
@@ -1313,18 +1309,18 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
         }
         all_restore = false;
         let (tt, _) = raw[i];
-        if tt == Tgt::X(0) {
+        if tt == Succ::Exit(Exit::True) {
             l.stack_out_direct = true;
         }
         let mut seen = vec![false; n];
         let mut work = vec![tt];
         while let Some(x) = work.pop() {
             match x {
-                Tgt::X(0) => {
+                Succ::Exit(Exit::True) => {
                     l.stack_out_path = true;
                     break;
                 }
-                Tgt::N(y) if !seen[y as usize] && (eff[y as usize].def | eff[y as usize].use_) & STACK == 0 => {
+                Succ::Node(y) if !seen[y as usize] && (eff[y as usize].def | eff[y as usize].use_) & STACK == 0 => {
                     seen[y as usize] = true;
                     work.extend(live_succ[y as usize].iter().copied());
                 }
@@ -1399,7 +1395,7 @@ fn liveness(l: &Local, extra: impl Fn(&CallSite) -> u128) -> (Vec<u128>, Vec<u12
             }
             let mut out = 0;
             for t in &l.live_succ[i] {
-                if let Tgt::N(y) = *t {
+                if let Succ::Node(y) = *t {
                     out |= live_in[y as usize];
                 }
             }
@@ -1617,19 +1613,19 @@ fn final_pass(t: &Tree, trees: &[Tree], l: &Local, s: &Summary, id: usize, a: &m
             if !s.can_false[cid] {
                 a.inc("calls whose callee never returns false (own edges)");
                 let fk = match l.live_edges[c.node as usize].1 {
-                    Some(Tgt::X(2)) => "Error",
-                    Some(Tgt::X(0)) => "True",
-                    Some(Tgt::X(1)) => "False",
-                    Some(Tgt::N(_)) => "node",
+                    Some(Succ::Exit(Exit::Error)) => "Error",
+                    Some(Succ::Exit(Exit::True)) => "True",
+                    Some(Succ::Exit(Exit::False)) => "False",
+                    Some(Succ::Node(_)) => "node",
                     _ => "other",
                 };
                 a.inc(&format!("calls whose callee never returns false/caller false->{fk}"));
             } else {
                 let fk = match l.live_edges[c.node as usize].1 {
-                    Some(Tgt::X(2)) => "Error",
-                    Some(Tgt::X(0)) => "True",
-                    Some(Tgt::X(1)) => "False",
-                    Some(Tgt::N(_)) => "node",
+                    Some(Succ::Exit(Exit::Error)) => "Error",
+                    Some(Succ::Exit(Exit::True)) => "True",
+                    Some(Succ::Exit(Exit::False)) => "False",
+                    Some(Succ::Node(_)) => "node",
                     _ => "other",
                 };
                 a.inc(&format!("calls whose callee can return false/caller false->{fk}"));

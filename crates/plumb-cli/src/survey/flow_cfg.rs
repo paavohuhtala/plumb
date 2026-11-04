@@ -1,5 +1,5 @@
-//! Graph algorithms for `plumb survey flow`: dominators, natural loops, short-circuit
-//! collapsing and a structurer that counts the jumps a structured language can't express.
+//! Graph transforms and a structurer for `plumb survey flow`: short-circuit collapsing, tail
+//! duplication and a structurer that counts the jumps a structured language can't express.
 //!
 //! The structurer follows Ramsey, "Beyond Relooper" (ICFP 2022): code for a node is placed by
 //! the dominator tree, merge nodes (more than one forward predecessor) follow nested blocks,
@@ -9,225 +9,7 @@
 //! right after it, and a `continue` of the innermost loop are free; every other jump needs a
 //! labeled break/continue or a goto and is counted.
 
-/// A branch target: a node or an exit (0 True, 1 False, 2 Error, 3 invalid).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Tgt {
-    N(u32),
-    X(u8),
-}
-
-pub struct Graph {
-    /// Distinct successors per node.
-    pub succ: Vec<Vec<Tgt>>,
-}
-
-pub struct Dom {
-    /// Nodes in reverse postorder (reachable only).
-    pub order: Vec<u32>,
-    /// Position in `order`, `usize::MAX` if unreachable.
-    pub rpo: Vec<usize>,
-    pub idom: Vec<u32>,
-    /// Predecessors among reachable nodes.
-    pub preds: Vec<Vec<u32>>,
-}
-
-impl Dom {
-    pub fn reachable(&self, n: u32) -> bool {
-        self.rpo[n as usize] != usize::MAX
-    }
-
-    pub fn dominates(&self, a: u32, mut b: u32) -> bool {
-        loop {
-            if a == b {
-                return true;
-            }
-            let up = self.idom[b as usize];
-            if up == b {
-                return false;
-            }
-            b = up;
-        }
-    }
-
-    /// Edge u→v is a back edge (v dominates u).
-    pub fn is_back(&self, u: u32, v: u32) -> bool {
-        self.dominates(v, u)
-    }
-
-    /// Edge u→v is retreating in the DFS order.
-    pub fn is_retreating(&self, u: u32, v: u32) -> bool {
-        self.rpo[v as usize] <= self.rpo[u as usize]
-    }
-}
-
-pub fn dominators(g: &Graph, entry: u32) -> Dom {
-    let n = g.succ.len();
-    let mut rpo = vec![usize::MAX; n];
-    let mut post = Vec::with_capacity(n);
-    // Iterative DFS for postorder.
-    let mut visited = vec![false; n];
-    let mut stack: Vec<(u32, usize)> = vec![(entry, 0)];
-    visited[entry as usize] = true;
-    while let Some(&mut (x, ref mut i)) = stack.last_mut() {
-        let succ = &g.succ[x as usize];
-        if *i < succ.len() {
-            let t = succ[*i];
-            *i += 1;
-            if let Tgt::N(y) = t
-                && !visited[y as usize]
-            {
-                visited[y as usize] = true;
-                stack.push((y, 0));
-            }
-        } else {
-            post.push(x);
-            stack.pop();
-        }
-    }
-    let order: Vec<u32> = post.into_iter().rev().collect();
-    for (i, &x) in order.iter().enumerate() {
-        rpo[x as usize] = i;
-    }
-    let mut preds = vec![Vec::new(); n];
-    for &x in &order {
-        for t in &g.succ[x as usize] {
-            if let Tgt::N(y) = *t {
-                preds[y as usize].push(x);
-            }
-        }
-    }
-    const UNDEF: u32 = u32::MAX;
-    let mut idom = vec![UNDEF; n];
-    idom[entry as usize] = entry;
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for &b in order.iter().skip(1) {
-            let mut new = UNDEF;
-            for &p in &preds[b as usize] {
-                if idom[p as usize] == UNDEF {
-                    continue;
-                }
-                new = if new == UNDEF {
-                    p
-                } else {
-                    let (mut a, mut c) = (p, new);
-                    while a != c {
-                        while rpo[a as usize] > rpo[c as usize] {
-                            a = idom[a as usize];
-                        }
-                        while rpo[c as usize] > rpo[a as usize] {
-                            c = idom[c as usize];
-                        }
-                    }
-                    a
-                };
-            }
-            if new != UNDEF && idom[b as usize] != new {
-                idom[b as usize] = new;
-                changed = true;
-            }
-        }
-    }
-    for (i, d) in idom.iter_mut().enumerate() {
-        if *d == UNDEF {
-            *d = i as u32;
-        }
-    }
-    Dom {
-        order,
-        rpo,
-        idom,
-        preds,
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct Loop {
-    pub header: u32,
-    pub body: Vec<u32>,
-    /// Distinct exit targets that are nodes.
-    pub node_exits: usize,
-    /// Distinct exit targets including return/error exits.
-    pub all_exits: usize,
-    /// Nesting depth, 1 = outermost.
-    pub depth: usize,
-}
-
-pub struct LoopInfo {
-    pub irreducible: bool,
-    pub loops: Vec<Loop>,
-}
-
-pub fn loops(g: &Graph, dom: &Dom) -> LoopInfo {
-    let n = g.succ.len();
-    let mut irreducible = false;
-    let mut back: std::collections::BTreeMap<u32, Vec<u32>> = Default::default();
-    for &u in &dom.order {
-        for t in &g.succ[u as usize] {
-            if let Tgt::N(v) = *t
-                && dom.is_retreating(u, v)
-            {
-                if dom.is_back(u, v) {
-                    back.entry(v).or_default().push(u);
-                } else {
-                    irreducible = true;
-                }
-            }
-        }
-    }
-    let mut loops = Vec::new();
-    let mut in_body = vec![false; n];
-    for (&h, sources) in &back {
-        let mut body = vec![h];
-        in_body[h as usize] = true;
-        let mut work: Vec<u32> = Vec::new();
-        for &s in sources {
-            if !in_body[s as usize] {
-                in_body[s as usize] = true;
-                body.push(s);
-                work.push(s);
-            }
-        }
-        while let Some(x) = work.pop() {
-            for &p in &dom.preds[x as usize] {
-                if !in_body[p as usize] {
-                    in_body[p as usize] = true;
-                    body.push(p);
-                    work.push(p);
-                }
-            }
-        }
-        let mut exits = std::collections::BTreeSet::new();
-        for &x in &body {
-            for t in &g.succ[x as usize] {
-                match *t {
-                    Tgt::N(y) if in_body[y as usize] => {}
-                    t => {
-                        exits.insert(t);
-                    }
-                }
-            }
-        }
-        for &x in &body {
-            in_body[x as usize] = false;
-        }
-        body.sort_unstable();
-        loops.push(Loop {
-            header: h,
-            node_exits: exits.iter().filter(|t| matches!(t, Tgt::N(_))).count(),
-            all_exits: exits.len(),
-            body,
-            depth: 0,
-        });
-    }
-    let headers: Vec<u32> = loops.iter().map(|l| l.header).collect();
-    for i in 0..loops.len() {
-        let h = headers[i];
-        loops[i].depth = loops.iter().filter(|l| l.body.binary_search(&h).is_ok()).count();
-    }
-    LoopInfo { irreducible, loops }
-}
+use simantics_ir::cfg::{Dom, Graph, Succ, dominators, loops};
 
 /// Collapses short-circuit conditions: A→{B, Y} and B→{X, Y}, where B's only predecessor is
 /// A, become one node A→{X, Y}. Returns the collapsed graph and how many nodes were merged.
@@ -245,7 +27,7 @@ pub fn collapse_short_circuit(g: &Graph, dom: &Dom, entry: u32) -> (Graph, usize
         let sa = succ[a as usize].clone();
         let mut did = false;
         for (k, t) in sa.iter().enumerate() {
-            let Tgt::N(b) = *t else { continue };
+            let Succ::Node(b) = *t else { continue };
             let y = sa[1 - k];
             if b == a || b == entry || !alive[b as usize] {
                 continue;
@@ -258,13 +40,13 @@ pub fn collapse_short_circuit(g: &Graph, dom: &Dom, entry: u32) -> (Graph, usize
                 continue;
             }
             let x = if sb[0] == y { sb[1] } else { sb[0] };
-            if x == Tgt::N(a) || x == Tgt::N(b) {
+            if x == Succ::Node(a) || x == Succ::Node(b) {
                 continue;
             }
             succ[a as usize] = vec![x, y];
             succ[b as usize].clear();
             alive[b as usize] = false;
-            if let Tgt::N(xn) = x {
+            if let Succ::Node(xn) = x {
                 for p in preds[xn as usize].iter_mut() {
                     if *p == b {
                         *p = a;
@@ -273,7 +55,7 @@ pub fn collapse_short_circuit(g: &Graph, dom: &Dom, entry: u32) -> (Graph, usize
                 preds[xn as usize].sort_unstable();
                 preds[xn as usize].dedup();
             }
-            if let Tgt::N(yn) = y {
+            if let Succ::Node(yn) = y {
                 preds[yn as usize].retain(|&p| p != b);
             }
             merged += 1;
@@ -301,7 +83,7 @@ pub fn duplicate_tails(g: &Graph, entry: u32, max_len: usize) -> (Graph, usize) 
             let nodes: Vec<u32> = g.succ[x as usize]
                 .iter()
                 .filter_map(|t| match t {
-                    Tgt::N(y) => Some(*y),
+                    Succ::Node(y) => Some(*y),
                     _ => None,
                 })
                 .collect();
@@ -330,10 +112,10 @@ pub fn duplicate_tails(g: &Graph, entry: u32, max_len: usize) -> (Graph, usize) 
             // Copy the chain, then point p's edge at the copy.
             let base = succ.len() as u32;
             for (k, &x) in nodes.iter().enumerate() {
-                let s: Vec<Tgt> = g.succ[x as usize]
+                let s: Vec<Succ> = g.succ[x as usize]
                     .iter()
                     .map(|t| match t {
-                        Tgt::N(_) if k + 1 < nodes.len() => Tgt::N(base + k as u32 + 1),
+                        Succ::Node(_) if k + 1 < nodes.len() => Succ::Node(base + k as u32 + 1),
                         t => *t,
                     })
                     .collect();
@@ -341,8 +123,8 @@ pub fn duplicate_tails(g: &Graph, entry: u32, max_len: usize) -> (Graph, usize) 
                 added += 1;
             }
             for t in succ[p as usize].iter_mut() {
-                if *t == Tgt::N(m) {
-                    *t = Tgt::N(base);
+                if *t == Succ::Node(m) {
+                    *t = Succ::Node(base);
                 }
             }
         }
@@ -445,10 +227,10 @@ impl Gen<'_> {
         }
     }
 
-    fn do_branch(&self, src: u32, t: Tgt) -> Vec<S> {
+    fn do_branch(&self, src: u32, t: Succ) -> Vec<S> {
         match t {
-            Tgt::X(_) => vec![S::Ret],
-            Tgt::N(v) => {
+            Succ::Exit(_) => vec![S::Ret],
+            Succ::Node(v) => {
                 if self.dom.is_retreating(src, v) {
                     vec![S::Cont(v)]
                 } else if self.merge[v as usize] || self.placed[v as usize].is_some() {
@@ -597,7 +379,7 @@ pub fn structure_with(g: &Graph, entry: u32, placement: Placement) -> Option<Jum
     let mut header = vec![false; n];
     for &u in &dom.order {
         for t in &g.succ[u as usize] {
-            if let Tgt::N(v) = *t {
+            if let Succ::Node(v) = *t {
                 if dom.is_retreating(u, v) {
                     if !dom.is_back(u, v) {
                         return None;
@@ -624,7 +406,7 @@ pub fn structure_with(g: &Graph, entry: u32, placement: Placement) -> Option<Jum
                 dom.dominates(c, u)
                     && g.succ[u as usize]
                         .iter()
-                        .any(|t| matches!(*t, Tgt::N(y) if dom.is_retreating(u, y) && !dom.dominates(c, y)))
+                        .any(|t| matches!(*t, Succ::Node(y) if dom.is_retreating(u, y) && !dom.dominates(c, y)))
             })
         };
         let mut candidates: Vec<(u32, u32, bool)> = Vec::new();
@@ -684,13 +466,14 @@ pub fn structure_with(g: &Graph, entry: u32, placement: Placement) -> Option<Jum
 mod tests {
     use super::*;
 
-    fn g(edges: &[&[Tgt]]) -> Graph {
+    fn g(edges: &[&[Succ]]) -> Graph {
         Graph {
             succ: edges.iter().map(|e| e.to_vec()).collect(),
         }
     }
-    const T: Tgt = Tgt::X(0);
-    use Tgt::N;
+    const T: Succ = Succ::Exit(Exit::True);
+    use Succ::Node as N;
+    use simantics_ir::cfg::Exit;
 
     #[test]
     fn diamond_is_structured() {
