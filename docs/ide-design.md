@@ -47,7 +47,7 @@ The effective view of the game is an override stack per resource key, built from
 | User content | every package under the user-data root in the game's scan order (`Downloads` and other root folders), except `Neighborhoods`, which is save data | when packages are added, removed or replaced | user-content index, updated per package |
 | Project | the open mod, parsed from its files | on every file change | memory |
 
-**Indexing per package.** Both indexes store everything per package: its resource entries, names, outgoing cross-reference edges and strings, keyed by the package's path, size and modification time. The game index is built once (minutes are acceptable). The user-content index is a second database with the same schema; on start and when the watcher sees a change it rescans the folder listing, reindexes only new or changed packages and drops removed ones, so adding a mod costs the time to index that one package. Neither index stores the effective view: resolution happens at query time, so changing the load order never requires reindexing.
+**Indexing per package.** Both indexes store everything per package: its resource entries, names, outgoing cross-reference edges and strings, keyed by the package's path, size and modification time. Every entry carries a 128-bit hash of its decompressed contents, for every type, and whatever is derived from the contents alone (names, strings, fields, edges) is stored once per distinct content: older packs' copies and mods' unchanged copies of a resource cost one row each, and two copies are the same exactly when their hashes are. The game index is built once (minutes are acceptable). The user-content index is a second database with the same schema; on start and when the watcher sees a change it rescans the folder listing, reindexes only new or changed packages and drops removed ones, so adding a mod costs the time to index that one package. Neither index stores the effective view: resolution happens at query time, so changing the load order never requires reindexing.
 
 **One consistent view.** Each package has a load position (game packs first, then user content in scan order). For a key, the effective resource is the entry with the highest position among the enabled packages. The layers above the game are small next to it, so a query starts from the game index and corrects it with an in-memory overlay of the upper layers' keys:
 
@@ -76,9 +76,19 @@ Layers are the data model, not a user setting. Everything installed is always in
 
 Each pack ships a nearly complete `objects.package` and the game reads only the newest, so the older copies show how Maxis changed every record from pack to pack. The index keeps them as history, not as layers:
 
-- A resource's history lists the packs whose copy contains it, from the one that introduced it to the current one, marking the packs where it changed. Any two versions can be diffed, as text or field by field.
+- A resource's history lists the packs whose copy contains it, from the one that introduced it to the current one, marking the packs where it changed. Its versions are the distinct content hashes in pack order; a pack whose copy lacks the key removed it. Any two versions can be diffed, as text or [field by field](#fields-and-diffs), and the field history of a record follows from diffing its consecutive versions: `price: 350 (Base) → 299 (Seasons)`.
 - A record's pack of origin is the first pack whose copy contains it; that is what "content from Seasons" means for objects and code. Folders read from every pack (catalog, meshes, effects) give their pack directly.
 - On the target, the fully patched game, every player runs the newest pack's copy of code and tuning, so an override always replaces the same Maxis version.
+
+#### Fields and diffs
+
+Every comparison of two copies of a resource (an override against the copy beneath it, two packs' versions, two mods) has three levels:
+
+- **Content**: equal hashes mean equal copies. An override identical to the copy beneath it changes nothing and is reported as redundant.
+- **Fields**: a field is a path in the resource's [TOML form](formats/source-tree.md), `price` or `interaction[2].flags`, the same paths build diagnostics point at and form edits write. A field diff parses both copies' forms and compares the tables, giving (path, old, new) triples; comments, which carry names from context, are ignored. List items are compared by position, which is their identity in SimAntics: strings, constants, interactions and nodes are all referred to by index. BHAVs are compared as their header fields and `node[i]`, decoded and shown with today's names, so renaming a callee never shows as a change.
+- **Text and bytes**: a text diff of the text forms, and a byte diff for raw resources.
+
+Fields make overrides and conflicts precise: the fields a mod changes in a Maxis record, two mods changing the same record in different fields (mergeable) or the same field (a real conflict), and reverting one field to the Maxis value as a form edit.
 
 **Save data** (the user-data root's `Neighborhoods`) is not a layer: it is read only by the neighbourhood and save-data views. The base neighbourhoods shipped in the install are game data.
 
@@ -95,7 +105,8 @@ The web UI's URL carries the key URI, so every view is a deep link; MCP results 
 
 ### Index and queries
 
-- **Storage**: SQLite databases in the user cache directory, one per install for the game and one for user content. Per package: resource entries (key → offset, sizes), names (OBJD filenames, BHAV names, catalog strings), cross-reference edges per source resource and code owner, and FTS5 over all STR#/CTSS/TTAs/TPRP/TRCN text. Indexing runs in parallel over packages.
+- **Storage**: SQLite databases in the user cache directory, one per install for the game and one for user content. Packages (path, file stem, size, modification time, layer, pack, provenance, scan position, and role: live, or history for older packs' copies of the newest-pack-only folders); entries (package, key with local groups resolved by file stem, offset, sizes, content hash); and per content hash: names (OBJD filenames, BHAV names, catalog strings), cross-reference edges, and FTS5 over all STR#/CTSS/TTAs/TPRP/TRCN text. Indexing runs in parallel over packages.
+- **Stored field changes**: the field diffs of every pack-history transition (fixed per install) and of every user package's overrides against the game's copy beneath them (fixed per package), keyed by the pair of content hashes, so "what did Seasons change" and "which mods change prices" are queries. Other pairs are diffed on demand.
 - **Resource contents** are read on demand from the packages through mmap, with an LRU of decoded resources; the index never copies them.
 - **Project layer**: parsed from files and rebuilt per changed file, with its keys, names and edges in the overlay.
 - **Entities** are computed from the effective view on demand and cached until an invalidation names one of their resources.

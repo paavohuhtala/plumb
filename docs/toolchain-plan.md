@@ -57,6 +57,7 @@ core crates  →  analysis database  →  CLI · backend server (HTTP API · MCP
 6. **Sima** — the high-level language: specification, compiler, structuring decompiler, formatter and linter, source maps, type and effect inference, Lua through extern declarations only. Design: [sima-design.md](sima-design.md).
 7. **`plumb-db`** — analysis database.
    - Override stack per resource key across base game, EPs/SPs and mods; effective definition = top of stack; conflicts by construction.
+   - A content hash per entry, so identical copies are known without reading them; pack history of every record from the older packs' `objects.package` copies; field-level diffs between any two copies ([ide-design.md](ide-design.md#fields-and-diffs)).
    - Context-dependent cross-references: BHAV calls, TTAB entries, OBJf hooks, BCON reads, string-based lookups (tree-by-name, Lua scripts named in STR#), GUID references.
    - String index over all STR#/CTSS/TPRP/TRCN content.
    - Identity data from `.meta` sidecars; annotation sidecars for decompiled code.
