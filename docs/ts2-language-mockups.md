@@ -273,7 +273,7 @@ extern fn social_dance_test(actor: Person, target: Person) -> bool;
 ```
 
 ```toml
-# annotations/uc/PersonGlobals/0x2xyz.toml
+# annotations/PersonGlobals/0x2xyz.toml
 [locals]
 0 = { name = "relationship_daily", type = "i16" }   # renamed and retyped in the IDE
 

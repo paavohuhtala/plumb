@@ -1,0 +1,234 @@
+# TS2 IDE — design
+
+The IDE is a set of clients over one local backend: a web UI for people, a VS Code extension for code, MCP and the `ts2` CLI for agents. All of them see the same data: the whole game as a database, with installed mods and the mod project's files layered on top. Files on disk are the source of truth; every form in the UI reads and writes them.
+
+Companion documents: [ts2-toolchain-plan.md](ts2-toolchain-plan.md) (components and milestones), [formats/source-tree.md](formats/source-tree.md) (the file layout everything here builds on), [sima-design.md](sima-design.md) (language, decompiler, interpreter). Initial sketches, not decisions: tree view, override stack and annotated decompiled code.
+
+## Principles
+
+- **Files first.** A mod is a folder of text and raw files ([source trees](formats/source-tree.md)); a `.package` is a build artefact. The UI never holds state the files don't: a form edit is a file edit, and a file edit by a person, an editor or an agent shows up in every open view.
+- **Three levels: resources, files, entities.** Resources are what packages store. Files are their text forms, in the layout `ts2 unpack` writes, and the game's resources have them too, at virtual paths ([Addresses](#addresses)): reading a Maxis tree in VS Code, extracting an object and diffing an override against the original use the same representation. Entities ([Entities](#entities)) sit on top: an object, a career or an outfit is one thing to a person even when it is a dozen files, so the web UI shows entities first and files when asked.
+- **One backend, many clients.** The web UI, the VS Code extension (LSP, DAP), MCP and the CLI call one query and edit layer. Nothing is computed in a client that another client would need.
+- **Structured data in the web UI, code in a code editor.** The web UI edits data (objects, strings, catalog entries, interactions, constants) through forms and annotates Maxis code. It is not a text editor: code views are read-only, highlighted and cross-referenced, with *Open in VS Code* (or the configured editor) for editing.
+- **Agents are first-class.** Every view a person uses has an MCP tool or CLI command returning the same content as text, with stable addresses an agent can hand back to the person ("open this").
+
+## Architecture
+
+```
+            web UI (React)    VS Code extension    agents
+                 │  HTTP+ws        │ LSP · DAP       │ MCP · CLI
+                 └───────────┬─────┴─────────────────┘
+                     ts2 serve (one daemon per workspace)
+                 ┌───────────┴───────────────────────────┐
+                 │ query + edit layer                    │
+                 │ workspace: layers → effective view    │
+                 │ VFS: project files + editor overlays  │
+                 └───────┬───────────────┬───────────────┘
+        game index       user-content index     project layer
+        (on disk, once   (on disk, updated      (in memory,
+        per install)     per package)           per file)
+```
+
+### The daemon
+
+- `ts2 serve [<project>]` is one process per workspace. It writes `.ts2/daemon.json` (port, token, pid) in the project folder; without a project it serves the game alone and keeps that file in the user cache directory.
+- `ts2 lsp`, `ts2 mcp` and `ts2 dap` are stdio proxies for the Language Server Protocol, the Model Context Protocol and the Debug Adapter Protocol (VS Code's protocol between the editor and a debugger): they find the workspace's daemon, start it if none is running, and forward the protocol. VS Code and agents configure a plain command (`ts2 mcp`), and every client shares one loaded game index and one live session.
+- The web UI is opened with `ts2 ide`, which prints or opens `http://127.0.0.1:<port>/#token=…`. Release builds embed the built frontend in the binary and serve it from the daemon. In development the Vite dev server serves the frontend with hot reload and proxies API and websocket requests to the daemon; the daemon then serves no frontend files.
+- Local only: binds to 127.0.0.1, checks the `Host` header, requires the session token. Writes are limited to the project folder and the annotations folder; the Documents folder is written only by an explicit deploy.
+- The CLI keeps working without a daemon by calling the same library directly.
+
+### Workspace and layers
+
+The effective view of the game is an override stack per resource key, built from packages in the order the game loads them ([r3-resource-loading.md](research/r3-resource-loading.md)). Packages are grouped into three layers, which differ in how often they change:
+
+| Layer | Packages | Changes | Kept in |
+|---|---|---|---|
+| Game | the install's packs in load order (and `TS2Downloads/`), each package tagged with its pack and provenance: Maxis, or a mod placed in the install folder such as CEP | never | game index, built once per install |
+| User content | every package under the user-data root in the game's scan order (`Downloads` and other root folders), except `Neighborhoods`, which is save data | when packages are added, removed or replaced | user-content index, updated per package |
+| Project | the open mod, parsed from its files | on every file change | memory |
+
+**Indexing per package.** Both indexes store everything per package: its resource entries, names, outgoing cross-reference edges and strings, keyed by the package's path, size and modification time. The game index is built once (minutes are acceptable). The user-content index is a second database with the same schema; on start and when the watcher sees a change it rescans the folder listing, reindexes only new or changed packages and drops removed ones, so adding a mod costs the time to index that one package. Neither index stores the effective view: resolution happens at query time, so changing the load order never requires reindexing.
+
+**One consistent view.** Each package has a load position (game packs first, then user content in scan order). For a key, the effective resource is the entry with the highest position among the enabled packages. The layers above the game are small next to it, so a query starts from the game index and corrects it with an in-memory overlay of the upper layers' keys:
+
+- *Lookup of a key*: the overlay first (project, then user content), the game index otherwise.
+- *Edges* (callers, references to a constant or GUID): the game index's edges to the target, minus those whose source resource is shadowed by an upper layer, plus the upper layers' own edges. Shadowed keys are exactly the overlay's keys, so the correction is a set lookup.
+- *Names and string search*: the same rule, so an override's new name or text replaces the Maxis one in results.
+
+**The project's place in the order.** The project layer takes the load position its built package would have in user content: its deploy folder's place in the scan order, or after all user content when it has no deploy folder. "Which copy wins" then answers the same in the editor and in the game.
+
+**A deployed copy of the project.** Deploy writes a marker file next to the built packages naming the project. The user-content indexer recognises the open project's deployment and leaves those packages out of the view: the live project layer takes their place, so the editor never shows the project twice or a stale copy overriding current files. The status bar shows whether the deployed build matches the files, which is what matters when testing in game. Deployments of other projects are ordinary user content, labelled with their project.
+
+**Profiles** enable layers and packages: *Maxis* (the game layer without install-folder mods, for reading and bug hunting), *game + project* (the default for modding, and the baseline `omit_unchanged` compares against), *installed* (game + user content, the player's setup, for conflicts), *installed + project* (compatibility testing). Single packages can be toggled within a profile. The profile is shown and switched in the status bar; every query answers in it, and a view of a shadowed resource says so and links to the effective one.
+
+**Save data** (the user-data root's `Neighborhoods`) is not a layer: it is read only by the neighbourhood and save-data views. The base neighbourhoods shipped in the install are game data.
+
+**Editions.** The Ultimate Collection is treated as a superset of the Legacy Collection, which lacks the IKEA Home Stuff and H&M Fashion Stuff packs and is otherwise the same. The game index is per install; an install's edition only decides which packs it has.
+
+### Addresses
+
+Every thing a client can show has two addresses:
+
+- **Key URI**, stable: `ts2:BHAV/7FD46CD0/2042` (type, group, instance, optional resource word), optionally pinned to a layer or package (`?layer=downloads&package=SomeHack.package`). Entities have their own: `ts2:object/<guid>`, `ts2:tree/<group>/<instance>`, `ts2:string/<group>/<instance>#<index>`, `ts2:node/<group>/<instance>#<node>`.
+- **Path**, for reading: project files by their real path; game resources by a virtual path in the source-tree layout, `ts2-game:/semiglobals/personglobals/bhav/2042 social-dance-test.sasm`. Folder names over the whole game follow the source-tree naming rules, made unique across the effective game.
+
+The web UI's URL carries the key URI, so every view is a deep link; MCP results and CLI output print key URIs; the VS Code extension serves `ts2-game:` paths as read-only documents.
+
+### Index and queries
+
+- **Storage**: SQLite databases in the user cache directory, one per install for the game and one for user content. Per package: resource entries (key → offset, sizes), names (OBJD filenames, BHAV names, catalog strings), cross-reference edges per source resource and code owner, and FTS5 over all STR#/CTSS/TTAs/TPRP/TRCN text. Indexing runs in parallel over packages.
+- **Resource contents** are read on demand from the packages through mmap, with an LRU of decoded resources; the index never copies them.
+- **Project layer**: parsed from files and rebuilt per changed file, with its keys, names and edges in the overlay.
+- **Entities** are computed from the effective view on demand and cached until an invalidation names one of their resources.
+- Paging and limits on the server for every list; the corpus has hundreds of thousands of trees.
+
+### Files and views stay in sync
+
+- **VFS**: files under the project folder from disk (watched), plus unsaved buffers of documents open in VS Code (from LSP `didOpen`/`didChange`). Queries read through it, so hovering an unsaved edit already uses the new code.
+- **Invalidation events**: when a file changes, the daemon reparses it, works out which entities changed and pushes their URIs over the websocket. The UI refetches what it shows (TanStack Query keys are URIs). Agents' edits appear in open views this way, with no extra protocol.
+- **Edits from forms** are operations (`set objd.price = 120`, `rename string 3`, `add interaction`), not documents. The daemon turns them into minimal text edits: `toml_edit` for TOML forms, so comments and layout survive; the `.sasm` formatter for the edited block only. If VS Code has the file open with unsaved changes, the edit goes through LSP `workspace/applyEdit` instead of the disk, so nothing is overwritten.
+- **Transactions**: an operation that touches several files (clone, ID allocation, a rename across trees) is applied as one transaction, shown first as a diff preview when it touches more than the open entity, and undone as one step. The daemon's undo journal records each file's content before and after and refuses to undo over later changes; git is the long-term history.
+- **Parse errors** keep the file's last good parse in the effective view and show diagnostics in every client.
+
+### Entities
+
+People work with entities; resources and files are how they are stored. An entity is a typed view over a set of resources, defined once in the backend so every client gets the same model: the web UI renders it as a page with forms, MCP and the CLI as a text summary with links to its parts, the LSP as hover and symbols.
+
+- An entity's parts are resolved through the effective view, and each part keeps its key URI and file path, so any part opens as a file or in VS Code.
+- An entity view shows its parts, its override stack (per part: which layer each comes from) and its cross-references.
+- Edits from an entity view are operations on the entity (`set price`, `add interaction`, `rename`), which the edit layer turns into edits of the files behind it ([below](#files-and-views-stay-in-sync)). An entity in the game is read-only; editing it offers to extract it into the project first.
+- An entity can span groups and packages: an object's code is in its group, its model and textures in other packages.
+
+Entity types, roughly in the order they are needed:
+
+- **Object**: a group with OBJDs; tiles, catalog entry (CTSS, price, sort flags), interactions, private trees, constants, strings, colour options, model.
+- **Library**: a semi-global or the global group, with the objects that use it (GLOBs naming it).
+- **Tree**: a BHAV with its names (TPRP), its owners (which objects run it and with which tree tables), callers and callees.
+- **Interaction**: a TTAB entry with its menu string, guard and action trees, flags and motive advertisements.
+- **Constant table** and **string table**, with every reader.
+- **Colour option** (MMAT → material → textures) and **model** (resource chain to geometry).
+- **Career**: its object, levels, pay, hours, requirements and chance cards, gathered from the BCONs and string tables that hold them.
+- **Outfit and CAS part**: property sets, meshes and textures per age and gender.
+- **Neighbourhood and save data**, read-only: Sims, families, lots and relationships, and the running stacks a lot save stores (for seeding the debugger).
+- **Raw resource** for everything without a richer type.
+
+Careers, outfits and save data each need format research before they get views.
+
+## Clients
+
+### Web UI
+
+- **Shell**: dockable panels (dockview). Left: explorers for Project, Game and User content, search and bookmarks. Centre: tabs of entity views. Right: inspector (properties, override stack, annotations). Bottom: cross-references, problems, build output, agent activity (tools called and files touched by connected agents).
+- **Navigation** in the style of IDA and Binary Ninja: go to anything (`Ctrl+P` over names, hex instances, GUIDs and string text), back and forward history, bookmarks, cross-references of whatever is under the cursor, a command palette for every action.
+- **Building blocks**: React + Vite + TypeScript, TanStack Query for server state, TanStack Virtual and Table for long lists, Monaco as a read-only code viewer with semantic tokens and links from the backend, React Flow with ELK for graphs, three.js for models. API types are defined in Rust and generated for TypeScript.
+
+Views, in the order they are built:
+
+1. **Game browser and object view**: objects by catalog category and pack, libraries, globals, string tables, raw resources by type; the object view shows the object as one page (catalog entry, tiles, interactions, code, strings) with links to its parts. The browser also has a *files* mode showing the virtual source tree.
+2. **Resource inspector**: the text form, decoded fields and hex of any resource, with its override stack.
+3. **Tree view**: `.sasm` or decompiled Sima next to the node graph, selection synchronised between them (mockup 1). Calls, constants, strings and objects are links.
+4. **Cross-references and call graph**: callers and callees as an expandable tree and as a graph with a depth limit.
+5. **Search**: string full-text search; name search; instruction search by primitive and operand fields (every field the primitive descriptors decode is searchable: "every Expression that writes stack object attribute 3", "every read of BCON 0x1086 entry 2"); later, patterns written as `.sasm` with holes.
+6. **Data forms**: OBJD, catalog strings, string tables (one column per language), TTAB, BCON, each writing its TOML file.
+7. **Workshop flows**: extract and clone as dialogs over `ts2 extract` and `ts2 clone`, with the resulting files previewed before they are written.
+8. **Diffs**: a project resource against the game's (what an override changes), one pack's version of a tree against the previous pack's (how Maxis changed it across expansion packs), mod against mod. All of them are diffs of text forms.
+9. **Previews**: catalog thumbnails and the 3D model viewer.
+10. **Overrides and conflicts** across Downloads (mockup 2).
+11. **Annotations** on decompiled Maxis code (mockup 3), stored in the annotation sidecars.
+12. **Debugger**: threads, stack, params, locals, temps, the stack object and object data, breakpoints and stepping, over the interpreter.
+
+### VS Code extension
+
+- **Languages**: `.sasm` now, `.sima` later: TextMate grammars plus the LSP from the daemon. Diagnostics from the assembler, hover (primitive documentation, decoded operands, constant values, string text), completion (primitives, fields, tree and constant names), go to definition and find references across project and game, rename (labels; locals and params through TPRP), document symbols, code lenses ("12 callers · overrides Maxis 0x2042").
+- **Game documents**: definitions in the game open as read-only `ts2-game:` documents, so following a call from a mod into Maxis code works like opening any file.
+- **TOML forms**: JSON schemas generated from the Rust form definitions give completion and validation in any TOML extension that reads schemas.
+- **Bridges to the web UI**: *Reveal in IDE* (the daemon tells the open web UI to navigate) and *Open in VS Code* from the web UI (`vscode://file/…`). Graph views open in VS Code webviews by embedding the daemon's own view pages.
+- **Debugging** through DAP over the interpreter, the same session the web UI's debugger shows.
+- **Commands**: extract, clone, build, deploy, switch profile.
+
+### MCP and CLI
+
+- **Read tools**: search, resolve (URI → summary), read (any key URI or path → text form), cross-references, callers and callees, override stack, diff, lint over the corpus.
+- **Write tools** for operations, not files: extract, clone, allocate IDs, annotate, build, deploy. Agents edit project files with their own file tools; the daemon picks the changes up like any other edit.
+- **Shared session**: `reveal` opens a view in the person's web UI; `selection` returns what the person is looking at. An agent can say "look at this tree" and show it.
+- Results are text forms and key URIs, paged, with size limits per call.
+- A read-only SQL tool over the index for open-ended bug hunting, with the schema documented.
+- Every MCP tool has a `ts2` subcommand with the same output, for agents without MCP.
+
+## Mod projects
+
+A project has two manifests with different jobs: `mod.toml` describes the mod (name, version, authors, requirements, deployment), and each source tree's `package.toml` says how one `.package` is generated from its files.
+
+```
+juggling-balls/
+├── mod.toml
+├── package/        # the source tree: package.toml, objects/, semiglobals/, …
+├── .ts2/           # daemon state, gitignored
+└── build/          # built packages, gitignored
+```
+
+```toml
+name = "Juggling Balls"
+version = "1.0.0"
+authors = ["…"]
+requires = []                    # stuff packs and other mods; expansion packs are the baseline
+package = "package"              # the source tree
+output = "JugglingBalls.package"
+
+[deploy]
+folder = "Juggling Balls"        # Downloads/<folder>/
+```
+
+- A folder that holds only a `package.toml` opens as a project too, named after the folder.
+- `ts2 build` builds into `build/`; deploy copies the package into `Downloads/<folder>/` with a marker file naming the project ([layers](#workspace-and-layers)), and only ever replaces a folder holding its own marker.
+- The ID allocator and `.meta` sidecars ([toolchain plan](ts2-toolchain-plan.md#key-design-decisions)) work per project, consulting the game and user-content indexes for taken IDs and GUIDs.
+- **Multi-package projects** are out of the initial scope but shape the manifests: mods ship variants per expansion pack, or packages that differ from each other in one or two tuning values. That suggests variants sharing one source tree with per-variant overrides, rather than copies, and is designed later. `mod.toml` keeps project settings out of `package.toml` so that step adds to the format without moving keys.
+
+## Annotations
+
+Annotations of Maxis code belong to the language track ([sima-design.md](sima-design.md#primitives-and-the-standard-library)): their format, keys and staleness rules are designed there, with the decompiler that consumes them. The IDE shows them in code views and writes them from the annotation panel and the MCP `annotate` tool. The early read-only IDE and MCP (steps 2–3 below) are also the research tools for writing them: browsing trees, following cross-references and searching the corpus is most of the work of naming what a tree does.
+
+## Previews
+
+- **3D**: the daemon resolves an object's model chain (CRES → SHPE → GMND → GMDC, materials TXMT → TXTR) and sends geometry as typed arrays and textures decoded to RGBA. The viewer shows the object on the tile grid with all its tiles, toggles mesh groups, and switches colour options (MMAT). Viewing only; mesh and texture editing are out of scope.
+- **2D**: catalog thumbnails where the game stores them; otherwise rendered once by the 3D viewer and cached.
+- Research needed first (R5): the scenegraph formats from SimPE's source, where the game keeps catalog thumbnails, and how MMATs select materials per subset.
+
+## Crates and repository layout
+
+- `ts2-source`: source trees as a library (unpack, build, per-file parse with diagnostics, text forms, form edits), moved out of `ts2-cli`.
+- `ts2-db`: layers, the indexer, the effective view, names, cross-references, search.
+- `ts2-workspace`: project and `mod.toml`, VFS, watcher, transactions and undo.
+- `ts2-api`: request and response types, the generated TypeScript types and JSON schemas.
+- `ts2-server`: HTTP and websocket (axum), MCP, LSP, DAP, the frontend embedded in release builds.
+- `web/`: the web UI. `editors/vscode/`: the extension.
+
+## Order of work
+
+The IDE track runs alongside the source-tree and language work and takes over milestones 3, 7 and 8 of the toolchain plan.
+
+1. **Shell.** `ts2 serve` with discovery, token and websocket events; the stdio proxies; the frontend (Vite in development, embedded in release builds) with the docked shell, go to anything, URI routing and generated API types. Shows the install's packs and a package's resource list.
+2. **Game index and read-only browser.** Load order, override stacks, names, virtual game paths with text forms; game browser, object view, resource inspector, tree view with `.sasm` and links. `ts2 browse` is retired.
+3. **Cross-references, search and MCP.** Call, constant, string and GUID edges; search; call graph and graph view; MCP read tools and `reveal`. Agents can hunt bugs from here on.
+4. **Project layer.** `mod.toml`, watcher and VFS, profiles, diff against the game, data forms writing TOML, extract and clone in the UI, build and deploy, MCP write tools.
+5. **VS Code extension.** `.sasm` grammar and LSP, `ts2-game:` documents, reveal, TOML schemas.
+6. **Previews** (after R5).
+7. **Downloads and conflicts**: override report, conflict detail, mod-against-mod diffs.
+8. **Following the language track**: decompiled views and annotations when the decompiler lands; Sima in the LSP; the debugger with DAP when the interpreter lands; the merged-mod builder.
+
+## What the IDE needs from the source-tree work
+
+- Source-tree code in a library crate the daemon can call, not only in `ts2-cli`.
+- Per-file parsing: one file → its resources, with diagnostics that carry line and column.
+- Per-resource writing: one resource → its file name and text, as unpack writes it, for the virtual game tree.
+- Folder naming that is deterministic over the whole effective game.
+- Field-level edits of TOML forms that keep comments and layout.
+
+## Later
+
+- A desktop wrapper (Tauri) around the same frontend.
+- Multi-package projects and variants ([Mod projects](#mod-projects)).
+
+## Open questions
+
+- Deferred: packages inside the user-data `Neighborhoods` folder do load in game ([r3-resource-loading.md](research/r3-resource-loading.md#scanning-a-folder)); whether any of them carry overrides that code views should show. Until then they are save data only.

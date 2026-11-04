@@ -21,7 +21,7 @@ Facts established so far; research should confirm or correct each.
 - BHAV call targets encode scope by instance range: `0x0100–0x0FFF` global, `0x1000–0x1FFF` private to the running object, `0x2000–0x2710` semi-global. Private and semi-global mean the object that runs the tree, not the tree's own group, so resolving a call needs the running object's OBJD and GLOB context.
 - **Lua** arrived with Nightlife. Maxis shipped compiled Lua 5.0 scripts as `objLua`/`globalObjLua` resources (e.g. `PokerScoreHand`, `AttractionScore`). Primitive `0x7E` runs either a precompiled system script or custom Lua source stored in the description field of a STR# entry.
 - **TS2 Extender** (LazyDuchess) for the Legacy Collection adds a Lua script loader and a new Lua API (custom cheats, file I/O, game event callbacks). Docs: https://lazyduchess.github.io/TS2-Extender-Docs/
-- Game editions differ: disc + EPs, Ultimate Collection, Legacy Collection (Jan 2025). Executables and some data differ between them. The Legacy Collection is believed to be the Ultimate Collection with a few stuff packs removed for licensing reasons and DRM added; to be confirmed when a Legacy install is available.
+- Game editions differ: disc + EPs, Ultimate Collection, Legacy Collection (Jan 2025). Executables and some data differ between them. The Ultimate Collection is treated as a superset of the Legacy Collection: Legacy lacks the IKEA Home Stuff and H&M Fashion Stuff packs (licensing) and adds DRM, and is otherwise assumed the same; to be confirmed when a Legacy install is available.
 - Prior art: SimPE and its PJSE plugin, the Avalonia remaster of SimPE (`sims-hacker-zone/SimPE`), Sims2Tools (`whoward69/Sims2Tools`, DBPF library + XML export + BHAV Finder + HCDU Plus), disaSim2 (2004 BHAV disassembler), NASM macros for SimAntics (2005), a BHAV → Mermaid tool, FreeSO (Sims 1 SimAntics VM in C# with the Volcanic editor), OpenTS2 (engine reimplementation).
 
 ## Target editions
@@ -60,7 +60,7 @@ core crates  →  analysis database  →  CLI · backend server (HTTP API · MCP
    - Context-dependent cross-references: BHAV calls, TTAB entries, OBJf hooks, BCON reads, string-based lookups (tree-by-name, Lua scripts named in STR#), GUID references.
    - String index over all STR#/CTSS/TPRP/TRCN content.
    - Identity data from `.meta` sidecars; annotation sidecars for decompiled code.
-   - Keyed by game edition.
+   - One index per install; an edition only decides which packs an install has.
 8. **CLI** (`ts2`) — build, unpack, disassemble, decompile, query xrefs and overrides, conflict reports, lint, test.
     - Source trees ([formats/source-tree.md](formats/source-tree.md)): `ts2 unpack` / `ts2 build` between a package and a folder per group, with BHAVs as `.sasm` and other resources as text forms or raw files.
     - Object workshop, the SimPE features modders use most, in the CLI first and the IDE later: extract a game object into a source tree to modify it as an override (same keys), and clone one into a standalone object (new GUIDs, the package's own group, new names and catalog strings, GUID references fixed up). Strings and behaviour come first; meshes and textures stay references to the Maxis resources until mesh and texture editing is in scope.
