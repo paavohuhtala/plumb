@@ -161,7 +161,7 @@ impl Manifest {
 }
 
 /// Resource types with a TOML form, and the folder their files go in.
-const TOML_FORMS: [(TypeId, &str); 8] = [
+const TOML_FORMS: [(TypeId, &str); 10] = [
     (TypeId::STR, "str"),
     (TypeId::TTAS, "ttas"),
     (TypeId::CTSS, "ctss"),
@@ -170,6 +170,8 @@ const TOML_FORMS: [(TypeId, &str); 8] = [
     (TypeId::TTAB, "ttab"),
     (TypeId::OBJF, "objf"),
     (TypeId::TPRP, "tprp"),
+    (TypeId::SLOT, "slot"),
+    (TypeId::FWAV, "fwav"),
 ];
 
 /// What [`unpack`] wrote.
@@ -305,6 +307,10 @@ pub fn unpack_groups(package: &Package, base: Option<&PackageSymbols>, only: Opt
                     forms::objf::to_toml(&data, &|i| names.tree(i).map(str::to_owned))
                 } else if key.type_id == TypeId::TPRP {
                     forms::tprp::to_toml(&data)
+                } else if key.type_id == TypeId::SLOT {
+                    forms::slot::to_toml(&data)
+                } else if key.type_id == TypeId::FWAV {
+                    forms::fwav::to_toml(&data)
                 } else if key.type_id == TypeId::TTAB {
                     let names = symbols.for_object(group);
                     let menu = menu_strings(package, ResourceKey::new(TypeId::TTAS, group, key.instance, 0));
@@ -319,6 +325,12 @@ pub fn unpack_groups(package: &Package, base: Option<&PackageSymbols>, only: Opt
                 match form {
                     Some(text) => {
                         let mut name = data.first_chunk().map(filename_text).unwrap_or_default();
+                        // Sound references are named by the sound they name.
+                        if key.type_id == TypeId::FWAV && name.is_empty() {
+                            let sound = data.get(64..).unwrap_or_default();
+                            name = String::from_utf8_lossy(sound.split(|&b| b == 0).next().unwrap_or_default())
+                                .into_owned();
+                        }
                         // Labels are usually unnamed; their tree's name says which they are.
                         if key.type_id == TypeId::TPRP && name.is_empty() {
                             let bhav = ResourceKey::new(TypeId::BHAV, group, key.instance, 0);
@@ -718,6 +730,10 @@ pub fn build_resources<'t>(
                     [Some((key, forms::objf::from_table(table)?)), None]
                 } else if *type_id == TypeId::TPRP {
                     [Some((key, forms::tprp::from_table(table)?)), None]
+                } else if *type_id == TypeId::SLOT {
+                    [Some((key, forms::slot::from_table(table)?)), None]
+                } else if *type_id == TypeId::FWAV {
+                    [Some((key, forms::fwav::from_table(table)?)), None]
                 } else {
                     [Some((key, forms::str::from_table(table)?)), None]
                 })
@@ -728,7 +744,7 @@ pub fn build_resources<'t>(
             }
         } else {
             bail!(
-                "{path}: unknown file; group folders hold bhav/*.sasm, bcon/, objd/, objf/, tprp/, ttab/, str/, ttas/ and ctss/*.toml, mmat/*.toml and *.xml, and raw/*.bin"
+                "{path}: unknown file; group folders hold bhav/*.sasm, bcon/, fwav/, objd/, objf/, slot/, tprp/, ttab/, str/, ttas/ and ctss/*.toml, mmat/*.toml and *.xml, and raw/*.bin"
             );
         }
     }

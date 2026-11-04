@@ -37,6 +37,8 @@ pub struct UnpackStats {
     /// Resources with a text form kept raw because their text doesn't read back to the same
     /// bytes, by type.
     pub kept_raw: BTreeMap<String, usize>,
+    /// Files in `raw/`, by type: the resources with no text form yet.
+    pub raw_files: BTreeMap<String, usize>,
     /// Name tables trimmed to US English.
     pub english_only: usize,
     pub examples: Vec<String>,
@@ -54,6 +56,7 @@ impl UnpackStats {
         self.sasm += other.sasm;
         self.toml += other.toml;
         super::merge_hist(&mut self.kept_raw, other.kept_raw);
+        super::merge_hist(&mut self.raw_files, other.raw_files);
         self.english_only += other.english_only;
         for e in other.examples {
             if self.examples.len() < MAX_EXAMPLES {
@@ -113,6 +116,12 @@ fn survey_package(file: &PackageFile, base: &PackageSymbols, all: bool) -> Unpac
     stats.sasm = unpacked.sasm;
     stats.toml = unpacked.toml;
     stats.english_only = unpacked.english_only;
+    for path in unpacked.tree.files.keys() {
+        if let Some((_, file)) = path.rsplit_once("/raw/") {
+            let type_name = file.split(['-', '.']).next().unwrap_or_default();
+            *stats.raw_files.entry(type_name.to_owned()).or_default() += 1;
+        }
+    }
     for (key, _) in &unpacked.kept_raw {
         *stats.kept_raw.entry(key.type_id.name()).or_default() += 1;
     }
@@ -192,10 +201,15 @@ fn report(by_source: &BTreeMap<String, UnpackStats>, seconds: f64) -> String {
         total.merge(UnpackStats {
             examples: Vec::new(),
             kept_raw: s.kept_raw.clone(),
+            raw_files: s.raw_files.clone(),
             ..*s
         });
     }
     row(w, "**Total**", &total);
+    let mut raw: Vec<_> = total.raw_files.iter().collect();
+    raw.sort_by_key(|(_, n)| std::cmp::Reverse(**n));
+    let raw: Vec<_> = raw.iter().map(|(t, n)| format!("{t}: {n}")).collect();
+    writeln!(w, "\nRaw files by type: {}.", raw.join(", ")).unwrap();
     for (source, s) in by_source {
         if !s.examples.is_empty() {
             writeln!(w, "\n## {source}\n").unwrap();

@@ -71,6 +71,8 @@ Inside a group folder:
 - `objd/<instance> <name>.toml`: object definitions with their name references ([below](#object-definitions)).
 - `objf/<instance> <name>.toml`: function tables ([below](#function-tables)).
 - `tprp/<instance> <name>.toml`: a tree's parameter and local labels ([below](#tree-labels)), named after the tree when the TPRP has no name of its own.
+- `slot/<instance> <name>.toml`: slots ([below](#slots)).
+- `fwav/<instance> <sound>.toml`: sound references, `sound = "lamp_turnon_click"` and any `trailing` bytes (hex), named after the sound.
 - `ttab/<instance> <name>.toml`: interaction tables ([below](#interaction-tables)).
 - `bcon/<instance> <name>.toml`: constant tables with their TRCN labels ([below](#constant-tables)).
 - `str/`, `ttas/`, `ctss/<instance> <name>.toml`: string tables ([below](#string-tables)).
@@ -117,6 +119,32 @@ utility_state_change = 0x201A  # Function - Utility Change
 - Event names are Maxis' (STR# `0xF5`) in snake case, `init` (0) to `on_click` (`0x3A`); later events are `event_N`. A hook is the action tree's instance, or a table with `action` and `guard` when it has a guard. Unpack writes the trees' names as comments.
 - `events` is the number of event slots the table stores, when that is more than the last hook needs: Maxis tables end at the last event their pack knew, so most carry empty slots after the last hook.
 - `magic` (when not `OBJf`), `unknown` (the two words before it, when not zero) and `trailing` (hex) cover the odd copies, e.g. the 232 all-zero ones.
+
+## Slots
+
+A SLOT ([small-resources.md](small-resources.md#slot)) is its version and one `[[slot]]` table per item:
+
+```toml
+instance = 0x0080
+version = 0x44
+
+[[slot]]  # 0
+type = "routing"
+standing = 1
+flags = ["north", "north_east", "east", "south_east", "south", "south_west", "west", "north_west"]
+min_proximity = 0.5625
+max_proximity = 0.5625
+optimal_proximity = 0.5625
+unknown_1 = 0x0
+resolution = 9
+unknown_2 = -1
+unknown_3 = 1
+```
+
+- `type` is `container`, `location`, `routing`, `target` or a number. `offset` is `[x, y, z]`. `flags` names the routing flag bits (`bit_N` for the unnamed ones); `facing` is `anywhere`, `towards_object`, `away_from_object` or a number.
+- A field is left out when it has the value nearly every TS2 slot has: offset 0, `standing`, `sitting`, `ground`, `flags`, `max_size`, `height` and `unknown_2` 0, `snap_target` and `unknown_3` −1, the proximities and `resolution` 1.0, `unknown_1` `0x20000`, `gradient` 0.1875, `facing` `towards_object`.
+- TS2 stores some fields as floats in one copy and integers in another (`resolution = 1.0` and `resolution = 9` above). A value is written as a TOML float when its bits are one and as an integer otherwise, and build stores whichever it reads, so the text always says what the bytes hold.
+- The version decides which fields exist; giving a field an older version doesn't have is an error. Versions below `0x40` use the Sims 1 header order unless `legacy_header = false` says otherwise.
 
 ## Tree labels
 
@@ -253,7 +281,7 @@ type = "modelMaterial"
 
 Every resource is built from its file, and the package is written with entries in key order. A resource is RefPack-compressed when that makes it smaller, except for the types no Maxis package stores compressed (NREF and a few unnamed types). Entry order, compression and the DBPF header therefore follow the writer, not the original package; the resources' contents are identical, except the [English-only name tables](#string-tables).
 
-`ts2 survey unpack` checks this over the corpus: it unpacks every package with BHAVs in memory, builds the resources again and compares them with the original's decompressed contents. `--all` includes the packages without BHAVs.
+`ts2 survey unpack` checks this over the corpus, and counts the raw files left by type: it unpacks every package with BHAVs in memory, builds the resources again and compares them with the original's decompressed contents. `--all` includes the packages without BHAVs.
 
 ## Extract and clone
 

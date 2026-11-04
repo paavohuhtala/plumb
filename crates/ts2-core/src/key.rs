@@ -43,9 +43,11 @@ impl TypeId {
     pub const BHAV: Self = Self::fourcc(b"BHAV");
     pub const BCON: Self = Self::fourcc(b"BCON");
     pub const CTSS: Self = Self::fourcc(b"CTSS");
+    pub const FWAV: Self = Self::fourcc(b"FWAV");
     pub const GLOB: Self = Self::fourcc(b"GLOB");
     pub const OBJD: Self = Self::fourcc(b"OBJD");
     pub const OBJF: Self = Self::fourcc(b"OBJf");
+    pub const SLOT: Self = Self::fourcc(b"SLOT");
     pub const STR: Self = Self::fourcc(b"STR#");
     pub const TPRP: Self = Self::fourcc(b"TPRP");
     pub const TRCN: Self = Self::fourcc(b"TRCN");

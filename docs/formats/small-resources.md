@@ -1,4 +1,4 @@
-# Small coding resources: BCON, GLOB, OBJf, TPRP, TRCN, VERS
+# Small coding resources: BCON, FWAV, GLOB, OBJf, SLOT, TPRP, TRCN, VERS
 
 All integers are little-endian. Every resource here except VERS starts with the usual 64-byte NUL-padded filename (same rules as BHAV: keep the raw bytes).
 
@@ -89,6 +89,50 @@ Type `0x4F424A66`. The object's event-hook table: for each well-known event, the
   The descriptions give useful semantics, e.g. *load* "is only called if the object version instance variable is different from the corresponding variable in the object definition" (OBJD field `0x31`), *main* receives parameters from Create Object Instance, *allow intersection* gets the other object's ID in param 0, *link objects* gets previous/next object IDs in params 0/1, *sit* "if the tree is defined, the game considers the object to be a chair".
 - UC counts: 57, 55, 54, 41, 49, 53, 37, 40, 31, 45, 47, 52, 35, 43, 39, 51, 36, 48, 42 entries, i.e. tables are cut after the last entry the object's era knew about. 114,713 of 114,945 copies are exactly `0x50 + 4 × count` bytes.
 - **Odd variant:** 232 UC copies are 144 bytes of zeros after the filename (magic 0, count 0, 64 more zero bytes). PJSE stops parsing when the magic is wrong and would save them as an 80-byte table. Keep them verbatim.
+
+## SLOT
+
+Type `0x534C4F54`. An object's slots: the places Sims route to around it (routing slots) and the places objects go on it (containers). OBJD field `0x14` (`slots_id`) names the instance. Implementation: `crates/ts2-resources/src/slot.rs`.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0x00 | 64 | filename |
+| 0x40 | 12 | header: magic `0x534C4F54` ("TOLS" on disk), version, 0; or, in the Sims 1 layout, 0, version, magic |
+| 0x4C | 4 | count |
+| 0x50 | count × size | items: u16 type, then 32-bit words |
+
+The version decides the item size, exactly in every corpus copy:
+
+| Version | Copies (UC and Downloads) | Words after the type | Item bytes | Layout |
+|---|---|---|---|---|
+| 4 | 897 | 8 | 34 | Sims 1 |
+| 6 | 1,047 | 13 | 54 | Sims 1 |
+| 8 | 167 | 15 | 62 | Sims 1 |
+| 10 | 820 | 17 | 70 | Sims 1 |
+| `0x43`–`0x47` | 34,671 | 19 | 78 | TS2 |
+
+Fields in word order (FreeSO's names from its Sims 1 reader, `external/r4/FreeSO/TSOClient/tso.files/Formats/IFF/Chunks/SLOT.cs`; SimPE leaves them unnamed), with the version that adds each:
+
+| Word | From | Field | TS2 values |
+|---|---|---|---|
+| 0–2 | 4 | offset x, y, z (float) | |
+| 3–5 | 4 | standing, sitting, ground: score bonuses for standing, sitting and ground destinations | mostly 0 or 1 |
+| 6 | 4 | routing flags: bits 0–7 the directions north … north-west, 8 allow any rotation, 9 absolute, 10 facing away from object, 11 ignore rooms, 12 snap to direction, 13 random scoring, 14 allow failure trees, 15 allow different altitudes, 16 use average object location | |
+| 7 | 4 | snap target slot | always −1 |
+| 8–10 | 6 | min, max and optimal proximity | **floats** in TS2 (mostly 1.0); integers in Sims 1 |
+| 11 | 6 | max size | mostly 0 |
+| 12 | 6 | unknown (FreeSO's `I10`) | `0x20000` or 0 |
+| 13 | 7 | gradient (float) | mostly 0.1875 |
+| 14 | 8 | height (FreeSO: 1-based index into floor, low table, table, counter, …) | |
+| 15 | 9 | facing: −3 anywhere, −2 towards the object, −1 away from it | mostly −2; also 0–7 |
+| 16 | 10 | resolution | mostly the float 1.0; some integers (16, 9, 11) |
+| 17, 18 | `0x40` | unknown | mostly 0, and −1 |
+
+Item types (SimPE's `SlotItemType`): 0 container, 1 location, 3 routing, 4 target; type 2 is unnamed. The TS2 meanings of the fields are unverified: the names are FreeSO's for Sims 1, and TS2 changed at least the proximities from integers to floats. SimPE reads the TS2 layout as 3 floats and 5 ints, then 3 floats and an int from version 5, 2 shorts from 6, a float from 7, ints from 8 and 9, a float from `0x10` (sic; the data shows 10) and 2 ints from `0x40`: the same sizes.
+
+## FWAV
+
+Type `0x46574156`. A sound reference: the 64-byte filename (empty in Maxis copies), then the sound's name as a NUL-terminated string (`lamp_turnon_click`). The trees play sounds through these by instance.
 
 ## TPRP
 

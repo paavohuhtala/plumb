@@ -3,9 +3,11 @@
 
 pub mod bcon;
 pub mod cpf;
+pub mod fwav;
 pub mod glob;
 pub mod objd;
 pub mod objf;
+pub mod slot;
 pub mod str;
 pub mod tprp;
 pub mod ttab;
