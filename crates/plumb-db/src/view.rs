@@ -50,7 +50,7 @@ impl Resources for GroupView {
     fn tree_name(&self, key: &ResourceKey) -> Option<String> {
         // The same rule as `plumb_source::tree_name`: printable ASCII, not empty.
         let name = self.tree_names.get(key)?;
-        (!name.is_empty() && name.chars().all(|c| (' '..'').contains(&c))).then(|| name.clone())
+        (!name.is_empty() && name.chars().all(|c| (' '..'\x7F').contains(&c))).then(|| name.clone())
     }
 }
 
