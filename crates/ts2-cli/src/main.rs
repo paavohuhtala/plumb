@@ -6,6 +6,7 @@ mod sasm;
 mod source;
 mod survey;
 mod symbols;
+mod workshop;
 
 use std::path::PathBuf;
 
@@ -98,6 +99,39 @@ enum Command {
         #[arg(short, long)]
         out: PathBuf,
     },
+    /// Extract a game object's group from objects.package into a source tree that overrides it.
+    Extract {
+        /// Text to find in object names (OBJD filename or catalog name).
+        query: String,
+        /// Folder to create (must not exist or be empty).
+        #[arg(short, long)]
+        out: PathBuf,
+        /// The object's group (hex), when several objects match.
+        #[arg(long, value_parser = parse_hex)]
+        group: Option<u32>,
+        /// Also extract the object's semi-global group. Building it overrides that semi-global
+        /// for every object that uses it.
+        #[arg(long)]
+        semiglobal: bool,
+    },
+    /// Clone the object in a source tree into a standalone object: new GUIDs, the package's own
+    /// group, the new name in its OBJDs and catalog strings.
+    Clone {
+        /// Source tree holding the object, e.g. from `ts2 extract`.
+        source: PathBuf,
+        /// Folder to create (must not exist or be empty).
+        #[arg(short, long)]
+        out: PathBuf,
+        /// The clone's name: OBJD filename and catalog name.
+        #[arg(long)]
+        name: String,
+        /// Catalog description.
+        #[arg(long)]
+        description: Option<String>,
+        /// GUID of the first tile (hex); by default derived from the name.
+        #[arg(long, value_parser = parse_hex)]
+        guid: Option<u32>,
+    },
     /// Write an HTML page per matching object: its interactions, entry points and every BHAV
     /// they reach, disassembled with calls linked.
     Browse {
@@ -170,6 +204,26 @@ fn main() -> Result<()> {
             no_game_names,
         } => unpack(cli.config.as_deref(), &package, &out, no_game_names),
         Command::Build { source, out } => build(cli.config.as_deref(), &source, &out),
+        Command::Extract {
+            query,
+            out,
+            group,
+            semiglobal,
+        } => workshop::extract(&Config::load(cli.config.as_deref())?, &query, group, semiglobal, &out),
+        Command::Clone {
+            source,
+            out,
+            name,
+            description,
+            guid,
+        } => workshop::clone(
+            &Config::load(cli.config.as_deref())?,
+            &source,
+            &out,
+            &name,
+            description.as_deref(),
+            guid,
+        ),
         Command::Browse {
             query,
             package,
@@ -261,14 +315,22 @@ fn unpack(
 
 fn build(config: Option<&std::path::Path>, dir: &std::path::Path, out: &std::path::Path) -> Result<()> {
     let tree = source::SourceTree::read(dir)?;
-    let game = match source::Manifest::of(&tree)?.names {
-        source::Names::Game => Some(Package::open(Config::load(config)?.objects_package()?)?),
-        source::Names::Package => None,
+    let manifest = source::Manifest::of(&tree)?;
+    let game = if manifest.names == source::Names::Game || manifest.omit_unchanged {
+        Some(Package::open(Config::load(config)?.objects_package()?)?)
+    } else {
+        None
     };
     let base = game.as_ref().map(|g| PackageSymbols::new(g));
-    let writer = source::build(&tree, base.as_ref())?;
+    let (writer, omitted) = source::build(&tree, base.as_ref())?;
     std::fs::write(out, writer.write()?)?;
-    println!("wrote {}", out.display());
+    match omitted {
+        0 => println!("wrote {}", out.display()),
+        n => println!(
+            "wrote {}, leaving out {n} resources identical to the game's",
+            out.display()
+        ),
+    }
     Ok(())
 }
 

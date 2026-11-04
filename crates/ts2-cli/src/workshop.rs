@@ -1,0 +1,367 @@
+//! `ts2 extract` and `ts2 clone`: the object workshop. Extract writes a game object's group as a
+//! source tree that overrides it; clone turns a tree into a standalone copy of the object. See
+//! `docs/formats/source-tree.md#extract-and-clone`.
+
+use std::collections::{BTreeMap, HashSet};
+use std::path::Path;
+
+use anyhow::{Context as _, Result, bail};
+use simantics_asm::forms;
+use ts2_core::{Package, TypeId};
+use ts2_resources::bin::{FILENAME_LEN, filename_text};
+use ts2_resources::objd::field;
+use ts2_resources::{Objd, StrTable};
+
+use crate::config::Config;
+use crate::source::{self, GROUP_FILE, LOCAL_GROUP, MANIFEST, SourceTree};
+use crate::symbols::PackageSymbols;
+
+/// OBJD fields that hold another object's GUID; a clone points the ones naming its own tiles at
+/// the new GUIDs.
+const GUID_FIELDS: [usize; 5] = [
+    field::GUID,
+    0x15, // diagonal selector
+    0x17, // grid-aligned selector
+    field::PROXY_GUID,
+    0x34, // job object
+];
+
+/// Objects of a package by group: the OBJD filenames and catalog names.
+fn object_titles(package: &Package) -> BTreeMap<u32, Vec<String>> {
+    let mut titles: BTreeMap<u32, Vec<String>> = BTreeMap::new();
+    for e in package.entries_of_type(TypeId::OBJD) {
+        let Some(objd) = package.read(e).ok().and_then(|d| Objd::parse(&d).ok()) else {
+            continue;
+        };
+        let list = titles.entry(e.key.group).or_default();
+        let filename = filename_text(&objd.filename);
+        let ctss = ts2_core::ResourceKey::new(
+            TypeId::CTSS,
+            e.key.group,
+            objd.fields[field::CATALOG_STRINGS_ID] as u32,
+            0,
+        );
+        let catalog = package
+            .find(&ctss)
+            .and_then(|c| package.read(c).ok())
+            .and_then(|d| StrTable::parse(&d).ok())
+            .and_then(|t| {
+                t.get_or_default(1, 0)
+                    .map(|s| String::from_utf8_lossy(&s.value).into_owned())
+            });
+        // The lead tile's names first, each name once.
+        for t in [Some(filename), catalog.filter(|c| !c.is_empty())]
+            .into_iter()
+            .flatten()
+        {
+            if !list.contains(&t) {
+                list.push(t);
+            }
+        }
+    }
+    titles
+}
+
+pub fn extract(config: &Config, query: &str, group: Option<u32>, semiglobal: bool, out: &Path) -> Result<()> {
+    let game = Package::open(config.objects_package()?)?;
+    let symbols = PackageSymbols::new(&game);
+    let titles = object_titles(&game);
+    let group = match group {
+        Some(g) if titles.contains_key(&g) => g,
+        Some(g) => bail!("group 0x{g:08X} holds no object"),
+        None => pick(&titles, query)?,
+    };
+    let mut groups = vec![group];
+    if semiglobal {
+        groups.extend(symbols.semiglobal_of(group));
+    }
+    let mut unpacked = source::unpack_groups(&game, Some(&symbols), Some(&groups))?;
+    let mut manifest = source::Manifest::of(&unpacked.tree)?;
+    manifest.omit_unchanged = true;
+    unpacked
+        .tree
+        .files
+        .insert(MANIFEST.to_owned(), manifest.to_toml().into_bytes());
+    unpacked.tree.write(out)?;
+    println!(
+        "extracted {} (group 0x{group:08X}{}) to {}: {} files",
+        titles[&group][0],
+        if groups.len() > 1 { " and its semi-global" } else { "" },
+        out.display(),
+        unpacked.tree.files.len()
+    );
+    Ok(())
+}
+
+/// The one group whose object matches `query`: an exact title match, else the only partial one.
+fn pick(titles: &BTreeMap<u32, Vec<String>>, query: &str) -> Result<u32> {
+    let needle = query.to_lowercase();
+    let exact: Vec<_> = titles
+        .iter()
+        .filter(|(_, t)| t.iter().any(|t| t.to_lowercase() == needle))
+        .collect();
+    let partial: Vec<_> = titles
+        .iter()
+        .filter(|(_, t)| t.iter().any(|t| t.to_lowercase().contains(&needle)))
+        .collect();
+    let found = if exact.len() == 1 { &exact } else { &partial };
+    match found.as_slice() {
+        [(g, _)] => Ok(**g),
+        [] => bail!("no object matches {query:?}"),
+        many => {
+            for (g, t) in many.iter().take(30) {
+                eprintln!(
+                    "  0x{g:08X}  {}",
+                    t.iter().take(2).cloned().collect::<Vec<_>>().join(" / ")
+                );
+            }
+            if many.len() > 30 {
+                eprintln!("  … and {} more", many.len() - 30);
+            }
+            bail!(
+                "{} objects match {query:?}; be more specific or pass --group",
+                many.len()
+            )
+        }
+    }
+}
+
+/// GUIDs already in use: every OBJD in the game and in Downloads.
+fn taken_guids(config: &Config, game: &Package) -> HashSet<u32> {
+    let mut taken = HashSet::new();
+    let mut add = |p: &Package| {
+        for e in p.entries_of_type(TypeId::OBJD) {
+            if let Some(objd) = p.read(e).ok().and_then(|d| Objd::parse(&d).ok()) {
+                taken.insert(objd.guid());
+            }
+        }
+    };
+    add(game);
+    if let Some(downloads) = config.downloads_dir().filter(|d| d.is_dir()) {
+        for path in ts2_core::install::find_packages(&downloads) {
+            if let Ok(p) = Package::open(&path) {
+                add(&p);
+            }
+        }
+    }
+    taken
+}
+
+/// FNV-1a, 32 bits.
+fn fnv1a(bytes: &[u8]) -> u32 {
+    bytes
+        .iter()
+        .fold(0x811C_9DC5u32, |h, &b| (h ^ b as u32).wrapping_mul(0x0100_0193))
+}
+
+/// A GUID for tile `tile` of the object `name`: the same name gives the same GUIDs, unless one
+/// is taken.
+fn derive_guid(name: &str, tile: usize, taken: &HashSet<u32>) -> u32 {
+    (0u32..)
+        .map(|salt| {
+            let mut key = format!("{}\0{tile}", name.to_lowercase());
+            if salt > 0 {
+                key += &format!("\0{salt}");
+            }
+            fnv1a(key.as_bytes())
+        })
+        .find(|g| *g != 0 && *g != u32::MAX && !taken.contains(g))
+        .unwrap()
+}
+
+struct ObjdFile {
+    path: String,
+    instance: u32,
+    objd: Objd,
+}
+
+pub fn clone(
+    config: &Config,
+    from: &Path,
+    out: &Path,
+    name: &str,
+    description: Option<&str>,
+    guid: Option<u32>,
+) -> Result<()> {
+    if name.is_empty() || name.len() >= FILENAME_LEN {
+        bail!("the name must be 1 to {} bytes", FILENAME_LEN - 1);
+    }
+    let tree = SourceTree::read(from)?;
+
+    // The object's group folder: the one with OBJDs.
+    let folders: Vec<&str> = tree.files.keys().filter_map(|p| p.strip_suffix(GROUP_FILE)).collect();
+    let objects: Vec<&str> = folders
+        .iter()
+        .copied()
+        .filter(|f| tree.files.keys().any(|p| p.starts_with(&format!("{f}objd/"))))
+        .collect();
+    let folder = match objects.as_slice() {
+        [f] => *f,
+        [] => bail!("{} has no object (objd/*.toml)", from.display()),
+        _ => bail!(
+            "{} has {} object groups; clone one at a time",
+            from.display(),
+            objects.len()
+        ),
+    };
+    let others: Vec<_> = folders.iter().filter(|f| **f != folder).collect();
+
+    let mut objds = Vec::new();
+    for (path, data) in tree.files.range(format!("{folder}objd/")..) {
+        if !path.starts_with(&format!("{folder}objd/")) {
+            break;
+        }
+        let (instance, table) = source::read_toml_form(data).with_context(|| path.clone())?;
+        let bytes = forms::objd::from_table(table).with_context(|| path.clone())?;
+        objds.push(ObjdFile {
+            path: path.clone(),
+            instance,
+            objd: Objd::parse(&bytes)?,
+        });
+    }
+    objds.sort_by_key(|o| o.instance);
+
+    let game = Package::open(config.objects_package()?)?;
+    let mut taken = taken_guids(config, &game);
+    let mut guids = BTreeMap::new();
+    for (i, o) in objds.iter().enumerate() {
+        let new = match (i, guid) {
+            (0, Some(g)) if taken.contains(&g) => bail!("GUID 0x{g:08X} is taken"),
+            (0, Some(g)) => g,
+            _ => derive_guid(name, i, &taken),
+        };
+        taken.insert(new);
+        guids.insert(o.objd.guid(), new);
+    }
+
+    let new_folder = format!("objects/{}/", source::slug(name));
+    let old_lead = filename_text(&objds[0].objd.filename);
+    let mut files = BTreeMap::new();
+    for (path, data) in &tree.files {
+        let Some(rest) = path.strip_prefix(folder) else {
+            files.insert(path.clone(), data.clone());
+            continue;
+        };
+        if rest.starts_with("objd/") {
+            continue;
+        }
+        files.insert(format!("{new_folder}{rest}"), data.clone());
+    }
+    files.insert(
+        format!("{new_folder}{GROUP_FILE}"),
+        format!("group = 0x{LOCAL_GROUP:08X}  # the package's own group\n").into_bytes(),
+    );
+
+    let mut catalog = HashSet::new();
+    for (i, o) in objds.iter_mut().enumerate() {
+        let objd = &mut o.objd;
+        let old_guid = objd.guid();
+        for f in GUID_FIELDS {
+            let value = objd.field_u32(f);
+            if let Some(&new) = guids.get(&value) {
+                objd.fields[f] = new as u16;
+                objd.fields[f + 1] = (new >> 16) as u16;
+            }
+        }
+        if objd.field_u32(field::ORIGINAL_GUID) == 0 {
+            objd.fields[field::ORIGINAL_GUID] = old_guid as u16;
+            objd.fields[field::ORIGINAL_GUID + 1] = (old_guid >> 16) as u16;
+        }
+        let old_name = filename_text(&objd.filename);
+        let new_name = if i == 0 {
+            name.to_owned()
+        } else if let Some(rest) = old_name.strip_prefix(&old_lead) {
+            format!("{name}{rest}")
+        } else {
+            old_name.clone()
+        };
+        if new_name.len() >= FILENAME_LEN {
+            bail!("tile name {new_name:?} is longer than {} bytes", FILENAME_LEN - 1);
+        }
+        let stored_matches = objd.name.as_deref() == Some(old_name.as_bytes());
+        objd.filename = [0; FILENAME_LEN];
+        objd.filename[..new_name.len()].copy_from_slice(new_name.as_bytes());
+        if stored_matches {
+            objd.name = Some(new_name.as_bytes().to_vec());
+        }
+        catalog.insert(objd.fields[field::CATALOG_STRINGS_ID] as u32);
+        let text = forms::objd::to_toml(&objd.to_bytes()).context("cloned OBJD has no TOML form")?;
+        let file = source::text_file(new_folder.trim_end_matches('/'), "objd", o.instance, &new_name, "toml");
+        files.insert(
+            file,
+            format!("instance = 0x{}\n{text}", source::instance_token(o.instance)).into_bytes(),
+        );
+        println!("{} 0x{old_guid:08X} → 0x{:08X} {new_name}", o.path, objd.guid());
+    }
+
+    // The name reference (NREF), a plain name in Maxis' underscore style.
+    for (path, data) in files.iter_mut() {
+        if path.starts_with(&format!("{new_folder}raw/NREF-")) {
+            *data = name.replace(' ', "_").into_bytes();
+        }
+    }
+
+    // Catalog strings: the name (string 0) and, if given, the description (string 1).
+    for (path, data) in files.iter_mut() {
+        if !path.starts_with(&format!("{new_folder}ctss/")) {
+            continue;
+        }
+        let (instance, table) = source::read_toml_form(data).with_context(|| path.clone())?;
+        if !catalog.contains(&instance) {
+            continue;
+        }
+        let mut t = StrTable::parse(&forms::str::from_table(table).with_context(|| path.clone())?)?;
+        let mut index = BTreeMap::<u8, usize>::new();
+        for e in &mut t.entries {
+            let i = index.entry(e.language).or_default();
+            match (*i, description) {
+                (0, _) => e.value = name.as_bytes().to_vec(),
+                (1, Some(d)) => e.value = d.as_bytes().to_vec(),
+                _ => {}
+            }
+            *i += 1;
+        }
+        let text = forms::str::to_toml(&t.to_bytes()).context("cloned catalog strings have no TOML form")?;
+        *data = format!("instance = 0x{}\n{text}", source::instance_token(instance)).into_bytes();
+    }
+
+    let mut manifest = source::Manifest::of(&tree)?;
+    manifest.omit_unchanged = false;
+    files.insert(MANIFEST.to_owned(), manifest.to_toml().into_bytes());
+
+    // Code that names the original object by GUID keeps doing so; say where.
+    for (path, data) in &files {
+        if !path.ends_with(".sasm") {
+            continue;
+        }
+        let text = String::from_utf8_lossy(data);
+        for old in guids.keys() {
+            let n = text.matches(&format!("0x{old:08X}")).count();
+            if n > 0 {
+                println!("note: {path} refers to the original GUID 0x{old:08X} {n} times (left unchanged)");
+            }
+        }
+    }
+    for f in others {
+        println!("note: {f} is kept as it is; it still overrides that group for every object using it");
+    }
+
+    SourceTree { files }.write(out)?;
+    println!("cloned into {} as {name:?}", out.display());
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guids_follow_the_name() {
+        let taken = HashSet::new();
+        assert_eq!(derive_guid("Blender", 0, &taken), derive_guid("blender", 0, &taken));
+        assert_ne!(derive_guid("Blender", 0, &taken), derive_guid("Blender", 1, &taken));
+        let first = derive_guid("Blender", 0, &taken);
+        let taken = HashSet::from([first]);
+        assert_ne!(derive_guid("Blender", 0, &taken), first);
+    }
+}

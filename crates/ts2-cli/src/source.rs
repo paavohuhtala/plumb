@@ -15,9 +15,9 @@ use ts2_resources::{Bhav, Objd, StrTable};
 use crate::symbols::{GLOBAL_GROUP, PackageSymbols, Resources, tree_name};
 
 pub const MANIFEST: &str = "package.toml";
-const GROUP_FILE: &str = "group.toml";
+pub(crate) const GROUP_FILE: &str = "group.toml";
 /// The group a package's own resources use; the game gives every package a group of its own.
-const LOCAL_GROUP: u32 = 0xFFFF_FFFF;
+pub(crate) const LOCAL_GROUP: u32 = 0xFFFF_FFFF;
 const SLUG_LEN: usize = 48;
 
 /// Types no Maxis package stores compressed; `ts2 build` doesn't compress them either.
@@ -92,10 +92,12 @@ pub enum Names {
 pub struct Manifest {
     pub index: IndexFormat,
     pub names: Names,
+    /// Leave out of the package the resources identical to the game's objects.package.
+    pub omit_unchanged: bool,
 }
 
 impl Manifest {
-    fn to_toml(self) -> String {
+    pub fn to_toml(self) -> String {
         let index = match self.index {
             IndexFormat::Short => "short",
             IndexFormat::Long => "long",
@@ -104,14 +106,22 @@ impl Manifest {
             Names::Game => "game",
             Names::Package => "package",
         };
-        format!(
+        let mut text = format!(
             "# A ts2 source tree: `ts2 build` turns it into a package.\n\
              \n\
              # DBPF index format: \"long\" stores a resource word in every key, \"short\" doesn't.\n\
              index = \"{index}\"\n\
              # Names in .sasm resolve against this tree and, with \"game\", the game's objects.package.\n\
              names = \"{names}\"\n"
-        )
+        );
+        if self.omit_unchanged {
+            text.push_str(
+                "# Leave out resources identical to the game's objects.package, so the package overrides\n\
+                 # only what was edited. Installed mods are never compared against. Remove to build all.\n\
+                 omit_unchanged = \"game\"\n",
+            );
+        }
+        text
     }
 
     pub fn of(tree: &SourceTree) -> Result<Self> {
@@ -120,6 +130,7 @@ impl Manifest {
         struct Raw {
             index: String,
             names: String,
+            omit_unchanged: Option<String>,
         }
         let text = std::str::from_utf8(&tree.files[MANIFEST])?;
         let raw: Raw = toml::from_str(text).context(MANIFEST)?;
@@ -133,7 +144,16 @@ impl Manifest {
             "package" => Names::Package,
             other => bail!("{MANIFEST}: unknown names {other:?}"),
         };
-        Ok(Self { index, names })
+        let omit_unchanged = match raw.omit_unchanged.as_deref() {
+            None => false,
+            Some("game") => true,
+            Some(other) => bail!("{MANIFEST}: omit_unchanged can only be \"game\", not {other:?}"),
+        };
+        Ok(Self {
+            index,
+            names,
+            omit_unchanged,
+        })
     }
 }
 
@@ -162,12 +182,22 @@ pub struct Unpacked {
 
 /// Unpacks `package`. With a `base`, names resolve against it too and the manifest says so.
 pub fn unpack(package: &Package, base: Option<&PackageSymbols>) -> Result<Unpacked> {
+    unpack_groups(package, base, None)
+}
+
+/// Like [`unpack`], only the resources of `groups` if given.
+pub fn unpack_groups(package: &Package, base: Option<&PackageSymbols>, only: Option<&[u32]>) -> Result<Unpacked> {
     if let Some(Anomaly::DuplicateKey(key)) = package.anomalies.iter().find(|a| matches!(a, Anomaly::DuplicateKey(_))) {
         bail!("{key} occurs twice; a source tree holds one resource per key");
     }
     let symbols = PackageSymbols::layered(package, base);
     let mut groups: BTreeMap<u32, Vec<_>> = BTreeMap::new();
-    for e in package.entries.iter().filter(|e| e.key.type_id != TypeId::DIR) {
+    let wanted = |g: u32| only.is_none_or(|o| o.contains(&g));
+    for e in package
+        .entries
+        .iter()
+        .filter(|e| e.key.type_id != TypeId::DIR && wanted(e.key.group))
+    {
         groups.entry(e.key.group).or_default().push(e);
     }
 
@@ -175,6 +205,7 @@ pub fn unpack(package: &Package, base: Option<&PackageSymbols>) -> Result<Unpack
     let manifest = Manifest {
         index: package.header.index_format(),
         names: if base.is_some() { Names::Game } else { Names::Package },
+        omit_unchanged: false,
     };
     out.tree
         .files
@@ -287,7 +318,7 @@ fn menu_strings(package: &Package, key: ResourceKey) -> Vec<String> {
 }
 
 /// Instances below 0x10000 as 4 hex digits, others as 8.
-fn instance_token(instance: u32) -> String {
+pub(crate) fn instance_token(instance: u32) -> String {
     if instance <= 0xFFFF {
         format!("{instance:04X}")
     } else {
@@ -296,7 +327,7 @@ fn instance_token(instance: u32) -> String {
 }
 
 /// `<folder>/<dir>/<instance> <name>.<ext>`, without the name if it gives no slug.
-fn text_file(folder: &str, dir: &str, instance: u32, name: &str, ext: &str) -> String {
+pub(crate) fn text_file(folder: &str, dir: &str, instance: u32, name: &str, ext: &str) -> String {
     let instance = instance_token(instance);
     match slug(name) {
         s if s.is_empty() => format!("{folder}/{dir}/{instance}.{ext}"),
@@ -412,7 +443,7 @@ fn parse_raw_name(file: &str, group: u32) -> Option<ResourceKey> {
 }
 
 /// A TOML form file: its `instance` and the rest of its keys.
-fn read_toml_form(data: &[u8]) -> Result<(u32, toml::Table)> {
+pub(crate) fn read_toml_form(data: &[u8]) -> Result<(u32, toml::Table)> {
     let text = std::str::from_utf8(data).context("not UTF-8")?;
     let mut table: toml::Table = toml::from_str(&forms::normalize_newlines(text))?;
     let instance = table
@@ -424,7 +455,7 @@ fn read_toml_form(data: &[u8]) -> Result<(u32, toml::Table)> {
 }
 
 /// Lowercase ASCII letters and digits, other runs replaced by `-`, at most [`SLUG_LEN`] long.
-fn slug(name: &str) -> String {
+pub(crate) fn slug(name: &str) -> String {
     let mut s = String::new();
     for c in name.chars() {
         if c.is_ascii_alphanumeric() {
@@ -461,9 +492,15 @@ impl Resources for SourceResources<'_> {
     }
 }
 
-/// Builds a tree into a package. `base` must be given when the manifest asks for game names.
-pub fn build(tree: &SourceTree, base: Option<&PackageSymbols>) -> Result<PackageWriter> {
-    let (manifest, resources) = build_resources(tree, base)?;
+/// Builds a tree into a package, and says how many resources were left out as unchanged.
+/// `base` must be given when the manifest asks for game names or to omit unchanged resources.
+pub fn build(tree: &SourceTree, base: Option<&PackageSymbols>) -> Result<(PackageWriter, usize)> {
+    let (manifest, mut resources) = build_resources(tree, base)?;
+    let all = resources.len();
+    if manifest.omit_unchanged {
+        let game = base.ok_or_else(|| anyhow!("{MANIFEST} asks to omit unchanged resources; the game is needed"))?;
+        resources.retain(|key, data| game.get(key).is_none_or(|g| *g != **data));
+    }
     let mut writer = PackageWriter::new(manifest.index);
     for (key, data) in &resources {
         let compression = if NEVER_COMPRESSED.contains(&key.type_id) {
@@ -473,7 +510,7 @@ pub fn build(tree: &SourceTree, base: Option<&PackageSymbols>) -> Result<Package
         };
         writer.add(*key, data, compression)?;
     }
-    Ok(writer)
+    Ok((writer, all - resources.len()))
 }
 
 /// The resources a tree builds into, uncompressed: raw files as they are, `.sasm` assembled.

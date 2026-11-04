@@ -43,6 +43,8 @@ names = "game"    # names in .sasm resolve against the tree and the game's objec
 
 `names = "package"` (`ts2 unpack --no-game-names`) resolves names against the tree's own resources only, so the tree builds without a game install. With `"game"`, `ts2 build` reads the newest pack's `objects.package` from the configured install, so calls to global and semi-global trees, their constants and objects referred to by GUID can be written by name.
 
+`omit_unchanged = "game"`, written by `ts2 extract`, leaves out of the package every resource whose bytes equal the game's `objects.package` copy under the same key, so an override replaces only what was edited. The comparison is always against the game, never against installed mods, so a tree can't come to depend on another mod by accident. Without the key every resource is built.
+
 ## Group folders
 
 Every group of the package is one folder holding a `group.toml` with its group ID. The folder name is derived from the group's role:
@@ -181,3 +183,17 @@ sv = [
 Every resource is built from its file, and the package is written with entries in key order. A resource is RefPack-compressed when that makes it smaller, except for the types no Maxis package stores compressed (NREF and a few unnamed types). Entry order, compression and the DBPF header therefore follow the writer, not the original package; the resources' contents are identical.
 
 `ts2 survey unpack` checks this over the corpus: it unpacks every package with BHAVs in memory, builds the resources again and compares them with the original's decompressed contents. `--all` includes the packages without BHAVs.
+
+## Extract and clone
+
+The object workshop, the SimPE features for modifying and cloning objects, works on source trees. Behaviour and strings are covered; meshes and textures stay in the game's packages and are found by the names in the object's STR# tables.
+
+`ts2 extract <query> -o <dir>` finds an object in the game's `objects.package` by OBJD filename or catalog name (an exact match wins; several partial matches are listed, and `--group` picks one) and unpacks its group: OBJDs, private BHAVs, string tables, TTAB, BCONs, GLOB and the rest. `--semiglobal` also unpacks the semi-global group the GLOB names; building that overrides the semi-global for every object using it. The manifest gets `omit_unchanged = "game"`, so `ts2 build` makes an override of only the edited resources, under the object's own keys.
+
+`ts2 clone <tree> -o <dir> --name <name> [--description <text>] [--guid <hex>]` turns the tree's object into a standalone object:
+
+- The object's group folder moves to `objects/<name>/` with group `0xFFFFFFFF`, the package's own group. The GLOB stays, so semi-global calls keep working; private trees, strings and constants keep their instances.
+- Every OBJD gets a new GUID, derived from the name and the tile's position (FNV-1a) and checked against every OBJD GUID in the game and in Downloads, so cloning again under the same name gives the same GUIDs. `--guid` sets the first tile's. Selector, proxy and job-object GUIDs that name one of the object's own tiles follow; `original_guid`, when zero, becomes the source's GUID.
+- The lead OBJD's filename becomes the name; other tiles whose filename starts with the lead's old filename get the new name as prefix. The catalog strings (the CTSS named by `catalog_strings_id`) get the name as string 0 and the description as string 1 in every language. NREF holds the name with underscores.
+- `omit_unchanged` is removed: a clone builds every resource.
+- `.sasm` code that names one of the original GUIDs is reported and left unchanged, so it keeps referring to the original object. Other group folders in the tree (an extracted semi-global) are kept and reported.
