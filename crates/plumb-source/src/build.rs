@@ -3,11 +3,12 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::Result;
 use plumb_core::dbpf::{Compression, PackageWriter};
 use plumb_core::{ResourceKey, TypeId};
 use simantics_asm::{Scope, assemble_allocated, declared_trees, forms};
 
+use crate::diag::{Diagnostic, Diagnostics};
 use crate::meta;
 use crate::naming::{group_token, parse_raw_name};
 use crate::symbols::{GLOBAL_GROUP, PackageSymbols, Resources, tree_name};
@@ -34,15 +35,32 @@ const NEVER_COMPRESSED: [TypeId; 15] = [
     TypeId(0x0ABA_73AF),
 ];
 
+/// A resource's key and contents.
+type Resource = (ResourceKey, Vec<u8>);
+
+/// A text file's contents, or where they stop being UTF-8.
+pub(crate) fn utf8<'d>(path: &str, data: &'d [u8]) -> Result<&'d str, Diagnostic> {
+    std::str::from_utf8(data).map_err(|e| {
+        let n = e.valid_up_to();
+        let valid = std::str::from_utf8(&data[..n]).unwrap_or_default();
+        Diagnostic::at(path, valid, n..n, "not UTF-8")
+    })
+}
+
+/// A TOML file's table.
+pub(crate) fn read_toml<T: serde::de::DeserializeOwned>(path: &str, data: &[u8]) -> Result<T, Diagnostic> {
+    let text = utf8(path, data)?;
+    toml::from_str(&forms::normalize_newlines(text)).map_err(|e| Diagnostic::toml(path, text, &e))
+}
+
 /// A TOML form file: its `instance` and the rest of its keys.
-pub fn read_toml_form(data: &[u8]) -> Result<(u32, toml::Table)> {
-    let text = std::str::from_utf8(data).context("not UTF-8")?;
-    let mut table: toml::Table = toml::from_str(&forms::normalize_newlines(text))?;
+pub fn read_toml_form(path: &str, data: &[u8]) -> Result<(u32, toml::Table), Diagnostic> {
+    let mut table: toml::Table = read_toml(path, data)?;
     let instance = table
         .remove("instance")
         .and_then(|i| i.as_integer())
         .and_then(|i| u32::try_from(i).ok())
-        .context("needs `instance`, a 32-bit number")?;
+        .ok_or_else(|| Diagnostic::file(path, "needs `instance`, a 32-bit number"))?;
     Ok((instance, table))
 }
 
@@ -82,16 +100,18 @@ pub struct BuildReport {
 }
 
 /// Builds a tree into a package. `base` must be given when the manifest asks for game names or to
-/// omit unchanged resources.
+/// omit unchanged resources. A tree with problems fails with its [`Diagnostics`].
 pub fn build(tree: &SourceTree, base: Option<&PackageSymbols>) -> Result<(PackageWriter, BuildReport)> {
     let Built {
         manifest,
         mut resources,
         mut report,
+        ..
     } = build_resources(tree, base)?;
     let all = resources.len();
     if manifest.omit_unchanged {
-        let game = base.ok_or_else(|| anyhow!("{MANIFEST} asks to omit unchanged resources; the game is needed"))?;
+        let game =
+            base.ok_or_else(|| Diagnostic::file(MANIFEST, "asks to omit unchanged resources; the game is needed"))?;
         // Name tables the game reads only in US English are compared by those strings.
         let object_groups: HashSet<u32> = resources
             .keys()
@@ -122,6 +142,8 @@ pub struct Built<'t> {
     pub manifest: Manifest,
     /// Uncompressed: raw files as they are, `.sasm` assembled.
     pub resources: BTreeMap<ResourceKey, Cow<'t, [u8]>>,
+    /// The file each resource comes from.
+    pub origin: BTreeMap<ResourceKey, &'t str>,
     pub report: BuildReport,
 }
 
@@ -135,150 +157,230 @@ struct SasmFile<'t> {
     allocated: HashMap<Vec<u8>, u32>,
 }
 
-/// Records that `path` builds `key`, refusing a key another file builds.
-fn claim<'t>(origin: &mut BTreeMap<ResourceKey, &'t str>, key: ResourceKey, path: &'t str) -> Result<()> {
-    if let Some(other) = origin.insert(key, path) {
-        let hint = match [path, other].iter().find(|p| p.ends_with(meta::SUFFIX)) {
-            Some(sidecar) => format!(" (delete its entry in {sidecar} to allocate a new instance)"),
-            None => String::new(),
-        };
-        bail!("{path} and {other} are both {key}{hint}");
-    }
-    Ok(())
+/// What the files of a tree hold, gathered before trees get their instances and are assembled.
+struct Gathered<'t> {
+    source: SourceResources<'t>,
+    /// The file each key comes from, so no two files build the same key.
+    origin: BTreeMap<ResourceKey, &'t str>,
+    sasm: Vec<SasmFile<'t>>,
+    /// Forms that can name trees, built once every tree has its instance.
+    naming_trees: Vec<(&'t str, ResourceKey, toml::Table)>,
 }
 
-/// The resources a tree builds into, and the instances allocated for trees without one.
-pub fn build_resources<'t>(tree: &'t SourceTree, base: Option<&PackageSymbols>) -> Result<Built<'t>> {
-    let manifest = Manifest::of(tree)?;
-    let base = match manifest.names {
-        Names::Game => Some(base.ok_or_else(|| anyhow!("{MANIFEST} asks for game names; the game is needed"))?),
-        Names::Package => None,
-    };
-
-    let mut groups = BTreeMap::new();
-    let mut semiglobals = Vec::new();
-    for (path, data) in &tree.files {
-        if let Some(folder) = path.strip_suffix(GROUP_FILE)
-            && (folder.is_empty() || folder.ends_with('/'))
-        {
-            #[derive(serde::Deserialize)]
-            #[serde(deny_unknown_fields)]
-            struct Group {
-                group: u32,
-                semiglobal: Option<toml::Value>,
-            }
-            let g: Group = toml::from_str(std::str::from_utf8(data)?).with_context(|| path.clone())?;
-            groups.insert(folder.to_owned(), g.group);
-            if let Some(v) = g.semiglobal {
-                let (instance, glob) = forms::glob::from_value(&v).map_err(|e| anyhow!("{path}: {e}"))?;
-                semiglobals.push((path, ResourceKey::new(TypeId::GLOB, g.group, instance, 0), glob));
-            }
-        }
+impl<'t> Gathered<'t> {
+    /// Records that `path` builds `key`, refusing a key another file builds.
+    fn claim(&mut self, key: ResourceKey, path: &'t str) -> Result<(), Diagnostic> {
+        claim(&mut self.origin, key, path)
     }
 
-    let mut source = SourceResources {
-        resources: BTreeMap::new(),
-        trees: BTreeMap::new(),
-    };
-    let mut origin: BTreeMap<ResourceKey, &str> = BTreeMap::new();
-    for (path, key, glob) in semiglobals {
-        origin.insert(key, path);
-        source.resources.insert(key, Cow::Owned(glob));
-    }
-    let mut sasm = Vec::new();
-    // Forms that can name trees, built once every tree has its instance.
-    let mut naming_trees = Vec::new();
-    for (path, data) in &tree.files {
-        if path == MANIFEST
-            || path.ends_with(meta::SUFFIX)
-            || groups.contains_key(path.strip_suffix(GROUP_FILE).unwrap_or("\0"))
-        {
-            continue;
-        }
-        let (folder, group) = groups
-            .iter()
-            .filter(|(f, _)| path.starts_with(f.as_str()))
-            .max_by_key(|(f, _)| f.len())
-            .ok_or_else(|| anyhow!("{path} is not in a group folder (one with a {GROUP_FILE})"))?;
-        let rest = &path[folder.len()..];
+    /// Reads one file of a group folder; `rest` is its path inside the folder.
+    fn read_file(&mut self, path: &'t str, rest: &str, data: &'t [u8], group: u32) -> Result<(), Diagnostic> {
         if let Some(file) = rest.strip_prefix("raw/") {
-            let key = parse_raw_name(file, *group).ok_or_else(|| anyhow!("{path}: not a TYPE-INSTANCE.bin name"))?;
-            claim(&mut origin, key, path)?;
-            source.resources.insert(key, Cow::Borrowed(data));
+            let key =
+                parse_raw_name(file, group).ok_or_else(|| Diagnostic::file(path, "not a TYPE-INSTANCE.bin name"))?;
+            self.claim(key, path)?;
+            self.source.resources.insert(key, Cow::Borrowed(data));
         } else if rest.starts_with("bhav/") && rest.ends_with(".sasm") {
-            let text = std::str::from_utf8(data).with_context(|| format!("{path} is not UTF-8"))?;
-            let declared = declared_trees(text).map_err(|e| anyhow!("{path}:{e}"))?;
+            let text = utf8(path, data)?;
+            let declared = declared_trees(text).map_err(|e| Diagnostic::asm(path, text, &e))?;
             let mut unnumbered = Vec::new();
             for (instance, name) in declared {
                 match instance {
                     Some(instance) => {
-                        let key = ResourceKey::new(TypeId::BHAV, *group, instance, 0);
-                        claim(&mut origin, key, path)?;
-                        source.trees.insert(key, name);
+                        let key = ResourceKey::new(TypeId::BHAV, group, instance, 0);
+                        self.claim(key, path)?;
+                        self.source.trees.insert(key, name);
                     }
                     None => {
                         let name = String::from_utf8(name)
                             .ok()
                             .filter(|n| n.bytes().all(|b| (0x20..0x7F).contains(&b)))
                             .ok_or_else(|| {
-                                anyhow!("{path}: a tree without an instance needs a printable ASCII name")
+                                Diagnostic::file(path, "a tree without an instance needs a printable ASCII name")
                             })?;
                         if unnumbered.contains(&name) {
-                            bail!("{path}: two trees without an instance are named {name:?}");
+                            return Err(Diagnostic::file(
+                                path,
+                                format!("two trees without an instance are named {name:?}"),
+                            ));
                         }
                         unnumbered.push(name);
                     }
                 }
             }
-            sasm.push(SasmFile {
+            self.sasm.push(SasmFile {
                 path,
-                group: *group,
+                group,
                 text,
                 unnumbered,
                 allocated: HashMap::new(),
             });
         } else if let Some(file) = rest.strip_prefix("mmat/") {
-            let data = if file.ends_with(".toml") {
-                read_toml_form(data)
-                    .and_then(|(instance, table)| Ok((instance, forms::cpf::from_table(table)?)))
-                    .map_err(|e| anyhow!("{path}: {e}"))?
+            let (instance, data) = if file.ends_with(".toml") {
+                let (instance, table) = read_toml_form(path, data)?;
+                (
+                    instance,
+                    forms::cpf::from_table(table).map_err(|e| Diagnostic::file(path, e))?,
+                )
             } else if file.ends_with(".xml") {
                 // The XML can't hold the instance, so the file name does.
                 let token = file.split([' ', '.']).next().unwrap_or_default();
-                let instance = u32::from_str_radix(token, 16)
-                    .map_err(|_| anyhow!("{path}: an XML material override's file name starts with its instance"))?;
-                (instance, data.clone())
+                let instance = u32::from_str_radix(token, 16).map_err(|_| {
+                    Diagnostic::file(path, "an XML material override's file name starts with its instance")
+                })?;
+                (instance, data.to_vec())
             } else {
-                bail!("{path}: mmat/ holds .toml and .xml files");
+                return Err(Diagnostic::file(path, "mmat/ holds .toml and .xml files"));
             };
-            let key = ResourceKey::new(TypeId::MMAT, *group, data.0, 0);
-            claim(&mut origin, key, path)?;
-            source.resources.insert(key, Cow::Owned(data.1));
+            let key = ResourceKey::new(TypeId::MMAT, group, instance, 0);
+            self.claim(key, path)?;
+            self.source.resources.insert(key, Cow::Owned(data));
         } else if let Some((type_id, _)) = TOML_FORMS
             .iter()
             .find(|(_, dir)| rest.strip_prefix(dir).is_some_and(|r| r.starts_with('/')))
             && rest.ends_with(".toml")
         {
-            let (instance, table) = read_toml_form(data).map_err(|e| anyhow!("{path}: {e}"))?;
-            let key = ResourceKey::new(*type_id, *group, instance, 0);
+            let (instance, table) = read_toml_form(path, data)?;
+            let key = ResourceKey::new(*type_id, group, instance, 0);
             if matches!(*type_id, TypeId::TTAB | TypeId::OBJF) {
-                claim(&mut origin, key, path)?;
-                naming_trees.push((path, key, table));
-                continue;
+                self.claim(key, path)?;
+                self.naming_trees.push((path, key, table));
+                return Ok(());
             }
-            for (key, data) in toml_resources(key, table).map_err(|e| anyhow!("{path}: {e}"))? {
-                claim(&mut origin, key, path)?;
-                source.resources.insert(key, Cow::Owned(data));
+            for (key, data) in toml_resources(key, table).map_err(|e| Diagnostic::file(path, e))? {
+                self.claim(key, path)?;
+                self.source.resources.insert(key, Cow::Owned(data));
             }
         } else {
-            bail!(
-                "{path}: unknown file; group folders hold bhav/*.sasm, bcon/, fwav/, objd/, objf/, slot/, tprp/, ttab/, str/, ttas/ and ctss/*.toml, mmat/*.toml and *.xml, and raw/*.bin"
-            );
+            return Err(Diagnostic::file(
+                path,
+                "unknown file; group folders hold bhav/*.sasm, bcon/, fwav/, objd/, objf/, slot/, tprp/, ttab/, str/, ttas/ and ctss/*.toml, mmat/*.toml and *.xml, and raw/*.bin",
+            ));
         }
+        Ok(())
+    }
+}
+
+/// Records that `path` builds `key`, refusing a key another file builds.
+fn claim<'t>(origin: &mut BTreeMap<ResourceKey, &'t str>, key: ResourceKey, path: &'t str) -> Result<(), Diagnostic> {
+    if let Some(&other) = origin.get(&key) {
+        let hint = match [path, other].iter().find(|p| p.ends_with(meta::SUFFIX)) {
+            Some(sidecar) => format!(" (delete its entry in {sidecar} to allocate a new instance)"),
+            None => String::new(),
+        };
+        return Err(Diagnostic::file(path, format!("{other} also builds {key}{hint}")));
+    }
+    origin.insert(key, path);
+    Ok(())
+}
+
+/// A group folder's `group.toml`: the group, and the GLOB it describes.
+fn read_group(path: &str, data: &[u8]) -> Result<(u32, Option<Resource>), Diagnostic> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Group {
+        group: u32,
+        semiglobal: Option<toml::Value>,
+    }
+    let g: Group = read_toml(path, data)?;
+    let glob = match g.semiglobal {
+        Some(v) => {
+            let (instance, glob) = forms::glob::from_value(&v).map_err(|e| Diagnostic::file(path, e))?;
+            Some((ResourceKey::new(TypeId::GLOB, g.group, instance, 0), glob))
+        }
+        None => None,
+    };
+    Ok((g.group, glob))
+}
+
+/// Problems found so far; a phase that finds any ends the build after it.
+#[derive(Default)]
+struct Problems(Vec<Diagnostic>);
+
+impl Problems {
+    fn take<T>(&mut self, result: Result<T, Diagnostic>) -> Option<T> {
+        result.map_err(|d| self.0.push(d)).ok()
     }
 
-    let report = allocate(tree, &mut sasm, &mut source, &mut origin, base)?;
+    fn check(&mut self) -> Result<(), Diagnostics> {
+        match self.0.is_empty() {
+            true => Ok(()),
+            false => Err(Diagnostics(std::mem::take(&mut self.0))),
+        }
+    }
+}
 
+/// The resources a tree builds into, and the instances allocated for trees without one. Fails
+/// with every problem found. Trees are allocated and assembled only once every `group.toml` and
+/// `.sasm` header reads, so a broken file doesn't make every call to its trees a problem too.
+pub fn build_resources<'t>(tree: &'t SourceTree, base: Option<&PackageSymbols>) -> Result<Built<'t>, Diagnostics> {
+    let manifest = Manifest::of(tree)?;
+    let base = match manifest.names {
+        Names::Game => Some(base.ok_or_else(|| Diagnostic::file(MANIFEST, "asks for game names; the game is needed"))?),
+        Names::Package => None,
+    };
+    let mut problems = Problems::default();
+
+    // Group folders by path, without their group if their group.toml has problems.
+    let mut groups: BTreeMap<&str, Option<u32>> = BTreeMap::new();
+    let mut names_complete = true;
+    let mut g = Gathered {
+        source: SourceResources {
+            resources: BTreeMap::new(),
+            trees: BTreeMap::new(),
+        },
+        origin: BTreeMap::new(),
+        sasm: Vec::new(),
+        naming_trees: Vec::new(),
+    };
+    for (path, data) in &tree.files {
+        if let Some(folder) = group_folder(path) {
+            let read = problems.take(read_group(path, data));
+            names_complete &= read.is_some();
+            groups.insert(folder, read.as_ref().map(|(group, _)| *group));
+            if let Some((_, Some((key, glob)))) = read {
+                g.origin.insert(key, path);
+                g.source.resources.insert(key, Cow::Owned(glob));
+            }
+        }
+    }
+    for (path, data) in &tree.files {
+        if path == MANIFEST || path.ends_with(meta::SUFFIX) || group_folder(path).is_some() {
+            continue;
+        }
+        let Some((folder, group)) = groups
+            .iter()
+            .filter(|(f, _)| path.starts_with(*f))
+            .max_by_key(|(f, _)| f.len())
+        else {
+            problems.0.push(Diagnostic::file(
+                path,
+                format!("not in a group folder (one with a {GROUP_FILE})"),
+            ));
+            continue;
+        };
+        // A group.toml with problems has its own diagnostic.
+        if let Some(group) = *group {
+            let read = g.read_file(path, &path[folder.len()..], data, group);
+            names_complete &= problems.take(read).is_some() || !path.ends_with(".sasm");
+        }
+    }
+    if !names_complete {
+        problems.check()?;
+    }
+
+    let before = problems.0.len();
+    let report = allocate(tree, &mut g, base, &mut problems);
+    if problems.0.len() > before {
+        problems.check()?;
+    }
+
+    let Gathered {
+        mut source,
+        mut origin,
+        sasm,
+        naming_trees,
+    } = g;
     let mut names: HashMap<(u32, &[u8]), Option<u32>> = HashMap::new();
     for (key, name) in &source.trees {
         names
@@ -289,7 +391,11 @@ pub fn build_resources<'t>(tree: &'t SourceTree, base: Option<&PackageSymbols>) 
     let mut named = Vec::new();
     for (path, key, mut table) in naming_trees {
         let built = name_trees(&mut table, key, &names).and_then(|()| toml_resources(key, table));
-        named.extend(built.map_err(|e| anyhow!("{path}: {e}"))?);
+        named.extend(
+            problems
+                .take(built.map_err(|e| Diagnostic::file(path, e)))
+                .unwrap_or_default(),
+        );
     }
     drop(names);
     for (key, data) in named {
@@ -304,23 +410,38 @@ pub fn build_resources<'t>(tree: &'t SourceTree, base: Option<&PackageSymbols>) 
             |name| f.allocated.get(name).copied(),
             |i| symbols.for_tree(f.group, i),
         )
-        .map_err(|e| anyhow!("{}:{e}", f.path))?;
-        for a in assembled {
+        .map_err(|e| Diagnostic::asm(f.path, f.text, &e));
+        for a in problems.take(assembled).unwrap_or_default() {
             resources.insert(
                 ResourceKey::new(TypeId::BHAV, f.group, a.instance, 0),
                 Cow::Owned(a.bhav.to_bytes()),
             );
         }
     }
+    problems.check()?;
+
+    // Instances a sidecar keeps come from the file it sits next to.
+    for path in origin.values_mut() {
+        if let Some(file) = path.strip_suffix(meta::SUFFIX) {
+            *path = file;
+        }
+    }
     Ok(Built {
         manifest,
         resources,
+        origin,
         report,
     })
 }
 
+/// The folder of a `group.toml`, with its trailing `/`, if `path` is one.
+fn group_folder(path: &str) -> Option<&str> {
+    path.strip_suffix(GROUP_FILE)
+        .filter(|folder| folder.is_empty() || folder.ends_with('/'))
+}
+
 /// A TOML form's resources: the one it describes, and a TRCN or NREF folded into it.
-fn toml_resources(key: ResourceKey, table: toml::Table) -> Result<Vec<(ResourceKey, Vec<u8>)>> {
+fn toml_resources(key: ResourceKey, table: toml::Table) -> Result<Vec<Resource>, forms::FormError> {
     let with = |type_id| ResourceKey { type_id, ..key };
     Ok(match key.type_id {
         TypeId::BCON => {
@@ -348,13 +469,27 @@ fn toml_resources(key: ResourceKey, table: toml::Table) -> Result<Vec<(ResourceK
 
 /// Replaces the tree names a TTAB's `action` and `guard` or an OBJf's hooks give with the
 /// instances of the trees of that name in the same group.
-fn name_trees(table: &mut toml::Table, key: ResourceKey, names: &HashMap<(u32, &[u8]), Option<u32>>) -> Result<()> {
-    let resolve = |v: &mut toml::Value| -> Result<()> {
+fn name_trees(
+    table: &mut toml::Table,
+    key: ResourceKey,
+    names: &HashMap<(u32, &[u8]), Option<u32>>,
+) -> Result<(), forms::FormError> {
+    let resolve = |v: &mut toml::Value| -> Result<(), forms::FormError> {
         if let toml::Value::String(name) = v {
             *v = match names.get(&(key.group, name.as_bytes())) {
                 Some(Some(instance)) => toml::Value::Integer((*instance).into()),
-                Some(None) => bail!("several trees in group {} are named {name:?}", group_token(key.group)),
-                None => bail!("no tree in group {} is named {name:?}", group_token(key.group)),
+                Some(None) => {
+                    return Err(forms::FormError::new(format!(
+                        "several trees in group {} are named {name:?}",
+                        group_token(key.group)
+                    )));
+                }
+                None => {
+                    return Err(forms::FormError::new(format!(
+                        "no tree in group {} is named {name:?}",
+                        group_token(key.group)
+                    )));
+                }
             };
         }
         Ok(())
@@ -386,60 +521,77 @@ fn name_trees(table: &mut toml::Table, key: ResourceKey, names: &HashMap<(u32, &
 }
 
 /// Gives every tree without an instance the one its file's sidecar records, or else the lowest
-/// free instance of its group's scope, and says which sidecars change.
+/// free instance of its group's scope, and says which sidecars change. A file whose trees can't
+/// all be given one adds a problem and keeps its sidecar.
 fn allocate<'t>(
     tree: &'t SourceTree,
-    sasm: &mut [SasmFile<'t>],
-    source: &mut SourceResources<'t>,
-    origin: &mut BTreeMap<ResourceKey, &'t str>,
+    g: &mut Gathered<'t>,
     base: Option<&PackageSymbols>,
-) -> Result<BuildReport> {
+    problems: &mut Problems,
+) -> BuildReport {
     let mut report = BuildReport::default();
     // Instances the sidecars keep are claimed first, so new ones can't take them.
     let mut kept = Vec::new();
-    for f in sasm.iter() {
+    for f in &g.sasm {
         let sidecar_path = tree
             .files
             .get_key_value(&format!("{}{}", f.path, meta::SUFFIX))
             .map(|(p, _)| p.as_str());
         let sidecar = match sidecar_path {
-            Some(p) => meta::Sidecar::parse(&tree.files[p]).with_context(|| p.to_owned())?,
+            Some(p) => match meta::Sidecar::parse(&tree.files[p]) {
+                Ok(sidecar) => sidecar,
+                Err(e) => {
+                    problems.0.push(Diagnostic::file(p, e));
+                    kept.push(None);
+                    continue;
+                }
+            },
             None => meta::Sidecar::default(),
         };
-        let taken = |instance| origin.contains_key(&ResourceKey::new(TypeId::BHAV, f.group, instance, 0));
+        let taken = |instance| {
+            g.origin
+                .contains_key(&ResourceKey::new(TypeId::BHAV, f.group, instance, 0))
+        };
         let instances = meta::match_trees(&f.unnumbered, &sidecar, taken);
         for (name, instance) in f.unnumbered.iter().zip(&instances) {
             if let (Some(instance), Some(p)) = (instance, sidecar_path) {
                 let key = ResourceKey::new(TypeId::BHAV, f.group, *instance, 0);
-                claim(origin, key, p)?;
-                source.trees.insert(key, name.clone().into_bytes());
+                if problems.take(claim(&mut g.origin, key, p)).is_some() {
+                    g.source.trees.insert(key, name.clone().into_bytes());
+                }
             }
         }
-        kept.push((sidecar_path, sidecar, instances));
+        kept.push(Some((sidecar_path, sidecar, instances)));
     }
 
-    let objects: HashSet<u32> = origin
+    let objects: HashSet<u32> = g
+        .origin
         .keys()
         .filter(|k| k.type_id == TypeId::OBJD)
         .map(|k| k.group)
         .collect();
-    let semiglobal_groups: HashSet<u32> = source
+    let semiglobal_groups: HashSet<u32> = g
+        .source
         .resources
         .iter()
         .filter(|(k, _)| k.type_id == TypeId::GLOB)
         .filter_map(|(_, d)| plumb_resources::Glob::parse(d).ok()?.semiglobal_group())
         .collect();
     let mut used: HashMap<u32, BTreeSet<u32>> = HashMap::new();
-    for (f, (sidecar_path, old, instances)) in sasm.iter_mut().zip(kept) {
+    'files: for (f, kept) in g.sasm.iter_mut().zip(kept) {
+        let Some((sidecar_path, old, instances)) = kept else {
+            continue;
+        };
         if f.unnumbered.is_empty() && sidecar_path.is_none() {
             continue;
         }
         let path = sidecar_path.map_or_else(|| format!("{}{}", f.path, meta::SUFFIX), str::to_owned);
         let mut sidecar = meta::Sidecar::default();
+        let mut allocated = Vec::new();
         for (name, instance) in f.unnumbered.iter().zip(instances) {
             let used = used.entry(f.group).or_insert_with(|| {
                 let game = base.map(|b| b.group_keys(f.group)).unwrap_or_default();
-                origin
+                g.origin
                     .keys()
                     .copied()
                     .chain(game)
@@ -451,10 +603,11 @@ fn allocate<'t>(
                 Some(instance) => instance,
                 None => {
                     let scope = if f.group == GLOBAL_GROUP {
-                        bail!(
-                            "{}: global trees are shared by every object and mod; give {name:?} its instance",
-                            f.path
-                        );
+                        problems.0.push(Diagnostic::file(
+                            f.path,
+                            format!("global trees are shared by every object and mod; give {name:?} its instance"),
+                        ));
+                        continue 'files;
                     } else if objects.contains(&f.group) {
                         Scope::Private
                     } else if semiglobal_groups.contains(&f.group)
@@ -462,26 +615,34 @@ fn allocate<'t>(
                     {
                         Scope::Semiglobal
                     } else {
-                        bail!(
-                            "{}: group {} has no object definition and no GLOB names it, so {name:?} could be private or semi-global; give it its instance",
+                        problems.0.push(Diagnostic::file(
                             f.path,
-                            group_token(f.group)
-                        );
+                            format!(
+                                "group {} has no object definition and no GLOB names it, so {name:?} could be private or semi-global; give it its instance",
+                                group_token(f.group)
+                            ),
+                        ));
+                        continue 'files;
                     };
                     let range = scope.trees();
-                    let instance = meta::lowest_free(range.clone(), used).ok_or_else(|| {
-                        anyhow!(
-                            "{}: no free {} tree instance in 0x{:04X}–0x{:04X} for {name:?}",
+                    let Some(instance) = meta::lowest_free(range.clone(), used) else {
+                        problems.0.push(Diagnostic::file(
                             f.path,
-                            scope.name(),
-                            range.start(),
-                            range.end()
-                        )
-                    })?;
+                            format!(
+                                "no free {} tree instance in 0x{:04X}–0x{:04X} for {name:?}",
+                                scope.name(),
+                                range.start(),
+                                range.end()
+                            ),
+                        ));
+                        continue 'files;
+                    };
                     let key = ResourceKey::new(TypeId::BHAV, f.group, instance, 0);
-                    claim(origin, key, f.path)?;
-                    source.trees.insert(key, name.clone().into_bytes());
-                    report.allocated.push((path.clone(), key, name.clone()));
+                    if problems.take(claim(&mut g.origin, key, f.path)).is_none() {
+                        continue 'files;
+                    }
+                    g.source.trees.insert(key, name.clone().into_bytes());
+                    allocated.push((path.clone(), key, name.clone()));
                     instance
                 }
             };
@@ -489,12 +650,13 @@ fn allocate<'t>(
             f.allocated.insert(name.clone().into_bytes(), instance);
             sidecar.trees.insert(name.clone(), instance);
         }
+        report.allocated.extend(allocated);
         let text = (!sidecar.trees.is_empty()).then(|| sidecar.to_toml());
         if sidecar_path.is_some_and(|_| sidecar != old) || (sidecar_path.is_none() && text.is_some()) {
             report.sidecars.push((path, text));
         }
     }
-    Ok(report)
+    report
 }
 
 #[cfg(test)]
@@ -568,7 +730,47 @@ mod tests {
         t.files.insert("o/bhav/copy.sasm".into(), NEW_TREES.as_bytes().to_vec());
         t.files.insert("o/bhav/copy.sasm.meta".into(), t.files[path].clone());
         let err = build_resources(&t, None).err().unwrap().to_string();
-        assert!(err.contains("are both") && err.contains("delete its entry"), "{err}");
+        assert!(err.contains("also builds") && err.contains("delete its entry"), "{err}");
+    }
+
+    #[test]
+    fn reports_every_problem_with_its_place() {
+        let t = tree(&[
+            ("bhav/1000 a.sasm", "bhav 0x1000 \"A\" {\n    local[0] = 1 ->\n}\n"),
+            ("str/12d.toml", "instance = 0x12D\r\nformat = \r\n"),
+            ("raw/nonsense.bin", ""),
+        ]);
+        let err = build_resources(&t, None).err().unwrap();
+        let found: Vec<_> = err
+            .0
+            .iter()
+            .map(|d| (d.file.as_str(), d.at.as_ref().map(|a| a.line)))
+            .collect();
+        let expected = [
+            ("o/raw/nonsense.bin", None),
+            ("o/str/12d.toml", Some(2)),
+            ("o/bhav/1000 a.sasm", Some(3)),
+        ];
+        assert_eq!(found, expected, "{err}");
+
+        // A broken .sasm header stops the build before trees are assembled.
+        let t = tree(&[
+            (
+                "bhav/1000 a.sasm",
+                "bhav 0x1000 \"A\" { call private \"B\" () -> true else true }\n",
+            ),
+            ("bhav/1001 b.sasm", "bhav 0x1001 \"B {\n"),
+        ]);
+        let err = build_resources(&t, None).err().unwrap();
+        assert_eq!(err.0.len(), 1, "{err}");
+        assert_eq!(err.0[0].file, "o/bhav/1001 b.sasm");
+
+        assert_eq!(built_origin(&tree(&[])), [("o/objd/1.toml", TypeId::OBJD)]);
+    }
+
+    fn built_origin(t: &SourceTree) -> Vec<(&str, TypeId)> {
+        let built = build_resources(t, None).unwrap();
+        built.origin.iter().map(|(k, p)| (*p, k.type_id)).collect()
     }
 
     #[test]

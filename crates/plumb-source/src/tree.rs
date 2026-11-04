@@ -5,6 +5,10 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use plumb_core::dbpf::IndexFormat;
+use toml::Spanned;
+
+use crate::build::read_toml;
+use crate::diag::Diagnostic;
 
 pub const MANIFEST: &str = "package.toml";
 pub const GROUP_FILE: &str = "group.toml";
@@ -96,30 +100,38 @@ impl Manifest {
         text
     }
 
-    pub fn of(tree: &SourceTree) -> Result<Self> {
+    pub fn of(tree: &SourceTree) -> Result<Self, Diagnostic> {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Raw {
-            index: String,
-            names: String,
-            omit_unchanged: Option<String>,
+            index: Spanned<String>,
+            names: Spanned<String>,
+            omit_unchanged: Option<Spanned<String>>,
         }
-        let text = std::str::from_utf8(&tree.files[MANIFEST])?;
-        let raw: Raw = toml::from_str(text).context(MANIFEST)?;
-        let index = match raw.index.as_str() {
+        let data = &tree.files[MANIFEST];
+        let raw: Raw = read_toml(MANIFEST, data)?;
+        let text = std::str::from_utf8(data).unwrap_or_default();
+        let wrong =
+            |value: &Spanned<String>, message: String| Diagnostic::in_toml(MANIFEST, text, value.span(), message);
+        let index = match raw.index.get_ref().as_str() {
             "short" => IndexFormat::Short,
             "long" => IndexFormat::Long,
-            other => bail!("{MANIFEST}: unknown index format {other:?}"),
+            other => return Err(wrong(&raw.index, format!("unknown index format {other:?}"))),
         };
-        let names = match raw.names.as_str() {
+        let names = match raw.names.get_ref().as_str() {
             "game" => Names::Game,
             "package" => Names::Package,
-            other => bail!("{MANIFEST}: unknown names {other:?}"),
+            other => return Err(wrong(&raw.names, format!("unknown names {other:?}"))),
         };
-        let omit_unchanged = match raw.omit_unchanged.as_deref() {
+        let omit_unchanged = match &raw.omit_unchanged {
             None => false,
-            Some("game") => true,
-            Some(other) => bail!("{MANIFEST}: omit_unchanged can only be \"game\", not {other:?}"),
+            Some(v) if v.get_ref() == "game" => true,
+            Some(v) => {
+                return Err(wrong(
+                    v,
+                    format!("omit_unchanged can only be \"game\", not {:?}", v.get_ref()),
+                ));
+            }
         };
         Ok(Self {
             index,

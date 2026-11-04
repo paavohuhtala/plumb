@@ -16,6 +16,8 @@ use crate::symbols::{Frame, Scope, Symbols, Table, is_symbol};
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error("{line}:{column}: {message}")]
 pub struct AsmError {
+    /// Byte offset in the source.
+    pub offset: usize,
     pub line: usize,
     pub column: usize,
     pub message: String,

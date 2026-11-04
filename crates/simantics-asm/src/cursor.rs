@@ -269,6 +269,7 @@ impl<'a> Cursor<'a> {
         let line = before.matches('\n').count() + 1;
         let column = before.rfind('\n').map_or(before.len(), |n| before.len() - n - 1) + 1;
         AsmError {
+            offset: pos,
             line,
             column,
             message: message.into(),

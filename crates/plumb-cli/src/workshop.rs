@@ -262,7 +262,7 @@ pub fn clone(
         if !path.starts_with(&format!("{folder}objd/")) {
             break;
         }
-        let (instance, table) = source::read_toml_form(data).with_context(|| path.clone())?;
+        let (instance, table) = source::read_toml_form(path, data)?;
         let (bytes, nref) = forms::objd::from_table(table).with_context(|| path.clone())?;
         objds.push(ObjdFile {
             path: path.clone(),
@@ -373,7 +373,7 @@ pub fn clone(
         if !path.starts_with(&format!("{new_folder}ctss/")) {
             continue;
         }
-        let (instance, table) = source::read_toml_form(data).with_context(|| path.clone())?;
+        let (instance, table) = source::read_toml_form(path, data)?;
         if !catalog.contains(&instance) {
             continue;
         }
