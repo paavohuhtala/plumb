@@ -3,6 +3,7 @@
 //! primitive semantics table, and control flow over them.
 
 pub mod cfg;
+pub mod dataflow;
 pub mod generic;
 pub mod ir;
 pub mod semantics;

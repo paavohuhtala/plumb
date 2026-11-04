@@ -26,6 +26,8 @@ use simantics_ir::ir::{self, Op};
 use simantics_ir::semantics::{Engine, FalseExit, Push, Slot, World, Write};
 
 use simantics_ir::cfg::{Exit, Graph, Succ, dominators, loops};
+use simantics_ir::dataflow::{self, CallSummary, Flow, SlotSet};
+use simantics_ir::semantics::Effects;
 
 use super::flow_cfg as cfg;
 use crate::config::Config;
@@ -597,8 +599,7 @@ struct NodeFacts {
     anomaly: Option<&'static str>,
 }
 
-fn node_facts(node: &ir::Node, res: Option<Res>, callee_argc: Option<u8>) -> NodeFacts {
-    let e = simantics_ir::effects(node, callee_argc);
+fn node_facts(node: &ir::Node, e: &Effects, res: Option<Res>) -> NodeFacts {
     let mut f = NodeFacts {
         cat: Cat::CanFalse,
         acc: Acc {
@@ -701,6 +702,8 @@ struct CallSite {
 /// Facts a later, interprocedural pass needs.
 struct Local {
     n: usize,
+    tree: Option<ir::Tree>,
+    fx: Vec<Effects>,
     live_edges: Vec<(Succ, Option<Succ>)>,
     live_succ: Vec<Vec<Succ>>,
     live_preds: Vec<Vec<u32>>,
@@ -728,6 +731,8 @@ impl Local {
     fn empty() -> Self {
         Self {
             n: 0,
+            tree: None,
+            fx: Vec::new(),
             live_edges: Vec::new(),
             live_succ: Vec::new(),
             live_preds: Vec::new(),
@@ -823,22 +828,21 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
         .iter()
         .map(|nd| (tgt(b, nd.true_target), tgt(b, nd.false_target)))
         .collect();
-    let facts: Vec<NodeFacts> = ir::Tree::from_bhav(b)
+    let tree = ir::Tree::from_bhav(b);
+    let (fx, facts): (Vec<Effects>, Vec<NodeFacts>) = tree
         .nodes
         .iter()
         .map(|nd| {
-            if nd.opcode >= 0x100 {
-                let res = resolve(ns, t.group, nd.opcode);
-                let argc = match res {
-                    Res::Found(id) => Some(trees[id].bhav.arg_count),
-                    _ => None,
-                };
-                node_facts(nd, Some(res), argc)
-            } else {
-                node_facts(nd, None, None)
-            }
+            let res = (nd.opcode >= 0x100).then(|| resolve(ns, t.group, nd.opcode));
+            let argc = match res {
+                Some(Res::Found(id)) => Some(trees[id].bhav.arg_count),
+                _ => None,
+            };
+            let e = simantics_ir::effects(nd, argc);
+            let f = node_facts(nd, &e, res);
+            (e, f)
         })
-        .collect();
+        .unzip();
     let struct_succ: Vec<Vec<Succ>> = raw.iter().map(|&(t, f)| distinct(t, Some(f))).collect();
     let live_edges: Vec<(Succ, Option<Succ>)> = raw
         .iter()
@@ -1365,6 +1369,8 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
     }
 
     l.n = n;
+    l.tree = Some(tree);
+    l.fx = fx;
     l.live_edges = live_edges;
     l.live_succ = live_succ;
     l.live_preds = live_preds;
@@ -1378,35 +1384,34 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
 }
 
 /// Backward liveness over live edges; call nodes use `extra(call)` in addition.
+fn mask(s: SlotSet) -> u128 {
+    s.temp_mask() as u128 | if s.contains(Slot::StackObject) { STACK } else { 0 }
+}
+
+/// Live temps and stack object on entry to and after each node, with nothing live at the
+/// return. A call also reads the temps `extra` gives; other pushed frames read nothing.
 fn liveness(l: &Local, extra: impl Fn(&CallSite) -> u128) -> (Vec<u128>, Vec<u128>) {
-    let n = l.n;
-    let mut uses: Vec<u128> = l.eff.iter().map(|e| e.use_).collect();
-    for c in &l.calls {
-        uses[c.node as usize] |= extra(c);
-    }
-    let mut live_in = vec![0u128; n];
-    let mut live_out = vec![0u128; n];
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for i in (0..n).rev() {
-            if !l.reach[i] {
-                continue;
-            }
-            let mut out = 0;
-            for t in &l.live_succ[i] {
-                if let Succ::Node(y) = *t {
-                    out |= live_in[y as usize];
-                }
-            }
-            let inn = uses[i] | (out & !l.eff[i].def);
-            if inn != live_in[i] || out != live_out[i] {
-                live_in[i] = inn;
-                live_out[i] = out;
-                changed = true;
-            }
+    let Some(tree) = &l.tree else {
+        return (Vec::new(), Vec::new());
+    };
+    let flow = Flow::new(tree, &l.fx, |i| {
+        let reads = match l.call_at[i] {
+            u32::MAX => 0,
+            k => extra(&l.calls[k as usize]),
+        };
+        let mut slots = SlotSet::temps(reads as u8);
+        if reads & STACK != 0 {
+            slots |= SlotSet::stack_object();
         }
-    }
+        Some(CallSummary {
+            reads: slots,
+            writes: SlotSet::EMPTY,
+            may_write: SlotSet::EMPTY,
+        })
+    });
+    let live = dataflow::liveness(&flow, SlotSet::EMPTY);
+    let live_in = live.live_in.iter().map(|&s| mask(s)).collect();
+    let live_out = (0..l.n).map(|i| mask(live.live_out(&flow, i))).collect();
     (live_in, live_out)
 }
 

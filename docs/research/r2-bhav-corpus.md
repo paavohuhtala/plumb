@@ -89,9 +89,9 @@ From `plumb survey flow` (`crates/plumb-cli/src/survey/flow.rs`), over **unique*
 | Exits used | only true 54.7%, true and false 37.8%, only false 0.6%, neither 7.0% (main loops) |
 | `==` chains on one value | 5,696 of length ≥2, 2,610 of ≥3, max 94 |
 | Short-circuit shapes | 7,148 "and", 7,038 "or" over a shared node; 9,418 "and" into Error |
-| Temps | highest index used anywhere is 7; 27.8% of calls are followed by a result-temp read (mostly temp 0); 19.7% of trees read a temp before writing it |
+| Temps | highest index used anywhere is 7; 27.8% of calls are followed by a result-temp read (mostly temp 0); 23.2% of trees may read a temp before writing it, counting the temps dynamic and unresolved calls take as arguments |
 | Temps-mode calls | 96% go to callees without parameters: all-`FF` is the "no arguments" default |
-| Stack object | 38.5% of trees write it; 58.4% read it before setting it (it is inherited from the caller) |
+| Stack object | 38.5% of trees write it; 58.5% read it before setting it (it is inherited from the caller) |
 | Argument modes | values 51.9%, temps 36.2%, literals 11.8%, caller's params 0.1%; 1,043 trees take more than 4 parameters, 23 more than 8 |
 | Locals | p99 7, max 36 |
 | May yield | 29.6%; 8.2% reach a dynamic or unresolved call |

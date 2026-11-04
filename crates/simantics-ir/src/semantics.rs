@@ -31,7 +31,7 @@ pub enum Slot {
 }
 
 /// When a write happens.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Write {
     /// Whichever exit the node takes.
     Always,
