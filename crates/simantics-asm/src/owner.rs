@@ -218,6 +218,17 @@ impl DataRef {
         matches!(self.owner, CONST | CONST_TEMP).then(|| ConstRef::unpack(self.owner, self.value).instance)
     }
 
+    /// The constant this reference reads, for owners 0x1A and 0x2F: the table's scope (`None`
+    /// for the unscoped code), its instance, and the entry unless a temp holds it.
+    pub fn constant(&self) -> Option<(Option<Scope>, u16, Option<u16>)> {
+        if !matches!(self.owner, CONST | CONST_TEMP) {
+            return None;
+        }
+        let r = ConstRef::unpack(self.owner, self.value);
+        let scope = [Some(Scope::Private), Some(Scope::Semiglobal), Some(Scope::Global), None][r.scope];
+        Some((scope, r.instance, (self.owner == CONST).then_some(r.entry)))
+    }
+
     pub fn parse(c: &mut Cursor) -> Result<Self, AsmError> {
         if matches!(c.peek(), Some(ch) if ch == '-' || ch.is_ascii_digit()) {
             return Ok(Self::new(LITERAL, c.word()?));

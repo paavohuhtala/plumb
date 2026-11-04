@@ -17,6 +17,7 @@ pub mod operands;
 pub mod owner;
 pub mod prim;
 pub mod prims;
+pub mod refs;
 pub mod symbols;
 
 pub use asm::{AsmError, Assembled, assemble, assemble_allocated, assemble_with, declared_trees};
