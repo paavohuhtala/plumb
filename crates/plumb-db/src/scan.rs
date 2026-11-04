@@ -111,10 +111,8 @@ pub fn scan_user(user_dir: &Path) -> Vec<Found> {
             }
         })
         .collect();
-    let mut position = 0;
-    for f in found.iter_mut().filter(|f| f.role == Role::Live) {
+    for (position, f) in found.iter_mut().filter(|f| f.role == Role::Live).enumerate() {
         f.position = Some(position);
-        position += 1;
     }
     found
 }
