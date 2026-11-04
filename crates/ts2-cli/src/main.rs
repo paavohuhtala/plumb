@@ -131,6 +131,9 @@ enum Command {
         /// GUID of the first tile (hex); by default derived from the name.
         #[arg(long, value_parser = parse_hex)]
         guid: Option<u32>,
+        /// Don't copy the game's colour options (MMAT material overrides) to the clone.
+        #[arg(long)]
+        no_recolors: bool,
     },
     /// Write an HTML page per matching object: its interactions, entry points and every BHAV
     /// they reach, disassembled with calls linked.
@@ -216,6 +219,7 @@ fn main() -> Result<()> {
             name,
             description,
             guid,
+            no_recolors,
         } => workshop::clone(
             &Config::load(cli.config.as_deref())?,
             &source,
@@ -223,6 +227,7 @@ fn main() -> Result<()> {
             &name,
             description.as_deref(),
             guid,
+            !no_recolors,
         ),
         Command::Browse {
             query,

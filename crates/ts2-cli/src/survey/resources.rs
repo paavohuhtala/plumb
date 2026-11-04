@@ -13,13 +13,20 @@ use ts2_resources::str::StrFormat;
 use ts2_resources::tprp::TprpBody;
 use ts2_resources::trcn::TrcnBody;
 use ts2_resources::ttab::{Motives, TableName, TtabBody};
-use ts2_resources::{Bcon, Glob, Objd, Objf, StrTable, Tprp, Trcn, Ttab, bin};
+use ts2_resources::{Bcon, Cpf, Glob, Objd, Objf, StrTable, Tprp, Trcn, Ttab, bin};
 
 use super::merge_hist;
 use crate::config::Config;
 use crate::corpus::{self, PackageFile};
 
-const TYPES: [TypeId; 10] = [
+/// CPF property sets surveyed alongside: material overrides, property sets and version stamps.
+const GZPS: TypeId = TypeId(0xEBCF_3E27);
+const VERS: TypeId = TypeId(0xEBFE_E342);
+
+const TYPES: [TypeId; 13] = [
+    TypeId::MMAT,
+    GZPS,
+    VERS,
     TypeId::TTAB,
     TypeId::TTAS,
     TypeId::STR,
@@ -123,6 +130,19 @@ fn survey_package(file: &PackageFile) -> Stats {
 fn examine(key: &ResourceKey, data: &[u8]) -> bin::Result<(Vec<u8>, Vec<String>)> {
     let mut tags = Vec::new();
     let bytes = match key.type_id {
+        TypeId::MMAT | GZPS | VERS => {
+            let c = Cpf::parse(data)?;
+            tags.push(match &c {
+                Cpf::Binary(set) => format!("binary v{}", set.version),
+                Cpf::Opaque(_) => "not binary (XML?)".to_owned(),
+            });
+            if let Cpf::Binary(set) = &c
+                && !set.trailing.is_empty()
+            {
+                tags.push("trailing bytes".to_owned());
+            }
+            c.to_bytes()
+        }
         TypeId::TTAB => {
             let t = Ttab::parse(data)?;
             ttab_tags(&t, &mut tags);

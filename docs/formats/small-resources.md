@@ -149,16 +149,26 @@ Corpus check against PJSE's community label packages (19,466 TRCNs, see TPRP abo
 
 Legacy layout (777 copies): header words **0, version, magic**. With versions 0 and 1 (772 copies), items hold used and const id as before, then a NUL-terminated name and description with `0xA3` filler bytes for even alignment (e.g. `unused 00 A3 00 A3`), then the value fields. The exact padding rule and the value layout are not worked out. A few legacy-header copies with version `0x50` use the modern pascal strings. Only partly decoded; pass through.
 
-## VERS
+## CPF
 
-Type `0xEBFEE342`. Version stamp of the pack an object came from. SimPE has no real wrapper (only its example plugin claims the type); the bytes are a **CPF property set**, the same container SimPE's `CpfWrapper` reads for GZPS etc.
+A property set: named, typed values. MMAT, GZPS, VERS and other catalog resources are CPFs. Sources: SimPE's `fullsimpe/SimPe FileHandler/CpfWrapper.cs` and `CpfItem.cs`. Implementation: `crates/ts2-resources/src/cpf.rs`.
 
 | Field | Type |
 |---|---|
 | signature | 6 bytes `E0 50 E7 CB 02 00` (u32 `0xCBE750E0` + u16 version 2) |
 | count | u32 |
-| items | count × { u32 data type, i32 name length, name, value } |
+| items | count × { u32 data type, u32 name length, name, value } |
 
-Data types (`MetaData.DataTypes`): `0x0B8BEA18` string (value = i32 length + bytes), `0xEB61E4F7` uint32, `0x0C264712` int32, `0xABC78708` float, `0xCBA908E1` bool (1 byte).
+Data types (`MetaData.DataTypes`): `0x0B8BEA18` string (value = u32 length + bytes), `0xEB61E4F7` uint32, `0x0C264712` int32, `0xABC78708` float, `0xCBA908E1` bool (1 byte). SimPE reads four bytes for any other type code.
+
+A resource that doesn't start with the signature is an XML property set (`<cGZPropertySetString>` with one element per property, e.g. `<AnyUint32 key="objectGUID" type="0xeb61e4f7">1311824700</AnyUint32>`, numbers in decimal). Corpus (`ts2 survey resources`): every binary MMAT, GZPS and VERS round-trips byte-exact; 271 game and 770 Downloads MMATs, and 1,079 game GZPS, are XML and are kept as bytes.
+
+### MMAT
+
+Type `0x4C697E5A` (`Li~Z`). Material override: one colour option of one mesh subset of an object. Properties: `objectGUID` (the object, by OBJD GUID), `modelName` (the CRES), `subsetName`, `name` (the TXMT to use), `family` (a UUID string grouping the subsets of one colour option), `defaultMaterial`, `flags`, `materialStateFlags`, `objectStateIndex`, `creator`, `type` (`modelMaterial`). The game's MMATs are in each pack's `Res/Catalog/Materials/Materials.package` and `Res/Catalog/Bins/*.bundle.package`; CEP adds `Res/Sims3D/_EnableColorOptionsMMAT.package`. An object's colour options are the MMATs naming its GUID, so a clone with a new GUID needs copies of them.
+
+## VERS
+
+Type `0xEBFEE342`. Version stamp of the pack an object came from, as a [CPF](#cpf). SimPE has no real wrapper (only its example plugin claims the type).
 
 UC VERS resources (152 copies, instance 1, in object groups) have three items: `"0"` = product name string (e.g. `The Sims 2 Pets`, `The Sims™ 2 Bon Voyage`), `"1"` = version string (e.g. `1.6.0.161`, `1.10.0.12`), `"2"` = uint32 1. Not code-relevant, but useful provenance for the analysis database (which pack and build an object was last touched in).

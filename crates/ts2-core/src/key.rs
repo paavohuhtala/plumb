@@ -51,6 +51,8 @@ impl TypeId {
     pub const TRCN: Self = Self::fourcc(b"TRCN");
     pub const TTAB: Self = Self::fourcc(b"TTAB");
     pub const TTAS: Self = Self::fourcc(b"TTAs");
+    /// Material override: a CPF naming an object (by GUID), a mesh subset and a material.
+    pub const MMAT: Self = Self(0x4C69_7E5A);
     /// Compression directory: lists every compressed resource in the package with its
     /// uncompressed size.
     pub const DIR: Self = Self(0xE86B_1EEF);

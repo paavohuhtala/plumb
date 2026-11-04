@@ -8,6 +8,7 @@
 pub mod bcon;
 pub mod bhav;
 pub mod bin;
+pub mod cpf;
 pub mod glob;
 pub mod objd;
 pub mod objf;
@@ -18,6 +19,7 @@ pub mod ttab;
 
 pub use bcon::Bcon;
 pub use bhav::Bhav;
+pub use cpf::Cpf;
 pub use glob::Glob;
 pub use objd::Objd;
 pub use objf::Objf;

@@ -7,10 +7,11 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use simantics_asm::forms;
-use ts2_core::{Package, TypeId};
+use ts2_core::dbpf::IndexFormat;
+use ts2_core::{Package, ResourceKey, TypeId};
 use ts2_resources::bin::{FILENAME_LEN, filename_text};
 use ts2_resources::objd::field;
-use ts2_resources::{Objd, StrTable};
+use ts2_resources::{Cpf, Objd, StrTable};
 
 use crate::config::Config;
 use crate::source::{self, GROUP_FILE, LOCAL_GROUP, MANIFEST, SourceTree};
@@ -35,7 +36,7 @@ fn object_titles(package: &Package) -> BTreeMap<u32, Vec<String>> {
         };
         let list = titles.entry(e.key.group).or_default();
         let filename = filename_text(&objd.filename);
-        let ctss = ts2_core::ResourceKey::new(
+        let ctss = ResourceKey::new(
             TypeId::CTSS,
             e.key.group,
             objd.fields[field::CATALOG_STRINGS_ID] as u32,
@@ -127,24 +128,73 @@ fn pick(titles: &BTreeMap<u32, Vec<String>>, query: &str) -> Result<u32> {
 }
 
 /// GUIDs already in use: every OBJD in the game and in Downloads.
-fn taken_guids(config: &Config, game: &Package) -> HashSet<u32> {
-    let mut taken = HashSet::new();
-    let mut add = |p: &Package| {
+/// GUIDs already in use: every OBJD in the game, and in Downloads with the object's filename. A
+/// Downloads object with the filename a clone tile is about to get is most likely an earlier
+/// build of the same clone, so its GUID stays usable for that tile.
+type Taken = BTreeMap<u32, Option<String>>;
+
+fn taken_guids(config: &Config, game: &Package) -> Taken {
+    let mut taken = Taken::new();
+    let mut add = |p: &Package, game: bool| {
         for e in p.entries_of_type(TypeId::OBJD) {
             if let Some(objd) = p.read(e).ok().and_then(|d| Objd::parse(&d).ok()) {
-                taken.insert(objd.guid());
+                let name = (!game).then(|| filename_text(&objd.filename).to_lowercase());
+                // A GUID in the game, or under two names, is never free.
+                let entry = taken.entry(objd.guid()).or_insert(name.clone());
+                if *entry != name {
+                    *entry = None;
+                }
             }
         }
     };
-    add(game);
+    add(game, true);
     if let Some(downloads) = config.downloads_dir().filter(|d| d.is_dir()) {
         for path in ts2_core::install::find_packages(&downloads) {
             if let Ok(p) = Package::open(&path) {
-                add(&p);
+                add(&p, false);
             }
         }
     }
     taken
+}
+
+/// Whether `guid` can go to the tile named `tile_name`.
+fn is_free(taken: &Taken, guid: u32, tile_name: &str) -> bool {
+    match taken.get(&guid) {
+        None => true,
+        Some(Some(name)) => *name == tile_name.to_lowercase(),
+        Some(None) => false,
+    }
+}
+
+/// The game's material overrides (MMAT) for the objects in `guids`, the colour options of the
+/// catalog. They live in each pack's `Res/Catalog` and, with CEP installed, in
+/// `Res/Sims3D/*MMAT*.package`; a later pack's copy of a key replaces an earlier one's.
+/// Downloads are not searched, so other creators' recolours are not copied.
+fn recolor_mmats(config: &Config, guids: &BTreeMap<u32, u32>) -> Result<BTreeMap<ResourceKey, Cpf>> {
+    let mut found = BTreeMap::new();
+    for pack in ts2_core::install::find_uc_packs(&config.game_dir) {
+        let res = pack.data_dir.join("Res");
+        let mut paths = ts2_core::install::find_packages(&res.join("Catalog"));
+        if let Ok(dir) = std::fs::read_dir(res.join("Sims3D")) {
+            paths.extend(dir.flatten().map(|e| e.path()).filter(|p| {
+                let name = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+                name.contains("mmat") && name.ends_with(".package")
+            }));
+        }
+        for path in paths {
+            let package = Package::open(&path).with_context(|| format!("reading {}", path.display()))?;
+            for e in package.entries_of_type(TypeId::MMAT) {
+                let Some(cpf) = package.read(e).ok().and_then(|d| Cpf::parse(&d).ok()) else {
+                    continue;
+                };
+                if cpf.get_u32("objectGUID").is_some_and(|g| guids.contains_key(&g)) {
+                    found.insert(e.key, cpf);
+                }
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// FNV-1a, 32 bits.
@@ -155,8 +205,8 @@ fn fnv1a(bytes: &[u8]) -> u32 {
 }
 
 /// A GUID for tile `tile` of the object `name`: the same name gives the same GUIDs, unless one
-/// is taken.
-fn derive_guid(name: &str, tile: usize, taken: &HashSet<u32>) -> u32 {
+/// is taken by another object.
+fn derive_guid(name: &str, tile: usize, tile_name: &str, taken: &Taken) -> u32 {
     (0u32..)
         .map(|salt| {
             let mut key = format!("{}\0{tile}", name.to_lowercase());
@@ -165,7 +215,7 @@ fn derive_guid(name: &str, tile: usize, taken: &HashSet<u32>) -> u32 {
             }
             fnv1a(key.as_bytes())
         })
-        .find(|g| *g != 0 && *g != u32::MAX && !taken.contains(g))
+        .find(|&g| g != 0 && g != u32::MAX && is_free(taken, g, tile_name))
         .unwrap()
 }
 
@@ -182,6 +232,7 @@ pub fn clone(
     name: &str,
     description: Option<&str>,
     guid: Option<u32>,
+    recolors: bool,
 ) -> Result<()> {
     if name.is_empty() || name.len() >= FILENAME_LEN {
         bail!("the name must be 1 to {} bytes", FILENAME_LEN - 1);
@@ -221,21 +272,38 @@ pub fn clone(
     }
     objds.sort_by_key(|o| o.instance);
 
+    // The lead tile takes the name; other tiles named after the lead keep their suffix.
+    let old_lead = filename_text(&objds[0].objd.filename);
+    let tile_names: Vec<String> = objds
+        .iter()
+        .enumerate()
+        .map(|(i, o)| {
+            let old = filename_text(&o.objd.filename);
+            match old.strip_prefix(&old_lead) {
+                _ if i == 0 => name.to_owned(),
+                Some(rest) => format!("{name}{rest}"),
+                None => old,
+            }
+        })
+        .collect();
+    if let Some(long) = tile_names.iter().find(|n| n.len() >= FILENAME_LEN) {
+        bail!("tile name {long:?} is longer than {} bytes", FILENAME_LEN - 1);
+    }
+
     let game = Package::open(config.objects_package()?)?;
     let mut taken = taken_guids(config, &game);
     let mut guids = BTreeMap::new();
     for (i, o) in objds.iter().enumerate() {
         let new = match (i, guid) {
-            (0, Some(g)) if taken.contains(&g) => bail!("GUID 0x{g:08X} is taken"),
+            (0, Some(g)) if !is_free(&taken, g, &tile_names[0]) => bail!("GUID 0x{g:08X} is taken"),
             (0, Some(g)) => g,
-            _ => derive_guid(name, i, &taken),
+            _ => derive_guid(name, i, &tile_names[i], &taken),
         };
-        taken.insert(new);
+        taken.insert(new, None);
         guids.insert(o.objd.guid(), new);
     }
 
     let new_folder = format!("objects/{}/", source::slug(name));
-    let old_lead = filename_text(&objds[0].objd.filename);
     let mut files = BTreeMap::new();
     for (path, data) in &tree.files {
         let Some(rest) = path.strip_prefix(folder) else {
@@ -268,16 +336,7 @@ pub fn clone(
             objd.fields[field::ORIGINAL_GUID + 1] = (old_guid >> 16) as u16;
         }
         let old_name = filename_text(&objd.filename);
-        let new_name = if i == 0 {
-            name.to_owned()
-        } else if let Some(rest) = old_name.strip_prefix(&old_lead) {
-            format!("{name}{rest}")
-        } else {
-            old_name.clone()
-        };
-        if new_name.len() >= FILENAME_LEN {
-            bail!("tile name {new_name:?} is longer than {} bytes", FILENAME_LEN - 1);
-        }
+        let new_name = tile_names[i].clone();
         let stored_matches = objd.name.as_deref() == Some(old_name.as_bytes());
         objd.filename = [0; FILENAME_LEN];
         objd.filename[..new_name.len()].copy_from_slice(new_name.as_bytes());
@@ -327,6 +386,25 @@ pub fn clone(
 
     let mut manifest = source::Manifest::of(&tree)?;
     manifest.omit_unchanged = false;
+    if recolors {
+        let found = recolor_mmats(config, &guids)?;
+        let mut used = HashSet::new();
+        for (key, mut cpf) in found {
+            cpf.set_u32("objectGUID", guids[&cpf.get_u32("objectGUID").unwrap()]);
+            let mut new = ResourceKey::new(key.type_id, LOCAL_GROUP, key.instance, key.resource);
+            while !used.insert(new) {
+                new.instance = new.instance.wrapping_add(1);
+            }
+            if new.resource != 0 {
+                manifest.index = IndexFormat::Long;
+            }
+            files.insert(
+                format!("{new_folder}raw/{}", source::raw_name(new, false)),
+                cpf.to_bytes(),
+            );
+        }
+        println!("copied {} material overrides (MMAT) for the colour options", used.len());
+    }
     files.insert(MANIFEST.to_owned(), manifest.to_toml().into_bytes());
 
     // Code that names the original object by GUID keeps doing so; say where.
@@ -357,11 +435,14 @@ mod tests {
 
     #[test]
     fn guids_follow_the_name() {
-        let taken = HashSet::new();
-        assert_eq!(derive_guid("Blender", 0, &taken), derive_guid("blender", 0, &taken));
-        assert_ne!(derive_guid("Blender", 0, &taken), derive_guid("Blender", 1, &taken));
-        let first = derive_guid("Blender", 0, &taken);
-        let taken = HashSet::from([first]);
-        assert_ne!(derive_guid("Blender", 0, &taken), first);
+        let taken = Taken::new();
+        let derive = |tile, taken: &Taken| derive_guid("Blender", tile, "Blender", taken);
+        assert_eq!(derive(0, &taken), derive_guid("blender", 0, "x", &taken));
+        assert_ne!(derive(0, &taken), derive(1, &taken));
+        let first = derive(0, &taken);
+        // An earlier build of the same clone in Downloads keeps its GUID; anything else moves.
+        assert_eq!(derive(0, &Taken::from([(first, Some("blender".to_owned()))])), first);
+        assert_ne!(derive(0, &Taken::from([(first, Some("other".to_owned()))])), first);
+        assert_ne!(derive(0, &Taken::from([(first, None)])), first);
     }
 }

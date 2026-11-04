@@ -409,7 +409,7 @@ fn bhav_text(symbols: &PackageSymbols, key: ResourceKey, data: &[u8]) -> Result<
 
 /// `TYPE-INSTANCE[-RESOURCE].bin`, TYPE being the FourCC or, if that isn't a safe file name
 /// (or `hex` is set), 8 hex digits.
-fn raw_name(key: ResourceKey, hex: bool) -> String {
+pub(crate) fn raw_name(key: ResourceKey, hex: bool) -> String {
     let type_token = match key.type_id.as_fourcc() {
         Some(s) if !hex && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '#' || c == '_') => s,
         _ => format!("{:08X}", key.type_id.0),
