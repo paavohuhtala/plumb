@@ -1,0 +1,1112 @@
+<title>PlumbEd Object Browsing</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Unbounded:wght@500;600&family=Martian+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: the page is the IDE, browsing game objects. Shell styles are shared with 02-panels.html; object browsing styles follow them. Pearl: frosted pearl plastic, soft bevels, tangerine accent, lime for live state. */
+:root {
+  --bg: #f4f5f9; --chrome: #e3e5ee; --panel: #eceef5; --panel2: #e6e8f0; --line: #c6cada; --line-soft: #d8dbe6;
+  --text: #241f3a; --muted: #5e5878; --accent: #f2640f; --on-accent: #ffffff; --sel: rgba(242, 100, 15, .1); --sel-strong: rgba(242, 100, 15, .18);
+  --link: #4a3fc0; --ok: #4c8a00; --err: #c8284a; --warn: #b26d00; --warn-bg: rgba(178, 109, 0, .07);
+  --gloss: rgba(255, 255, 255, .85); --shade: rgba(36, 31, 58, .12); --scrim: rgba(36, 31, 58, .28);
+  --s-kw: #6a3fd1; --s-fn: #0a7682; --s-num: #c9520a; --s-str: #4c8a00; --s-cmt: #78728f; --s-lbl: #f2640f; --s-ex: #bb2a77; --s-var: #3b4fb8;
+  --page: #dfe2ec;
+  --ui: "Figtree", system-ui, sans-serif; --label: "Unbounded", "Figtree", sans-serif; --code: "Martian Mono", ui-monospace, monospace;
+  --r: 9px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1d1931; --chrome: #17142a; --panel: #252040; --panel2: #1a1630; --line: #3c3660; --line-soft: #302a50;
+    --text: #eeedf7; --muted: #a9a4c8; --accent: #ff8a3d; --on-accent: #1d1931; --sel: rgba(255, 138, 61, .13); --sel-strong: rgba(255, 138, 61, .22);
+    --link: #b6a8ff; --ok: #a6e22e; --err: #ff6b86; --warn: #ffc14d; --warn-bg: rgba(255, 193, 77, .08);
+    --gloss: rgba(255, 255, 255, .07); --shade: rgba(0, 0, 0, .4); --scrim: rgba(8, 6, 18, .55);
+    --s-kw: #c6aaff; --s-fn: #72e0e8; --s-num: #ffae6e; --s-str: #b9e86c; --s-cmt: #8680aa; --s-lbl: #ff8a3d; --s-ex: #ff7fbb; --s-var: #a3b3ff;
+    --page: #120f22; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1d1931; --chrome: #17142a; --panel: #252040; --panel2: #1a1630; --line: #3c3660; --line-soft: #302a50;
+  --text: #eeedf7; --muted: #a9a4c8; --accent: #ff8a3d; --on-accent: #1d1931; --sel: rgba(255, 138, 61, .13); --sel-strong: rgba(255, 138, 61, .22);
+  --link: #b6a8ff; --ok: #a6e22e; --err: #ff6b86; --warn: #ffc14d; --warn-bg: rgba(255, 193, 77, .08);
+  --gloss: rgba(255, 255, 255, .07); --shade: rgba(0, 0, 0, .4); --scrim: rgba(8, 6, 18, .55);
+  --s-kw: #c6aaff; --s-fn: #72e0e8; --s-num: #ffae6e; --s-str: #b9e86c; --s-cmt: #8680aa; --s-lbl: #ff8a3d; --s-ex: #ff7fbb; --s-var: #a3b3ff;
+  --page: #120f22; color-scheme: dark;
+}
+
+body { background: var(--page); color: var(--text); font-family: var(--ui); font-size: 14px; line-height: 1.45; }
+.page { display: flex; flex-direction: column; gap: 18px; padding-block: 20px 60px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.page-head { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: flex-end; justify-content: space-between; max-width: 1600px; width: 100%; margin: 0 auto; }
+.page-head h1 { margin: 0; font-family: var(--label); font-size: 20px; font-weight: 600; letter-spacing: .01em; }
+.page-head p { margin: 4px 0 0; color: var(--muted); max-width: 80ch; }
+.page-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.pbtn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--text); cursor: pointer; box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); }
+.pbtn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.scroller { overflow-x: auto; max-width: 1600px; width: 100%; margin: 0 auto; border-radius: 12px; }
+
+/* ---------------- App frame ---------------- */
+.app { position: relative; min-width: 1180px; height: clamp(700px, calc(100vh - 120px), 980px); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; font-size: 13px; box-shadow: 0 8px 30px var(--shade); }
+.app button { font: inherit; color: inherit; cursor: pointer; }
+.app :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ico { width: 16px; height: 16px; flex: none; }
+.ibtn { display: inline-grid; place-items: center; width: 28px; height: 26px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); }
+.ibtn:hover { background: var(--sel); color: var(--text); }
+.ibtn[aria-pressed="true"] { color: var(--text); }
+.ibtn[aria-pressed="false"] { opacity: .6; }
+
+.titlebar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 520px) minmax(0, 1fr); align-items: center; gap: 12px; padding: 6px 10px; background: var(--chrome); border-bottom: 1px solid var(--line); box-shadow: inset 0 1px 0 var(--gloss); }
+.tb-left, .tb-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tb-right { justify-content: flex-end; }
+.picker { display: inline-flex; align-items: center; gap: 7px; padding: 4px 9px 4px 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; white-space: nowrap; }
+.picker:hover { background: var(--bg); border-color: var(--line); }
+.picker .k { color: var(--muted); }
+.picker .chev { width: 10px; height: 10px; color: var(--muted); }
+.vsep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
+.command { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--muted); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); text-align: left; }
+.command span { flex: 1; }
+kbd { font-family: var(--code); font-size: 10px; padding: 1px 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; color: var(--muted); background: var(--panel); }
+
+.main { display: grid; grid-template-columns: 46px var(--lw, 264px) minmax(0, 1fr) var(--rw, 284px); min-height: 0; }
+.app.no-left .main { --lw: 0px; }
+.app.no-right .main { --rw: 0px; }
+.app.no-left .side.left, .app.no-right .side.right { border: 0; }
+.app.no-left .side.left > *, .app.no-right .side.right > * { display: none; }
+
+.activity { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; background: var(--chrome); border-right: 1px solid var(--line); }
+.activity .ibtn { width: 34px; height: 34px; border-radius: 10px; }
+.activity .ibtn .ico { width: 19px; height: 19px; }
+.activity .ibtn.on { color: var(--accent); background: var(--sel); box-shadow: inset 0 1px 0 var(--gloss); }
+.activity .grow { flex: 1; }
+.badge-dot { position: relative; }
+.badge-dot::after { content: ""; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px var(--chrome); }
+
+.side { background: var(--panel2); display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+.side.left { border-right: 1px solid var(--line); }
+.side.right { border-left: 1px solid var(--line); background: var(--panel); }
+.side-title { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 9px 10px 7px 12px; }
+.lbl { font-family: var(--label); text-transform: uppercase; letter-spacing: .1em; font-size: 9.5px; font-weight: 600; color: var(--muted); }
+.side-body { overflow: auto; min-height: 0; flex: 1; padding-bottom: 12px; }
+.sec-h { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 10px; border: 0; border-top: 1px solid var(--line-soft); background: transparent; text-align: left; font-weight: 600; }
+.sec-h .tw { width: 10px; color: var(--muted); }
+.sec-h .count { margin-left: auto; font-weight: 400; color: var(--muted); font-size: 12px; }
+.tree { list-style: none; margin: 0; padding: 2px 6px 6px; }
+.tree li > .row { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 6px; border: 0; border-radius: 7px; background: transparent; text-align: left; white-space: nowrap; overflow: hidden; }
+.tree .row:hover { background: var(--sel); }
+.tree .row.on { background: var(--sel-strong); }
+.tree .row .t { overflow: hidden; text-overflow: ellipsis; }
+.tree .row .id { font-family: var(--code); font-size: 10.5px; color: var(--muted); flex: none; }
+.tree .row .n { margin-left: auto; color: var(--muted); font-size: 12px; padding-left: 6px; }
+.tree .row .tw { width: 10px; color: var(--muted); flex: none; font-size: 10px; }
+.tree .row .ico { width: 14px; height: 14px; color: var(--muted); }
+.ind1 { padding-left: 18px !important; } .ind2 { padding-left: 30px !important; } .ind3 { padding-left: 42px !important; } .ind4 { padding-left: 54px !important; }
+.mod { color: var(--warn); font-size: 11px; margin-left: auto; font-family: var(--code); }
+.field { margin: 0 10px 8px; display: flex; align-items: center; gap: 6px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.field input { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; color: var(--text); outline: none; }
+.explain { margin: 0 12px 6px; color: var(--muted); font-size: 12.5px; }
+.menu { position: absolute; z-index: 28; min-width: 280px; padding: 5px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: inset 0 1px 0 var(--gloss), 0 14px 40px var(--shade); }
+.menu button, .menu label { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; }
+.menu button:hover, .menu label:hover { background: var(--sel); }
+.menu .ico { grid-row: span 2; color: var(--accent); margin-top: 1px; }
+.menu [aria-checked="false"] .ico { visibility: hidden; }
+.menu small { color: var(--muted); }
+.menu input { accent-color: var(--accent); margin: 2px 0 0; }
+.menu .sep { height: 1px; background: var(--line-soft); margin: 4px 6px; }
+.notloaded { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: auto; }
+.sec-h.off { color: var(--muted); }
+.banner { display: flex; gap: 8px; align-items: flex-start; margin: 8px 12px 0; padding: 7px 10px; border-radius: 9px; background: var(--warn-bg); border: 1px solid var(--warn); font-size: 12.5px; }
+.banner .ico { color: var(--warn); margin-top: 1px; }
+.banner a { color: var(--link); text-decoration: none; margin-left: 6px; }
+.dep { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 1px 8px; padding: 6px 12px; }
+.dep .ico { width: 15px; height: 15px; margin-top: 1px; grid-row: span 2; color: var(--ok); }
+.dep small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dep.missing .ico { color: var(--err); }
+.dep.missing small { color: var(--err); }
+.outsel { font: inherit; font-size: 12px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--text); margin-right: 4px; }
+.sopts2 { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 8px; align-items: center; margin: 0 12px 4px 36px; font-size: 12px; color: var(--muted); }
+.sopts2 .outsel { margin: 0; min-width: 0; }
+.cmdline { margin: 0 12px 10px; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); font-family: var(--code); font-size: 10.5px; overflow-x: auto; white-space: nowrap; }
+.empty { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 6px 12px; }
+.empty p { margin: 0 0 4px; color: var(--muted); }
+.empty button { font-size: 12.5px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); text-align: left; box-shadow: inset 0 1px 0 var(--gloss); }
+.hist { list-style: none; margin: 0; padding: 0 0 0 10px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 5px; }
+.hist li { display: flex; flex-direction: column; }
+.hist .s { color: var(--muted); font-size: 12px; }
+.hist a { color: var(--link); text-decoration: none; }
+.dep-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.linkbtn { border: 0; background: transparent; padding: 0; color: var(--link); font-size: 12px; }
+.linkbtn:hover { text-decoration: underline; }
+.packgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 8px; margin: 0 12px 8px 36px; font-size: 12px; }
+.packgrid .lbl { grid-column: 1 / -1; padding: 6px 0 2px; }
+.packgrid label { display: flex; gap: 5px; align-items: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.packgrid input { accent-color: var(--accent); margin: 0; }
+.fix { display: flex; flex-direction: column; gap: 4px; margin: 2px 12px 8px 36px; }
+.fix button { font-size: 12px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); text-align: left; box-shadow: inset 0 1px 0 var(--gloss); }
+.addbtn { margin: 4px 12px 8px; font-size: 12.5px; padding: 4px 10px; border-radius: 999px; border: 1px dashed var(--line); background: transparent; color: var(--muted); }
+.srow { display: flex; align-items: center; gap: 4px; margin: -2px 10px 8px; }
+.srow .seg { margin-left: 0; flex: 1; }
+.srow .seg button { flex: 1; padding: 2px 4px; }
+.radios { display: flex; flex-direction: column; gap: 2px; padding: 4px 10px 8px; }
+.radios label { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 6px; padding: 5px 6px; border-radius: 8px; cursor: pointer; }
+.radios label:hover { background: var(--sel); }
+.radios input { accent-color: var(--accent); margin: 2px 0 0; grid-row: span 2; }
+.radios small { color: var(--muted); }
+.pkg { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 6px; align-items: center; padding: 3px 12px 3px 16px; }
+.pkg input { accent-color: var(--accent); margin: 0; }
+.pkg .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pkg .w { color: var(--muted); font-size: 12px; }
+.callout { margin: 8px 10px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); display: flex; gap: 8px; align-items: flex-start; box-shadow: inset 0 1px 0 var(--gloss); }
+.callout .ico { color: var(--ok); margin-top: 1px; }
+.callout small { display: block; color: var(--muted); }
+.feed { list-style: none; margin: 0; padding: 2px 10px; display: flex; flex-direction: column; gap: 2px; }
+.feed li { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 6px; padding: 4px 4px; border-radius: 7px; }
+.feed time { font-family: var(--code); font-size: 10.5px; color: var(--muted); padding-top: 2px; }
+.feed a { color: var(--link); text-decoration: none; }
+
+.center { display: grid; grid-template-rows: minmax(0, 1fr) var(--bh, 210px); min-width: 0; min-height: 0; }
+.app.no-bottom .center { --bh: 0px; }
+.app.no-bottom .bottom { display: none; }
+.app.bottom-max .center { --bh: 1fr; grid-template-rows: 0 minmax(0, 1fr); }
+.app.bottom-max .editors { display: none; }
+
+.editors { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; min-width: 0; }
+.editors.split-right { grid-template-columns: minmax(0, 1fr) minmax(0, .8fr); }
+.editors.split-bottom { grid-template-rows: minmax(0, 1fr) minmax(0, .9fr); }
+.group { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+.group + .group { border-left: 1px solid var(--line); }
+.editors.split-bottom .group + .group { border-left: 0; border-top: 1px solid var(--line); }
+.group.focus .tabs { box-shadow: inset 0 -2px 0 var(--accent); }
+.tabs { display: flex; align-items: center; gap: 3px; padding: 5px 6px; background: var(--chrome); border-bottom: 1px solid var(--line); min-height: 37px; }
+.tab { display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 11px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--muted); white-space: nowrap; max-width: 260px; }
+.tab .t { overflow: hidden; text-overflow: ellipsis; }
+.tab:hover { background: var(--bg); }
+.tab.on { background: var(--bg); color: var(--text); border-color: var(--line); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); }
+.tab.preview .t { font-style: italic; }
+.tab .x { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: var(--muted); }
+.tab .x:hover { background: var(--sel-strong); color: var(--text); }
+.tab .kind { width: 14px; height: 14px; color: var(--muted); }
+.tabs .grow { flex: 1; }
+.crumbbar { display: flex; align-items: center; gap: 10px; padding: 5px 12px; border-bottom: 1px solid var(--line-soft); min-height: 33px; }
+.crumbs { display: flex; align-items: center; gap: 4px; color: var(--muted); white-space: nowrap; overflow: hidden; min-width: 0; font-size: 12.5px; }
+.crumbs button { border: 0; background: transparent; padding: 1px 4px; border-radius: 5px; color: var(--muted); }
+.crumbs button:hover { background: var(--sel); color: var(--text); }
+.crumbs button:last-child { color: var(--text); font-weight: 500; }
+.crumbs .sep { width: 9px; height: 9px; color: var(--muted); opacity: .7; }
+.seg { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); margin-left: auto; flex: none; }
+.seg button { border: 0; background: transparent; padding: 2px 10px; border-radius: 999px; color: var(--muted); font-size: 12px; }
+.seg button.on { background: var(--bg); color: var(--text); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); }
+.content { flex: 1; min-height: 0; overflow: auto; }
+
+.code { display: grid; grid-template-columns: auto minmax(0, 1fr); font-family: var(--code); font-size: 11.5px; line-height: 21px; padding: 6px 0 24px; min-width: max-content; }
+.gutter { padding: 0 12px 0 14px; text-align: right; color: var(--muted); opacity: .7; user-select: none; font-variant-numeric: tabular-nums; }
+.gutter div, .lines > div { height: 21px; white-space: pre; }
+.lines { padding-right: 24px; }
+.lines > div[data-node] { cursor: pointer; border-radius: 0 6px 6px 0; }
+.lines > div[data-node]:hover { background: var(--sel); }
+.lines > div.sel { background: var(--sel-strong); box-shadow: inset 2px 0 0 var(--accent); }
+.lens { font-family: var(--ui); font-size: 11.5px; color: var(--muted); display: flex; gap: 14px; }
+.lens a { color: var(--link); text-decoration: none; }
+.lens a:hover { text-decoration: underline; }
+.hint { font-family: var(--ui); font-size: 10.5px; color: var(--muted); background: var(--panel); border: 1px solid var(--line-soft); border-radius: 5px; padding: 0 5px; margin-left: 4px; }
+.c-kw { color: var(--s-kw); font-weight: 500; } .c-fn { color: var(--s-fn); } .c-num { color: var(--s-num); } .c-str { color: var(--s-str); }
+.c-cmt { color: var(--s-cmt); font-style: italic; } .c-lbl { color: var(--s-lbl); font-weight: 500; } .c-ex { color: var(--s-ex); } .c-var { color: var(--s-var); }
+.c-ref { text-decoration: underline dotted; text-underline-offset: 3px; }
+
+.graph { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.graph svg { width: 100%; max-width: 420px; height: auto; align-self: center; }
+.graph .g-node rect { fill: var(--panel); stroke: var(--line); stroke-width: 1; }
+.graph .g-node text { fill: var(--text); font-family: var(--code); font-size: 10px; }
+.graph .g-node .lab { fill: var(--s-lbl); font-weight: 500; }
+.graph .g-node { cursor: pointer; }
+.graph .g-node.sel rect { fill: var(--sel-strong); stroke: var(--accent); stroke-width: 1.5; }
+.graph .g-exit rect { fill: var(--bg); stroke: var(--line); }
+.graph .g-exit text { fill: var(--s-ex); font-family: var(--code); font-size: 10px; }
+.graph .e { fill: none; stroke-width: 1.4; }
+.graph .e.t { stroke: var(--ok); }
+.graph .e.f { stroke: var(--err); stroke-dasharray: 4 3; }
+.graph .e.x { stroke: var(--muted); stroke-dasharray: 2 3; opacity: .7; }
+.legend { display: flex; gap: 16px; justify-content: center; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
+.legend i { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--ok); vertical-align: middle; margin-right: 6px; }
+.legend i.f { border-top: 2px dashed var(--err); }
+.legend i.x { border-top: 2px dotted var(--muted); }
+
+.entity { padding: 18px 22px 30px; display: flex; flex-direction: column; gap: 16px; max-width: 900px; }
+.entity h2 { margin: 0; font-size: 19px; font-weight: 600; text-wrap: balance; }
+.entity .sub { color: var(--muted); margin-top: 2px; }
+.kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px 18px; }
+.kv div { display: flex; flex-direction: column; gap: 1px; }
+.kv span:first-child { color: var(--muted); font-size: 12px; }
+.kv span:last-child { font-family: var(--code); font-size: 11.5px; }
+.tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.tbl th { text-align: left; font-weight: 500; color: var(--muted); padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line); }
+.tbl td { padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+.tbl a { color: var(--link); text-decoration: none; }
+.tbl .num { font-variant-numeric: tabular-nums; text-align: right; }
+
+.insp { padding: 0 12px 14px; display: flex; flex-direction: column; gap: 14px; }
+.insp h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.insp .sub { color: var(--muted); font-size: 12px; margin-top: 1px; }
+.props { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 12px; margin: 0; }
+.props dt { color: var(--muted); font-size: 12px; padding-top: 1px; }
+.props dd { margin: 0; font-family: var(--code); font-size: 11px; overflow-wrap: anywhere; }
+.props dd a { color: var(--link); text-decoration: none; }
+.stack { display: flex; flex-direction: column; gap: 5px; }
+.lrow { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 8px; padding: 7px 9px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); box-shadow: inset 0 1px 0 var(--gloss); }
+.lrow .ico { color: var(--muted); grid-row: span 2; margin-top: 1px; }
+.lrow.eff .ico { color: var(--ok); }
+.lrow .s { color: var(--muted); font-size: 12px; }
+.lrow .s a { color: var(--link); text-decoration: none; }
+.lrow.shadow { background: transparent; box-shadow: none; border-style: dashed; }
+.sechead { display: flex; justify-content: space-between; align-items: center; }
+
+.bottom { display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); background: var(--panel); }
+.btabs { display: flex; align-items: center; gap: 2px; padding: 4px 6px 0 8px; border-bottom: 1px solid var(--line); }
+.btab { border: 0; background: transparent; padding: 5px 10px 6px; color: var(--muted); border-radius: 7px 7px 0 0; display: inline-flex; gap: 6px; align-items: center; }
+.btab.on { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+.btab .n { font-size: 11.5px; color: var(--muted); }
+.btabs .grow { flex: 1; }
+.bbody { flex: 1; min-height: 0; overflow: auto; padding: 6px 0 10px; }
+.refhead { padding: 2px 14px 6px; color: var(--muted); font-size: 12.5px; }
+.refhead b { color: var(--text); font-weight: 600; }
+.refs { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.refs td { padding: 3px 14px 3px 0; white-space: nowrap; }
+.refs td:first-child { padding-left: 14px; }
+.refs tr:hover td { background: var(--sel); }
+.refs a { color: var(--link); text-decoration: none; }
+.refs .code-s { font-family: var(--code); font-size: 11px; color: var(--muted); }
+.refs .grp { color: var(--muted); }
+.log { font-family: var(--code); font-size: 11px; line-height: 1.7; padding: 0 14px; white-space: pre; color: var(--muted); }
+.log .ok { color: var(--ok); }
+
+.status { display: flex; align-items: stretch; background: var(--chrome); border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.status > * { display: flex; align-items: center; gap: 6px; padding: 3px 10px; border: 0; background: transparent; border-right: 1px solid var(--line-soft); white-space: nowrap; }
+.status button:hover { background: var(--sel); color: var(--text); }
+.status .grow { flex: 1; border-right: 0; }
+.status .r { border-right: 0; border-left: 1px solid var(--line-soft); }
+.status .ico { width: 13px; height: 13px; }
+.status .live { color: var(--ok); }
+.status span.live { display: inline-flex; padding: 0; border: 0; }
+
+.palette-scrim { position: absolute; inset: 0; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding-top: 56px; z-index: 30; }
+.palette { width: 600px; max-width: calc(100% - 40px); background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: inset 0 1px 0 var(--gloss), 0 18px 50px var(--shade); overflow: hidden; }
+.palette .field { margin: 10px; border-radius: 10px; }
+.palette .scopes { display: flex; gap: 4px; padding: 0 10px 8px; }
+.palette .scopes button { border: 1px solid transparent; background: transparent; border-radius: 999px; padding: 2px 10px; color: var(--muted); font-size: 12px; }
+.palette .scopes button.on { border-color: var(--line); color: var(--text); background: var(--panel); }
+.presults { max-height: 360px; overflow: auto; padding: 0 6px 8px; border-top: 1px solid var(--line-soft); }
+.presults .grp { padding: 8px 8px 3px; }
+.presults button { display: flex; width: 100%; align-items: center; gap: 8px; padding: 5px 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; }
+.presults button.on, .presults button:hover { background: var(--sel); }
+.presults .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.presults .w { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; padding-left: 10px; }
+.presults .ico { color: var(--muted); }
+.presults mark { background: transparent; color: var(--accent); font-weight: 600; }
+.pfoot { display: flex; gap: 14px; padding: 7px 12px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 11.5px; background: var(--panel); }
+
+.dock { position: absolute; inset: 0; z-index: 20; display: none; }
+.dock.show { display: block; }
+.dock div { position: absolute; border-radius: 10px; border: 2px dashed transparent; transition: background-color .1s; }
+.dock .z-left { left: 8px; top: 8px; bottom: 8px; width: calc(33% - 12px); }
+.dock .z-right { right: 8px; top: 8px; bottom: 8px; width: calc(33% - 12px); }
+.dock .z-bottom { left: 33%; right: 33%; bottom: 8px; height: calc(40% - 12px); }
+.dock .z-center { left: 33%; right: 33%; top: 8px; height: calc(60% - 12px); }
+.dock div.hot { background: var(--sel-strong); border-color: var(--accent); }
+.dock div span { position: absolute; inset: auto 0 10px; text-align: center; font-size: 12px; color: var(--text); opacity: 0; }
+.dock div.hot span { opacity: 1; }
+
+.region { position: absolute; z-index: 25; display: none; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-family: var(--label); font-size: 11px; font-weight: 600; box-shadow: 0 2px 8px var(--shade); pointer-events: none; }
+.app.show-regions .region { display: grid; }
+
+/* ---------------- Notes ---------------- */
+.notes { max-width: 1600px; width: 100%; margin: 12px auto 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; }
+.note { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; box-shadow: inset 0 1px 0 var(--gloss); }
+.note h2 { margin: 0; font-size: 15px; display: flex; gap: 10px; align-items: center; }
+.note h2 .region-k { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-family: var(--label); font-size: 10.5px; flex: none; }
+.note ul { margin: 0; padding-left: 18px; color: var(--text); }
+.note li { margin: 2px 0; }
+.note li::marker { color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .dock div { transition: none; } }
+
+/* ---------------- Object browsing ---------------- */
+:root { --th-hi: #ffffff; --th-lo: #dce1ef; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --th-hi: #3d3666; --th-lo: #231e3f; } }
+:root[data-theme="dark"] { --th-hi: #3d3666; --th-lo: #231e3f; }
+
+.thumb { display: block; border-radius: 8px; background: radial-gradient(circle at 50% 30%, var(--th-hi), var(--th-lo) 75%); box-shadow: inset 0 1px 0 var(--gloss), inset 0 0 0 1px var(--line-soft); overflow: hidden; }
+.thumb svg { display: block; width: 100%; height: 100%; }
+
+.coll { display: flex; flex-direction: column; min-height: 100%; }
+.coll:focus { outline: none; }
+.coll-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 14px 18px 10px; }
+.coll-head h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.coll-head .sub { color: var(--muted); }
+.toolbar { display: flex; align-items: center; gap: 8px; padding: 0 18px 10px; flex-wrap: wrap; }
+.toolbar .field { margin: 0; width: 220px; padding: 3px 8px; }
+.toolbar .count { margin-left: auto; color: var(--muted); font-size: 12px; }
+.toolbar .seg { margin-left: 0; }
+.menubtn { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); box-shadow: inset 0 1px 0 var(--gloss); }
+.menubtn .chev { width: 10px; height: 10px; color: var(--muted); }
+
+.otbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
+.otbl th { position: sticky; top: 0; z-index: 1; background: var(--bg); text-align: left; font-weight: 500; color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.otbl th button { border: 0; background: transparent; padding: 0; display: inline-flex; align-items: center; gap: 4px; color: inherit; }
+.otbl th button:hover { color: var(--text); }
+.otbl th .ar { font-size: 9px; color: var(--accent); }
+.otbl td { padding: 4px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; white-space: nowrap; }
+.otbl th:first-child, .otbl td:first-child { padding-left: 18px; }
+.otbl .num { text-align: right; font-variant-numeric: tabular-nums; }
+.otbl th.num button { flex-direction: row-reverse; }
+.otbl tr.r:hover td { background: var(--sel); }
+.otbl tr.r.on td { background: var(--sel-strong); }
+.otbl tr.r.on td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+.otbl .nm { display: flex; align-items: center; gap: 10px; }
+.otbl .nm .thumb { width: 46px; height: 37px; flex: none; border-radius: 7px; }
+.otbl .nm b { display: block; font-weight: 500; }
+.otbl .nm small, .otbl .dim { color: var(--muted); }
+.otbl .nm small { font-size: 11.5px; }
+.otbl a { color: var(--link); text-decoration: none; }
+.otbl a:hover { text-decoration: underline; }
+.otbl .wrap { white-space: normal; }
+.otbl .clip { max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+.otbl.compact td { padding-top: 5px; padding-bottom: 5px; }
+
+.ogrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 12px; padding: 2px 18px 22px; }
+.card { display: flex; flex-direction: column; gap: 7px; padding: 7px 7px 9px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); text-align: left; box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); }
+.card:hover { border-color: var(--muted); }
+.card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--sel-strong); }
+.card .thumb { width: 100%; aspect-ratio: 5 / 4; }
+.card .t { font-weight: 500; line-height: 1.3; padding: 0 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.6em; }
+.card .s { display: flex; justify-content: space-between; gap: 6px; padding: 0 2px; color: var(--muted); font-size: 12px; }
+
+.obj { padding: 18px 22px 34px; display: flex; flex-direction: column; gap: 22px; max-width: 980px; }
+.hero { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 22px; align-items: start; }
+.hero .thumb { width: 232px; height: 186px; border-radius: 14px; }
+.hero h2 { margin: 0; font-size: 20px; font-weight: 600; text-wrap: balance; }
+.hero .sub { color: var(--muted); margin-top: 2px; }
+.hero .desc { margin: 10px 0 0; max-width: 66ch; }
+.acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 14px; }
+.btn { font-size: 12.5px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); display: inline-flex; align-items: center; gap: 6px; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn .ico { width: 14px; height: 14px; }
+.prevbar { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; color: var(--muted); font-size: 12px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px 20px; margin: 0; }
+.facts div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.facts dt { color: var(--muted); font-size: 12px; }
+.facts dd { margin: 0; }
+.facts dd.code { font-family: var(--code); font-size: 11.5px; }
+.facts a { color: var(--link); text-decoration: none; }
+.sect { display: flex; flex-direction: column; gap: 10px; }
+.sect > .lbl { padding-bottom: 6px; border-bottom: 1px solid var(--line-soft); }
+.sect .note2 { color: var(--muted); font-size: 12.5px; margin: 0; }
+.parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.part { display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); text-align: left; box-shadow: inset 0 1px 0 var(--gloss); }
+.part:hover { border-color: var(--accent); }
+.part .ico { color: var(--muted); margin-top: 1px; }
+.part .pt { display: flex; flex-direction: column; min-width: 0; }
+.part small { color: var(--muted); overflow-wrap: anywhere; }
+.crumbbar { flex-wrap: wrap; row-gap: 4px; }
+.crumbbar .crumbs { flex: 1 1 220px; }
+.ro { display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 12.5px; }
+.ro .grow { flex: 1; color: var(--muted); }
+.bcon { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 6px; }
+.bcon div { display: flex; flex-direction: column; padding: 4px 8px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg); }
+.bcon small { color: var(--muted); font-family: var(--code); font-size: 10px; }
+.bcon span { font-family: var(--code); font-size: 12.5px; }
+.bhead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.bhead b { font-weight: 600; }
+.bhead small { color: var(--muted); font-family: var(--code); font-size: 11px; }
+.langsel { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; margin-left: auto; }
+.minor { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 22px; }
+.minor ol { margin: 4px 0 0; padding-left: 26px; font-family: var(--code); font-size: 11px; color: var(--text); }
+.minor li::marker { color: var(--muted); }
+.pathbar { display: flex; align-items: center; gap: 10px; }
+.pathbar .cmdline { margin: 0; flex: 1; }
+.ftree { list-style: none; margin: 0; padding: 0; font-size: 12.5px; }
+.ftree li { display: flex; align-items: center; gap: 7px; padding: 3px 8px; border-radius: 7px; white-space: nowrap; }
+.ftree li:hover { background: var(--sel); }
+.ftree .ico { width: 14px; height: 14px; color: var(--muted); }
+.ftree .k { margin-left: auto; color: var(--muted); font-size: 12px; }
+.ftree .f1 { padding-left: 28px; }
+.insp .thumb { width: 100%; height: 160px; border-radius: 12px; }
+.insp .acts { margin-top: 0; }
+.insp p { margin: 0; color: var(--muted); font-size: 12.5px; }
+.flagl { margin: 0; padding-left: 16px; font-size: 12.5px; }
+.dim { color: var(--muted); }
+[hidden] { display: none !important; }
+.app .ibtn:disabled { opacity: .35; cursor: default; background: transparent; }
+.pill { display: inline-grid; place-items: center; min-width: 18px; height: 17px; padding: 0 5px; border-radius: 999px; background: var(--line-soft); color: var(--text); font-size: 11px; font-variant-numeric: tabular-nums; }
+.insp .props dd { font-family: var(--ui); font-size: 12.5px; }
+.insp .props dd .c, .insp .props dd.c { font-family: var(--code); font-size: 11px; color: var(--muted); }
+.insp .props dd.c { color: var(--text); }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-files" viewBox="0 0 24 24"><path d="M3.5 6.5h6l2 2h9v10.5h-17z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 4l8.5 4.2L12 12.4 3.5 8.2zM3.5 12.2l8.5 4.2 8.5-4.2M3.5 16.2l8.5 4.2 8.5-4.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-agent" viewBox="0 0 24 24"><path d="M4.5 5h15v10.5H10l-4.5 4v-4h-1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 10.3h.01M12 10.3h.01M15 10.3h.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M4 7.5L12 4l8 3.5v9L12 20l-8-3.5z M4 7.5l8 3.5 8-3.5 M12 11v9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 20 20"><path d="M3.5 5h13M6 10h8M8.5 15h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 20 20"><path d="M10 3l7.5 13.5h-15z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 8.5v3.5M10 14.3v.01" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-right" viewBox="0 0 12 12"><path d="M4.5 3l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pl" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7.5 3.5v13" stroke="currentColor" stroke-width="1.4"/><rect x="3.4" y="4.4" width="3.2" height="11.2" fill="currentColor" opacity=".35"/></symbol>
+    <symbol id="i-pb" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2.5 12h15" stroke="currentColor" stroke-width="1.4"/><rect x="3.4" y="12.9" width="13.2" height="2.7" fill="currentColor" opacity=".35"/></symbol>
+    <symbol id="i-pr" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M12.5 3.5v13" stroke="currentColor" stroke-width="1.4"/><rect x="13.4" y="4.4" width="3.2" height="11.2" fill="currentColor" opacity=".35"/></symbol>
+    <symbol id="i-split" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 3.5v13" stroke="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="i-max" viewBox="0 0 20 20"><path d="M5 12l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-x" viewBox="0 0 12 12"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 20 20"><path d="M12 3l5 5-2.5.8-3 3 .3 3.7-1.3 1.3-3.2-3.2L4 16.9l-.9-.9 3.3-3.3-3.2-3.2 1.3-1.3 3.7.3 3-3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-obj" viewBox="0 0 20 20"><path d="M10 2.8l6.5 3.6v7.2L10 17.2l-6.5-3.6V6.4z M3.5 6.4L10 10l6.5-3.6M10 10v7.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-code" viewBox="0 0 20 20"><path d="M7 6l-4 4 4 4M13 6l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-text" viewBox="0 0 20 20"><path d="M4 5h12M10 5v11M7 16h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-cmd" viewBox="0 0 20 20"><path d="M5 7l3 3-3 3M10 14h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.8 10.2l2.2 2.2 4.2-4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-shadow" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.5 2.5"/></symbol>
+    <symbol id="i-file" viewBox="0 0 20 20"><path d="M5 2.8h6.5L15 6.3v10.9H5z M11.5 2.8v3.5H15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 20 20"><path d="M2.8 5.5h5l1.6 1.6h7.8v8.4H2.8z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 20 20"><path d="M7 2.8v4M13 2.8v4M5 6.8h10v2.5a5 5 0 0 1-10 0z M10 14.3v3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <marker id="ar-t" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill: var(--ok)"/></marker>
+    <marker id="ar-f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill: var(--err)"/></marker>
+    <marker id="ar-x" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill: var(--muted)"/></marker>
+    <symbol id="i-grid" viewBox="0 0 20 20"><rect x="3" y="3" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="11" y="3" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="3" y="11" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="11" y="11" width="6" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="i-list" viewBox="0 0 20 20"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-extract" viewBox="0 0 20 20"><path d="M10 3v9M6.5 8.5L10 12l3.5-3.5M3.5 13v3.5h13V13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 20 20"><rect x="6.5" y="6.5" width="10" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M13.5 6.5V4.5a1 1 0 0 0-1-1h-8a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h2" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 20 20"><path d="M11 3.5h5.5V9M16.5 3.5L9 11M14 12v4.5H3.5V6H8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-tune" viewBox="0 0 20 20"><path d="M5 3v14M10 3v14M15 3v14" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity=".5"/><rect x="3" y="11" width="4" height="3" rx="1" fill="currentColor"/><rect x="8" y="5" width="4" height="3" rx="1" fill="currentColor"/><rect x="13" y="9" width="4" height="3" rx="1" fill="currentColor"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.2" fill="currentColor"/><circle cx="10" cy="4" r="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="15.2" cy="13" r="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="4.8" cy="13" r="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+    <symbol id="i-back" viewBox="0 0 20 20"><path d="M16 10H4.5M9 5.5L4.5 10 9 14.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-fwd" viewBox="0 0 20 20"><path d="M4 10h11.5M11 5.5l4.5 4.5-4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <linearGradient id="g-scr" x1="0" y1="0" x2=".45" y2="1"><stop offset="0" stop-color="#e2f5ff"/><stop offset=".45" stop-color="#86c8f2"/><stop offset="1" stop-color="#3d6cc4"/></linearGradient>
+  </defs>
+</svg>
+
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>PlumbEd object browsing</h1>
+      <p>Pick a category in the browser, sort and filter the list, select an object to see it in the inspector, and double-click to open it. The Trottco 27" MultiVid IV has full data on every view.</p>
+    </div>
+    <div class="page-tools">
+      <button type="button" class="pbtn" id="btn-reset">Reset</button>
+    </div>
+  </div>
+
+  <div class="scroller">
+    <div class="app" id="app">
+      <header class="titlebar">
+        <div class="tb-left">
+          <button type="button" class="ibtn" id="h-back" aria-label="Back" title="Back (Alt+Left)" disabled><svg class="ico"><use href="#i-back"/></svg></button>
+          <button type="button" class="ibtn" id="h-fwd" aria-label="Forward" title="Forward (Alt+Right)" disabled><svg class="ico"><use href="#i-fwd"/></svg></button>
+          <button type="button" class="picker" id="tb-layers" aria-haspopup="menu" aria-expanded="false" title="Switch workspace"><svg class="ico"><use href="#i-folder"/></svg><span id="tb-layers-v">Your game</span><svg class="chev"><use href="#i-chev"/></svg></button>
+        </div>
+        <button type="button" class="command" id="cmd"><svg class="ico"><use href="#i-search"/></svg><span>Go to object, tree, string or GUID</span><kbd>Ctrl P</kbd></button>
+        <div class="tb-right">
+          <button type="button" class="ibtn" id="t-left" aria-pressed="true" aria-label="Toggle left sidebar"><svg class="ico"><use href="#i-pl"/></svg></button>
+          <button type="button" class="ibtn" id="t-bottom" aria-pressed="false" aria-label="Toggle bottom panel"><svg class="ico"><use href="#i-pb"/></svg></button>
+          <button type="button" class="ibtn" id="t-right" aria-pressed="true" aria-label="Toggle inspector"><svg class="ico"><use href="#i-pr"/></svg></button>
+          <span class="vsep" aria-hidden="true"></span>
+          <button type="button" class="ibtn" id="t-theme" aria-label="Switch light and dark"><svg class="ico"><use href="#i-sun"/></svg></button>
+        </div>
+      </header>
+
+      <div class="main">
+        <nav class="activity" aria-label="Sidebar views">
+          <button type="button" class="ibtn on" data-view="browser" aria-label="Browser" title="Browser"><svg class="ico"><use href="#i-files"/></svg></button>
+          <button type="button" class="ibtn" data-view="search" aria-label="Search" title="Search"><svg class="ico"><use href="#i-search"/></svg></button>
+          <button type="button" class="ibtn" data-view="project" aria-label="Project" title="Project"><svg class="ico"><use href="#i-box"/></svg></button>
+          <button type="button" class="ibtn badge-dot" data-view="agents" aria-label="Agents, one connected" title="Agents"><svg class="ico"><use href="#i-agent"/></svg></button>
+          <span class="grow"></span>
+          <button type="button" class="ibtn" aria-label="Settings" title="Settings"><svg class="ico"><use href="#i-gear"/></svg></button>
+        </nav>
+        <aside class="side left" id="left" aria-label="Left sidebar"></aside>
+        <div class="center">
+          <div class="editors" id="editors">
+            <section class="group focus" id="g1" aria-label="Editor"></section>
+          </div>
+          <section class="bottom" id="bottom" aria-label="Bottom panel"></section>
+        </div>
+        <aside class="side right" id="right" aria-label="Inspector"></aside>
+      </div>
+
+      <footer class="status" id="status"></footer>
+      <div class="menu" id="pop" role="menu" hidden></div>
+      <div class="palette-scrim" id="pal" hidden></div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <article class="note"><h2>Browsing by catalog</h2><ul><li>The browser groups objects the way Buy and Build mode do. Not in the catalog holds controllers, tokens, channels and other hidden objects.</li><li>Group by Library lists objects by the semi-global they share, which is how their code is organised.</li><li>Clicking any category opens everything under it as a list, so Buy mode lists every buyable object; the chevron only expands. Lists that span several categories get a Category column.</li><li>Breadcrumbs widen a list: click Electronics or Buy mode above it, and the filter and sort stay.</li><li>Back and forward in the title bar (Alt+Left, Alt+Right) step through categories, objects, their views and trees.</li></ul></article>
+    <article class="note"><h2>Object lists</h2><ul><li>Table for comparing: sort by price, needs ratings or pack. Grid for finding an object by its picture.</li><li>Filter by name, GUID or group, and by pack. The list follows the workspace: in a project, packs it doesn't depend on are dimmed.</li><li>Single click shows the object in the inspector; double click or Enter opens it. Arrow keys move the selection.</li></ul></article>
+    <article class="note"><h2>Object page</h2><ul><li>One page per object, with views for Overview, Interactions, Code, Tuning, Strings and Files.</li><li>Overview reads like the catalog: picture, name, description and price, then identity, then links to every part.</li><li>Interactions are a table of the pie menu with who can use each one and what it advertises. Selecting a row shows its flags in the inspector.</li></ul></article>
+    <article class="note"><h2>Game content is read-only</h2><ul><li>Maxis objects aren't edited in place. Extract to project copies the object into the open project as an override; Clone makes a new object from it.</li><li>Both open the workshop flow, which previews the files before they are written (separate mockup).</li><li>View in VS Code opens the object's virtual files as read-only <code>plumb-game:</code> documents served by the extension; nothing is written to disk. Project objects get Open in VS Code on their real files.</li></ul></article>
+    <article class="note"><h2>Previews</h2><ul><li>The pictures here are drawn placeholders. Real ones come from the catalog thumbnails or are rendered once by the 3D viewer and cached.</li><li>3D view on the Overview opens the model viewer: tiles, mesh groups and colour options.</li></ul></article>
+    <article class="note"><h2>Data</h2><ul><li>Names, descriptions, prices, ratings, packs (from each object's expansion flags), interactions, code, strings and tuning are from the game.</li><li>Category counts and the juggling-balls project are illustrative.</li></ul></article>
+  </div>
+</div>
+
+<script>
+(() => {
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const app = $("#app");
+const ico = (id, cls = "ico") => `<svg class="${cls}"><use href="#i-${id}"/></svg>`;
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const money = n => "§" + n.toLocaleString("en-US");
+
+// ---------- Data from the game ----------
+const TV = "TelevisionGlobals", PC = "ComputerGlobals";
+const OBJS = [
+  ["trottco", 'Trottco 27" MultiVid IV Television', "Television - Floor - Moderate", "0x7F2785FB", "0x3738A2E9", 500, 6, 0, "Base game", TV, "Living room, Bedroom", "crt", "#a3a8bb", "Keep yourself entertained with this 27\" television from Trottco. The picture-perfect tube broadcasts ReelColor images. Sonorous multi-channel audio charms, captivates, and dazzles any Sim. Comes with multiple A/V and gaming inputs. Who needs to go to anywhere else when you've got Trottco?"],
+  ["futurvu", "Futur-Vu by Vidioblast", "Television - Floor - AtomicAge", "0x7F589232", "0x9178DE7A", 800, 7, 3, "Pets", TV, "Living room, Bedroom", "retro", "#5db3a6", "Relive the glory days of TV’s infancy while you watch your favorite shows of today. The Futur-Vu uses real lead-lined CRT technology to provide a delightfully distorted picture in a package so heavy you’ll probably need surgery if you ever decide to try and lift it. Vidioblast is not responsible for retinal damage caused by sitting too close to the screen."],
+  ["centerpiece", "Centerpiece Entertainment Suite", "Television - Floor - CenterFamily", "0x7F2C8A7A", "0xB43CB5AE", 2600, 8, 3, "FreeTime", TV, "Living room, Bedroom", "center", "#b07a4f", "A centerpiece of any room, this entertainment center not only stylishly frames the television, it also provides room to place books, busts, and other decorations around its borders. With cabinets for media (or anything else) storage and a sturdy wooden design, the Centerpiece Entertainment Suite garners attention for all the right reasons."],
+  ["concierge", "Stationary Concierge by Splendid Scenes", "Television - Floor - CenterHotel", "0x7FFBFB3B", "0x332BB69F", 1200, 7, 3, "Bon Voyage", TV, "Living room, Bedroom", "hutch", "#8a5638", "Entertainment for your guests is both easy and elegant with the Stationary Concierge by Splendid Scenes. The hutch is hand-painted and carved to match one of several themes and is crafted of the finest woods. Splendid Scenes, for all your home and commercial needs. (All-purpose TV remote included.)"],
+  ["comfy", "The Tube in Wood-Paneling", "Television - Floor - Comfy", "0x7F435754", "0xB43CB5D2", 800, 7, 3, "FreeTime", TV, "Living room, Bedroom", "crt", "#a8723f", "When you’re feeling the need to escape into days gone by there’s no better way than to plant yourself in front of a The Tube in Wood-Paneling. When this television is on, the whole world reverts back to childhood and simpler times."],
+  ["soma44", 'Soma 44" PancakeTek Television', "Television - Floor - Expensive", "0x7F4506C9", "0xD627258C", 3500, 8, 3, "Base game", TV, "Living room, Bedroom", "flat", "#3a3550", ""],
+  ["gigantek", "GiganTek Home Theater Television", "Television - Floor - Home Theatre", "0x7FE4BC56", "0xB4C72D99", 10000, 10, 8, "Base game", TV, "Living room, Bedroom", "theater", "#2e2a44", "You won't miss your favorite TV shows with this beauty. The image resolution and color sharpness will keep you and your loved ones enthralled with the enormous size of little bugs on science TV shows."],
+  ["smitty", "Smitty Classy's TV Shrine", "Television - Floor - Jock", "0x7F1E097B", "0xB52B65FA", 2350, 8, 3, "Base game", TV, "Living room, Bedroom", "shrine", "#b5413d", "Does your TV stand really match your TV's personality? Is it strong, rugged, and all about sports? Or is it some wimpy table that your mommy gave you for your birthday? Get something to really match your TV viewing habits, and wow all your friends with its presence and power."],
+  ["walleye", 'Soma "Wall-Eye" Large Screen Flat-Panel Television', "Television - Wall", "0x7F484026", "0x0C69FD67", 8000, 10, 7, "Base game", TV, "Living room, Bedroom", "wall", "#3a3550", ""],
+  ["swingarm", 'SwingarmCo 27" Multivid V Television', "Television - Wall - Tavern", "0x7F4420F5", "0xAF911B1F", 750, 7, 3, "Nightlife", TV, "Living room, Bedroom, Study", "arm", "#9a9fb3", ""],
+  ["moneywell", "Moneywell Computer", "Computer - Cheap", "0x7F1E0687", "0x2B55B9F8", 1000, 7, 0, "Base game", PC, "Study", "pc", "#d9cfb5", "Specializing in refurbished computers, Moneywell assembles new systems from old parts, some still under minimal warranty. A great educational tool for kids, each system also includes free job-seeking software, game bundle, and protocol converter. \"Spend money well with a Moneywell computer!\""],
+  ["lyfeb", "LyfeB Gon Computer", "Computer - Techie", "0x7F6E7FDE", "0x3507D745", 1900, 7, 2, "Base game", PC, "Bedroom, Study", "pc", "#47426a", "This computer allows you to turn the ordinary into the extraordinary for hours of fun and learning. There are rumors of it causing rifts in marriages, but Marketing told us not to mention that. Uh...oh..."],
+  ["littlesister", "Little Sister, WD15", "Computer - Expensive", "0x7F96C47B", "0x6C81E133", 2800, 7, 3, "Base game", PC, "Study", "pc", "#eef0f6", "The latest in quantum computing, Little Sister is everything that doomsdayers fear in a technological advance--and more! 1 terabyte hard drive, military grade processor, stealth design . . . and a keyboard to boot! Guaranteed not to attempt autonomous world domination before 2015 or your money back."],
+  ["simline", "SimLine Table Phone", "Phone - Base - Table", "0x7FEF95DF", "0x6C734D8C", 50, 0, 0, "Base game", "PhoneGlobals", "Kitchen, Bedroom, Living room", "phone", "#e6e1d3", "Talk to your friends. Invite them over for a party. Call for a maid, a gardener, or even a pizza! The SimLine makes it all happen at only the push of a few buttons. You get its cordless design and stylish ergonomic base all for a price that confirms for once and for all that talk really IS cheap."],
+  ["simlinewall", "SimLine Wall Phone", "Phone - Base - Wall", "0x7F94EBE8", "0x6C7EF3B7", 75, 0, 0, "Base game", "PhoneGlobals", "Kitchen, Bedroom, Living room", "wallphone", "#e6e1d3", "The SimLine Wall Phone comes complete with all the same features of the SimLine Table Phone, including cordless design and stylish ergonomic base. Like the Table Phone, it also features a \"no-see\" phone number storage chip, but the Wall Phone preserves that valuable bit of counter or table space by mounting conveniently to any wall surface."],
+].map(a => ({ id: a[0], name: a[1], def: a[2], group: a[3], guid: a[4], price: a[5], fun: a[6], env: a[7], pack: a[8], lib: a[9], rooms: a[10], art: a[11], body: a[12], desc: a[13],
+  cat: ["Buy mode", "Electronics", a[11].includes("phone") ? "Small Electronics" : "TV & Computers"] }));
+const leaf = o => o.cat[o.cat.length - 1];
+const OBJ = id => OBJS.find(o => o.id === id);
+const PACK_ORDER = ["Base game", "University", "Nightlife", "Open for Business", "Pets", "Seasons", "Bon Voyage", "FreeTime", "Apartment Life"];
+const DEPS = ["Base game", "Seasons"];
+
+const AGES = { kids: "Children and older", teens: "Teens and older", babies: "Babies and older", pets: "Dogs and cats", debug: "Debug menu" };
+// Menu, who, visitors, advertises, autonomy, action, action instance, guard, guard instance, flags, attenuation
+const INTER = [
+  ["Watch", "kids", 1, "Fun +10", 50, "Interaction - Watch", "0x2010", "Interaction - Watch - TEST", "0x2011", ["Joinable", "Allow nested"], "Moderate"],
+  ["*Change To", "kids", 1, "", 100, "Interaction - Change Channel", "0x201B", "Interaction - Change Channel - TEST", "0x2017", ["Nest"], "Moderate"],
+  ["Join", "kids", 1, "Social +10, Fun +10", 50, "Interaction - Watch", "0x2010", "Interaction - Join Watch - TEST", "0x2002", ["Joinable", "Allow nested"], "Moderate"],
+  ["Turn Off", "kids", 1, "", 50, "Interaction - Turn Off", "0x2029", "Interaction - Turn Off - TEST", "0x2028", [], "Moderate"],
+  ["Repair", "teens", 1, "", 100, "Interaction - Repair", "0x2034", "Interaction - Repair - TEST", "0x2035", [], "Moderate"],
+  ["Turn Off", "babies", 0, "", 100, "Interaction - Turn Off", "0x2029", "Interaction - Turn Off Subqueue TEST", "0x2040", ["Nest"], "None"],
+  ["Work Out", "teens", 0, "", 100, "Interaction - Work Out", "0x2053", "Interaction - Work Out - TEST", "0x2052", [], "Moderate"],
+  ["Set Maintenance Level", "debug", 0, "", 100, "DEBUG - Set Maintenance Level", "0x2059", "", "", ["Debug menu", "Run immediately"], "Moderate"],
+  ["Set Repair Level", "debug", 0, "", 100, "DEBUG - Set Repair Level", "0x2058", "", "", ["Debug menu", "Run immediately"], "Moderate"],
+  ["Watch From Toilet", "teens", 0, "Fun +20", 100, "Interaction - Toilet SubQ - Watch", "0x2033", "Interaction - Toilet SubQ - Watch - TEST", "0x2009", ["Nest"], "Moderate"],
+  ["Watch TV", "kids", 0, "", 100, "Interaction - Sofa SubQueue - Watch", "0x2062", "Interaction - Sofa SubQueue - Watch - TEST", "0x2061", ["Nest"], "Moderate"],
+  ["Shooed", "kids", 1, "", 100, "Interaction - Shooed", "0x204C", "Hide Menu", "global 0x0109", ["Two way"], "Moderate"],
+  ["Watch TV", "kids", 0, "Fun +20", 50, "Interaction - Bed SubQueue - Watch", "0x2043", "Interaction - Bed SubQueue - Watch - TEST", "0x203B", ["Nest"], "Moderate"],
+  ["Watch TV", "pets", 1, "Fun +25", 50, "Interaction - Pet - Watch", "0x2068", "Interaction - Pet - Watch - TEST", "0x2069", [], "Moderate"],
+  ["Tinker", "teens", 1, "", 100, "Interaction - Tinker", "0x2075", "Interaction - Tinker - TEST", "0x2076", [], "Moderate"],
+  ["Watch Movie", "kids", 1, "Fun +10", 50, "Interaction - Watch - Movie", "0x2073", "Interaction - Watch - Movie - TEST", "0x2072", ["Allow nested"], "Moderate"],
+];
+const ENTRY = [["Init", "Function - Init", "Private 0x102F"], ["Main", "Function - Main", "Private 0x1000"], ["Load", "Function - Load", "TelevisionGlobals 0x2023"], ["Cleanup", "Function - Reset", "TelevisionGlobals 0x2022"], ["Repair", "Interaction - Repair", "TelevisionGlobals 0x2034"], ["Goal check", "Function - Goal Check Tree", "TelevisionGlobals 0x2051"], ["Reset", "Function - Reset", "TelevisionGlobals 0x2022"]];
+const PRIVATE = [["1000", "Function - Main"], ["1001", "Static Test"], ["1002", "CT - Is Turn Off Interaction 3?"], ["1003", "CT - Report Noise Level"], ["102F", "Function - Init"]];
+const LIBTREES = [["2002", "Interaction - Join Watch - TEST"], ["2006", "Visual - Switch Off"], ["2007", "Work Out - Find good Spot"], ["2009", "Interaction - Toilet SubQ - Watch - TEST"], ["2010", "Interaction - Watch"], ["2011", "Interaction - Watch - TEST"], ["2017", "Interaction - Change Channel - TEST"], ["201B", "Interaction - Change Channel"], ["2022", "Function - Reset"], ["2023", "Function - Load"], ["2028", "Interaction - Turn Off - TEST"], ["2029", "Interaction - Turn Off"]];
+const BCONS = [["Tuning - Apartment Noise", "0x1000", [250]], ["Tuning", "0x1001", [5, 1, -15, -10, 20, 85, 0, 0]], ["Tuning - Repair", "0x1002", [3, 700, 1, 0, 20]], ["Tuning - Power", "0x1003", [3]]];
+const LANGS = {
+  "en-us": ["English (US)", 'Trottco 27" MultiVid IV Television', OBJS[0].desc],
+  fr: ["French", "Téléviseur 70cm MultiVid IV Samsul", "Divertissez-vous avec ce téléviseur 70cm Samsul. Son tube MultiColor restituera les couleurs avec une précision stupéfiante tandis que son système audio MultiSurround vous plongera au coeur de l'action. Ses nombreuses prises A/V vous permettront d'y brancher divers périphériques, comme une console de jeu. Pourquoi chercher plus loin, quand on a trouvé Samsul ?"],
+  de: ["German", "69cm MultiVid IVTV", "Mit dem 69cm MultiVid IVTV kommt garantiert keine Langeweile auf. Die putzige Röhre überträgt Echtfarb-Bilder, und das sonore Multikanal-Brummen zieht jeden Sim in seinen Bann. Mit Video und Spielkonsole. Wozu ausgehen, wenn man MultiVid hat?"],
+  fi: ["Finnish", 'Telccu 27" MultiVid 30 -televisio', '"Telccu viihdyttää teitä" on yhtiömme motto. Ja millaista viihdettä me tarjoammekaan: huippuluokan kuvaputki luo kirkkaan ja kaikissa väreissä hehkuvan kuvan, monikanavaääni hämmentää monipuolisuudellaan ja laajat AV- ja pelilaiteliitännät takaavat mahdollisuuden huvin moninkertaistamiseen. Miksi nousta sohvalta, kun sinulla on Telccu?'],
+  sv: ["Swedish", 'Trottco 27" MultiVid IV-TV', "Underhåll dig själv med denna 27-tums TV från Trottco. Det perfekta bildröret överför bilder i RealFärg. Multikanalsljud med god resonans som fångar och bländar alla simmar. Levereras med flera AV- och TV-spelsanslutningar. Vem behöver gå ut när man har en Trottco?"],
+  ja: ["Japanese", 'トロットコ製27" マルチ IV テレビ', "トロットコが提供する27\"テレビをぜひお楽しみください。高画像のブラウン管はリールカラーのイメージを映し出します。格調高いのマルチチャンネルオーディオはシムを魅了し夢中にさせます。マルチA/Vとゲームインプットがついています。トロットコがあれば、どこにも行く必要はありません！"],
+};
+const PIE = [[0, "Watch"], [1, "*Change To"], [2, "Join"], [3, "Turn Off"], [5, "Repair"], [7, "Turn Off"], [14, "Work Out"], [15, "Set Maintenance Level"], [16, "Set Repair Level"], [18, "Watch From Toilet"], [19, "Watch TV"], [20, "Shooed"], [21, "Watch TV"], [22, "Watch TV"], [23, "Tinker"], [24, "Watch Movie"]];
+const MINOR = [
+  ["Attributes", "0x0100", ["Power (Off/On)", "Last/Current Channel ID", "Broken[No | Yes]", "Age in Hours", "Interaction", "On/Off/Change Lockout", "Watcher Count", "Last Channel Changer", "Seconds Since Last Change", "Sim that turned TV Off", "Sim In-Charge of Channels", "Video State Bits (Used for Commercials, and VGS)"]],
+  ["Material Names", "0x0088", ["tvscreenanimations_screen_simscommercial", "tvstation_food", "tvstation_sports", "tvstation_none", "vgs_ssx3_ea_intro", "vgs_ssx3_attract", "vgs_ssx3_1playerbad", "vgs_ssx3_1playergood", "vgs_ssx3_2player1wins", "vgs_ssx3_2player2wins", "vgs_ssx3_start"]],
+  ["Bones", "0x0090", ["route_tvfloor_0_n", "slot_tvfloor_0", "slot_videogamesystem", "slot_videogamesystemcontroller_1", "slot_videogamesystemcontroller_2", "tvmoderate_bulb", "…"]],
+  ["3D Object Names", "0x0085", ["", "TVModerate"]],
+  ["Group Mesh Names", "0x0087", ["screen"]],
+];
+const FILES = [
+  ["group.toml", "", "Group"],
+  ["bcon", ["1000 tuning-apartment-noise.toml", "1001 tuning.toml", "1002 tuning-repair.toml", "1003 tuning-power.toml"], "Constants"],
+  ["bhav", ["1000 function-main.sasm", "1001 static-test.sasm", "1002 ct-is-turn-off-interaction-3.sasm", "1003 ct-report-noise-level.sasm", "102F function-init.sasm"], "Trees"],
+  ["ctss", ["07D0.toml"], "Catalog strings"],
+  ["objd", ["41A9 television-floor-moderate.toml"], "Object definition"],
+  ["objf", ["41A7.toml", "41A8.toml", "41A9.toml", "41AA.toml", "41AB.toml"], "Entry points"],
+  ["slot", ["0080.toml"], "Slots"],
+  ["str", ["0085 3d-object-names.toml", "0087 group-mesh-names.toml", "0088 material-names.toml", "0090 bones.toml", "0100 attributes.toml"], "String tables"],
+  ["ttab", ["0080 untitled-tree-table.toml"], "Interactions"],
+  ["ttas", ["0080.toml"], "Pie menu strings"],
+];
+const TREE1003 = [
+  '<span class="c-kw">bhav</span> <span class="c-num">0x1003</span> <span class="c-str">"CT - Report Noise Level"</span> {',
+  '    <span class="c-kw">args</span> <span class="c-num">0</span>',
+  '    <span class="c-kw">locals</span> <span class="c-num">0</span>',
+  '',
+  '    <span class="c-var">global</span>.hour &gt;= <span class="c-num">22</span>                       <span class="c-kw">else</span> <span class="c-lbl c-ref">n4</span>',
+  '<span class="c-lbl">n1:</span>',
+  '    <span class="c-kw">call.v1</span> <span class="c-kw">semiglobal</span> <span class="c-fn c-ref">"TV - Is TV on?"</span> temps <span class="c-kw">else</span> <span class="c-lbl c-ref">n3</span>',
+  '    <span class="c-var">temp</span>[<span class="c-num">0</span>] = <span class="c-ref">tuning_apartment_noise</span>[<span class="c-num">0</span>]<span class="hint">250</span>   -&gt; <span class="c-ex">true</span>',
+  '<span class="c-lbl">n3:</span>',
+  '    <span class="c-var">temp</span>[<span class="c-num">0</span>] = <span class="c-num">0</span>                             -&gt; <span class="c-ex">true</span>',
+  '<span class="c-lbl">n4:</span>',
+  '    <span class="c-var">global</span>.hour &lt; <span class="c-num">8</span>                         -&gt; <span class="c-lbl c-ref">n1</span> <span class="c-kw">else</span> <span class="c-ex">false</span>',
+  '}',
+];
+
+// ---------- Drawn placeholders for catalog thumbnails ----------
+function art(o) {
+  const d = "rgba(20,16,40,.3)", b = o.body, scr = 'fill="url(#g-scr)"', dark = "#36314e";
+  const floor = '<ellipse cx="40" cy="57.5" rx="28" ry="3.2" fill="rgba(20,16,40,.15)"/>';
+  const k = {
+    crt: `${floor}<rect x="17" y="15" width="46" height="38" rx="7" fill="${b}" stroke="${d}"/><rect x="22" y="20" width="30" height="27" rx="5" ${scr}/><circle cx="57.5" cy="25" r="2" fill="${d}"/><circle cx="57.5" cy="31.5" r="2" fill="${d}"/><rect x="54.5" y="38" width="6" height="8" rx="1.5" fill="${d}"/><rect x="23" y="53" width="7" height="3" rx="1" fill="${d}"/><rect x="50" y="53" width="7" height="3" rx="1" fill="${d}"/>`,
+    retro: `${floor}<path d="M36 13L27 3M44 13l9-9" stroke="${dark}" stroke-width="1.4" stroke-linecap="round"/><path d="M25 47l-5 10M55 47l5 10" stroke="${dark}" stroke-width="2.6" stroke-linecap="round"/><rect x="15" y="12" width="50" height="37" rx="11" fill="${b}" stroke="${d}"/><rect x="21" y="17" width="31" height="27" rx="10" ${scr}/><circle cx="58.5" cy="24" r="2.4" fill="${d}"/><circle cx="58.5" cy="32" r="2.4" fill="${d}"/>`,
+    center: `${floor}<rect x="6" y="5" width="68" height="51" rx="3" fill="${b}" stroke="${d}"/><rect x="14" y="11" width="52" height="29" rx="2" fill="rgba(20,16,40,.35)"/><rect x="19" y="14" width="42" height="24" rx="3" fill="${dark}"/><rect x="22" y="16.5" width="36" height="19" rx="2" ${scr}/><path d="M14 44h52M40 44v10M8 22h4M68 22h4M8 32h4M68 32h4" stroke="${d}"/><circle cx="36" cy="49" r="1.3" fill="${d}"/><circle cx="44" cy="49" r="1.3" fill="${d}"/>`,
+    hutch: `${floor}<path d="M15 56V12q25-12 50 0v44z" fill="${b}" stroke="${d}"/><rect x="21" y="15" width="38" height="25" rx="2" fill="rgba(20,16,40,.4)"/><rect x="24" y="17" width="32" height="21" rx="3" fill="${dark}"/><rect x="26.5" y="19" width="27" height="16" rx="2" ${scr}/><path d="M21 44h38M40 44v10" stroke="${d}"/><circle cx="37" cy="49" r="1.3" fill="${d}"/><circle cx="43" cy="49" r="1.3" fill="${d}"/>`,
+    shrine: `${floor}<rect x="6" y="38" width="68" height="18" rx="3" fill="${b}" stroke="${d}"/><path d="M6 44h68" stroke="${d}"/><rect x="17" y="11" width="46" height="28" rx="4" fill="${dark}" stroke="${d}"/><rect x="20.5" y="14" width="39" height="22" rx="2.5" ${scr}/><path d="M9 38v-7h6v7M65 38v-7h6v7" fill="#e3b53c" stroke="${d}"/><circle cx="12" cy="28.5" r="3" fill="#e3b53c" stroke="${d}"/><circle cx="68" cy="28.5" r="3" fill="#e3b53c" stroke="${d}"/>`,
+    flat: `${floor}<rect x="9" y="11" width="62" height="36" rx="3" fill="${b}" stroke="${d}"/><rect x="12" y="14" width="56" height="30" rx="1.5" ${scr}/><rect x="37" y="47" width="6" height="7" fill="${b}"/><rect x="27" y="53" width="26" height="3.5" rx="1.5" fill="${b}"/>`,
+    theater: `${floor}<rect x="4" y="5" width="72" height="40" rx="3" fill="${b}" stroke="${d}"/><rect x="7" y="8" width="66" height="34" rx="1.5" ${scr}/><rect x="9" y="46" width="62" height="10" rx="2" fill="${b}" stroke="${d}"/><path d="M30 46v10M50 46v10" stroke="rgba(255,255,255,.15)"/>`,
+    wall: `<rect x="14" y="49" width="52" height="2" rx="1" fill="rgba(20,16,40,.1)"/><rect x="10" y="11" width="60" height="35" rx="3" fill="${b}" stroke="${d}"/><rect x="13" y="14" width="54" height="29" rx="1.5" ${scr}/>`,
+    arm: `<rect x="5" y="20" width="5" height="19" rx="1" fill="${d}"/><path d="M10 29.5h16" stroke="${dark}" stroke-width="4" stroke-linecap="round"/><rect x="24" y="13" width="48" height="33" rx="5" fill="${b}" stroke="${d}"/><rect x="28.5" y="17.5" width="39" height="24" rx="3.5" ${scr}/>`,
+    phone: `${floor}<rect x="22" y="34" width="36" height="20" rx="5" fill="${b}" stroke="${d}"/><rect x="18" y="25" width="44" height="9" rx="4.5" fill="${b}" stroke="${d}"/><circle cx="34" cy="41" r="1.4" fill="${d}"/><circle cx="40" cy="41" r="1.4" fill="${d}"/><circle cx="46" cy="41" r="1.4" fill="${d}"/><circle cx="34" cy="47" r="1.4" fill="${d}"/><circle cx="40" cy="47" r="1.4" fill="${d}"/><circle cx="46" cy="47" r="1.4" fill="${d}"/>`,
+    wallphone: `<rect x="27" y="12" width="26" height="40" rx="5" fill="${b}" stroke="${d}"/><rect x="31" y="15" width="7" height="34" rx="3.5" fill="${b}" stroke="${d}"/><circle cx="45" cy="26" r="1.4" fill="${d}"/><circle cx="45" cy="32" r="1.4" fill="${d}"/><circle cx="45" cy="38" r="1.4" fill="${d}"/><circle cx="49" cy="26" r="1.4" fill="${d}"/><circle cx="49" cy="32" r="1.4" fill="${d}"/><circle cx="49" cy="38" r="1.4" fill="${d}"/>`,
+    pc: `${floor}<rect x="9" y="8" width="41" height="31" rx="3" fill="${b}" stroke="${d}"/><rect x="12.5" y="11.5" width="34" height="23" rx="1.5" ${scr}/><rect x="26.5" y="39" width="6" height="6" fill="${b}" stroke="${d}"/><rect x="9" y="48" width="41" height="5" rx="1.5" fill="${b}" stroke="${d}"/><rect x="55" y="12" width="16" height="43" rx="2" fill="${b}" stroke="${d}"/><path d="M58.5 18h9M58.5 22h9" stroke="${d}"/><circle cx="63" cy="49" r="1.3" fill="#7ac21c"/>`,
+  }[o.art];
+  return `<svg viewBox="0 0 80 64" aria-hidden="true">${k}</svg>`;
+}
+const thumb = (o, cls = "") => `<span class="thumb ${cls}" role="img" aria-label="Picture of ${esc(o.name)}">${art(o)}</span>`;
+
+// ---------- State ----------
+const OVIEWS = [["overview", "Overview"], ["interactions", "Interactions"], ["code", "Code"], ["tuning", "Tuning"], ["strings", "Strings"], ["files", "Files"]];
+const INITIAL = () => ({
+  view: "browser", left: true, right: true, bottom: false, btab: "refs",
+  tabs: [{ id: "coll", kind: "coll" }], active: "coll",
+  scope: { kind: "cat", path: ["Buy mode", "Electronics", "TV & Computers"] }, q: "", packs: [], sort: ["price", 1], mode: "table", sel: "trottco",
+  ov: {}, iSel: null, back: [], fwd: [], lang: "fi", groupBy: "catalog", loaded: "all",
+  open: { project: false, game: true, user: false, buy: true, elec: true, build: false, hidden: false, libs: false, tvlib: true, pclib: false },
+  pop: null, palOpen: false, palQ: "", palScope: "all", palIdx: 0,
+});
+let S = INITIAL();
+const isDep = o => S.loaded === "all" || DEPS.includes(o.pack);
+const scopeTitle = () => S.scope.kind === "lib" ? S.scope.lib : S.scope.path[S.scope.path.length - 1];
+
+function collRows() {
+  const q = S.q.trim().toLowerCase();
+  const [key, dir] = S.sort;
+  const val = o => key === "pack" ? PACK_ORDER.indexOf(o.pack) : key === "cat" ? leaf(o) : o[key];
+  return OBJS
+    .filter(o => S.scope.kind === "cat" ? S.scope.path.every((c, i) => o.cat[i] === c) : o.lib === S.scope.lib)
+    .filter(o => !q || [o.name, o.def, o.guid, o.group].some(s => s.toLowerCase().includes(q)))
+    .filter(o => !S.packs.length || S.packs.includes(o.pack))
+    .sort((a, b) => { const x = val(a), y = val(b); return (typeof x === "string" ? x.localeCompare(y) : x - y) * dir || a.name.localeCompare(b.name); });
+}
+
+// ---------- Left sidebar ----------
+function renderLeft() {
+  const el = $("#left");
+  const titles = { browser: "Browser", search: "Search", project: "Project", agents: "Agents" };
+  const tw = k => S.open[k] ? "▾" : "▸";
+  const row = (html, cls = "", attrs = "") => `<li><button type="button" class="row ${cls}" ${attrs}>${html}</button></li>`;
+  let body = "";
+  if (S.view === "browser") {
+    const collOn = S.active === "coll";
+    const cur = collOn && S.scope.kind === "cat" ? S.scope.path.join("|") : null;
+    // Every category opens the list of everything under it; only the chevron expands.
+    const node = (path, n, cls = "", tg = "") => row(`<span class="tw" ${tg ? `data-tg="${tg}"` : ""}>${tg ? tw(tg) : ""}</span><span class="t">${esc(path[path.length - 1])}</span><span class="n">${n}</span>`, `${cls} ${cur === path.join("|") ? "on" : ""}`, `data-cat="${esc(path.join("|"))}"`);
+    const kids = (base, list, cls) => list.map(([n, c]) => node([...base, n], c, cls)).join("");
+    const B = ["Buy mode"], E = [...B, "Electronics"], D = ["Build mode"], H = ["Not in the catalog"];
+    const catalog = `
+      ${node(B, "2,214", "", "buy")}
+      ${S.open.buy ? `${kids(B, [["Seating", 312], ["Surfaces", 241], ["Appliances", 128]], "ind1")}
+        ${node(E, 164, "ind1", "elec")}
+        ${S.open.elec ? kids(E, [["Entertainment", 38], ["TV & Computers", 13], ["Audio", 34], ["Small Electronics", 41], ["Miscellaneous", 38]], "ind2") : ""}
+        ${kids(B, [["Plumbing", 176], ["Decorative", 694], ["Miscellaneous", 207], ["Lighting", 189], ["Hobbies", 52], ["Aspiration rewards", 31], ["Career rewards", 20]], "ind1")}` : ""}
+      ${node(D, 688, "", "build")}
+      ${S.open.build ? kids(D, [["Doors and windows", 241], ["Stairs and railings", 63], ["Fireplaces", 22], ["Columns and arches", 118], ["Garden", 244]], "ind1") : ""}
+      ${node(H, "1,010", "", "hidden")}
+      ${S.open.hidden ? kids(H, [["Controllers", 214], ["Tokens", 263], ["NPCs and services", 71], ["Television channels", 19], ["Accessories", 118], ["Other", 325]], "ind1") : ""}`;
+    const libObjs = lib => OBJS.filter(o => o.lib === lib).map(o => row(`${ico("obj")}<span class="t">${esc(o.name)}</span>`, `ind1 ${S.active === "obj:" + o.id ? "on" : ""}`, `data-obj="${o.id}"`)).join("");
+    const libs = `
+      ${row(`<span class="tw" data-tg="tvlib">${tw("tvlib")}</span><span class="t">TelevisionGlobals</span><span class="n">${OBJS.filter(o => o.lib === TV).length}</span>`, collOn && S.scope.lib === TV ? "on" : "", `data-lib="${TV}"`)}
+      ${S.open.tvlib ? libObjs(TV) : ""}
+      ${row(`<span class="tw" data-tg="pclib">${tw("pclib")}</span><span class="t">ComputerGlobals</span><span class="n">${OBJS.filter(o => o.lib === PC).length}</span>`, collOn && S.scope.lib === PC ? "on" : "", `data-lib="${PC}"`)}
+      ${S.open.pclib ? libObjs(PC) : ""}
+      ${row(`<span class="tw"></span><span class="t" style="color:var(--muted)">284 more libraries</span>`)}`;
+    body = `
+      ${S.loaded !== "project" ? "" : `<button type="button" class="sec-h" data-sec="project"><span class="tw">${tw("project")}</span>Project<span class="count">juggling-balls</span></button>
+      ${S.open.project ? `<ul class="tree">${row(`${ico("file")}<span class="t">mod.toml</span>`)}${row(`<span class="tw">▸</span>${ico("obj")}<span class="t">Juggling Balls</span>`)}</ul>` : ""}`}
+      <button type="button" class="sec-h" data-sec="game"><span class="tw">${tw("game")}</span>Maxis content<span class="count">${S.loaded === "project" ? DEPS.join(", ") : "Ultimate Collection"}</span></button>
+      ${S.open.game ? `<div class="srow"><div class="seg" role="group" aria-label="Group objects by">${[["catalog", "Catalog"], ["library", "Library"]].map(([k, n]) => `<button type="button" data-gb="${k}" class="${S.groupBy === k ? "on" : ""}" aria-pressed="${S.groupBy === k}">${n}</button>`).join("")}</div></div>
+        <ul class="tree">${S.groupBy === "catalog" ? catalog : libs}
+        ${row(`<span class="tw">▸</span><span class="t">Global code</span><span class="n">1,418</span>`)}
+        ${row(`<span class="tw">▸</span><span class="t">Raw resources</span>`)}</ul>` : ""}
+      <button type="button" class="sec-h" data-sec="user"><span class="tw">${tw("user")}</span>Mods<span class="count">41 packages</span></button>
+      ${S.open.user ? `<ul class="tree">${row(`${ico("box")}<span class="t">Juggling Base</span><span class="n">Downloads</span>`)}${row(`${ico("box")}<span class="t">Twojeffs SimBlender</span><span class="n">Downloads</span>`)}${row(`<span class="t" style="color:var(--muted)">39 more</span>`)}</ul>` : ""}`;
+  } else if (S.view === "search") {
+    body = `<label class="field">${ico("search")}<input type="text" value="MultiVid" aria-label="Search"></label>
+      <button type="button" class="sec-h"><span class="tw">▾</span>Objects<span class="count">2</span></button>
+      <ul class="tree">${["trottco", "swingarm"].map(id => row(`${ico("obj")}<span class="t">${esc(OBJ(id).name)}</span>`, "", `data-obj="${id}"`)).join("")}</ul>
+      <button type="button" class="sec-h"><span class="tw">▾</span>Strings<span class="count">2</span></button>
+      <ul class="tree">${row(`${ico("text")}<span class="t">Trottco 27" MultiVid IV Television</span><span class="n">Catalog</span>`)}${row(`${ico("text")}<span class="t">SwingarmCo 27" Multivid V Television</span><span class="n">Catalog</span>`)}</ul>`;
+  } else if (S.view === "project") {
+    body = S.loaded === "project" ? `<p class="explain">Juggling Balls 1.0.0</p><div class="dep">${ico("check")}<span>Packs</span><small>${DEPS.slice(1).join(", ")}</small></div>`
+      : `<div class="empty"><p>No project open.</p><button type="button" data-loaded="project">Open juggling-balls</button><button type="button">New project…</button></div>`;
+  } else {
+    body = `<button type="button" class="sec-h"><span class="tw">▾</span>Connected</button><div class="dep">${ico("plug")}<span>Claude Code</span><small>Since 13:40</small></div>`;
+  }
+  el.innerHTML = `<div class="side-title"><span class="lbl">${titles[S.view]}</span></div><div class="side-body">${body}</div>`;
+}
+
+// ---------- Editor ----------
+function tabInfo(t) {
+  if (t.kind === "coll") return { label: scopeTitle(), icon: "grid" };
+  if (t.kind === "tree") return { label: "CT - Report Noise Level", icon: "code" };
+  return { label: OBJ(t.id.slice(4)).name, icon: "obj" };
+}
+function renderEditor() {
+  const el = $("#g1");
+  const act = S.tabs.find(t => t.id === S.active) || S.tabs[0];
+  const tabsHtml = S.tabs.map(t => { const i = tabInfo(t); return `<button type="button" class="tab ${t.id === act.id ? "on" : ""}" data-tab="${t.id}"><svg class="kind"><use href="#i-${i.icon}"/></svg><span class="t">${esc(i.label)}</span><span class="x" data-close="${t.id}" role="button" aria-label="Close tab">${ico("x")}</span></button>`; }).join("");
+  let crumbs, seg = "", content;
+  if (act.kind === "coll") {
+    crumbs = S.scope.kind === "lib" ? ["Game", "Libraries", S.scope.lib] : ["Game", ...S.scope.path.map((c, i) => ({ t: c, cat: S.scope.path.slice(0, i + 1) }))];
+    content = collHtml();
+  } else if (act.kind === "tree") {
+    crumbs = ["Game", "TV & Computers", OBJS[0].name, "Private code", "CT - Report Noise Level"];
+    seg = `<div class="seg" role="group" aria-label="View"><button type="button" class="on">Assembly</button><button type="button">Sima</button><button type="button">Graph</button></div>`;
+    content = treeHtml();
+  } else {
+    const o = OBJ(act.id.slice(4)), v = S.ov[o.id] || "overview";
+    crumbs = ["Game", ...o.cat.map((c, i) => ({ t: c, cat: o.cat.slice(0, i + 1) })), o.name];
+    seg = `<div class="seg" role="group" aria-label="View">${OVIEWS.map(([k, n]) => `<button type="button" data-ov="${k}" class="${v === k ? "on" : ""}" aria-pressed="${v === k}">${n}</button>`).join("")}</div>`;
+    content = objHtml(o, v);
+  }
+  el.innerHTML = `
+    <div class="tabs" role="tablist">${tabsHtml}<span class="grow"></span></div>
+    <div class="crumbbar"><nav class="crumbs" aria-label="Location">${crumbs.map((c, i) => `${i ? `<svg class="sep"><use href="#i-right"/></svg>` : ""}${c.cat ? `<button type="button" data-cat="${esc(c.cat.join("|"))}" title="Show all of ${esc(c.t)}">${esc(c.t)}</button>` : `<button type="button">${esc(c.t || c)}</button>`}`).join("")}</nav>${seg}</div>
+    <div class="content" id="content">${content}</div>`;
+}
+
+function collHtml() {
+  const packLabel = !S.packs.length ? "All packs" : S.packs.length === 1 ? S.packs[0] : `${S.packs.length} packs`;
+  return `<div class="coll" tabindex="0" id="coll" aria-label="Objects">
+    <div class="coll-head"><h2>${esc(scopeTitle())}</h2></div>
+    <div class="toolbar">
+      <label class="field">${ico("filter")}<input id="coll-q" type="text" value="${esc(S.q)}" placeholder="Filter by name, GUID or group" aria-label="Filter objects"></label>
+      <button type="button" class="menubtn" id="pack-btn" aria-haspopup="menu" aria-expanded="${S.pop === "packs"}">${esc(packLabel)}<svg class="chev"><use href="#i-chev"/></svg></button>
+      <span class="count" id="coll-count"></span>
+      <div class="seg" role="group" aria-label="Show as">${[["table", "list", "Table"], ["grid", "grid", "Grid"]].map(([k, i, n]) => `<button type="button" data-mode="${k}" class="${S.mode === k ? "on" : ""}" aria-pressed="${S.mode === k}" title="${n}" aria-label="${n}" style="display:inline-grid;place-items:center;padding:3px 9px">${ico(i)}</button>`).join("")}</div>
+    </div>
+    <div id="coll-list">${collListHtml()}</div></div>`;
+}
+function collListHtml() {
+  const rows = collRows();
+  if (!rows.length) return `<p class="explain" style="padding:8px 6px">${S.q || S.packs.length ? "No objects match." : "This mockup has no objects in this category."}</p>`;
+  const multi = new Set(rows.map(leaf)).size > 1;
+  const packCell = o => isDep(o) ? esc(o.pack) : `<span class="dim" title="Not a dependency of juggling-balls">${esc(o.pack)}</span>`;
+  if (S.mode === "grid") return `<div class="ogrid">${rows.map(o => `<button type="button" class="card ${S.sel === o.id ? "on" : ""}" data-sel="${o.id}">${thumb(o)}<span class="t">${esc(o.name)}</span><span class="s"><span>${money(o.price)}</span>${packCell(o)}</span></button>`).join("")}</div>`;
+  const [key, dir] = S.sort;
+  const th = (k, n, num) => `<th class="${num ? "num" : ""}" aria-sort="${key === k ? (dir > 0 ? "ascending" : "descending") : "none"}"><button type="button" data-sort="${k}">${n}${key === k ? `<span class="ar">${dir > 0 ? "▲" : "▼"}</span>` : ""}</button></th>`;
+  return `<table class="otbl"><thead><tr>${th("name", "Name")}${multi ? th("cat", "Category") : ""}${th("price", "Price", 1)}${th("fun", "Fun", 1)}${th("env", "Environment", 1)}${th("pack", "Pack")}${th("lib", "Library")}</tr></thead><tbody>
+    ${rows.map(o => `<tr class="r ${S.sel === o.id ? "on" : ""}" data-sel="${o.id}"><td class="wrap" style="min-width:230px"><span class="nm">${thumb(o)}<span><b>${esc(o.name)}</b><small>${esc(o.def)}</small></span></span></td>${multi ? `<td>${esc(leaf(o))}</td>` : ""}<td class="num">${money(o.price)}</td><td class="num">${o.fun}</td><td class="num">${o.env}</td><td>${packCell(o)}</td><td class="dim clip" title="${o.lib}">${o.lib}</td></tr>`).join("")}
+  </tbody></table>`;
+}
+function renderCollList() {
+  const l = $("#coll-list"); if (!l) return;
+  l.innerHTML = collListHtml();
+  const n = collRows().length;
+  $("#coll-count").textContent = `${n} ${n === 1 ? "object" : "objects"}`;
+}
+
+const readOnly = () => `<div class="ro">${ico("alert")}<span class="grow">Maxis content is read-only.</span><button type="button" class="btn">${ico("extract")}Extract to project…</button></div>`;
+const onlyTrottco = () => `<p class="explain" style="margin:0">This mockup has full data for the Trottco 27" MultiVid IV only.</p>`;
+function objHtml(o, v) {
+  const full = o.id === "trottco";
+  if (v === "overview") {
+    const parts = [
+      ["interactions", "menu", "Interactions", "16 in the pie menu"],
+      ["code", "code", "Code", "5 private trees, TelevisionGlobals"],
+      ["tuning", "tune", "Tuning", "4 constant tables"],
+      ["strings", "text", "Strings", "Catalog, pie menu and 5 more"],
+      ["files", "folder", "Files", "21 files"],
+      ["model", "obj", "Model", "TVModerate, 11 materials"],
+    ];
+    return `<div class="obj">
+      <div class="hero"><div>${thumb(o)}<div class="prevbar"><button type="button" class="btn">${ico("obj")}3D view</button></div></div>
+        <div><h2>${esc(o.name)}</h2><div class="sub">${esc(o.def)}</div>${o.desc ? `<p class="desc">${esc(o.desc)}</p>` : ""}
+          <div class="acts"><button type="button" class="btn primary">${ico("extract")}Extract to project…</button><button type="button" class="btn">${ico("copy")}Clone…</button><button type="button" class="btn" title="Opens the plumb-game: files read-only">${ico("ext")}View in VS Code</button></div></div></div>
+      <section class="sect"><span class="lbl">Catalog</span><dl class="facts">
+        <div><dt>Price</dt><dd>${money(o.price)}</dd></div>
+        ${full ? `<div><dt>Depreciation</dt><dd>§75, then §50 a day, to §200</dd></div>` : ""}
+        <div><dt>Buy mode</dt><dd>${esc(o.cat.slice(1).join(", "))}</dd></div>
+        <div><dt>Rooms</dt><dd>${esc(o.rooms)}</dd></div>
+        <div><dt>Fun</dt><dd>${o.fun}</dd></div>
+        <div><dt>Environment</dt><dd>${o.env}</dd></div></dl></section>
+      <section class="sect"><span class="lbl">Identity</span><dl class="facts">
+        <div><dt>GUID</dt><dd class="code">${o.guid}</dd></div>
+        <div><dt>Group</dt><dd class="code">${o.group}</dd></div>
+        <div><dt>Library</dt><dd><a href="#" data-lib="${o.lib}">${o.lib}</a></dd></div>
+        <div><dt>Pack</dt><dd>${esc(o.pack)}${isDep(o) ? "" : ", not a dependency"}</dd></div>
+        ${full ? `<div><dt>Definition</dt><dd class="code">0x41A9</dd></div><div><dt>Original GUID</dt><dd class="code">0x3719DD95</dd></div>` : ""}</dl></section>
+      <section class="sect"><span class="lbl">Parts</span>${full ? `<div class="parts">${parts.map(([k, i, n, s]) => `<button type="button" class="part" ${k === "model" ? "" : `data-ov="${k}"`}>${ico(i)}<span class="pt"><span>${n}</span><small>${s}</small></span></button>`).join("")}</div>` : onlyTrottco()}</section>
+    </div>`;
+  }
+  if (!full) return `<div class="obj">${onlyTrottco()}</div>`;
+  if (v === "interactions") {
+    return `<div class="obj" style="max-width:none"><table class="otbl compact"><thead><tr><th>Menu</th><th>Who</th><th>Advertises</th><th class="num">Autonomy</th><th>Action</th><th>Guard</th></tr></thead><tbody>
+      ${INTER.map((x, i) => `<tr class="r ${S.iSel === i ? "on" : ""}" data-inter="${i}"><td>${esc(x[0])}</td><td class="wrap">${AGES[x[1]]}${x[2] ? ", visitors" : ""}</td><td>${x[3] || `<span class="dim">None</span>`}</td><td class="num">${x[4]}</td><td class="wrap"><a href="#">${esc(x[5])}</a></td><td class="wrap">${x[7] ? `<a href="#">${esc(x[7])}</a>` : `<span class="dim">None</span>`}</td></tr>`).join("")}
+    </tbody></table></div>`;
+  }
+  if (v === "code") {
+    return `<div class="obj">
+      <section class="sect"><span class="lbl">Entry points</span><table class="otbl compact"><tbody>
+        ${ENTRY.map(([e, t, w]) => `<tr class="r"><td>${e}</td><td><a href="#">${esc(t)}</a></td><td class="dim">${w}</td></tr>`).join("")}</tbody></table></section>
+      <section class="sect"><span class="lbl">Private trees</span><table class="otbl compact"><tbody>
+        ${PRIVATE.map(([i, n]) => `<tr class="r" ${i === "1003" ? `data-tree="1003"` : ""}><td class="dim" style="font-family:var(--code);font-size:11px;width:60px">${i}</td><td><a href="#" ${i === "1003" ? `data-tree="1003"` : ""}>${esc(n)}</a></td></tr>`).join("")}</tbody></table></section>
+      <section class="sect"><span class="lbl">Library</span><div class="bhead"><b>TelevisionGlobals</b><small>91 trees, shared by 10 objects</small></div><table class="otbl compact"><tbody>
+        ${LIBTREES.map(([i, n]) => `<tr class="r"><td class="dim" style="font-family:var(--code);font-size:11px;width:60px">${i}</td><td><a href="#">${esc(n)}</a></td></tr>`).join("")}
+        <tr><td></td><td><a href="#" data-lib="${TV}">79 more</a></td></tr></tbody></table></section>
+      <section class="sect"><span class="lbl">Global code</span><p class="note2">Reaches 226 global trees, such as <a href="#" style="color:var(--link);text-decoration:none">Standard Entry</a>, <a href="#" style="color:var(--link);text-decoration:none">Wait For Notify</a> and <a href="#" style="color:var(--link);text-decoration:none">Repair - Repair Start</a>.</p></section>
+    </div>`;
+  }
+  if (v === "tuning") {
+    return `<div class="obj">${readOnly()}${BCONS.map(([n, i, vals]) => `<section class="sect"><div class="bhead"><b>${esc(n)}</b><small>${i}</small></div><div class="bcon">${vals.map((x, j) => `<div><small>${j}</small><span>${x}</span></div>`).join("")}</div></section>`).join("")}</div>`;
+  }
+  if (v === "strings") {
+    const L = LANGS[S.lang], E = LANGS["en-us"];
+    return `<div class="obj">${readOnly()}
+      <section class="sect"><div class="bhead"><b>Catalog</b><label class="langsel">Compare with <select class="outsel" id="lang">${Object.entries(LANGS).filter(([k]) => k !== "en-us").map(([k, [n]]) => `<option value="${k}" ${S.lang === k ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
+        <table class="otbl compact"><thead><tr><th style="width:28px">#</th><th>${E[0]}</th><th>${L[0]}</th></tr></thead><tbody>
+          ${[1, 2].map(i => `<tr><td class="dim">${i - 1}</td><td class="wrap">${esc(E[i])}</td><td class="wrap">${esc(L[i])}</td></tr>`).join("")}</tbody></table></section>
+      <section class="sect"><div class="bhead"><b>Pie menu</b><small>TTAs 0x0080</small></div><div class="minor"><ol start="0" style="font-family:var(--ui);font-size:12.5px">${PIE.map(([i, t]) => `<li value="${i}">${esc(t)}</li>`).join("")}</ol></div></section>
+      <section class="sect"><span class="lbl">Other string tables</span><div class="minor">${MINOR.map(([n, i, vals]) => `<div><div class="bhead"><b>${n}</b><small>${i}</small></div><ol start="0">${vals.map(x => `<li>${esc(x) || `<span style="color:var(--muted)">empty</span>`}</li>`).join("")}</ol></div>`).join("")}</div></section>
+    </div>`;
+  }
+  return `<div class="obj">
+    <div class="pathbar"><div class="cmdline">plumb-game:/objects/television-floor-moderate/</div><button type="button" class="btn" title="Opens the plumb-game: files read-only">${ico("ext")}View in VS Code</button></div>
+    <ul class="ftree">${FILES.map(([n, files, k]) => !files ? `<li>${ico("file")}${n}<span class="k">${k}</span></li>`
+      : `<li>${ico("folder")}${n}<span class="k">${k}</span></li>${files.map(f => `<li class="f1">${ico(f.endsWith(".sasm") ? "code" : "file")}${esc(f)}</li>`).join("")}`).join("")}</ul>
+  </div>`;
+}
+function treeHtml() {
+  const lens = `<div class="lens"><a href="#">2 callers</a><a href="#">View in VS Code</a></div>`;
+  const gut = ['<div></div>', ...TREE1003.map((_, i) => `<div>${i + 1}</div>`)].join("");
+  return `<div class="code"><div class="gutter">${gut}</div><div class="lines">${lens}${TREE1003.map(h => `<div>${h || " "}</div>`).join("")}</div></div>`;
+}
+
+// ---------- Inspector ----------
+function renderRight() {
+  const el = $("#right");
+  const act = S.tabs.find(t => t.id === S.active) || S.tabs[0];
+  let body;
+  const objProps = o => [["GUID", o.guid], ["Group", o.group], ["Library", `<a href="#" data-lib="${o.lib}">${o.lib}</a>`], ["Pack", esc(o.pack) + (isDep(o) ? "" : ", not a dependency")]];
+  const dl = props => `<dl class="props">${props.map(([k, v]) => `<dt>${k}</dt><dd class="${/^(0x|§)/.test(String(v)) ? "c" : ""}">${v}</dd>`).join("")}</dl>`;
+  if (act.kind === "coll") {
+    const o = OBJ(S.sel);
+    body = o ? `${thumb(o)}<div><h3>${esc(o.name)}</h3><div class="sub">${esc(o.def)}</div></div>
+      ${dl([["Price", money(o.price)], ["Fun", o.fun], ["Environment", o.env], ...objProps(o)])}
+      <div class="acts"><button type="button" class="btn primary" data-obj="${o.id}">Open</button><button type="button" class="btn">${ico("extract")}Extract…</button></div>`
+      : `<p>Select an object.</p>`;
+  } else if (act.kind === "tree") {
+    body = `<div><h3>CT - Report Noise Level</h3><div class="sub">Private tree</div></div>${dl([["Instance", "0x1003"], ["Owner", "Television - Floor - Moderate"], ["Arguments", 0], ["Locals", 0], ["Nodes", 5]])}`;
+  } else {
+    const o = OBJ(act.id.slice(4)), v = S.ov[o.id] || "overview";
+    const x = v === "interactions" && o.id === "trottco" && S.iSel != null ? INTER[S.iSel] : null;
+    body = x ? `<div><h3>${esc(x[0])}</h3><div class="sub">Interaction ${S.iSel} of ${esc(o.name)}</div></div>
+      ${dl([["Action", `<a href="#">${esc(x[5])}</a> <span class="c">${x[6]}</span>`], ["Guard", x[7] ? `<a href="#">${esc(x[7])}</a> <span class="c">${x[8]}</span>` : "None"], ["Autonomy", x[4]], ["Attenuation", x[10]], ["Who", AGES[x[1]] + (x[2] ? ", visitors" : "")], ["Advertises", x[3] || "None"]])}
+      ${x[9].length ? `<div class="sechead"><span class="lbl">Flags</span></div><ul class="flagl">${x[9].map(f => `<li>${f}</li>`).join("")}</ul>` : ""}`
+      : `<div><h3>${esc(o.name)}</h3><div class="sub">Object</div></div>${dl([...objProps(o), ["Price", money(o.price)]])}
+      ${v === "interactions" && o.id === "trottco" ? `<p>Select an interaction to see its flags.</p>` : ""}`;
+  }
+  el.innerHTML = `<div class="side-title"><span class="lbl">Inspector</span><button type="button" class="ibtn" data-act="collapse-right" aria-label="Close inspector">${ico("pr")}</button></div>
+    <div class="side-body"><div class="insp">${body}</div></div>`;
+}
+
+// ---------- Bottom panel and status ----------
+function currentObj() {
+  const act = S.tabs.find(t => t.id === S.active) || S.tabs[0];
+  return act.kind === "coll" ? OBJ(S.sel) : act.kind === "obj" ? OBJ(act.id.slice(4)) : OBJS[0];
+}
+function renderBottom() {
+  const el = $("#bottom");
+  const tabs = [["refs", "References"], ["problems", "Problems"], ["output", "Output"]];
+  // References follow a tree, constant or string, not an object or library.
+  const refs = S.active === "tree" ? [["Function - Main - TV", "TelevisionGlobals", "n12", "run_tree_by_name(…)"], ["Interaction - Watch", "TelevisionGlobals", "n31", "run_tree_by_name(…)"]] : null;
+  let body;
+  if (S.btab === "refs") {
+    body = refs ? `<div class="refhead">Callers of <b>CT - Report Noise Level</b></div>
+      <table class="refs"><tbody>${refs.map(([t, g, n, c]) => `<tr><td><a href="#">${esc(t)}</a></td><td class="grp">${g}</td><td class="code-s">${n}</td><td class="code-s">${esc(c)}</td></tr>`).join("")}</tbody></table>`
+      : `<div class="refhead">Select a tree, constant or string to see its references.</div>`;
+  } else body = `<div class="refhead">${S.btab === "problems" ? "No problems." : "No output yet."}</div>`;
+  const count = { refs: refs && refs.length };
+  el.innerHTML = `<div class="btabs" role="tablist">${tabs.map(([k, n]) => `<button type="button" class="btab ${S.btab === k ? "on" : ""}" data-btab="${k}" role="tab">${n}${count[k] ? `<span class="pill">${count[k]}</span>` : ""}</button>`).join("")}<span class="grow"></span>
+    <button type="button" class="ibtn" data-act="bottom-close" aria-label="Close panel">${ico("x")}</button></div><div class="bbody">${body}</div>`;
+}
+function renderStatus() {
+  const act = S.tabs.find(t => t.id === S.active) || S.tabs[0];
+  const n = collRows().length;
+  const txt = act.kind === "coll" ? `${n} ${n === 1 ? "object" : "objects"}` : act.kind === "obj" ? (S.ov[act.id.slice(4)] || "overview").replace(/^./, c => c.toUpperCase()) : "Assembly";
+  $("#status").innerHTML = `<span class="grow"></span><span class="r">${txt}</span><button type="button" class="r live" data-view="agents">${ico("plug")}Claude Code connected</button>`;
+  $("#tb-layers-v").textContent = S.loaded === "all" ? "Your game" : "juggling-balls";
+  $("#h-back").disabled = !S.back.length;
+  $("#h-fwd").disabled = !S.fwd.length;
+}
+
+function renderPop() {
+  const m = $("#pop");
+  const anchor = S.pop === "loaded" ? $("#tb-layers") : S.pop === "packs" ? $("#pack-btn") : null;
+  $("#tb-layers").setAttribute("aria-expanded", S.pop === "loaded");
+  m.hidden = !anchor;
+  if (!anchor) return;
+  if (S.pop === "loaded") {
+    const item = (k, n, d) => `<button type="button" role="menuitemradio" aria-checked="${S.loaded === k}" data-loaded="${k}">${ico("check")}<span>${n}</span><small>${d}</small></button>`;
+    m.innerHTML = `<div class="lbl" style="padding:5px 8px 3px">Projects</div>${item("project", "juggling-balls", "I:/mods/juggling-balls")}<div class="sep"></div>${item("all", "Your game", "Ultimate Collection")}`;
+  } else {
+    const packs = [...new Set(OBJS.map(o => o.pack))].sort((a, b) => PACK_ORDER.indexOf(a) - PACK_ORDER.indexOf(b));
+    m.innerHTML = `<div class="lbl" style="padding:5px 8px 3px">Packs</div>${packs.map(p => `<label><input type="checkbox" data-pack="${esc(p)}" ${S.packs.includes(p) ? "checked" : ""}><span>${esc(p)}</span></label>`).join("")}`;
+  }
+  const a = app.getBoundingClientRect(), b = anchor.getBoundingClientRect();
+  m.style.left = Math.max(8, Math.min(b.left - a.left, a.width - 300)) + "px";
+  m.style.top = (b.bottom - a.top + 6) + "px";
+}
+
+// ---------- Palette ----------
+const PAL = [
+  ...OBJS.map(o => ["Objects", "obj", o.name, o.def, "obj:" + o.id]),
+  ["Trees", "code", "CT - Report Noise Level", 'Trottco 27" MultiVid IV, 0x1003', "tree"],
+  ["Commands", "cmd", "Show objects as grid", "", "cmd:grid"],
+  ["Commands", "cmd", "Show objects as table", "", "cmd:table"],
+  ["Commands", "cmd", "Toggle bottom panel", "Ctrl J", "cmd:bottom"],
+];
+function renderPalette() {
+  const scrim = $("#pal");
+  scrim.hidden = !S.palOpen;
+  if (!S.palOpen) return;
+  const q = S.palQ.trim().toLowerCase();
+  const scopeMap = { all: null, obj: "Objects", tree: "Trees", cmd: "Commands" };
+  const items = PAL.filter(p => (!scopeMap[S.palScope] || p[0] === scopeMap[S.palScope]) && (!q || p[2].toLowerCase().includes(q) || p[3].toLowerCase().includes(q)));
+  S.palIdx = Math.min(S.palIdx, Math.max(0, items.length - 1));
+  const hl = s => { if (!q) return esc(s); const i = s.toLowerCase().indexOf(q); return i < 0 ? esc(s) : esc(s.slice(0, i)) + "<mark>" + esc(s.slice(i, i + q.length)) + "</mark>" + esc(s.slice(i + q.length)); };
+  let html = "", grp = "";
+  items.forEach((p, i) => { if (p[0] !== grp) { grp = p[0]; html += `<div class="grp lbl">${grp}</div>`; } html += `<button type="button" class="${i === S.palIdx ? "on" : ""}" data-pal="${i}">${ico(p[1])}<span class="t">${hl(p[2])}</span><span class="w">${esc(p[3])}</span></button>`; });
+  if (!items.length) html = `<div class="grp" style="color:var(--muted)">Nothing matches “${esc(S.palQ)}”.</div>`;
+  scrim.innerHTML = `<div class="palette" role="dialog" aria-label="Go to anything">
+    <label class="field">${ico("search")}<input id="pal-q" type="text" value="${esc(S.palQ)}" placeholder="Name, hex instance, GUID or string text" aria-label="Go to"></label>
+    <div class="scopes">${[["all", "Everything"], ["obj", "Objects"], ["tree", "Trees"], ["cmd", "Commands"]].map(([k, n]) => `<button type="button" data-scope="${k}" class="${S.palScope === k ? "on" : ""}">${n}</button>`).join("")}</div>
+    <div class="presults">${html}</div>
+    <div class="pfoot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></div></div>`;
+  scrim._items = items;
+  const inp = $("#pal-q");
+  inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
+}
+function runPal(p) {
+  if (!p) return;
+  S.palOpen = false;
+  const go = p[4];
+  if (go === "cmd:grid" || go === "cmd:table") { S.mode = go.slice(4); openColl(S.scope); }
+  else if (go === "cmd:bottom") S.bottom = !S.bottom;
+  else if (go === "tree") openTab("tree", "tree");
+  else openObj(go.slice(4));
+  render();
+}
+
+// ---------- Layout and events ----------
+function applyLayout() {
+  app.classList.toggle("no-left", !S.left);
+  app.classList.toggle("no-right", !S.right);
+  app.classList.toggle("no-bottom", !S.bottom);
+  $("#t-left").setAttribute("aria-pressed", S.left);
+  $("#t-right").setAttribute("aria-pressed", S.right);
+  $("#t-bottom").setAttribute("aria-pressed", S.bottom);
+  $$(".activity [data-view]").forEach(b => b.classList.toggle("on", S.left && b.dataset.view === S.view));
+}
+function render() { track(); applyLayout(); renderLeft(); renderEditor(); renderCollList(); renderRight(); renderBottom(); renderStatus(); renderPalette(); renderPop(); }
+
+function openTab(id, kind) { if (!S.tabs.some(t => t.id === id)) S.tabs.push({ id, kind }); S.active = id; }
+function openObj(id) { openTab("obj:" + id, "obj"); S.iSel = null; }
+// Back and forward step through locations: the active tab, a list's scope, an object's view.
+const loc = () => JSON.stringify({ active: S.active, scope: S.active === "coll" ? S.scope : null, ov: S.active.startsWith("obj:") ? (S.ov[S.active.slice(4)] || "overview") : null });
+let cur = null, moving = false;
+function track() { const l = loc(); if (cur !== null && l !== cur && !moving) { S.back.push(cur); S.fwd = []; } cur = l; moving = false; }
+function go(dir) {
+  const from = dir < 0 ? S.back : S.fwd, to = dir < 0 ? S.fwd : S.back;
+  if (!from.length) return;
+  to.push(cur);
+  const l = JSON.parse(from.pop());
+  if (!S.tabs.some(t => t.id === l.active)) S.tabs.push({ id: l.active, kind: l.active === "coll" ? "coll" : l.active === "tree" ? "tree" : "obj" });
+  S.active = l.active;
+  if (l.scope) S.scope = l.scope;
+  if (l.ov) S.ov[l.active.slice(4)] = l.ov;
+  S.iSel = null; moving = true; render();
+}
+function openColl(scope) { S.scope = scope; openTab("coll", "coll"); if (!collRows().some(o => o.id === S.sel)) S.sel = collRows()[0]?.id || null; }
+
+app.addEventListener("click", e => {
+  if (e.target.closest('a[href="#"]')) e.preventDefault();
+  if (S.pop && !e.target.closest("#pop,#tb-layers,#pack-btn")) { S.pop = null; renderPop(); }
+  const t = e.target.closest("[data-tg],[data-loaded],[data-view],[data-act],[data-sec],[data-gb],[data-cat],[data-lib],[data-obj],[data-tab],[data-close],[data-sel],[data-sort],[data-mode],[data-ov],[data-inter],[data-tree],[data-btab],[data-pal],[data-scope],#cmd,#h-back,#h-fwd,#tb-layers,#pack-btn,#t-left,#t-right,#t-bottom,#t-theme,.palette-scrim");
+  if (!t) return;
+  if (t.matches(".palette-scrim")) { if (e.target === t) { S.palOpen = false; renderPalette(); } return; }
+  if (t.closest(".palette")) {
+    if (t.dataset.scope) { S.palScope = t.dataset.scope; S.palIdx = 0; renderPalette(); }
+    if (t.dataset.pal) runPal($("#pal")._items[+t.dataset.pal]);
+    return;
+  }
+  const d = t.dataset;
+  if (d.tg) { e.stopPropagation(); S.open[d.tg] = !S.open[d.tg]; renderLeft(); return; }
+  if (d.close) { S.tabs = S.tabs.filter(x => x.id !== d.close); if (!S.tabs.length) S.tabs = [{ id: "coll", kind: "coll" }]; if (S.active === d.close) S.active = S.tabs[S.tabs.length - 1].id; render(); return; }
+  if (d.view) { if (S.left && S.view === d.view) S.left = false; else { S.left = true; S.view = d.view; } render(); return; }
+  if (d.sec) { S.open[d.sec] = !S.open[d.sec]; renderLeft(); return; }
+  if (d.gb) { S.groupBy = d.gb; renderLeft(); return; }
+  if (d.cat) { openColl({ kind: "cat", path: d.cat.split("|") }); render(); $("#coll")?.focus(); return; }
+  if (d.lib) { openColl({ kind: "lib", lib: d.lib }); render(); return; }
+  if (d.obj) { openObj(d.obj); render(); return; }
+  if (d.tab) { S.active = d.tab; render(); return; }
+  if (d.sel) { if (S.sel === d.sel) return; S.sel = d.sel; renderCollList(); renderRight(); renderBottom(); return; }
+  if (d.sort) { S.sort = [d.sort, S.sort[0] === d.sort ? -S.sort[1] : (["name", "cat", "pack", "lib"].includes(d.sort) ? 1 : -1)]; renderCollList(); return; }
+  if (d.mode) { S.mode = d.mode; renderEditor(); renderCollList(); return; }
+  if (d.ov) { const id = S.active.slice(4); if (OBJ(id)) { S.ov[id] = d.ov; S.iSel = null; render(); $("#content").scrollTop = 0; } return; }
+  if (d.inter) { S.iSel = +d.inter; renderEditor(); renderRight(); return; }
+  if (d.tree) { openTab("tree", "tree"); render(); return; }
+  if (d.btab) { S.btab = d.btab; renderBottom(); return; }
+  if (t.id === "h-back" || t.id === "h-fwd") { go(t.id === "h-back" ? -1 : 1); return; }
+  if (t.id === "cmd") { S.palOpen = true; S.palQ = ""; S.palIdx = 0; renderPalette(); return; }
+  if (t.id === "tb-layers") { S.pop = S.pop === "loaded" ? null : "loaded"; renderPop(); return; }
+  if (t.id === "pack-btn") { S.pop = S.pop === "packs" ? null : "packs"; renderPop(); return; }
+  if (d.loaded) { S.loaded = d.loaded; S.pop = null; render(); return; }
+  if (t.id === "t-left") { S.left = !S.left; render(); return; }
+  if (t.id === "t-right") { S.right = !S.right; render(); return; }
+  if (t.id === "t-bottom") { S.bottom = !S.bottom; render(); return; }
+  if (t.id === "t-theme") { const dark = getComputedStyle(document.documentElement).colorScheme.includes("dark"); document.documentElement.dataset.theme = dark ? "light" : "dark"; return; }
+  if (d.act === "collapse-right") S.right = false;
+  else if (d.act === "bottom-close") S.bottom = false;
+  render();
+});
+app.addEventListener("dblclick", e => { const t = e.target.closest("[data-sel]"); if (t) { openObj(t.dataset.sel); render(); } });
+app.addEventListener("change", e => {
+  if (e.target.dataset.pack) { const p = e.target.dataset.pack; S.packs = e.target.checked ? [...S.packs, p] : S.packs.filter(x => x !== p); const b = $("#pack-btn"); renderCollList(); renderStatus(); const lbl = !S.packs.length ? "All packs" : S.packs.length === 1 ? S.packs[0] : `${S.packs.length} packs`; b.firstChild.textContent = lbl; }
+  if (e.target.id === "lang") { S.lang = e.target.value; renderEditor(); }
+});
+app.addEventListener("input", e => {
+  if (e.target.id === "pal-q") { S.palQ = e.target.value; S.palIdx = 0; renderPalette(); }
+  if (e.target.id === "coll-q") { S.q = e.target.value; renderCollList(); renderStatus(); }
+});
+app.addEventListener("keydown", e => {
+  if (S.palOpen || !e.target.closest("#coll") || e.target.id === "coll-q") return;
+  const rows = collRows(), i = rows.findIndex(o => o.id === S.sel);
+  const step = S.mode === "grid" ? { ArrowDown: 4, ArrowUp: -4, ArrowRight: 1, ArrowLeft: -1 } : { ArrowDown: 1, ArrowUp: -1 };
+  if (step[e.key]) { e.preventDefault(); const n = rows[Math.max(0, Math.min(rows.length - 1, i + step[e.key]))]; if (n) { S.sel = n.id; renderCollList(); renderRight(); renderBottom(); $(`[data-sel="${n.id}"]`)?.scrollIntoView({ block: "nearest" }); } }
+  else if (e.key === "Enter" && S.sel) { e.preventDefault(); openObj(S.sel); render(); }
+});
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && (e.key === "p" || e.key === "P" || e.key === "k" || e.key === "K") && app.isConnected) { e.preventDefault(); S.palOpen = true; S.palQ = ""; S.palIdx = 0; renderPalette(); return; }
+  if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !S.palOpen) { e.preventDefault(); go(e.key === "ArrowLeft" ? -1 : 1); return; }
+  if (!S.palOpen) return;
+  const items = $("#pal")._items || [];
+  if (e.key === "Escape") { S.palOpen = false; renderPalette(); $("#cmd").focus(); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); S.palIdx = Math.min(items.length - 1, S.palIdx + 1); renderPalette(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); S.palIdx = Math.max(0, S.palIdx - 1); renderPalette(); }
+  else if (e.key === "Enter") { e.preventDefault(); runPal(items[S.palIdx]); }
+});
+$("#btn-reset").addEventListener("click", () => { S = INITIAL(); cur = null; render(); });
+
+render();
+})();
+</script>

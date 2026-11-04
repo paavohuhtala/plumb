@@ -154,7 +154,7 @@ Careers, outfits and save data each need format research before they get views.
 
 Views, in the order they are built:
 
-1. **Game browser and object view**: objects by catalog category and pack, libraries, globals, string tables, raw resources by type; the object view shows the object as one page (catalog entry, tiles, interactions, code, strings) with links to its parts. The browser also has a *files* mode showing the virtual source tree.
+1. **Game browser and object view**: objects by catalog category and pack, libraries, globals, string tables, raw resources by type; the object view shows the object as one page (catalog entry, tiles, interactions, code, strings) with links to its parts. The browser also has a *files* mode showing the virtual source tree. Any category, at any level, opens as a list of every object under it (Buy mode lists every buyable object); the tree's chevron only expands, and the list's breadcrumb widens it to a parent category, keeping the filter and sort. The list is a table or grid whose columns are Name, Category (when the list spans several categories), Price, Pack and Library, plus every needs and skill rating that is nonzero for some object in the list, in the catalog's order; a Columns menu pins or hides columns per category.
 2. **Resource inspector**: the text form, decoded fields and hex of any resource, with its override stack.
 3. **Tree view**: `.sasm` or decompiled Sima next to the node graph, selection synchronised between them (mockup 1). Calls, constants, strings and objects are links.
 4. **Cross-references and call graph**: callers and callees as an expandable tree and as a graph with a depth limit.
@@ -170,7 +170,8 @@ Views, in the order they are built:
 ### VS Code extension
 
 - **Languages**: `.sasm` now, `.sima` later: TextMate grammars plus the LSP from the daemon. Diagnostics from the assembler, hover (primitive documentation, decoded operands, constant values, string text), completion (primitives, fields, tree and constant names), go to definition and find references across project and game, rename (labels; locals and params through TPRP), document symbols, code lenses ("12 callers · overrides Maxis 0x2042").
-- **Game documents**: definitions in the game open as read-only `plumb-game:` documents, so following a call from a mod into Maxis code works like opening any file.
+- **Game documents**: a read-only `FileSystemProvider` serves `plumb-game:` paths from the daemon, so following a call from a mod into Maxis code works like opening any file, and nothing is written to disk.
+- **Game view**: a tree view in the Explorer sidebar, below the workspace's files, lists the virtual game tree, loading folders as they are expanded. *View in VS Code* from the web UI reveals an entity's folder there and opens its main file. The workspace itself is never changed; an explicit *Add to workspace* command adds a game folder as a workspace folder for people who want it in the file explorer. VS Code's file and text search don't cover `plumb-game:` (their provider APIs are proposed, not public), so search goes through the language server's workspace symbols and Plumb's own search commands.
 - **TOML forms**: JSON schemas generated from the Rust form definitions give completion and validation in any TOML extension that reads schemas.
 - **Bridges to the web UI**: *Reveal in IDE* (the daemon tells the open web UI to navigate) and *Open in VS Code* from the web UI (`vscode://file/…`). Graph views open in VS Code webviews by embedding the daemon's own view pages.
 - **Debugging** through DAP over the interpreter or the running game, the same session the web UI's debugger shows.
@@ -285,5 +286,7 @@ The IDE track runs alongside the source-tree and language work and takes over mi
 - **Wizards** for multi-step tasks: object cloning, career creation, save-file cleanup.
 
 ## Open questions
+
+- Objects outside the buyable catalog (fire, roaches, plates and food, NPC cars, controllers, tokens, channels): how the browser groups them, and which columns their lists show, since they have no price or ratings.
 
 - Deferred: packages inside the user-data `Neighborhoods` folder do load in game ([r3-resource-loading.md](research/r3-resource-loading.md#scanning-a-folder)); whether any of them carry overrides that code views should show. Until then they are save data only.
