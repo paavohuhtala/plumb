@@ -1,0 +1,28 @@
+/* Layout only: the visual design is still being iterated in design/mockups. */
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; font-size: 13px; }
+body { margin: 0; }
+.shell { display: grid; height: 100vh; grid-template: "head head head" auto "side main insp" minmax(0, 1fr) "side out insp" 140px "foot foot foot" auto / 280px minmax(0, 1fr) 300px; }
+.shell > header { grid-area: head; display: flex; gap: 12px; align-items: center; padding: 4px 8px; border-bottom: 1px solid GrayText; }
+.shell > header form { flex: 1; }
+.goto { width: 100%; max-width: 520px; }
+.browser { grid-area: side; overflow: auto; border-right: 1px solid GrayText; padding: 4px; }
+.browser ul { list-style: none; margin: 0; padding-left: 12px; }
+.browser > ul { padding-left: 0; }
+main { grid-area: main; overflow: auto; padding: 0 12px; }
+.inspector { grid-area: insp; overflow: auto; border-left: 1px solid GrayText; padding: 0 8px; }
+.output { grid-area: out; overflow: auto; border-top: 1px solid GrayText; padding: 4px 8px; font-family: ui-monospace, monospace; font-size: 11px; }
+.shell > footer { grid-area: foot; display: flex; gap: 16px; padding: 2px 8px; border-top: 1px solid GrayText; }
+.row, .link { border: 0; background: none; padding: 1px 2px; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.link { color: LinkText; }
+.row.on, tr.on { background: Highlight; color: HighlightText; }
+.muted { opacity: .65; }
+.error { color: #c8284a; }
+.mono, code { font-family: ui-monospace, monospace; }
+table { border-collapse: collapse; }
+th, td { text-align: left; padding: 1px 12px 1px 0; }
+.num { text-align: right; }
+tbody tr { cursor: default; }
+dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; }
+dd { margin: 0; overflow-wrap: anywhere; }
+.stack { padding-left: 20px; }
+.changes { margin: 2px 0 6px; padding-left: 16px; }

@@ -90,6 +90,17 @@ enum Command {
         #[arg(long)]
         db: Option<PathBuf>,
     },
+    /// Open the web UI, starting the daemon if none is running.
+    Ide {
+        /// Open the Vite dev server (`npm run dev` in web/) instead of the daemon's built UI.
+        #[arg(long)]
+        dev: bool,
+        /// Print the address without opening a browser.
+        #[arg(long)]
+        no_open: bool,
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
     /// Stop the running daemon.
     Stop {
         #[arg(long)]
@@ -333,6 +344,12 @@ fn main() -> Result<()> {
             let setup = index::setup(&config, db.as_deref())?;
             let start = || index::start_daemon(&config, &setup, db.as_deref());
             plumb_server::proxy_mcp(&index::daemon_file(&setup), &start)
+        }
+        Command::Ide { dev, no_open, db } => {
+            let config = Config::load(cli.config.as_deref())?;
+            let setup = index::setup(&config, db.as_deref())?;
+            let start = || index::start_daemon(&config, &setup, db.as_deref());
+            index::open_ide(&index::daemon_file(&setup), &start, dev, !no_open)
         }
         Command::Stop { db } => {
             let config = Config::load(cli.config.as_deref())?;

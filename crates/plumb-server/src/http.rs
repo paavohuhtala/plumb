@@ -38,14 +38,14 @@ pub fn router(state: Shared) -> Router {
         .route("/api/events", get(events))
         .route("/api/shutdown", post(shutdown))
         .route("/mcp", post(mcp_post).get(not_allowed).delete(not_allowed))
-        .fallback(not_found)
+        .fallback(frontend)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
 }
 
-/// Local only: the `Host` must be this daemon's loopback address, which stops DNS rebinding,
-/// and the session token must come as a bearer token, or as `?token=` for the websocket,
-/// which browsers open without headers.
+/// Local only: the `Host` must be this daemon's loopback address, which stops DNS rebinding.
+/// The API and MCP need the session token as a bearer token, or as `?token=` for the websocket,
+/// which browsers open without headers; the frontend's files hold no data and need none.
 async fn guard(State(state): State<Shared>, request: Request, next: Next) -> Response {
     let host = request.headers().get(header::HOST).and_then(|h| h.to_str().ok());
     let port = state.port;
@@ -56,6 +56,10 @@ async fn guard(State(state): State<Shared>, request: Request, next: Next) -> Res
     ];
     if !host.is_some_and(|h| local.iter().any(|l| l == h)) {
         return error(StatusCode::FORBIDDEN, "not a local request");
+    }
+    let path = request.uri().path();
+    if !(path.starts_with("/api/") || path == "/mcp") {
+        return next.run(request).await;
     }
     let bearer = request
         .headers()
@@ -253,8 +257,44 @@ async fn not_allowed() -> StatusCode {
     StatusCode::METHOD_NOT_ALLOWED
 }
 
-async fn not_found() -> Response {
-    error(StatusCode::NOT_FOUND, "no such route")
+/// The built web UI, `web/dist`: embedded in release builds, read from disk in debug builds.
+#[derive(rust_embed::Embed)]
+#[folder = "../../web/dist"]
+#[allow_missing = true]
+struct Frontend;
+
+/// The web UI's files, and its page for every other path, which the UI routes itself.
+async fn frontend(uri: axum::http::Uri) -> Response {
+    let path = uri.path().trim_start_matches('/');
+    if path.starts_with("api/") {
+        return error(StatusCode::NOT_FOUND, "no such route");
+    }
+    let (file, path) = match Frontend::get(path) {
+        Some(file) if !path.is_empty() => (file, path),
+        _ => match Frontend::get("index.html") {
+            Some(file) => (file, "index.html"),
+            None => {
+                return error(
+                    StatusCode::NOT_FOUND,
+                    "this build has no web UI (npm run build in web/)",
+                );
+            }
+        },
+    };
+    // Built assets have content hashes in their names; the page must be revalidated.
+    let cache = if path.starts_with("assets/") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    (
+        [
+            (header::CONTENT_TYPE, file.metadata.mimetype().to_owned()),
+            (header::CACHE_CONTROL, cache.to_owned()),
+        ],
+        file.data,
+    )
+        .into_response()
 }
 
 #[cfg(test)]

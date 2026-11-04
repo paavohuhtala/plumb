@@ -113,3 +113,25 @@ pub fn start_daemon(config: &Config, setup: &Setup, db: Option<&Path>) -> Result
 pub fn daemon_file(setup: &Setup) -> PathBuf {
     plumb_server::daemon_path(&setup.paths.game)
 }
+
+/// Prints the web UI's address with the session token, and opens it in the default browser if
+/// `open`.
+pub fn open_ide(daemon: &Path, start: &dyn Fn() -> Result<()>, dev: bool, open: bool) -> Result<()> {
+    let found = plumb_server::DaemonFile::find_or_start(daemon, start)?;
+    let base = if dev {
+        "http://localhost:5173/".to_owned()
+    } else {
+        found.url("/")
+    };
+    let url = format!("{base}#token={}", found.token);
+    println!("{url}");
+    if open {
+        #[cfg(windows)]
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .spawn()?;
+        #[cfg(not(windows))]
+        std::process::Command::new("xdg-open").arg(&url).spawn()?;
+    }
+    Ok(())
+}

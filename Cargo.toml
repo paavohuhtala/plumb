@@ -33,3 +33,4 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal
 ts-rs = "11"
 getrandom = "0.3"
 ureq = "3"
+rust-embed = { version = "8", features = ["mime-guess"] }
