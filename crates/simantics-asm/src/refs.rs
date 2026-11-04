@@ -141,10 +141,8 @@ fn prim_targets(p: &Prim) -> Vec<Target> {
         }
         _ => {}
     }
-    for name in ["event_tree"] {
-        if let Some(t) = num(name).filter(|&t| t >= 0x100) {
-            out.push(Target::Tree { instance: t as u16 });
-        }
+    if let Some(t) = num("event_tree").filter(|&t| t >= 0x100) {
+        out.push(Target::Tree { instance: t as u16 });
     }
     if let Some(guid) = num("guid").filter(|&g| g != 0) {
         out.push(Target::Object { guid });
