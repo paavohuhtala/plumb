@@ -159,7 +159,23 @@ impl StrTable {
             .filter(|e| !e.value.is_empty())
             .or_else(|| self.get(DEFAULT_LANGUAGE, index))
     }
+
+    /// The table with only its US English strings, if it is language-coded and has some or no
+    /// strings at all: the form of the tables in [`ENGLISH_ONLY_TABLES`].
+    pub fn english_only(&self) -> Option<Self> {
+        let has_english = self.entries.is_empty() || self.entries.iter().any(|e| e.language == DEFAULT_LANGUAGE);
+        (self.format == StrFormat::LanguageCoded && has_english).then(|| Self {
+            entries: self.language(DEFAULT_LANGUAGE).cloned().collect(),
+            ..self.clone()
+        })
+    }
 }
+
+/// STR# instances that the game reads only in US English when they're in an object's group:
+/// the names of its 3D objects, mesh groups, materials and lights, which name other resources.
+/// Their other languages are often stale copies from the object they were cloned from. See
+/// `docs/formats/str.md#english-only-tables`.
+pub const ENGLISH_ONLY_TABLES: [u32; 4] = [0x85, 0x87, 0x88, 0x8E];
 
 #[cfg(test)]
 mod tests {

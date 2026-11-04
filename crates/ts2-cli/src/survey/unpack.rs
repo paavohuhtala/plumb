@@ -3,7 +3,8 @@
 //! resources again and checks that they are the package's keys with the same decompressed
 //! contents. Packing (compression, DBPF layout) is `ts2 survey packages`' job.
 
-use std::collections::BTreeMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
 use std::time::Instant;
@@ -36,6 +37,8 @@ pub struct UnpackStats {
     /// Resources with a text form kept raw because their text doesn't read back to the same
     /// bytes, by type.
     pub kept_raw: BTreeMap<String, usize>,
+    /// Name tables trimmed to US English.
+    pub english_only: usize,
     pub examples: Vec<String>,
 }
 
@@ -51,6 +54,7 @@ impl UnpackStats {
         self.sasm += other.sasm;
         self.toml += other.toml;
         super::merge_hist(&mut self.kept_raw, other.kept_raw);
+        self.english_only += other.english_only;
         for e in other.examples {
             if self.examples.len() < MAX_EXAMPLES {
                 self.examples.push(e);
@@ -108,6 +112,7 @@ fn survey_package(file: &PackageFile, base: &PackageSymbols, all: bool) -> Unpac
     stats.files = unpacked.tree.files.len();
     stats.sasm = unpacked.sasm;
     stats.toml = unpacked.toml;
+    stats.english_only = unpacked.english_only;
     for (key, _) in &unpacked.kept_raw {
         *stats.kept_raw.entry(key.type_id.name()).or_default() += 1;
     }
@@ -131,9 +136,14 @@ fn rebuild_matches(original: &Package, tree: &source::SourceTree, base: &Package
     if content.len() != rebuilt.len() {
         return Err(format!("{} resources became {}", content.len(), rebuilt.len()));
     }
+    // Name tables the game reads only in US English come back with just those strings.
+    let object_groups: HashSet<u32> = original.entries_of_type(TypeId::OBJD).map(|e| e.key.group).collect();
     for entry in content {
         let copy = rebuilt.get(&entry.key).ok_or_else(|| format!("{} lost", entry.key))?;
-        if !original.read(entry).is_ok_and(|a| *a == **copy) {
+        let expected = original.read(entry).map(|a| {
+            source::english_only(&entry.key, &a, object_groups.contains(&entry.key.group)).map_or(a, Cow::Owned)
+        });
+        if !expected.is_ok_and(|a| *a == **copy) {
             return Err(format!("{} differs", entry.key));
         }
     }
@@ -151,20 +161,21 @@ fn report(by_source: &BTreeMap<String, UnpackStats>, seconds: f64) -> String {
     .unwrap();
     writeln!(
         w,
-        "| Source | Packages | Skipped | Resources | Files | .sasm | TOML | Unreadable | Refused | Mismatches | Kept raw |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
+        "| Source | Packages | Skipped | Resources | Files | .sasm | TOML | English only | Unreadable | Refused | Mismatches | Kept raw |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
     )
     .unwrap();
     let mut total = UnpackStats::default();
     let row = |w: &mut String, source: &str, s: &UnpackStats| {
         writeln!(
             w,
-            "| {source} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+            "| {source} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
             s.packages,
             s.skipped,
             s.resources,
             s.files,
             s.sasm,
             s.toml,
+            s.english_only,
             s.unreadable,
             s.refused,
             s.mismatches,

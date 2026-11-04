@@ -13,6 +13,7 @@
 //! ]
 //! ```
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use encoding_rs::Encoding;
@@ -130,12 +131,30 @@ pub fn to_toml(data: &[u8]) -> Option<String> {
     let runs: Vec<_> = table.entries.chunk_by(|a, b| a.language == b.language).collect();
     let ascending = runs.iter().map(|r| r[0].language).is_sorted_by(|a, b| a < b);
     if ascending {
-        for run in runs {
-            writeln!(o, "\n{} = [", language_code(run[0].language)).unwrap();
-            for (i, e) in run.iter().enumerate() {
-                writeln!(o, "    {},  # {i}", entry(e, false)).unwrap();
+        // The list most languages share, written once as `all`.
+        let same = |a: &[StrEntry], b: &[StrEntry]| {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b)
+                    .all(|(x, y)| x.value == y.value && x.description == y.description)
+        };
+        let shared = runs
+            .iter()
+            .map(|r| (runs.iter().filter(|o| same(o, r)).count(), *r))
+            .rev()
+            .max_by_key(|(n, _)| *n)
+            .filter(|(n, _)| *n >= 2)
+            .map(|(_, r)| r);
+        if let Some(shared) = shared {
+            let languages: Vec<u8> = runs.iter().map(|r| r[0].language).collect();
+            if languages != EVERY_LANGUAGE.collect::<Vec<_>>() {
+                let codes: Vec<_> = languages.iter().map(|&l| quote(&language_code(l))).collect();
+                writeln!(o, "languages = [{}]", codes.join(", ")).unwrap();
             }
-            o.push_str("]\n");
+            write_list(&mut o, "all", shared);
+        }
+        for run in runs.iter().filter(|r| shared.is_none_or(|s| !same(r, s))) {
+            write_list(&mut o, &language_code(run[0].language), run);
         }
     } else {
         o.push_str("\nentries = [\n");
@@ -146,6 +165,18 @@ pub fn to_toml(data: &[u8]) -> Option<String> {
     }
 
     (from_toml(&o).ok()? == data).then_some(o)
+}
+
+/// The languages a table with `all` has when it doesn't say: IDs 1–44, every language Maxis
+/// tables commonly carry.
+const EVERY_LANGUAGE: std::ops::RangeInclusive<u8> = 1..=44;
+
+fn write_list(o: &mut String, key: &str, entries: &[StrEntry]) {
+    writeln!(o, "\n{key} = [").unwrap();
+    for (i, e) in entries.iter().enumerate() {
+        writeln!(o, "    {},  # {i}", entry(e, false)).unwrap();
+    }
+    o.push_str("]\n");
 }
 
 fn entry(e: &StrEntry, with_language: bool) -> String {
@@ -215,13 +246,29 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
             entries.push(parse_entry(item, None, &format!("entries[{i}]"))?);
         }
     } else {
-        let mut languages = Vec::new();
+        let all = t.remove("all");
+        let listed = match t.remove("languages") {
+            Some(_) if all.is_none() => return Err(FormError::new("`languages` needs `all`")),
+            Some(list) => array(&list, "languages")?
+                .iter()
+                .map(|v| {
+                    let code = string(v, "languages")?;
+                    language_id(code).ok_or_else(|| FormError::new(format!("unknown language {code:?}")))
+                })
+                .collect::<Result<Vec<_>>>()?,
+            None => EVERY_LANGUAGE.collect(),
+        };
+        let mut languages = BTreeMap::new();
         for (key, value) in t {
             let id = language_id(&key).ok_or_else(|| FormError::new(format!("unknown key or language `{key}`")))?;
-            languages.push((id, key, value));
+            languages.insert(id, (key, value));
         }
-        languages.sort_by_key(|(id, ..)| *id);
-        for (id, key, list) in languages {
+        if let Some(all) = &all {
+            for id in listed {
+                languages.entry(id).or_insert_with(|| ("all".to_owned(), all.clone()));
+            }
+        }
+        for (id, (key, list)) in languages {
             for (i, item) in array(&list, &key)?.iter().enumerate() {
                 entries.push(parse_entry(item, Some(id), &format!("{key}[{i}]"))?);
             }
@@ -379,6 +426,53 @@ mod tests {
              lang-44 = [\n    \"x\",  # 0\n]\n"
         );
         assert_eq!(from_toml(&text.replace('\n', "\r\n")).unwrap(), data);
+    }
+
+    #[test]
+    fn shared_list_written_once() {
+        let mut entries: Vec<(u8, &[u8], &[u8])> = Vec::new();
+        for language in 1..=44 {
+            match language {
+                1 => entries.extend([(1, b"lamp_lit".as_slice(), b"".as_slice()), (1, b"lamp_unlit", b"")]),
+                _ => entries.push((language, b"Flamingo", b"")),
+            }
+        }
+        let data = bytes(StrFormat::LanguageCoded, &entries, &[]);
+        let text = to_toml(&data).unwrap();
+        assert_eq!(
+            text,
+            "name = \"Dialogs\"\n\n\
+             all = [\n    \"Flamingo\",  # 0\n]\n\n\
+             en-us = [\n    \"lamp_lit\",  # 0\n    \"lamp_unlit\",  # 1\n]\n"
+        );
+
+        // Fewer languages than every one: they are listed.
+        let data = bytes(
+            StrFormat::LanguageCoded,
+            &[(1, b"a", b""), (3, b"a", b""), (4, b"b", b""), (9, b"a", b"")],
+            &[],
+        );
+        let text = to_toml(&data).unwrap();
+        assert!(
+            text.starts_with("name = \"Dialogs\"\nlanguages = [\"en-us\", \"fr\", \"de\", \"sv\"]\n\nall = ["),
+            "{text}"
+        );
+        assert!(text.contains("\nde = [") && !text.contains("\nen-us = ["), "{text}");
+
+        // A language with its own list needn't be in `languages`.
+        assert_eq!(
+            from_toml("name = \"Dialogs\"\nlanguages = [\"en-us\", \"sv\"]\nall = [\"a\"]\nde = [\"b\"]").unwrap(),
+            data_without_fr()
+        );
+        assert!(from_toml("languages = [\"en-us\"]\nen-us = [\"a\"]").is_err());
+    }
+
+    fn data_without_fr() -> Vec<u8> {
+        bytes(
+            StrFormat::LanguageCoded,
+            &[(1, b"a", b""), (4, b"b", b""), (9, b"a", b"")],
+            &[],
+        )
     }
 
     #[test]

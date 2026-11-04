@@ -44,7 +44,7 @@ Exception: in format `0x0000` the "format code" is really one zero byte followed
 
 - A table holds entries for several languages in one list. The *n*th string of language L is the *n*th entry whose language byte is L. Indices are per language, not positions in the list.
 - UC tables are almost always grouped by ascending language (38,243 vs 270 interleaved in a two-pack sample), and 4,233 of 38,513 tables have different entry counts per language. Keep the original order and per-language counts.
-- **Fallback:** both SimPE and PJSE fall back to language 1 when the wanted language lacks the index or its value is blank. PJSE then falls back from a private table to the semi-global table with the same instance, then to the global group (`0x7FD46CD0`). Whether the game does the same is an R3 question.
+- **Fallback:** both SimPE and PJSE fall back to language 1 when the wanted language lacks the index or its value is blank. PJSE then falls back from a private table to the semi-global table with the same instance, then to the global group (`0x7FD46CD0`). Whether the game does the same for text it shows is an R3 question; the tables that name resources it reads in language 1 only ([below](#english-only-tables)).
 - **Value vs description.** SimPE and PJSE call the two strings Title and Description. The value is what the game shows. The description is a comment in most tables, but it carries data in some (e.g. the plan's assumption that primitive 0x7E reads Lua source from a STR# description; see [bhav.md](bhav.md) and the primitive catalogue for the operand side).
 - CTSS: string 0 is the catalog name, string 1 the catalog description (SimPE's community-pack code; it also reads string 2 as a tag).
 - TTAs: the TTAB item's `string index` picks the string. PJSE lists the available indices from the language-1 entry count.
@@ -116,6 +116,18 @@ PJSE also borrows unused numbers (`0x1DD–0x1F4`) for its own tables, e.g. `0x1
 ## Well-known STR# instances in object groups
 
 See [resource-types.md](resource-types.md#other-instance-conventions). Of note for code: `0x12F` named trees (Run Tree By Name), `0x130` Lua scripts and `0x133` Lua properties (PJSE names). Instance numbers are not reserved globally, though: in UC, instance `0x130` in some groups is a Maxis table called "Suit primitive strings" (formats `0xFFFE` and `0xFFF6`). What a STR# means depends on which primitive reads it.
+
+## English-only tables
+
+In an object's group (one with an OBJD), the game reads STR# `0x85` (3D object names), `0x87` (mesh group names), `0x88` (material names) and `0x8E` (light names) in US English only, whatever the game's language. They name other resources, so a translation would break them. The evidence:
+
+- Maxis made objects by copying existing ones and updated only the US English strings of these tables. 1,811 of the 2,199 differing name tables in UC object groups have the correct names in US English only and a stale copy of the template's in every other language: Sculpture - Cornucopia names its mesh `Flamingo`, the Menorah's materials are `Material Name 1`–`4`, holiday windows name `WallGeomWindowSingleHung`. Some translators even translated the names (`book` → `kirja` in Finnish in Controller - Dorm). The Cornucopia and the Menorah's lit candles were checked in a Finnish game: both work.
+- Pets and the stuff packs from Kitchen & Bath on ship nearly all these tables in US English only (Pets: 1,819 of 1,820 `0x85` tables), and so do nearly half of the base game's and those in 106 Downloads packages (mostly EA store content), all working in localized games.
+- About 50 of these tables per pack hold no strings at all.
+
+The same instances in groups without an OBJD (UI tables in `Build.package` and `CAS.package`) are translated text. The other model and animation name tables (`0x81`–`0x9E`, [resource-types.md](resource-types.md#other-instance-conventions)) are probably read the same way, but this is unconfirmed.
+
+Source trees keep only the US English strings of these tables ([source-tree.md](source-tree.md#string-tables)).
 
 ## Round-trip notes
 

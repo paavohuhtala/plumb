@@ -315,6 +315,12 @@ fn unpack(
         unpacked.sasm,
         unpacked.toml
     );
+    if unpacked.english_only > 0 {
+        println!(
+            "{} mesh, material or light name tables keep only US English, the language the game reads them in",
+            unpacked.english_only
+        );
+    }
     for (key, why) in &unpacked.kept_raw {
         println!("kept {key} raw: {why}");
     }

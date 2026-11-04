@@ -10,6 +10,7 @@ use simantics_asm::{Context, assemble_with, declared_trees, disassemble, forms};
 use ts2_core::dbpf::{Anomaly, Compression, Entry, IndexFormat, PackageWriter};
 use ts2_core::{Package, ResourceKey, TypeId};
 use ts2_resources::bin::filename_text;
+use ts2_resources::str::ENGLISH_ONLY_TABLES;
 use ts2_resources::{Bhav, Objd, StrTable};
 
 use crate::symbols::{GLOBAL_GROUP, PackageSymbols, Resources, tree_name};
@@ -178,6 +179,8 @@ pub struct Unpacked {
     /// Resources with a text form kept raw because their text didn't read back to the same
     /// bytes, with why.
     pub kept_raw: Vec<(ResourceKey, String)>,
+    /// Name tables whose other languages were left out, since the game reads only US English.
+    pub english_only: usize,
 }
 
 /// Unpacks `package`. With a `base`, names resolve against it too and the manifest says so.
@@ -226,6 +229,7 @@ pub fn unpack_groups(package: &Package, base: Option<&PackageSymbols>, only: Opt
         );
 
         let mut raw_names = HashSet::new();
+        let object_group = entries.iter().any(|e| e.key.type_id == TypeId::OBJD);
         // TRCNs last, so the BCON forms that hold them are known.
         let mut absorbed = HashSet::new();
         let is_trcn = |e: &&&Entry| e.key.type_id == TypeId::TRCN;
@@ -238,7 +242,13 @@ pub fn unpack_groups(package: &Package, base: Option<&PackageSymbols>, only: Opt
             if absorbed.contains(&key) {
                 continue;
             }
-            let data = package.read(entry)?;
+            let mut data = package.read(entry)?;
+            if let Some(english) = english_only(&key, &data, object_group)
+                && english != *data
+            {
+                data = Cow::Owned(english);
+                out.english_only += 1;
+            }
             if key.type_id == TypeId::BHAV && key.resource == 0 {
                 match bhav_text(&symbols, key, &data) {
                     Ok((name, text)) => {
@@ -301,6 +311,16 @@ pub fn unpack_groups(package: &Package, base: Option<&PackageSymbols>, only: Opt
         }
     }
     Ok(out)
+}
+
+/// `data` with only its US English strings, if it is a name table the game reads only in US
+/// English ([`ENGLISH_ONLY_TABLES`]) and `object_group` says its group has an OBJD.
+pub(crate) fn english_only(key: &ResourceKey, data: &[u8], object_group: bool) -> Option<Vec<u8>> {
+    let applies = key.type_id == TypeId::STR && key.resource == 0 && ENGLISH_ONLY_TABLES.contains(&key.instance);
+    if !applies || !object_group {
+        return None;
+    }
+    Some(StrTable::parse(data).ok()?.english_only()?.to_bytes())
 }
 
 /// The US English strings of a TTAs, for comments.
@@ -499,7 +519,18 @@ pub fn build(tree: &SourceTree, base: Option<&PackageSymbols>) -> Result<(Packag
     let all = resources.len();
     if manifest.omit_unchanged {
         let game = base.ok_or_else(|| anyhow!("{MANIFEST} asks to omit unchanged resources; the game is needed"))?;
-        resources.retain(|key, data| game.get(key).is_none_or(|g| *g != **data));
+        // Name tables the game reads only in US English are compared by those strings.
+        let object_groups: HashSet<u32> = resources
+            .keys()
+            .filter(|k| k.type_id == TypeId::OBJD)
+            .map(|k| k.group)
+            .collect();
+        resources.retain(|key, data| {
+            game.get(key).is_none_or(|g| {
+                let g = english_only(key, &g, object_groups.contains(&key.group)).map_or(g, Cow::Owned);
+                *g != **data
+            })
+        });
     }
     let mut writer = PackageWriter::new(manifest.index);
     for (key, data) in &resources {
