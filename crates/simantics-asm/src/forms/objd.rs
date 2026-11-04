@@ -14,8 +14,8 @@
 use std::fmt::Write as _;
 
 use toml::{Table, Value};
-use ts2_resources::Objd;
-use ts2_resources::objd::FIELD_COUNT;
+use plumb_resources::Objd;
+use plumb_resources::objd::FIELD_COUNT;
 
 use super::{
     FormError, Result, filename_fields, hex, integer, no_more_keys, parse_hex, string, take_filename, take_text,
@@ -273,7 +273,7 @@ pub fn from_table(mut t: Table) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ts2_resources::objd::field;
+    use plumb_resources::objd::field;
 
     #[test]
     fn named_fields() {

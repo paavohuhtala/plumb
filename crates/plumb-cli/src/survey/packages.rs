@@ -7,7 +7,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use rayon::prelude::*;
-use ts2_core::{Package, TypeId};
+use plumb_core::{Package, TypeId};
 
 use crate::config::Config;
 use crate::corpus::{self, PackageFile};

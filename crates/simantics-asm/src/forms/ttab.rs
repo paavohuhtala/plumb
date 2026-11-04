@@ -19,8 +19,8 @@
 use std::fmt::Write as _;
 
 use toml::{Table, Value};
-use ts2_resources::Ttab;
-use ts2_resources::ttab::{Interaction, MotiveEntry, Motives, TableName, TtabBody, fixed_group_count};
+use plumb_resources::Ttab;
+use plumb_resources::ttab::{Interaction, MotiveEntry, Motives, TableName, TtabBody, fixed_group_count};
 
 use super::{
     FormError, Result, array, filename_fields, hex, integer, no_more_keys, parse_hex, string, take_filename, take_text,
@@ -389,7 +389,7 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
     }
     Ok(Ttab {
         filename,
-        body: TtabBody::Table(ts2_resources::ttab::Table {
+        body: TtabBody::Table(plumb_resources::ttab::Table {
             format,
             unknown,
             interactions,
@@ -645,7 +645,7 @@ mod tests {
     fn ttab(format: u32, interactions: Vec<Interaction>, name: Option<TableName>) -> Vec<u8> {
         Ttab {
             filename: [0; 64],
-            body: TtabBody::Table(ts2_resources::ttab::Table {
+            body: TtabBody::Table(plumb_resources::ttab::Table {
                 format,
                 unknown: 0,
                 interactions,

@@ -220,6 +220,40 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
+name = "plumb-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "plumb-core",
+ "plumb-resources",
+ "rayon",
+ "serde",
+ "serde_json",
+ "simantics-asm",
+ "toml",
+ "walkdir",
+]
+
+[[package]]
+name = "plumb-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror",
+ "walkdir",
+]
+
+[[package]]
+name = "plumb-resources"
+version = "0.1.0"
+dependencies = [
+ "plumb-core",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -335,9 +369,9 @@ name = "simantics-asm"
 version = "0.1.0"
 dependencies = [
  "encoding_rs",
+ "plumb-resources",
  "thiserror",
  "toml",
- "ts2-resources",
 ]
 
 [[package]]
@@ -424,40 +458,6 @@ name = "toml_write"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d99f8c9a7727884afe522e9bd5edbfc91a3312b36a77b5fb8926e4c31a41801"
-
-[[package]]
-name = "ts2-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "rayon",
- "serde",
- "serde_json",
- "simantics-asm",
- "toml",
- "ts2-core",
- "ts2-resources",
- "walkdir",
-]
-
-[[package]]
-name = "ts2-core"
-version = "0.1.0"
-dependencies = [
- "serde",
- "thiserror",
- "walkdir",
-]
-
-[[package]]
-name = "ts2-resources"
-version = "0.1.0"
-dependencies = [
- "serde",
- "thiserror",
- "ts2-core",
-]
 
 [[package]]
 name = "unicode-ident"

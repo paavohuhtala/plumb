@@ -6,7 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-ts2-resources.workspace = true
+plumb-resources.workspace = true
 thiserror.workspace = true
 toml.workspace = true
 encoding_rs.workspace = true

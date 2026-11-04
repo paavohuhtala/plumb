@@ -11,8 +11,8 @@
 use std::fmt::Write as _;
 
 use toml::{Table, Value};
-use ts2_resources::Tprp;
-use ts2_resources::tprp::{Labels, TprpBody};
+use plumb_resources::Tprp;
+use plumb_resources::tprp::{Labels, TprpBody};
 
 use super::{
     FormError, Result, array, filename_fields, hex, integer, no_more_keys, parse_hex, quote, string, take_filename,

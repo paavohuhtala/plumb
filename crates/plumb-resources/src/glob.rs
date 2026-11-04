@@ -59,7 +59,7 @@ impl Glob {
 
     /// The group holding the semi-global's resources.
     pub fn semiglobal_group(&self) -> Option<u32> {
-        self.semiglobal_name().map(ts2_core::hash::group_hash)
+        self.semiglobal_name().map(plumb_core::hash::group_hash)
     }
 }
 

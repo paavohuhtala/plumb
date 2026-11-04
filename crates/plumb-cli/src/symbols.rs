@@ -11,11 +11,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use simantics_asm::{Frame, Layer, Scope, Symbols, Table};
-use ts2_core::{Package, ResourceKey, TypeId};
-use ts2_resources::bin::filename_text;
-use ts2_resources::tprp::TprpBody;
-use ts2_resources::trcn::TrcnBody;
-use ts2_resources::{Bcon, Glob, Objd, StrTable, Tprp, Trcn};
+use plumb_core::{Package, ResourceKey, TypeId};
+use plumb_resources::bin::filename_text;
+use plumb_resources::tprp::TprpBody;
+use plumb_resources::trcn::TrcnBody;
+use plumb_resources::{Bcon, Glob, Objd, StrTable, Tprp, Trcn};
 
 /// Group of the global BHAVs in `objects.package`.
 pub const GLOBAL_GROUP: u32 = 0x7FD4_6CD0;

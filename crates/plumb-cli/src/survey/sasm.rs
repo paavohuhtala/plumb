@@ -11,8 +11,8 @@ use anyhow::Result;
 use rayon::prelude::*;
 use simantics_asm::operands::{CallArgs, Form};
 use simantics_asm::{Context, assemble_with, disassemble};
-use ts2_core::{Package, TypeId};
-use ts2_resources::Bhav;
+use plumb_core::{Package, TypeId};
+use plumb_resources::Bhav;
 
 use super::{Histogram, merge_hist};
 use crate::config::Config;

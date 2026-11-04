@@ -13,8 +13,8 @@
 use std::fmt::Write as _;
 
 use toml::{Table, Value};
-use ts2_resources::Cpf;
-use ts2_resources::cpf::{Property, PropertySet, Value as CpfValue};
+use plumb_resources::Cpf;
+use plumb_resources::cpf::{Property, PropertySet, Value as CpfValue};
 
 use super::{FormError, Result, hex, integer, parse_hex, quote, string};
 

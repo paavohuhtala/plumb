@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use ts2_core::install::find_uc_packs;
+use plumb_core::install::find_uc_packs;
 
 /// Machine-specific settings, read from `plumb.local.toml` (gitignored) unless `--config` or
 /// `PLUMB_CONFIG` names another file.

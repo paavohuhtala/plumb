@@ -6,7 +6,7 @@ Sources: SimPE's type registry `external/SimPE/fullsimpe/__Data/tgi.xml` (145 en
 
 Type IDs are written as the 32-bit little-endian value in the index. Most coding types are four ASCII characters read big-endian (e.g. `0x42484156` = "BHAV"), so the bytes on disk appear reversed (`56 41 48 42`).
 
-## Coding-relevant types (what `ts2-resources` must parse)
+## Coding-relevant types (what `plumb-resources` must parse)
 
 | Type | Short | Name | Spec | Starts with 64-byte filename |
 |---|---|---|---|---|

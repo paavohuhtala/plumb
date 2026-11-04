@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use ts2_resources::bhav::{Bhav, Node, Target};
+use plumb_resources::bhav::{Bhav, Node, Target};
 
 use crate::mnemonic;
 use crate::operands::{Form, Unused};

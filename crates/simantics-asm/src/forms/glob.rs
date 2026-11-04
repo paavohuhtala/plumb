@@ -8,9 +8,9 @@
 //! ```
 
 use toml::Value;
-use ts2_resources::Glob;
-use ts2_resources::bin::FILENAME_LEN;
-use ts2_resources::glob::GlobName;
+use plumb_resources::Glob;
+use plumb_resources::bin::FILENAME_LEN;
+use plumb_resources::glob::GlobName;
 
 use super::{FormError, Result, hex, integer, parse_hex, quote, string, take_text, text_field};
 
@@ -121,7 +121,7 @@ pub fn from_value(v: &Value) -> Result<(u32, Vec<u8>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ts2_resources::glob::FILLER;
+    use plumb_resources::glob::FILLER;
 
     fn glob(filename: &str, name: GlobName) -> Vec<u8> {
         let mut f = [0; FILENAME_LEN];

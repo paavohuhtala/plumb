@@ -8,10 +8,10 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use ts2_core::dbpf::{Compression, IndexFormat, PackageWriter};
-use ts2_core::{Package, ResourceKey, TypeId};
-use ts2_resources::objd::{Objd, field};
-use ts2_resources::str::StrTable;
+use plumb_core::dbpf::{Compression, IndexFormat, PackageWriter};
+use plumb_core::{Package, ResourceKey, TypeId};
+use plumb_resources::objd::{Objd, field};
+use plumb_resources::str::StrTable;
 
 /// OBJD groups of the objects the tests rename.
 const WALL_PHONE: u32 = 0x7F94_EBE8;

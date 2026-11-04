@@ -7,13 +7,13 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use simantics_asm::{Context as NameContext, Frame, Symbols, disassemble, mnemonic, names::ENTRY_POINTS};
-use ts2_core::dbpf::Entry;
-use ts2_core::{Package, ResourceKey, TypeId};
-use ts2_resources::bin::filename_text;
-use ts2_resources::objd::field;
-use ts2_resources::trcn::TrcnBody;
-use ts2_resources::ttab::TtabBody;
-use ts2_resources::{Bcon, Bhav, Glob, Objd, Objf, StrTable, Trcn, Ttab};
+use plumb_core::dbpf::Entry;
+use plumb_core::{Package, ResourceKey, TypeId};
+use plumb_resources::bin::filename_text;
+use plumb_resources::objd::field;
+use plumb_resources::trcn::TrcnBody;
+use plumb_resources::ttab::TtabBody;
+use plumb_resources::{Bcon, Bhav, Glob, Objd, Objf, StrTable, Trcn, Ttab};
 
 use crate::config::Config;
 use crate::symbols::PackageSymbols;

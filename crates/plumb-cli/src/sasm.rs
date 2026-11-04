@@ -5,9 +5,9 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use simantics_asm::{Context, assemble_with, disassemble};
-use ts2_core::dbpf::{Compression, IndexFormat, PackageWriter};
-use ts2_core::{Package, ResourceKey, TypeId};
-use ts2_resources::Bhav;
+use plumb_core::dbpf::{Compression, IndexFormat, PackageWriter};
+use plumb_core::{Package, ResourceKey, TypeId};
+use plumb_resources::Bhav;
 
 use crate::symbols::PackageSymbols;
 

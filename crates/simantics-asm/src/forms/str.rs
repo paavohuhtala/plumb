@@ -18,7 +18,7 @@ use std::fmt::Write as _;
 
 use encoding_rs::Encoding;
 use toml::{Table, Value};
-use ts2_resources::str::{DEFAULT_LANGUAGE, StrEntry, StrFormat, StrTable};
+use plumb_resources::str::{DEFAULT_LANGUAGE, StrEntry, StrFormat, StrTable};
 
 use super::{FormError, Result, array, filename_fields, hex, parse_hex, quote, string, take_filename};
 
@@ -386,7 +386,7 @@ mod tests {
     use super::*;
 
     fn bytes(format: StrFormat, entries: &[(u8, &[u8], &[u8])], trailing: &[u8]) -> Vec<u8> {
-        let mut filename = [0; ts2_resources::bin::FILENAME_LEN];
+        let mut filename = [0; plumb_resources::bin::FILENAME_LEN];
         filename[..7].copy_from_slice(b"Dialogs");
         StrTable {
             filename,

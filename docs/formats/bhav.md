@@ -50,7 +50,7 @@ The format field selects target width, operand block size and whether the node-v
 
 PJSE treats the format as a number and compares with `<`, so it effectively defines behaviour for any value: `< 0x8003`, `< 0x8005`, `< 0x8007` and `> 0x8008` are the only thresholds. UC's interpreter does tell the oldest formats apart when reading the header counts: from 0x8002 on it uses the stored argument and local counts; 0x8001 caps both at 4; 0x8000 has 8 arguments and no locals, whatever is stored. Argument passing from data owners or the caller's parameters needs a calling BHAV of 0x8003 or later. No other difference between 0x8003/0x8004, 0x8005/0x8006 or 0x8007/0x8008 is known. PJSE defaults new BHAVs to 0x8007 and lists exactly 0x8000–0x8009 in its format drop-down.
 
-R2 result: all ten formats occur in the UC install, overwhelmingly 0x8007 and 0x8009; tree type 22 occurs alongside 0, and Maxis data has no invalid targets. Every BHAV in the install round-trips byte-exactly with `crates/ts2-resources/src/bhav.rs`. See `docs/research/r2-bhav-corpus.md`.
+R2 result: all ten formats occur in the UC install, overwhelmingly 0x8007 and 0x8009; tree type 22 occurs alongside 0, and Maxis data has no invalid targets. Every BHAV in the install round-trips byte-exactly with `crates/plumb-resources/src/bhav.rs`. See `docs/research/r2-bhav-corpus.md`.
 
 ## Node (instruction) layout
 

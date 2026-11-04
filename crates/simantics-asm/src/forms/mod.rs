@@ -16,7 +16,7 @@ use std::fmt::Write as _;
 
 use thiserror::Error;
 use toml::{Table, Value};
-use ts2_resources::bin::{FILENAME_LEN, Filename};
+use plumb_resources::bin::{FILENAME_LEN, Filename};
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error("{0}")]

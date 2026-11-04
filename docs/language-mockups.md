@@ -1,4 +1,4 @@
-# TS2 toolchain — language and format mockups
+# Plumb — language and format mockups
 
 Syntax sketches to react to. Names, string tables, BCON/BHAV instances and operand spellings below are illustrative; the encodings behind them follow `docs/formats/bhav.md` and `docs/research/primitives.md`. The working language name is **Sima** and source files use `.sima`.
 
@@ -26,7 +26,7 @@ juggling-balls/
     └── en.toml                  # STR#/CTSS text per language
 ```
 
-`ts2 build` produces `juggling-balls.package`. Until the decompiler can structure code, `ts2 unpack some.package` writes the lower-level layout of [formats/source-tree.md](formats/source-tree.md): a folder per group with `.sasm` for code.
+`plumb build` produces `juggling-balls.package`. Until the decompiler can structure code, `plumb unpack some.package` writes the lower-level layout of [formats/source-tree.md](formats/source-tree.md): a folder per group with `.sasm` for code.
 
 ## 2. Assembly format (`.sasm`) — lossless
 
@@ -198,10 +198,10 @@ wrap semiglobal "PersonGlobals"::0x2xyz "Social - Dance - Test" (actor: Person, 
 A wrapped mod is an ordinary package and works on its own. Packages are static and a resource override replaces the whole resource, so when two installed mods wrap the same tree, the last one loaded wins, exactly as with hand-made overrides today. The toolchain keeps that surface small and visible:
 
 - The compiler overrides only the trees a mod actually wraps.
-- `ts2 conflicts` and the linter report other known mods that override the same trees.
+- `plumb conflicts` and the linter report other known mods that override the same trees.
 - Wrap metadata travels in the mod's package, so tools can reason about installed mods without their sources.
 
-Merging is an optional extra for players who want it. `ts2 merge` reads a Downloads folder, finds every tree wrapped by more than one mod, and generates a package, loaded last, that chains the wrappers in load order and calls the original once. Where mods replace a tree outright rather than wrapping it, the merge needs a choice of which version to keep; the IDE offers that choice per conflict, merge-tool style, so a player with many tweak mods can build one merged mod with exactly the tweaks they want.
+Merging is an optional extra for players who want it. `plumb merge` reads a Downloads folder, finds every tree wrapped by more than one mod, and generates a package, loaded last, that chains the wrappers in load order and calls the original once. Where mods replace a tree outright rather than wrapping it, the merge needs a choice of which version to keep; the IDE offers that choice per conflict, merge-tool style, so a player with many tweak mods can build one merged mod with exactly the tweaks they want.
 
 ### Lua
 
@@ -310,7 +310,7 @@ test "juggling increments the counter and stops when fun is high" {
 ## 7. CLI sketches
 
 ```
-$ ts2 xrefs "PersonGlobals::Social - Dance - Test"
+$ plumb xrefs "PersonGlobals::Social - Dance - Test"
 Called from (effective load order, UC):
   PersonGlobals 0x20ab  "Social - Dance - Menu"         node 3
   PersonGlobals 0x2131  "Autonomy - Pick Social"        node 12
@@ -318,18 +318,18 @@ Overridden by:
   Downloads/SomeHack.package         (replaces)
   Downloads/juggling-balls.package   (wraps)
 
-$ ts2 merge ~/Documents/EA\ Games/The\ Sims\ 2\ Ultimate\ Collection/Downloads
+$ plumb merge ~/Documents/EA\ Games/The\ Sims\ 2\ Ultimate\ Collection/Downloads
 1 tree wrapped by more than one mod:
   PersonGlobals 0x2xyz "Social - Dance - Test"
     juggling-balls.package → no-dancing.package → original
 1 tree replaced outright by more than one mod (choose with --pick or in the IDE):
   PersonGlobals 0x2042  ModA.package, ModB.package          default: ModB (loads last)
-wrote Downloads/zzz-ts2-merged.package
+wrote Downloads/zzz-plumb-merged.package
 
-$ ts2 conflicts ~/Documents/EA\ Games/The\ Sims\ 2\ Ultimate\ Collection/Downloads
+$ plumb conflicts ~/Documents/EA\ Games/The\ Sims\ 2\ Ultimate\ Collection/Downloads
 3 resources replaced by more than one package:
   BHAV PersonGlobals 0x2042  ModA.package, ModB.package     both replace — ModB wins
   ...
 
-$ ts2 decompile "Global::Get Motive" --format sima
+$ plumb decompile "Global::Get Motive" --format sima
 ```

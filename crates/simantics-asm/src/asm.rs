@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use thiserror::Error;
-use ts2_resources::bhav::{Bhav, FILENAME_LEN, Layout, Node};
+use plumb_resources::bhav::{Bhav, FILENAME_LEN, Layout, Node};
 
 use crate::cursor::Cursor;
 use crate::disasm::scope_name;

@@ -25,7 +25,7 @@ What three community projects do, what to reuse or learn from them, and where th
 
 **Ignore**
 
-- Sims2Tools' DBPF library as code: C#, writes edited resources uncompressed, SimPE-derived code under a custom licence. `ts2-core` already covers it.
+- Sims2Tools' DBPF library as code: C#, writes edited resources uncompressed, SimPE-derived code under a custom licence. `plumb-core` already covers it.
 - HCDU Plus's ordering and local-group rules (see Contradictions).
 
 **Linter and interpreter**

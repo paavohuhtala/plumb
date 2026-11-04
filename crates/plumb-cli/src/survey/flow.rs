@@ -21,9 +21,9 @@ use simantics_asm::operands::{CallArgs, CallMode, Expr};
 use simantics_asm::owner::DataRef;
 use simantics_asm::prim::{Kind, Prim, Value};
 use simantics_asm::prims;
-use ts2_core::{Package, TypeId, install};
-use ts2_resources::Glob;
-use ts2_resources::bhav::{Bhav, Target};
+use plumb_core::{Package, TypeId, install};
+use plumb_resources::Glob;
+use plumb_resources::bhav::{Bhav, Target};
 
 use super::flow_cfg::{self as cfg, Graph, Tgt};
 use crate::config::Config;
@@ -172,7 +172,7 @@ fn local_group(path: &Path) -> u32 {
     if name == "objects.package" || stem.ends_with(".bundle") {
         return 0xFFFF_FFFF;
     }
-    0x6F00_0000 | (ts2_core::hash::crc24(stem.as_bytes()) & 0x00FF_FFFF)
+    0x6F00_0000 | (plumb_core::hash::crc24(stem.as_bytes()) & 0x00FF_FFFF)
 }
 
 fn read_package(path: &Path) -> PackageContents {
@@ -762,7 +762,7 @@ fn field_dir(op: u8, name: &str, p: &Prim) -> Dir {
     }
 }
 
-fn node_facts(node: &ts2_resources::bhav::Node, format: u16, res: Option<Res>, callee_argc: Option<u8>) -> NodeFacts {
+fn node_facts(node: &plumb_resources::bhav::Node, format: u16, res: Option<Res>, callee_argc: Option<u8>) -> NodeFacts {
     let ops = &node.operands;
     let mut f = NodeFacts {
         cat: Cat::CanFalse,

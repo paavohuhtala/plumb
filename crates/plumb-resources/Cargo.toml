@@ -1,11 +1,11 @@
 [package]
-name = "ts2-resources"
+name = "plumb-resources"
 description = "Typed parsing and serialization of The Sims 2 coding resources"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
-ts2-core.workspace = true
+plumb-core.workspace = true
 thiserror.workspace = true
 serde.workspace = true

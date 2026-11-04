@@ -1,6 +1,6 @@
 # Sima — language, compiler, decompiler and interpreter
 
-Design of the high-level layer over SimAntics: the Sima language, its compiler to BHAVs, the structuring decompiler from BHAVs, and the partial interpreter. Syntax sketches are in [ts2-language-mockups.md](ts2-language-mockups.md); a worked example through all three forms (assembly, decompiler output, idiomatic Sima) is [sima-example-tv-channels.md](sima-example-tv-channels.md). The facts this design rests on are in [r3-vm-runtime.md](research/r3-vm-runtime.md) (VM semantics) and [r2-bhav-corpus.md](research/r2-bhav-corpus.md#control-and-data-flow) (corpus measurements).
+Design of the high-level layer over SimAntics: the Sima language, its compiler to BHAVs, the structuring decompiler from BHAVs, and the partial interpreter. Syntax sketches are in [language-mockups.md](language-mockups.md); a worked example through all three forms (assembly, decompiler output, idiomatic Sima) is [sima-example-tv-channels.md](sima-example-tv-channels.md). The facts this design rests on are in [r3-vm-runtime.md](research/r3-vm-runtime.md) (VM semantics) and [r2-bhav-corpus.md](research/r2-bhav-corpus.md#control-and-data-flow) (corpus measurements).
 
 ## What each tool promises
 
@@ -170,7 +170,7 @@ The rule: **facts about the game are data, anything with a body is Sima source, 
 - **Merging.** A library declaration overrides the generated binding with the same key, so the library is a set of refinements, not a copy of the game. A declaration is checked against the tree it names in the effective load order: a parameter count that doesn't match, or declared effects the inferred ones contradict (a mod's override may yield where Maxis' tree didn't), is a diagnostic. The generated layer is never shipped. Every user regenerates it from their own install, which also keeps game data out of the library.
 - **One home per fact.** A tree's name and signature live in its binding, not in the annotations, so renaming a Maxis tree or one of its parameters in the IDE edits the library's `.sima` (through the LSP, which needs comment-preserving edits anyway). Annotations hold only what is inside a tree, which is all the decompiler needs beyond signatures.
 - **Annotations** live in this repository under `annotations/`, one set for every edition (the Ultimate Collection is a superset of the Legacy Collection). Each file records a hash of the tree it was written against; when the effective tree differs (another pack's copy, an override), its annotations are shown as stale for review instead of being applied to nodes that may have moved. Release builds ship the folder next to the executable; tools look there, then in the configured path, which in a checkout is the repository's folder. The IDE and the MCP `annotate` tool write them, so annotations arrive through ordinary commits and pull requests.
-- **Viewing.** `ts2 stdlib dump` prints the generated layer as `.sima` for reading and searching, and the LSP shows it as virtual documents for go-to-definition. These are views, regenerated, never edited or checked in.
+- **Viewing.** `plumb stdlib dump` prints the generated layer as `.sima` for reading and searching, and the LSP shows it as virtual documents for go-to-definition. These are views, regenerated, never edited or checked in.
 - **The decompiler reads the same symbol table.** Bindings give calls their names and typed arguments, enum and table views give constants their names, interfaces turn Run Tree by Name into method calls.
 - **Wrappers are recognised by compiling them.** Each `#[inline]` wrapper is compiled once with its parameters as holes, giving a pattern over the node IR. The decompiler replaces a matching node sequence with the wrapper call. The pattern is matched on decoded semantics, not bytes, so the argument encoding the original used doesn't matter. A match counts only if every temp and local the wrapper uses internally is dead afterwards, and the most specific pattern wins. So the wrapper's source is the single definition of both directions. A wrapper whose body can't be matched, for example one that branches on its arguments, is still usable in the compiler and simply not recognised.
 - **Extensible.** Library files are ordinary modules: anyone adds `impl Person { … }`, `extern` blocks for Maxis trees or another mod's (by group and instance), interfaces and wrappers. The community library ships like the annotation sidecars, versioned, with its declarations checked against each edition's data.
@@ -196,7 +196,7 @@ Pipeline:
 5. **Lay out nodes.** Persistent trees (those that can yield) keep the indices of their stop points from `.meta`; other nodes fill around them. Non-persistent trees are laid out freely. Format `0x8009` always; at most 32,767 nodes.
 6. **Encode** through the existing node encoders, and write **source maps** (node → span) to `.meta`, so error dialogs and the interpreter's traces point at source lines.
 
-`wrap` copies the original tree to a new ID and generates the wrapper with the original's pinned ABI ([ts2-language-mockups.md](ts2-language-mockups.md#wrapping-maxis-code)).
+`wrap` copies the original tree to a new ID and generates the wrapper with the original's pinned ABI ([language-mockups.md](language-mockups.md#wrapping-maxis-code)).
 
 ## Decompiler
 
@@ -223,7 +223,7 @@ What the decompiler must not do: fold through calls (a mod may override "Satelli
 - **Checked two ways:**
   - Statically: translation validation over the two node graphs. A simulation relation over decoded nodes, modulo renaming of locals and rewriting of pure Expression sequences. Decidable for loop-free regions, and with loop correspondences from the structurer for the rest.
   - Dynamically: differential runs in the interpreter with randomised mock worlds.
-- `ts2 survey decompile` runs decompile → compile → validate over the corpus. Like the `.sasm` round trip, it is a gate.
+- `plumb survey decompile` runs decompile → compile → validate over the corpus. Like the `.sasm` round trip, it is a gate.
 
 ## Interpreter
 
@@ -238,17 +238,17 @@ What the decompiler must not do: fold through calls (a mod may override "Satelli
 - **Uses:**
   - Sima `test` blocks (`mock`, `stub`, `run interaction`, `assert_called`, `snapshot`);
   - differential testing of the compiler and decompiler;
-  - mod debugging through `ts2 serve`: breakpoints, step in/over/out, forced returns, a live view of the stack object, params, locals, temps and object data (Volcanic's feature set), with source maps back to Sima or `.sasm`.
+  - mod debugging through `plumb serve`: breakpoints, step in/over/out, forced returns, a live view of the stack object, params, locals, temps and object data (Volcanic's feature set), with source maps back to Sima or `.sasm`.
 - **Seeding from the game** (later): load an `ObjectError` log's stack and values, or a lot save's objects and stacks, into the mock world to reproduce a failure.
 
 ## Order of work
 
 1. **Shared IR**: node IR, the primitive semantics table, CFG and dataflow (merging the flow survey's code).
 2. **Interpreter core** over pure and data primitives, with tests written in Rust against `.sasm` fixtures. It exists before the compiler so every later step has an oracle.
-3. **Decompiler level 1, parser and formatter for the subset it emits, and a compiler for that subset.** The corpus's decompiled trees are the compiler's first test suite; `ts2 survey decompile` becomes a gate.
+3. **Decompiler level 1, parser and formatter for the subset it emits, and a compiler for that subset.** The corpus's decompiled trees are the compiler's first test suite; `plumb survey decompile` becomes a gate.
 4. **Decompiler levels 2–3 and effect inference**, growing the language with each recognised idiom: signatures, `Option`, loops over objects, `match`, names.
 5. **Idiomatic authoring**: interactions, interfaces, enums and tables over BCONs, string tables, `wrap`, the standard library, `test` blocks.
-6. **Debugging** through `ts2 serve`.
+6. **Debugging** through `plumb serve`.
 
 ## Open questions
 

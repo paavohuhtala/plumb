@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use ts2_core::install;
+use plumb_core::install;
 
 use crate::config::Config;
 

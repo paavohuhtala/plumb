@@ -2,7 +2,7 @@
 
 All integers are little-endian unsigned 32-bit unless stated. Sources: SimPE `fullsimpe/SimPe Packages/` (`HeaderData.cs`, `File.cs`, `PackedFileDescription.cs`), `fullsimpe/SimPe Clst/` (compression directory), verified by reading every package of an Ultimate Collection install with `plumb inventory`.
 
-Implementation: `crates/ts2-core/src/dbpf.rs`.
+Implementation: `crates/plumb-core/src/dbpf.rs`.
 
 ## Header (96 bytes)
 
@@ -64,7 +64,7 @@ Observed irregularities, all outside object/code packages:
 
 ## Writing
 
-`PackageWriter` in `crates/ts2-core/src/dbpf.rs` emits DBPF 1.1 with index minor 2 (long, the default for object packages and nearly all mods) or 1 (short):
+`PackageWriter` in `crates/plumb-core/src/dbpf.rs` emits DBPF 1.1 with index minor 2 (long, the default for object packages and nearly all mods) or 1 (short):
 
 - Resources are laid out from offset 96 in the order they were added, followed by the compression directory (key `0xE86B1EEF`, group `0xE86B1EEF`, instance `0x286B1F03`, the key Maxis and SimPE use) when any resource is compressed, then the index. Timestamps are zero and there are no holes. The output depends only on the resources and their order.
 - This is the layout SimPE writes and most Downloads packages have: 595 of 665 sampled Downloads packages repack byte-identical. Maxis packages use other orders (directory first or in the middle of the index, data not in index order), so they don't.

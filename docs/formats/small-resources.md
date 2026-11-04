@@ -92,7 +92,7 @@ Type `0x4F424A66`. The object's event-hook table: for each well-known event, the
 
 ## SLOT
 
-Type `0x534C4F54`. An object's slots: the places Sims route to around it (routing slots) and the places objects go on it (containers). OBJD field `0x14` (`slots_id`) names the instance. Implementation: `crates/ts2-resources/src/slot.rs`.
+Type `0x534C4F54`. An object's slots: the places Sims route to around it (routing slots) and the places objects go on it (containers). OBJD field `0x14` (`slots_id`) names the instance. Implementation: `crates/plumb-resources/src/slot.rs`.
 
 | Offset | Size | Field |
 |---|---|---|
@@ -195,7 +195,7 @@ Legacy layout (777 copies): header words **0, version, magic**. With versions 0 
 
 ## CPF
 
-A property set: named, typed values. MMAT, GZPS, VERS and other catalog resources are CPFs. Sources: SimPE's `fullsimpe/SimPe FileHandler/CpfWrapper.cs` and `CpfItem.cs`. Implementation: `crates/ts2-resources/src/cpf.rs`.
+A property set: named, typed values. MMAT, GZPS, VERS and other catalog resources are CPFs. Sources: SimPE's `fullsimpe/SimPe FileHandler/CpfWrapper.cs` and `CpfItem.cs`. Implementation: `crates/plumb-resources/src/cpf.rs`.
 
 | Field | Type |
 |---|---|

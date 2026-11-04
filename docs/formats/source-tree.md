@@ -1,6 +1,6 @@
 # Source trees
 
-A package as a folder of text and raw files, grouped by meaning. `plumb unpack <package> -o <dir>` writes one; `plumb build <dir> -o <package>` turns it back into a package. Implementation: `crates/ts2-cli/src/source.rs`.
+A package as a folder of text and raw files, grouped by meaning. `plumb unpack <package> -o <dir>` writes one; `plumb build <dir> -o <package>` turns it back into a package. Implementation: `crates/plumb-cli/src/source.rs`.
 
 ## Example
 

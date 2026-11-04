@@ -13,8 +13,8 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use ts2_core::{Package, TypeId};
-use ts2_resources::StrTable;
+use plumb_core::{Package, TypeId};
+use plumb_resources::StrTable;
 
 use crate::config::Config;
 use crate::symbols::PackageSymbols;

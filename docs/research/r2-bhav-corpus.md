@@ -74,7 +74,7 @@ Per-opcode counts are in the local survey output (`docs/local/survey/bhav.md`); 
 
 ## Control and data flow
 
-From `plumb survey flow` (`crates/ts2-cli/src/survey/flow.rs`), over **unique** trees. Each key counts once, taking the newest pack's `Res/Objects` plus Catalog, StuffPack and Overrides, with neighbourhood data left out: 48,926 trees, 466k nodes. False edges of nodes that never take them (never-false primitives, Expression assignments) are dropped before the CFG is built.
+From `plumb survey flow` (`crates/plumb-cli/src/survey/flow.rs`), over **unique** trees. Each key counts once, taking the newest pack's `Res/Objects` plus Catalog, StuffPack and Overrides, with neighbourhood data left out: 48,926 trees, 466k nodes. False edges of nodes that never take them (never-false primitives, Expression assignments) are dropped before the CFG is built.
 
 | Measure | Value |
 |---|---|

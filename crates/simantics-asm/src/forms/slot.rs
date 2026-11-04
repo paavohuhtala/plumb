@@ -14,8 +14,8 @@
 use std::fmt::Write as _;
 
 use toml::{Table, Value};
-use ts2_resources::Slot;
-use ts2_resources::slot::{Item, Items, SlotBody, word_count};
+use plumb_resources::Slot;
+use plumb_resources::slot::{Item, Items, SlotBody, word_count};
 
 use super::{FormError, Result, array, filename_fields, hex, integer, no_more_keys, parse_hex, string, take_filename};
 

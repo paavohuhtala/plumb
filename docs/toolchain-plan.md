@@ -1,8 +1,8 @@
-# TS2 modding toolchain — plan
+# Plumb — plan
 
 A modern toolchain and IDE for The Sims 2 modding: text-based, version-controllable sources for game resources, a high-level language that compiles to SimAntics, a whole-game analysis database, and a "Ghidra for The Sims 2" built on top of it.
 
-Companion file: `ts2-language-mockups.md` (syntax sketches for every text format mentioned here).
+Companion file: `language-mockups.md` (syntax sketches for every text format mentioned here).
 
 ## Goals
 
@@ -41,13 +41,13 @@ core crates  →  analysis database  →  CLI · backend server (HTTP API · MCP
 
 ### Components
 
-1. **`ts2-core`** — shared infrastructure.
+1. **`plumb-core`** — shared infrastructure.
    - RefPack/QFS compression (decompress + compress, byte-compatible with the game's expectations).
    - DBPF reader/writer: all index versions, the compression directory resource, deterministic output.
    - Installation locator and configuration: find installs, detect edition, enumerate EP/SP folders.
    - Load-order emulation: reproduce exactly how the game layers base game, EPs/SPs and Downloads (folder recursion, sort order, override rules).
    - Resource key types: (type, group, instance[, resource id]).
-2. **`ts2-resources`** — typed parse/serialize for the coding-relevant resources: BHAV, BCON, TTAB, TTAs, STR#, CTSS, OBJD, OBJf, GLOB, TPRP, TRCN, VERS, objLua/globalObjLua. Unknown resources pass through as raw bytes.
+2. **`plumb-resources`** — typed parse/serialize for the coding-relevant resources: BHAV, BCON, TTAB, TTAs, STR#, CTSS, OBJD, OBJf, GLOB, TPRP, TRCN, VERS, objLua/globalObjLua. Unknown resources pass through as raw bytes.
 3. **`simantics-asm`** — low-level SimAntics tooling.
    - Disassembler and assembler for a lossless text assembly format (labels for branch targets, decoded operands per primitive, raw bytes for anything not yet understood).
    - Text forms for all supporting resources, so a package can become a complete source tree.
@@ -55,16 +55,16 @@ core crates  →  analysis database  →  CLI · backend server (HTTP API · MCP
 4. **`simantics-ir`** — the model of SimAntics code shared by everything above the assembler: node IR, the primitive semantics table (implicit operands, false-exit meaning, yields, world class), CFG and dataflow, effect summaries per (tree, code owner).
 5. **`simantics-vm`** — partial interpreter with the game's confirmed semantics, against a mocked data world, with stubs for engine primitives; for tests, differential testing of compiler and decompiler, and debugging.
 6. **Sima** — the high-level language: specification, compiler, structuring decompiler, formatter and linter, source maps, type and effect inference, Lua through extern declarations only. Design: [sima-design.md](sima-design.md).
-7. **`ts2-db`** — analysis database.
+7. **`plumb-db`** — analysis database.
    - Override stack per resource key across base game, EPs/SPs and mods; effective definition = top of stack; conflicts by construction.
    - Context-dependent cross-references: BHAV calls, TTAB entries, OBJf hooks, BCON reads, string-based lookups (tree-by-name, Lua scripts named in STR#), GUID references.
    - String index over all STR#/CTSS/TPRP/TRCN content.
    - Identity data from `.meta` sidecars; annotation sidecars for decompiled code.
    - One index per install; an edition only decides which packs an install has.
-8. **CLI** (`ts2`) — build, unpack, disassemble, decompile, query xrefs and overrides, conflict reports, lint, test.
-    - Source trees ([formats/source-tree.md](formats/source-tree.md)): `ts2 unpack` / `ts2 build` between a package and a folder per group, with BHAVs as `.sasm` and other resources as text forms or raw files.
+8. **CLI** (`plumb`) — build, unpack, disassemble, decompile, query xrefs and overrides, conflict reports, lint, test.
+    - Source trees ([formats/source-tree.md](formats/source-tree.md)): `plumb unpack` / `plumb build` between a package and a folder per group, with BHAVs as `.sasm` and other resources as text forms or raw files.
     - Object workshop, the SimPE features modders use most, in the CLI first and the IDE later: extract a game object into a source tree to modify it as an override (same keys), and clone one into a standalone object (new GUIDs, the package's own group, new names and catalog strings, GUID references fixed up). Strings and behaviour come first; meshes and textures stay references to the Maxis resources until mesh and texture editing is in scope.
-9. **Backend server** (`ts2 serve`) — one long-running process that owns the project state and the analysis database. Its protocols are thin layers over one shared query and edit layer, which the CLI calls directly as well:
+9. **Backend server** (`plumb serve`) — one long-running process that owns the project state and the analysis database. Its protocols are thin layers over one shared query and edit layer, which the CLI calls directly as well:
     - HTTP JSON API for the web IDE, with server-sent events or websockets for live updates. API types are defined in Rust and the TypeScript types generated from them (ts-rs or specta).
     - MCP server over HTTP (`/mcp`) with the same queries for agents: decompile tree X, list xrefs, list overrides, read/write annotations, run lints over the corpus. Agents and the IDE share one live session, so an agent's edit shows up in open views.
     - The built frontend, embedded in the binary, so users need no Node toolchain.
@@ -72,7 +72,7 @@ core crates  →  analysis database  →  CLI · backend server (HTTP API · MCP
     - Queries and paging happen on the server; views load on demand (the corpus has over half a million BHAVs).
 10. **LSP server** — go-to-definition across game + installed mods, find references, "who overrides this", hover with decoded operands, diagnostics from the linter. Served to VS Code and, over a websocket, to the web IDE's code editor.
 11. **VS Code extension** — thin LSP client plus a webview for tree graphs.
-12. **Web IDE** — "Ghidra for The Sims 2" plus mod-creation tools; TypeScript + React (Vite) in `web/`, talking to the backend server. `ts2 browse` (static HTML pages per object) is the prototype of its first views. A desktop wrapper (Tauri) stays optional and can reuse the same frontend.
+12. **Web IDE** — "Ghidra for The Sims 2" plus mod-creation tools; TypeScript + React (Vite) in `web/`, talking to the backend server. `plumb browse` (static HTML pages per object) is the prototype of its first views. A desktop wrapper (Tauri) stays optional and can reuse the same frontend.
     - Core refactorings, in priority order: rename local, rename parameter, retype local/parameter (Ghidra's Retype Variable). In Sima source these are LSP operations. In decompiled Maxis code, locals go to the annotation sidecar, and parameters to the tree's binding declaration in the library.
     - Views: resource browser with override stack, tree graph view (layered layout with back-edges), decompiled code view with clickable xrefs, xref panel, hex view, annotation editor, conflict report.
     - Creation tools: object cloning, catalog/string editing, packaging.
@@ -91,7 +91,7 @@ core crates  →  analysis database  →  CLI · backend server (HTTP API · MCP
 - **TOML for data-heavy resources.** OBJD, BCON, TTAB and the other table-like resources get TOML text forms: every editor and language reads them, and `toml_edit` allows comment-preserving edits when tools need to change a file a person also edits.
 - **Assembly is ground truth; the high-level language is a layer above it.** Compiled output doesn't need to match Maxis bytes; disassembly must.
 - **Decompiled Maxis code is a regenerable view.** The durable assets are the library's binding declarations (tree names and signatures) and the annotation layer (locals, comments, notes) in sidecars keyed by (group, instance, node), shared as a community database.
-- **`wrap` for overriding Maxis code.** The compiler copies the original BHAV to a new ID and overrides the original with code that calls the mod's logic and the copy. Every mod works standalone. Packages are static and the last override of a resource wins, so two installed mods wrapping the same tree behave like conflicting overrides do today; the compiler keeps the overridden set minimal and the conflict tools make overlaps visible. Merging is optional: `ts2 merge` generates a package, loaded last, that chains every installed wrapper in load order, using wrap metadata shipped inside each mod's package.
+- **`wrap` for overriding Maxis code.** The compiler copies the original BHAV to a new ID and overrides the original with code that calls the mod's logic and the copy. Every mod works standalone. Packages are static and the last override of a resource wins, so two installed mods wrapping the same tree behave like conflicting overrides do today; the compiler keeps the overridden set minimal and the conflict tools make overlaps visible. Merging is optional: `plumb merge` generates a package, loaded last, that chains every installed wrapper in load order, using wrap metadata shipped inside each mod's package.
 - **Licensing:** GPL is acceptable; SimPE code may be ported where useful. Ghidra findings are documented as behaviour and notes; decompiled EA code stays out of the repository.
 
 ## Phase 0 — research
@@ -110,7 +110,7 @@ Each task produces Markdown findings under `docs/research/` and, where applicabl
 
 - Locate installs on this machine; identify edition(s) and EP/SP set.
 - Build the effective load order; count resources by type per pack; histogram BHAV header versions and TTAB versions; list objLua/globalObjLua resources and STR# entries referenced by primitive 0x7E.
-- Run the first round-trip experiments as soon as `ts2-core` can read packages.
+- Run the first round-trip experiments as soon as `plumb-core` can read packages.
 - Testability measurement: using the primitive catalogue's pure / world-dependent classification, compute for every tree which world-dependent primitives are reachable through its call graph. Report how many trees are testable with zero stubs, one or two, or many; this sizes the mocking effort for the partial interpreter.
 - Usage statistics that inform the language: locals, params and temps used per tree, call depth, how often temps carry values across calls.
 - Output: corpus report plus manifests (paths, hashes, counts). Game data itself is never committed.
@@ -138,14 +138,14 @@ Each task produces Markdown findings under `docs/research/` and, where applicabl
 
 Ordered by dependency.
 
-1. **Core + round trip.** `ts2-core` and `ts2-resources` read every package in the local Ultimate Collection install; BHAV disassemble → assemble and parse → serialize of every other coding resource (TTAB, STR#/TTAs/CTSS, OBJD, OBJf, BCON, GLOB, TPRP, TRCN) are byte-identical across the whole corpus.
-2. **Source trees.** `ts2 unpack` / `ts2 build` round-trip whole packages; text forms for all coding resources (STR#/TTAs/CTSS and BCON first, then OBJD and TTAB); object extract and clone; `.meta` sidecars and the ID allocator.
-3. **Analysis database + backend.** Override stacks, xrefs, string index, conflict reports; queries from the CLI, and from the start through `ts2 serve` (HTTP API and MCP).
+1. **Core + round trip.** `plumb-core` and `plumb-resources` read every package in the local Ultimate Collection install; BHAV disassemble → assemble and parse → serialize of every other coding resource (TTAB, STR#/TTAs/CTSS, OBJD, OBJf, BCON, GLOB, TPRP, TRCN) are byte-identical across the whole corpus.
+2. **Source trees.** `plumb unpack` / `plumb build` round-trip whole packages; text forms for all coding resources (STR#/TTAs/CTSS and BCON first, then OBJD and TTAB); object extract and clone; `.meta` sidecars and the ID allocator.
+3. **Analysis database + backend.** Override stacks, xrefs, string index, conflict reports; queries from the CLI, and from the start through `plumb serve` (HTTP API and MCP).
 4. **Shared IR and partial interpreter.** Node IR, primitive semantics, CFG and dataflow; the interpreter over pure and data primitives with stubbed engine primitives, so later steps have an oracle.
 5. **Language round trip.** Spec v0, the structuring decompiler, and a compiler for the subset it emits; decompile → compile → validate over the whole corpus as a gate ([sima-design.md](sima-design.md#round-trip)). Then the analysed and annotated decompiler levels with effect inference.
 6. **Language write path.** Idiomatic authoring: interactions, interfaces, BCON-backed enums and tables, string tables, `wrap`, the standard library, formatter, linter, source maps, `test` blocks.
 7. **Editor integration.** LSP server, VS Code extension.
-8. **IDE.** The web IDE: first the read-only views (object overview, tree view, xrefs, growing out of `ts2 browse`), then editing with Monaco and the LSP server, then mod-creation tools.
+8. **IDE.** The web IDE: first the read-only views (object overview, tree view, xrefs, growing out of `plumb browse`), then editing with Monaco and the LSP server, then mod-creation tools.
 
 ## Testing strategy
 

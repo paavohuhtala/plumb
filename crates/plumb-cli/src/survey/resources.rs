@@ -7,13 +7,13 @@ use std::path::Path;
 
 use anyhow::Result;
 use rayon::prelude::*;
-use ts2_core::{Package, ResourceKey, TypeId};
-use ts2_resources::glob::GlobName;
-use ts2_resources::str::StrFormat;
-use ts2_resources::tprp::TprpBody;
-use ts2_resources::trcn::TrcnBody;
-use ts2_resources::ttab::{Motives, TableName, TtabBody};
-use ts2_resources::{Bcon, Cpf, Glob, Objd, Objf, StrTable, Tprp, Trcn, Ttab, bin};
+use plumb_core::{Package, ResourceKey, TypeId};
+use plumb_resources::glob::GlobName;
+use plumb_resources::str::StrFormat;
+use plumb_resources::tprp::TprpBody;
+use plumb_resources::trcn::TrcnBody;
+use plumb_resources::ttab::{Motives, TableName, TtabBody};
+use plumb_resources::{Bcon, Cpf, Glob, Objd, Objf, StrTable, Tprp, Trcn, Ttab, bin};
 
 use super::merge_hist;
 use crate::config::Config;
@@ -168,7 +168,7 @@ fn examine(key: &ResourceKey, data: &[u8]) -> bin::Result<(Vec<u8>, Vec<String>)
         }
         TypeId::OBJF => {
             let o = Objf::parse(data)?;
-            if o.magic != ts2_resources::objf::MAGIC {
+            if o.magic != plumb_resources::objf::MAGIC {
                 tags.push(format!("magic {:#X}", o.magic));
             }
             if o.unknown != [0, 0] {

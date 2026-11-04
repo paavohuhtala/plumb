@@ -7,11 +7,11 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use simantics_asm::forms;
-use ts2_core::dbpf::IndexFormat;
-use ts2_core::{Package, ResourceKey, TypeId};
-use ts2_resources::bin::{FILENAME_LEN, filename_text};
-use ts2_resources::objd::field;
-use ts2_resources::{Cpf, Objd, StrTable};
+use plumb_core::dbpf::IndexFormat;
+use plumb_core::{Package, ResourceKey, TypeId};
+use plumb_resources::bin::{FILENAME_LEN, filename_text};
+use plumb_resources::objd::field;
+use plumb_resources::{Cpf, Objd, StrTable};
 
 use crate::config::Config;
 use crate::source::{self, GROUP_FILE, LOCAL_GROUP, MANIFEST, SourceTree};
@@ -149,7 +149,7 @@ fn taken_guids(config: &Config, game: &Package) -> Taken {
     };
     add(game, true);
     if let Some(downloads) = config.downloads_dir().filter(|d| d.is_dir()) {
-        for path in ts2_core::install::find_packages(&downloads) {
+        for path in plumb_core::install::find_packages(&downloads) {
             if let Ok(p) = Package::open(&path) {
                 add(&p, false);
             }
@@ -173,9 +173,9 @@ fn is_free(taken: &Taken, guid: u32, tile_name: &str) -> bool {
 /// Downloads are not searched, so other creators' recolours are not copied.
 fn recolor_mmats(config: &Config, guids: &BTreeMap<u32, u32>) -> Result<BTreeMap<ResourceKey, Cpf>> {
     let mut found = BTreeMap::new();
-    for pack in ts2_core::install::find_uc_packs(&config.game_dir) {
+    for pack in plumb_core::install::find_uc_packs(&config.game_dir) {
         let res = pack.data_dir.join("Res");
-        let mut paths = ts2_core::install::find_packages(&res.join("Catalog"));
+        let mut paths = plumb_core::install::find_packages(&res.join("Catalog"));
         if let Ok(dir) = std::fs::read_dir(res.join("Sims3D")) {
             paths.extend(dir.flatten().map(|e| e.path()).filter(|p| {
                 let name = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();

@@ -1,6 +1,6 @@
 # RefPack / QFS compression (The Sims 2)
 
-Sources: SimPE `fullsimpe/SimPe Packages/PackedFile.cs` (`Uncompress`, `Compress`). Implementation: `crates/ts2-core/src/refpack.rs`.
+Sources: SimPE `fullsimpe/SimPe Packages/PackedFile.cs` (`Uncompress`, `Compress`). Implementation: `crates/plumb-core/src/refpack.rs`.
 
 ## Resource header (9 bytes)
 

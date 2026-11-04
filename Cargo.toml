@@ -8,8 +8,8 @@ edition = "2024"
 license = "GPL-2.0-or-later"
 
 [workspace.dependencies]
-ts2-core = { path = "crates/ts2-core" }
-ts2-resources = { path = "crates/ts2-resources" }
+plumb-core = { path = "crates/plumb-core" }
+plumb-resources = { path = "crates/plumb-resources" }
 simantics-asm = { path = "crates/simantics-asm" }
 anyhow = "1"
 thiserror = "2"

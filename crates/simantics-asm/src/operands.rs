@@ -6,7 +6,7 @@
 
 use std::fmt;
 
-use ts2_resources::bhav::Node;
+use plumb_resources::bhav::Node;
 
 use crate::asm::AsmError;
 use crate::cursor::Cursor;

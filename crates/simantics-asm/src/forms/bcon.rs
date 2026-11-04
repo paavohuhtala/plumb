@@ -13,8 +13,8 @@
 use std::fmt::Write as _;
 
 use toml::{Table, Value};
-use ts2_resources::Bcon;
-use ts2_resources::trcn::{Label, Labels, Trcn, TrcnBody};
+use plumb_resources::Bcon;
+use plumb_resources::trcn::{Label, Labels, Trcn, TrcnBody};
 
 use super::{
     FormError, Result, array, filename_fields, hex, integer, no_more_keys, parse_hex, string, take_filename, take_text,
@@ -192,7 +192,7 @@ pub fn from_table(mut t: Table) -> Result<(Vec<u8>, Option<Vec<u8>>)> {
     }
     if !items.is_empty() && labels.is_none() {
         labels = Some((
-            [0; ts2_resources::bin::FILENAME_LEN],
+            [0; plumb_resources::bin::FILENAME_LEN],
             Labels {
                 version: DEFAULT_VERSION,
                 zero: 0,

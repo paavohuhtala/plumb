@@ -7,12 +7,12 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use simantics_asm::{Context, Scope, assemble_allocated, assemble_with, declared_trees, disassemble, forms};
-use ts2_core::dbpf::{Anomaly, Compression, Entry, IndexFormat, PackageWriter};
-use ts2_core::{Package, ResourceKey, TypeId};
-use ts2_resources::bin::filename_text;
-use ts2_resources::cpf::Value as CpfValue;
-use ts2_resources::str::is_english_only_table;
-use ts2_resources::{Bhav, Cpf, Objd, StrTable};
+use plumb_core::dbpf::{Anomaly, Compression, Entry, IndexFormat, PackageWriter};
+use plumb_core::{Package, ResourceKey, TypeId};
+use plumb_resources::bin::filename_text;
+use plumb_resources::cpf::Value as CpfValue;
+use plumb_resources::str::is_english_only_table;
+use plumb_resources::{Bhav, Cpf, Objd, StrTable};
 
 use crate::meta;
 use crate::symbols::{GLOBAL_GROUP, PackageSymbols, Resources, tree_name};
@@ -383,7 +383,7 @@ fn menu_strings(package: &Package, key: ResourceKey) -> Vec<String> {
         .and_then(|e| package.read(e).ok())
         .and_then(|d| StrTable::parse(&d).ok())
         .map(|t| {
-            t.language(ts2_resources::str::DEFAULT_LANGUAGE)
+            t.language(plumb_resources::str::DEFAULT_LANGUAGE)
                 .map(|e| String::from_utf8_lossy(&e.value).into_owned())
                 .collect()
         })
@@ -434,7 +434,7 @@ fn group_folder(
     package: &Package,
     symbols: &PackageSymbols,
     group: u32,
-    entries: &[&ts2_core::dbpf::Entry],
+    entries: &[&plumb_core::dbpf::Entry],
 ) -> (String, Option<String>) {
     let mut objds: Vec<_> = entries.iter().filter(|e| e.key.type_id == TypeId::OBJD).collect();
     objds.sort_by_key(|e| (e.key.instance, e.key.resource));
@@ -947,7 +947,7 @@ fn allocate<'t>(
         .resources
         .iter()
         .filter(|(k, _)| k.type_id == TypeId::GLOB)
-        .filter_map(|(_, d)| ts2_resources::Glob::parse(d).ok()?.semiglobal_group())
+        .filter_map(|(_, d)| plumb_resources::Glob::parse(d).ok()?.semiglobal_group())
         .collect();
     let mut used: HashMap<u32, BTreeSet<u32>> = HashMap::new();
     for (f, (sidecar_path, old, instances)) in sasm.iter_mut().zip(kept) {
@@ -1082,8 +1082,8 @@ mod tests {
         let built = build_resources(&t, None).unwrap();
         let key = |i| ResourceKey::new(TypeId::BHAV, LOCAL_GROUP, i, 0);
         assert!(built.resources.contains_key(&key(0x1001)) && built.resources.contains_key(&key(0x1002)));
-        let ttab = ts2_resources::Ttab::parse(&built.resources[&ResourceKey::new(TypeId::TTAB, LOCAL_GROUP, 0x81, 0)]);
-        let ts2_resources::ttab::TtabBody::Table(table) = ttab.unwrap().body else {
+        let ttab = plumb_resources::Ttab::parse(&built.resources[&ResourceKey::new(TypeId::TTAB, LOCAL_GROUP, 0x81, 0)]);
+        let plumb_resources::ttab::TtabBody::Table(table) = ttab.unwrap().body else {
             panic!("no table");
         };
         assert_eq!(

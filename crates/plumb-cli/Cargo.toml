@@ -1,5 +1,5 @@
 [package]
-name = "ts2-cli"
+name = "plumb-cli"
 description = "Plumb, a modding toolchain for The Sims 2: the command-line interface"
 version.workspace = true
 edition.workspace = true
@@ -10,8 +10,8 @@ name = "plumb"
 path = "src/main.rs"
 
 [dependencies]
-ts2-core.workspace = true
-ts2-resources.workspace = true
+plumb-core.workspace = true
+plumb-resources.workspace = true
 simantics-asm.workspace = true
 anyhow.workspace = true
 clap.workspace = true

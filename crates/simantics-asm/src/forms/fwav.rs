@@ -8,7 +8,7 @@
 use std::fmt::Write as _;
 
 use toml::Table;
-use ts2_resources::bin::FILENAME_LEN;
+use plumb_resources::bin::FILENAME_LEN;
 
 use super::{
     FormError, Result, filename_fields, hex, no_more_keys, parse_hex, string, take_filename, take_text, text_field,

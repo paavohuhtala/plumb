@@ -1,13 +1,13 @@
 # TS2 IDE — design
 
-The IDE is a set of clients over one local backend: a web UI for people, a VS Code extension for code, MCP and the `ts2` CLI for agents. All of them see the same data: the whole game as a database, with installed mods and the mod project's files layered on top. Files on disk are the source of truth; every form in the UI reads and writes them.
+The IDE is a set of clients over one local backend: a web UI for people, a VS Code extension for code, MCP and the `plumb` CLI for agents. All of them see the same data: the whole game as a database, with installed mods and the mod project's files layered on top. Files on disk are the source of truth; every form in the UI reads and writes them.
 
-Companion documents: [ts2-toolchain-plan.md](ts2-toolchain-plan.md) (components and milestones), [formats/source-tree.md](formats/source-tree.md) (the file layout everything here builds on), [sima-design.md](sima-design.md) (language, decompiler, interpreter). Initial sketches, not decisions: tree view, override stack and annotated decompiled code.
+Companion documents: [toolchain-plan.md](toolchain-plan.md) (components and milestones), [formats/source-tree.md](formats/source-tree.md) (the file layout everything here builds on), [sima-design.md](sima-design.md) (language, decompiler, interpreter). Initial sketches, not decisions: tree view, override stack and annotated decompiled code.
 
 ## Principles
 
 - **Files first.** A mod is a folder of text and raw files ([source trees](formats/source-tree.md)); a `.package` is a build artefact. The UI never holds state the files don't: a form edit is a file edit, and a file edit by a person, an editor or an agent shows up in every open view.
-- **Three levels: resources, files, entities.** Resources are what packages store. Files are their text forms, in the layout `ts2 unpack` writes, and the game's resources have them too, at virtual paths ([Addresses](#addresses)): reading a Maxis tree in VS Code, extracting an object and diffing an override against the original use the same representation. Entities ([Entities](#entities)) sit on top: an object, a career or an outfit is one thing to a person even when it is a dozen files, so the web UI shows entities first and files when asked.
+- **Three levels: resources, files, entities.** Resources are what packages store. Files are their text forms, in the layout `plumb unpack` writes, and the game's resources have them too, at virtual paths ([Addresses](#addresses)): reading a Maxis tree in VS Code, extracting an object and diffing an override against the original use the same representation. Entities ([Entities](#entities)) sit on top: an object, a career or an outfit is one thing to a person even when it is a dozen files, so the web UI shows entities first and files when asked.
 - **One backend, many clients.** The web UI, the VS Code extension (LSP, DAP), MCP and the CLI call one query and edit layer. Nothing is computed in a client that another client would need.
 - **Structured data in the web UI, code in a code editor.** The web UI edits data (objects, strings, catalog entries, interactions, constants) through forms and annotates Maxis code. It is not a text editor: code views are read-only, highlighted and cross-referenced, with *Open in VS Code* (or the configured editor) for editing.
 - **Agents are first-class.** Every view a person uses has an MCP tool or CLI command returning the same content as text, with stable addresses an agent can hand back to the person ("open this").
@@ -18,7 +18,7 @@ Companion documents: [ts2-toolchain-plan.md](ts2-toolchain-plan.md) (components 
             web UI (React)    VS Code extension    agents
                  │  HTTP+ws        │ LSP · DAP       │ MCP · CLI
                  └───────────┬─────┴─────────────────┘
-                     ts2 serve (one daemon per workspace)
+                     plumb serve (one daemon per workspace)
                  ┌───────────┴───────────────────────────┐
                  │ query + edit layer                    │
                  │ workspace: layers → effective view    │
@@ -31,9 +31,9 @@ Companion documents: [ts2-toolchain-plan.md](ts2-toolchain-plan.md) (components 
 
 ### The daemon
 
-- `ts2 serve [<project>]` is one process per workspace. It writes `.ts2/daemon.json` (port, token, pid) in the project folder; without a project it serves the game alone and keeps that file in the user cache directory.
-- `ts2 lsp`, `ts2 mcp` and `ts2 dap` are stdio proxies for the Language Server Protocol, the Model Context Protocol and the Debug Adapter Protocol (VS Code's protocol between the editor and a debugger): they find the workspace's daemon, start it if none is running, and forward the protocol. VS Code and agents configure a plain command (`ts2 mcp`), and every client shares one loaded game index and one live session.
-- The web UI is opened with `ts2 ide`, which prints or opens `http://127.0.0.1:<port>/#token=…`. Release builds embed the built frontend in the binary and serve it from the daemon. In development the Vite dev server serves the frontend with hot reload and proxies API and websocket requests to the daemon; the daemon then serves no frontend files.
+- `plumb serve [<project>]` is one process per workspace. It writes `.plumb/daemon.json` (port, token, pid) in the project folder; without a project it serves the game alone and keeps that file in the user cache directory.
+- `plumb lsp`, `plumb mcp` and `plumb dap` are stdio proxies for the Language Server Protocol, the Model Context Protocol and the Debug Adapter Protocol (VS Code's protocol between the editor and a debugger): they find the workspace's daemon, start it if none is running, and forward the protocol. VS Code and agents configure a plain command (`plumb mcp`), and every client shares one loaded game index and one live session.
+- The web UI is opened with `plumb ide`, which prints or opens `http://127.0.0.1:<port>/#token=…`. Release builds embed the built frontend in the binary and serve it from the daemon. In development the Vite dev server serves the frontend with hot reload and proxies API and websocket requests to the daemon; the daemon then serves no frontend files.
 - Local only: binds to 127.0.0.1, checks the `Host` header, requires the session token. Writes are limited to the project folder and the annotations folder; the game's user folder is written only by an explicit deploy.
 - The CLI keeps working without a daemon by calling the same library directly.
 
@@ -88,10 +88,10 @@ Each pack ships a nearly complete `objects.package` and the game reads only the 
 
 Every thing a client can show has two addresses:
 
-- **Key URI**, stable: `ts2:BHAV/7FD46CD0/2042` (type, group, instance, optional resource word), optionally pinned to a layer or package (`?layer=downloads&package=SomeHack.package`). Entities have their own: `ts2:object/<guid>`, `ts2:tree/<group>/<instance>`, `ts2:string/<group>/<instance>#<index>`, `ts2:node/<group>/<instance>#<node>`.
-- **Path**, for reading: project files by their real path; game resources by a virtual path in the source-tree layout, `ts2-game:/semiglobals/personglobals/bhav/2042 social-dance-test.sasm`. Folder names over the whole game follow the source-tree naming rules, made unique across the effective game.
+- **Key URI**, stable: `plumb:BHAV/7FD46CD0/2042` (type, group, instance, optional resource word), optionally pinned to a layer or package (`?layer=downloads&package=SomeHack.package`). Entities have their own: `plumb:object/<guid>`, `plumb:tree/<group>/<instance>`, `plumb:string/<group>/<instance>#<index>`, `plumb:node/<group>/<instance>#<node>`.
+- **Path**, for reading: project files by their real path; game resources by a virtual path in the source-tree layout, `plumb-game:/semiglobals/personglobals/bhav/2042 social-dance-test.sasm`. Folder names over the whole game follow the source-tree naming rules, made unique across the effective game.
 
-The web UI's URL carries the key URI, so every view is a deep link; MCP results and CLI output print key URIs; the VS Code extension serves `ts2-game:` paths as read-only documents.
+The web UI's URL carries the key URI, so every view is a deep link; MCP results and CLI output print key URIs; the VS Code extension serves `plumb-game:` paths as read-only documents.
 
 ### Index and queries
 
@@ -149,7 +149,7 @@ Views, in the order they are built:
 4. **Cross-references and call graph**: callers and callees as an expandable tree and as a graph with a depth limit.
 5. **Search**: string full-text search; name search; instruction search by primitive and operand fields (every field the primitive descriptors decode is searchable: "every Expression that writes stack object attribute 3", "every read of BCON 0x1086 entry 2"); later, patterns written as `.sasm` with holes.
 6. **Data forms**: OBJD, catalog strings, string tables (one column per language), TTAB, BCON, each writing its TOML file.
-7. **Workshop flows**: extract and clone as dialogs over `ts2 extract` and `ts2 clone`, with the resulting files previewed before they are written.
+7. **Workshop flows**: extract and clone as dialogs over `plumb extract` and `plumb clone`, with the resulting files previewed before they are written.
 8. **Diffs**: a project resource against the game's (what an override changes), one pack's version of a tree against the previous pack's (how Maxis changed it across expansion packs), mod against mod. All of them are diffs of text forms.
 9. **Previews**: catalog thumbnails and the 3D model viewer.
 10. **Overrides and conflicts** across Downloads (mockup 2).
@@ -159,7 +159,7 @@ Views, in the order they are built:
 ### VS Code extension
 
 - **Languages**: `.sasm` now, `.sima` later: TextMate grammars plus the LSP from the daemon. Diagnostics from the assembler, hover (primitive documentation, decoded operands, constant values, string text), completion (primitives, fields, tree and constant names), go to definition and find references across project and game, rename (labels; locals and params through TPRP), document symbols, code lenses ("12 callers · overrides Maxis 0x2042").
-- **Game documents**: definitions in the game open as read-only `ts2-game:` documents, so following a call from a mod into Maxis code works like opening any file.
+- **Game documents**: definitions in the game open as read-only `plumb-game:` documents, so following a call from a mod into Maxis code works like opening any file.
 - **TOML forms**: JSON schemas generated from the Rust form definitions give completion and validation in any TOML extension that reads schemas.
 - **Bridges to the web UI**: *Reveal in IDE* (the daemon tells the open web UI to navigate) and *Open in VS Code* from the web UI (`vscode://file/…`). Graph views open in VS Code webviews by embedding the daemon's own view pages.
 - **Debugging** through DAP over the interpreter, the same session the web UI's debugger shows.
@@ -172,7 +172,7 @@ Views, in the order they are built:
 - **Shared session**: `reveal` opens a view in the person's web UI; `selection` returns what the person is looking at. An agent can say "look at this tree" and show it.
 - Results are text forms and key URIs, paged, with size limits per call.
 - A read-only SQL tool over the index for open-ended bug hunting, with the schema documented.
-- Every MCP tool has a `ts2` subcommand with the same output, for agents without MCP.
+- Every MCP tool has a `plumb` subcommand with the same output, for agents without MCP.
 
 ## Mod projects
 
@@ -182,7 +182,7 @@ A project has two manifests with different jobs: `mod.toml` describes the mod (n
 juggling-balls/
 ├── mod.toml
 ├── package/        # the source tree: package.toml, objects/, semiglobals/, …
-├── .ts2/           # daemon state, gitignored
+├── .plumb/           # daemon state, gitignored
 └── build/          # built packages, gitignored
 ```
 
@@ -206,18 +206,18 @@ folder = "Juggling Balls"        # Downloads/<folder>/
 ```
 
 - A folder that holds only a `package.toml` opens as a project too, named after the folder.
-- `ts2 build` builds into `build/`; deploy copies the package into `Downloads/<folder>/` with a marker file naming the project ([layers](#workspace-and-layers)), and only ever replaces a folder holding its own marker.
-- The ID allocator and `.meta` sidecars ([toolchain plan](ts2-toolchain-plan.md#key-design-decisions)) work per project, consulting the game and user-content indexes for taken IDs and GUIDs.
+- `plumb build` builds into `build/`; deploy copies the package into `Downloads/<folder>/` with a marker file naming the project ([layers](#workspace-and-layers)), and only ever replaces a folder holding its own marker.
+- The ID allocator and `.meta` sidecars ([toolchain plan](toolchain-plan.md#key-design-decisions)) work per project, consulting the game and user-content indexes for taken IDs and GUIDs.
 ### Dependencies
 
-The toolchain targets the fully patched game ([toolchain plan](ts2-toolchain-plan.md#target-editions)): engine features are always available, and content beyond the base game is used only through a dependency.
+The toolchain targets the fully patched game ([toolchain plan](toolchain-plan.md#target-editions)): engine features are always available, and content beyond the base game is used only through a dependency.
 
 - **Packs**: expansion and stuff packs by name. The base game is always included.
 - **Mods**: identified by content, since people rename and move package files. `content` is a SHA-256 over the package's resources (keys and decompressed contents, in key order, without the compression directory), so a renamed, moved or recompressed copy still matches. `name` and `version` are for people. The daemon finds the package anywhere in the user folder by its content hash.
 - A dependency's resources are never built into the project's package, and `omit_unchanged` compares against them as well as the game, so a mod for a mod contains only what it changes.
 - **Missing mod**: an error on the project, with the steps to fix it:
   - *Install into Downloads…* copies a chosen package there, so the editor and the game both load it.
-  - *Locate a copy…* points the editor at a package elsewhere, without copying it; the path is machine-specific and kept in `.ts2/`, not `mod.toml`. The game still doesn't load it, so the error becomes a warning ("Located, not installed in the game") until the package is in the user folder.
+  - *Locate a copy…* points the editor at a package elsewhere, without copying it; the path is machine-specific and kept in `.plumb/`, not `mod.toml`. The game still doesn't load it, so the error becomes a warning ("Located, not installed in the game") until the package is in the user folder.
   - *Remove dependency* edits `mod.toml`.
 - **Different version**: a package with the same name and different content is a warning, with a summary of what differs and *Use this version*, which updates the hash.
 - **Content outside the dependencies**: anything the project references or overrides that resolves only through a pack or mod it doesn't depend on is an error, with *Add dependency* as the fix. Removing a dependency turns every use of it into such an error; nothing is hidden.
@@ -238,29 +238,29 @@ Annotations of Maxis code belong to the language track ([sima-design.md](sima-de
 
 ## Crates and repository layout
 
-- `ts2-source`: source trees as a library (unpack, build, per-file parse with diagnostics, text forms, form edits), moved out of `ts2-cli`.
-- `ts2-db`: layers, the indexer, the effective view, names, cross-references, search.
-- `ts2-workspace`: project and `mod.toml`, VFS, watcher, transactions and undo.
-- `ts2-api`: request and response types, the generated TypeScript types and JSON schemas.
-- `ts2-server`: HTTP and websocket (axum), MCP, LSP, DAP, the frontend embedded in release builds.
+- `plumb-source`: source trees as a library (unpack, build, per-file parse with diagnostics, text forms, form edits), moved out of `plumb-cli`.
+- `plumb-db`: layers, the indexer, the effective view, names, cross-references, search.
+- `plumb-workspace`: project and `mod.toml`, VFS, watcher, transactions and undo.
+- `plumb-api`: request and response types, the generated TypeScript types and JSON schemas.
+- `plumb-server`: HTTP and websocket (axum), MCP, LSP, DAP, the frontend embedded in release builds.
 - `web/`: the web UI. `editors/vscode/`: the extension.
 
 ## Order of work
 
 The IDE track runs alongside the source-tree and language work and takes over milestones 3, 7 and 8 of the toolchain plan.
 
-1. **Shell.** `ts2 serve` with discovery, token and websocket events; the stdio proxies; the frontend (Vite in development, embedded in release builds) with the docked shell, go to anything, URI routing and generated API types. Shows the install's packs and a package's resource list.
-2. **Game index and read-only browser.** Load order, override stacks, names, virtual game paths with text forms; game browser, object view, resource inspector, tree view with `.sasm` and links. `ts2 browse` is retired.
+1. **Shell.** `plumb serve` with discovery, token and websocket events; the stdio proxies; the frontend (Vite in development, embedded in release builds) with the docked shell, go to anything, URI routing and generated API types. Shows the install's packs and a package's resource list.
+2. **Game index and read-only browser.** Load order, override stacks, names, virtual game paths with text forms; game browser, object view, resource inspector, tree view with `.sasm` and links. `plumb browse` is retired.
 3. **Cross-references, search and MCP.** Call, constant, string and GUID edges; search; call graph and graph view; MCP read tools and `reveal`. Agents can hunt bugs from here on.
 4. **Project layer.** `mod.toml`, watcher and VFS, project workspaces and dependencies, diff against the game, data forms writing TOML, extract and clone in the UI, build and deploy, MCP write tools.
-5. **VS Code extension.** `.sasm` grammar and LSP, `ts2-game:` documents, reveal, TOML schemas.
+5. **VS Code extension.** `.sasm` grammar and LSP, `plumb-game:` documents, reveal, TOML schemas.
 6. **Previews** (after R5).
 7. **Downloads and conflicts**: override report, conflict detail, mod-against-mod diffs.
 8. **Following the language track**: decompiled views and annotations when the decompiler lands; Sima in the LSP; the debugger with DAP when the interpreter lands; the merged-mod builder.
 
 ## What the IDE needs from the source-tree work
 
-- Source-tree code in a library crate the daemon can call, not only in `ts2-cli`.
+- Source-tree code in a library crate the daemon can call, not only in `plumb-cli`.
 - Per-file parsing: one file → its resources, with diagnostics that carry line and column.
 - Per-resource writing: one resource → its file name and text, as unpack writes it, for the virtual game tree.
 - Folder naming that is deterministic over the whole effective game.

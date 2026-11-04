@@ -12,8 +12,8 @@
 use std::fmt::Write as _;
 
 use toml::{Table, Value};
-use ts2_resources::Objf;
-use ts2_resources::objf::{Hook, MAGIC};
+use plumb_resources::Objf;
+use plumb_resources::objf::{Hook, MAGIC};
 
 use super::{FormError, Result, filename_fields, hex, integer, parse_hex, string, take_filename};
 
@@ -213,7 +213,7 @@ mod tests {
     use super::*;
 
     fn bytes(hooks: &[(u16, u16)], magic: u32, trailing: &[u8]) -> Vec<u8> {
-        let mut filename = [0; ts2_resources::bin::FILENAME_LEN];
+        let mut filename = [0; plumb_resources::bin::FILENAME_LEN];
         filename[..5].copy_from_slice(b"OBJf!");
         Objf {
             filename,
