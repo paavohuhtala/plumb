@@ -50,46 +50,17 @@ pub fn code(id: u8) -> String {
     language_code(id)
 }
 
-/// The ID of a language by its English name, as the registry stores the game's language
-/// (`Finnish`, `English US`, `Chinese (Simplified)`).
-pub fn by_name(name: &str) -> Option<u8> {
-    let simple = |s: &str| {
-        s.to_lowercase()
-            .chars()
-            .filter(char::is_ascii_alphabetic)
-            .collect::<String>()
-    };
-    let wanted = simple(name);
-    let aliases = [
-        ("english", 1),
-        ("englishus", 1),
-        ("ukenglish", 2),
-        ("englishuk", 2),
-        ("chinesesimplified", 17),
-        ("chinesetraditional", 18),
-        ("portuguesebrazil", 35),
-        ("brazilian", 35),
-    ];
-    aliases
-        .iter()
-        .find(|(a, _)| *a == wanted)
-        .map(|(_, id)| *id)
-        .or_else(|| NAMES.iter().find(|n| simple(n.1) == wanted).map(|n| n.0))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn names_codes_and_registry_names() {
+    fn names_and_codes() {
         assert_eq!(parse(Some("fi")).unwrap(), 11);
         assert_eq!(parse(Some("pt-BR")).unwrap(), 35);
         assert_eq!(parse(None).unwrap(), 1);
         assert!(parse(Some("hi")).is_err());
         assert_eq!(code(11), "fi");
-        assert_eq!(by_name("Finnish"), Some(11));
-        assert_eq!(by_name("English US"), Some(1));
         assert_eq!(names(11), Some(("Finnish", "Suomi")));
     }
 }

@@ -41,7 +41,7 @@ impl Context {
             return Ok(setup);
         }
         let config = self.config()?;
-        let game_language = plumb_core::install::game_language().and_then(|n| language::by_name(&n));
+        let game_language = plumb_core::install::game_language();
         let mut languages = Vec::new();
         for code in &config.languages {
             languages

@@ -90,27 +90,21 @@ pub fn find_packages(dir: &Path) -> Vec<PathBuf> {
     paths
 }
 
-/// The language the game is set to play in, as the registry records it: the per-user setting
-/// (`SIMS_LANGUAGE` under `HKCU\Software\Electronic Arts\The Sims 25`, an English language name
-/// such as `Finnish`), else the installer's language name. Which of these the game itself
-/// reads is not confirmed. `None` off Windows or without either value.
-pub fn game_language() -> Option<String> {
+/// The STR# language ID the game plays in, read as the game reads it
+/// (`docs/research/r3-game-language.md`): the installer language number `Language` under
+/// `HKLM\<game key>\1.0`, where the game key is the `Game Registry` value of the executable's
+/// App Paths entry. The game's `-l` switch, which comes first, is not visible here. `None` off
+/// Windows or without the value; the game then plays in English.
+pub fn game_language() -> Option<u8> {
     #[cfg(windows)]
     {
-        registry::string(
-            registry::CURRENT_USER,
-            r"Software\Electronic Arts\The Sims 25",
-            "SIMS_LANGUAGE",
-        )
-        .or_else(|| {
-            registry::string(
-                registry::LOCAL_MACHINE,
-                r"SOFTWARE\EA GAMES\The Sims 2\1.0",
-                "LanguageName",
-            )
-        })
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
+        let game_key = registry::string(
+            registry::LOCAL_MACHINE,
+            r"Software\Microsoft\Windows\CurrentVersion\App Paths\Sims2EP9.exe",
+            "Game Registry",
+        )?;
+        let key = format!(r"{}\1.0", game_key.trim().trim_end_matches('\\'));
+        installer_language(registry::dword(registry::LOCAL_MACHINE, &key, "Language")?)
     }
     #[cfg(not(windows))]
     {
@@ -118,14 +112,22 @@ pub fn game_language() -> Option<String> {
     }
 }
 
+/// The STR# language ID of an installer language number, as the game maps it.
+pub fn installer_language(number: u32) -> Option<u8> {
+    const IDS: [u8; 24] = [
+        1, 3, 4, 5, 6, 9, 11, 7, 8, 35, 26, 0, 0, 15, 20, 13, 17, 18, 2, 16, 19, 10, 14, 28,
+    ];
+    let i = usize::try_from(number).ok()?.checked_sub(1)?;
+    IDS.get(i).copied().filter(|&id| id != 0)
+}
+
 #[cfg(windows)]
 mod registry {
     use windows_sys::Win32::Foundation::ERROR_SUCCESS;
     use windows_sys::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6432KEY, RegGetValueW,
+        HKEY, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6432KEY, RegGetValueW,
     };
 
-    pub const CURRENT_USER: HKEY = HKEY_CURRENT_USER;
     pub const LOCAL_MACHINE: HKEY = HKEY_LOCAL_MACHINE;
 
     fn wide(s: &str) -> Vec<u16> {
@@ -155,5 +157,41 @@ mod registry {
         let len = (size as usize / 2).min(buffer.len());
         let text = String::from_utf16_lossy(&buffer[..len]);
         Some(text.trim_end_matches('\0').to_owned())
+    }
+
+    /// A DWORD value, read from the 32-bit view.
+    pub fn dword(root: HKEY, key: &str, value: &str) -> Option<u32> {
+        let (key, value) = (wide(key), wide(value));
+        let mut data = 0u32;
+        let mut size = 4u32;
+        // SAFETY: the key and value names are NUL-terminated and `data` holds `size` bytes.
+        let status = unsafe {
+            RegGetValueW(
+                root,
+                key.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_DWORD | RRF_SUBKEY_WOW6432KEY,
+                std::ptr::null_mut(),
+                (&raw mut data).cast(),
+                &mut size,
+            )
+        };
+        (status == ERROR_SUCCESS).then_some(data)
+    }
+}
+
+#[cfg(test)]
+mod language_tests {
+    use super::installer_language;
+
+    #[test]
+    fn maps_installer_language_numbers() {
+        assert_eq!(installer_language(1), Some(1));
+        assert_eq!(installer_language(7), Some(11));
+        assert_eq!(installer_language(10), Some(35));
+        assert_eq!(installer_language(12), None);
+        assert_eq!(installer_language(24), Some(28));
+        assert_eq!(installer_language(0), None);
+        assert_eq!(installer_language(25), None);
     }
 }
