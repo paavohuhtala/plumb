@@ -140,7 +140,11 @@ pub fn decompile_checked(
 ) -> (Printed, Decompiled, Checks) {
     let env = ViewEnv::new(resources, symbols, key.group, key.instance);
     let d = sima_decompile::decompile(key.instance as u16, bhav, &env);
-    let printed = sima::print::printed(&d.function, env.context());
+    let extras = sima::print::Extras {
+        webs: d.webs.clone(),
+        ..Default::default()
+    };
+    let printed = sima::print::printed_with(&d.function, env.context(), &extras);
     let checks = if check {
         round_trip(&printed, &d, &env, bhav)
     } else {

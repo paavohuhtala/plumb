@@ -13,6 +13,7 @@ mod node;
 mod render;
 mod simplify;
 mod structure;
+mod vars;
 
 use plumb_resources::bhav::Bhav;
 use sima::ast::{self, Block, Function, Header, Marks, NodeExpr, Stmt, StmtKind};
@@ -69,6 +70,9 @@ pub struct Decompiled {
     pub anchors: Vec<u16>,
     /// Calls of trees the environment knows nothing of.
     pub unresolved: Vec<Unresolved>,
+    /// The variable each temp and local holds at each node, for
+    /// [`sima::print::Extras::webs`].
+    pub webs: vars::Webs,
     /// Whether the function, lowered again, runs the tree's nodes edge for edge; the error says
     /// where it doesn't.
     pub check: Result<(), String>,
@@ -281,6 +285,7 @@ pub fn decompile(instance: u16, bhav: &Bhav, env: &dyn Env) -> Decompiled {
             .map(|i| i as u16)
             .collect(),
         unresolved,
+        webs: vars::webs(tree, fx),
         check,
     }
 }

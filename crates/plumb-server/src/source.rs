@@ -352,7 +352,11 @@ impl Targets {
                 format!("plumb:STR#/{group:X}/{table:X}#{index}")
             }
             Ref::Guid(guid) => format!("plumb:object/{guid:08X}"),
-            Ref::Slot { kind, index } => format!("{}#{}[{index}]", self.tree, kind.name()),
+            Ref::Slot { kind, index, def } => match def {
+                Some(sima::print::DefSite::Node(n)) => format!("{}#{}[{index}]@n{n}", self.tree, kind.name()),
+                Some(sima::print::DefSite::Entry) => format!("{}#{}[{index}]@entry", self.tree, kind.name()),
+                None => format!("{}#{}[{index}]", self.tree, kind.name()),
+            },
             Ref::Field { owner, value } => format!("plumb:field/{owner:X}/{value:X}"),
             Ref::Primitive { opcode } => format!("plumb:primitive/{opcode:X}"),
             Ref::Label(label) => format!("{}#'{label}", self.tree),

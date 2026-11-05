@@ -29,6 +29,13 @@ pub struct Stats {
     pub mismatches: usize,
     /// Trees whose printed Sima doesn't parse back to the same function.
     pub parse_errors: usize,
+    /// Variables: def–use webs of temps and locals.
+    pub variables: usize,
+    /// Temps and locals that hold more than one variable in a tree.
+    pub split_slots: usize,
+    /// Temp and local tokens without a variable: slots past the tree's count, or code after a
+    /// node that always raises an error.
+    pub unwebbed: usize,
     /// Trees whose source map leaves a live node without a span, or whose tokens overlap.
     pub map_errors: usize,
     /// Trees whose Sima doesn't compile to a tree that does the same.
@@ -63,6 +70,9 @@ impl Stats {
         self.mismatches += o.mismatches;
         self.parse_errors += o.parse_errors;
         self.map_errors += o.map_errors;
+        self.variables += o.variables;
+        self.split_slots += o.split_slots;
+        self.unwebbed += o.unwebbed;
         self.round_trip_errors += o.round_trip_errors;
         self.compiled_nodes += o.compiled_nodes;
         merge_hist(&mut self.round_trip_kinds, o.round_trip_kinds);
@@ -147,6 +157,24 @@ fn survey_package(file: &PackageFile) -> Stats {
             stats.map_errors += 1;
             stats.examples.push(format!("map: {}: {e}", at()));
         }
+        let webs: std::collections::BTreeSet<_> = d.webs.iter().map(|(&(_, k, i), &w)| (k, i, w)).collect();
+        let slots: std::collections::BTreeSet<_> = webs.iter().map(|&(k, i, _)| (k, i)).collect();
+        stats.variables += webs.len();
+        stats.split_slots += webs.len() - slots.len();
+        stats.unwebbed += text
+            .tokens
+            .iter()
+            .filter(|t| {
+                matches!(
+                    t.refers,
+                    Some(::sima::print::Ref::Slot {
+                        kind: ::sima::print::SlotKind::Temp | ::sima::print::SlotKind::Local,
+                        def: None,
+                        ..
+                    })
+                )
+            })
+            .count();
         stats.compiled_nodes += checks.nodes;
         if let Err(e) = checks.compile {
             stats.round_trip_errors += 1;
@@ -216,7 +244,7 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     writeln!(w, "Every BHAV decompiled to Sima (level 1), lowered again and checked against the tree's live edges, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 18] = [
+    let rows: [(&str, String, String); 21] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
         ("Nodes", install.nodes.to_string(), downloads.nodes.to_string()),
         ("Panics", install.panics.to_string(), downloads.panics.to_string()),
@@ -282,6 +310,21 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             "Copied tail nodes",
             install.copied_nodes.to_string(),
             downloads.copied_nodes.to_string(),
+        ),
+        (
+            "Variables (temp and local webs)",
+            install.variables.to_string(),
+            downloads.variables.to_string(),
+        ),
+        (
+            "Extra variables from reused slots",
+            install.split_slots.to_string(),
+            downloads.split_slots.to_string(),
+        ),
+        (
+            "Temp and local tokens without a variable (out of range, or after an error)",
+            install.unwebbed.to_string(),
+            downloads.unwebbed.to_string(),
         ),
     ];
     for (label, a, b) in rows {

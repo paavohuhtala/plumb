@@ -305,7 +305,8 @@ fn source_maps_and_tokens() {
         token("param[1]").refers,
         Some(Ref::Slot {
             kind: SlotKind::Param,
-            index: 1
+            index: 1,
+            def: None
         })
     );
     assert_eq!(
@@ -410,8 +411,11 @@ fn references_notes_and_comments() {
     let (text, d) = run(REFS, &env);
     assert!(text.contains("if temp[0] != tuning[2] {  // [2] = 30"), "{text}");
     assert!(text.contains("// \"CT - Second\""), "{text}");
-    let comments = [(0, "Is it tuned?".to_owned()), (2, "Two\nlines".to_owned())].into();
-    let p = sima::print::printed_with(&d.function, env.context(), &comments);
+    let extras = sima::print::Extras {
+        comments: [(0, "Is it tuned?".to_owned()), (2, "Two\nlines".to_owned())].into(),
+        ..Default::default()
+    };
+    let p = sima::print::printed_with(&d.function, env.context(), &extras);
     let at = |s: &str| {
         p.tokens
             .iter()
@@ -437,4 +441,64 @@ fn references_notes_and_comments() {
     let spans: Vec<(u32, u32)> = parsed.functions[0].origins().iter().filter_map(|o| o.span).collect();
     let printed: Vec<(u32, u32)> = p.spans.iter().map(|s| (s.start, s.end)).collect();
     assert_eq!(spans, printed);
+}
+
+/// A local reused for two values is two variables; a read before any write is the entry
+/// value's.
+const REUSE: &str = r#"
+bhav 0x1002 "Reuse" {
+    format 0x8009
+    args 0
+    locals 2
+
+    local[0] = 1
+    temp[0] = local[0]
+    local[0] = 2
+    local[1] += local[0]
+    temp[1] = local[1]                           -> true
+}
+"#;
+
+#[test]
+fn slots_are_split_into_webs() {
+    use sima::print::{DefSite, SlotKind};
+    let (_, d) = run(REUSE, &Alone);
+    let web = |n: u16, k: SlotKind, i: u16| d.webs.get(&(n, k, i)).copied();
+    let (local, temp) = (SlotKind::Local, SlotKind::Temp);
+    assert_eq!(web(0, local, 0), Some(DefSite::Node(0)));
+    assert_eq!(web(1, local, 0), Some(DefSite::Node(0)));
+    assert_eq!(web(1, temp, 0), Some(DefSite::Node(1)));
+    assert_eq!(web(2, local, 0), Some(DefSite::Node(2)));
+    assert_eq!(web(3, local, 0), Some(DefSite::Node(2)));
+    // `local[1] += …` reads the zero it starts at and writes the same variable.
+    assert_eq!(web(3, local, 1), Some(DefSite::Entry));
+    assert_eq!(web(4, local, 1), Some(DefSite::Entry));
+    // The printer puts the web on the slot's token.
+    let extras = sima::print::Extras {
+        webs: d.webs.clone(),
+        ..Default::default()
+    };
+    let p = sima::print::printed_with(&d.function, Context::empty(), &extras);
+    let defs: Vec<(String, Option<DefSite>)> = p
+        .tokens
+        .iter()
+        .filter_map(|t| match t.refers {
+            Some(sima::print::Ref::Slot {
+                kind: SlotKind::Local,
+                def,
+                ..
+            }) => Some((p.text[t.start as usize..t.end as usize].to_owned(), def)),
+            _ => None,
+        })
+        .collect();
+    let n = |i| Some(DefSite::Node(i));
+    let want = [
+        ("local[0]", n(0)),
+        ("local[0]", n(0)),
+        ("local[0]", n(2)),
+        ("local[1]", Some(DefSite::Entry)),
+        ("local[0]", n(2)),
+        ("local[1]", Some(DefSite::Entry)),
+    ];
+    assert_eq!(defs, want.map(|(s, d)| (s.to_owned(), d)), "{}", p.text);
 }
