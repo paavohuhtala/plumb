@@ -1,0 +1,377 @@
+# Sima reference
+
+The specification the Sima parser, formatter and compiler implement. It covers the **core language**: the constructs that map one to one onto SimAntics nodes, which is everything the level-1 decompiler emits ([sima-design.md](sima-design.md#decompiler)). The core stays part of Sima for good. It is what higher-level code falls back to wherever analysis can't say more, and how hand-written code reaches anything the higher-level constructs don't cover. Where the language is going (types, `let`, `Option`, `match`, `impl`, interfaces, effects) is in [sima-design.md](sima-design.md#language); this reference grows as those constructs land.
+
+The meaning of a construct is the nodes it lowers to ([Lowering](#lowering)). Those nodes have executable semantics in `simantics-vm`, so the interpreter is the reference semantics, and the behavioural round trip compares programs there.
+
+## Lexical structure
+
+Source files are UTF-8 and use the `.sima` extension. Whitespace and line breaks separate tokens and are otherwise insignificant.
+
+**Comments.** `//` runs to the end of the line. `/* … */` nests. `///` is a doc comment on the item that follows, `//!` a doc comment on the file.
+
+**Identifiers.** `[A-Za-z_][A-Za-z0-9_]*`, other than keywords. `_` alone is a placeholder, not an identifier.
+
+**Keywords.** Reserved for the whole language, including constructs the core doesn't have yet:
+
+```
+as assert await break const continue defer else enum extern false fn for goto if impl in
+interaction interface let loop match me mod mut object pub return self Self semiglobal
+static struct table test true type use where while wrap
+```
+
+**Labels** are `'` followed by an identifier: `'next`. **Anchors** are `@n` followed by a decimal node index: `@n17`.
+
+**Integers** are decimal (`120`, `-5`), hexadecimal (`0x7F92832C`) or binary (`0b0110`), with optional `_` separators. A leading `-` belongs to the literal. The range depends on where the literal stands: a 16-bit value takes decimal −32768…32767 or a hexadecimal or binary pattern up to `0xFFFF`; an operand field takes what its width allows.
+
+**Decimals** (`0.5`, `-1.25`) appear only as primitive arguments that are stored in fractional steps, such as animation speed.
+
+**Strings** are `"…"` with the escapes `\"`, `\\`, `\n` and `\u{…}`. Where a string becomes a game byte string, such as a tree name, it is stored in the game's 8-bit encoding as `.sasm` does. A character the encoding can't hold is an error, and `\xNN` writes a byte directly.
+
+## Files and functions
+
+A file holds functions. Which group its trees belong to (an object's, a semi-global's, or the global group) comes from where the file sits in the source tree, as for `.sasm` ([source-tree.md](formats/source-tree.md)).
+
+```sima
+#[bhav(0x0119, name = "Wait For Notify", tree_version = 0x8)]
+fn wait_for_notify(me, _: i16, _: i16) -> bool {
+    …
+}
+```
+
+**`#[bhav(id, …)]`** gives the tree's ID, which decides its scope (global 0x0100–0x0FFF, private 0x1000–0x1FFF, semi-global 0x2000–0x2710). Without it the compiler allocates an ID into `.meta`. Optional fields:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `name` | the function's name | The BHAV's name, shown in the game's error dialog |
+| `locals` | 0 | The local count. Raw `local[i]` slots must lie below it |
+| `tree_type` | 0 | 4 makes a switch tree, which starts at the node its first argument selects. No other value changes how a tree runs |
+| `tree_version`, `header_flag`, `cache_flags` | 0 | Header fields with no known effect, carried verbatim |
+
+The compiler always writes format `0x8009`.
+
+**Signature.**
+- **Parameters** each take one argument slot. A parameter is `name: i16`, or `_: i16` for a slot without a name. `param[i]` reaches slot *i* whether or not the slot has a name.
+- **`me`** comes first when the function reads or writes Me's data. It takes no slot. Its type defaults to `Object`.
+- **`-> bool`** is the true/false exit, the tree's raw ABI. Results travel in temps, which the body writes explicitly.
+
+The core has three types: `i16`, `bool` and `Object`.
+
+## Values
+
+A value is a literal, a place, or a name that resolves to one. The **places** are SimAntics' data owners, spelled as in `.sasm` ([sasm.md](formats/sasm.md#values-data-owners)): `temp[0]`, `param[1]`, `local[2]`, `me.attr[3]`, `stack.data[8]`, `stack.id`, `global[0]`, `me.person[temp[1]]`, `stack.array[2][temp[0]]` and the rest of that table.
+
+- `stack` is the thread's stack-object register and `me` is the object running the thread.
+- **Constants** are `bcon(<scope> <instance>, <entry>)`, with `private`, `semiglobal`, `global` or `unscoped` as the scope, and an entry that is a number or `temp[t]`.
+- `owner(0xNN, v)` writes any owner byte and value. It covers owners without a spelling and `stack.id` with a non-zero value.
+- Indices are part of the place, not computed values: the owner table lists every indexed form, and anything else is an error.
+
+**Names** come from the program context: the generated bindings for the game and installed mods, library declarations, and the annotation layer ([sima-design.md](sima-design.md#primitives-and-the-standard-library)). They follow the rules `.sasm` names use ([sasm.md](formats/sasm.md#names)).
+- **Engine fields:** `me.data.category`, `me.motive.hunger`, `global.hour`.
+- **Flag bits:** `has_flag(in_use)`.
+- **Attribute labels:** `me.attr.power`.
+- **Constant tables:** `tuning[2]`.
+
+Every named form has its raw equivalent, and both lower to the same operand. `temp`, `param`, `local`, `stack`, `global`, `room`, `hood`, `neighbor`, `job`, `advert`, `owner` and `bcon` are prelude names, not keywords, so a later `let room = …` can shadow one (with a lint).
+
+## Node expressions
+
+Each of these lowers to exactly one node, which exits true or false:
+
+| Form | Node |
+|---|---|
+| `a > b`, `a < b`, `a == b`, `a != b`, `a >= b`, `a <= b` | Expression comparison |
+| `a.has_flag(n)` | Expression flag test; flags are numbered from 1 |
+| `a.inc_lt(b)` | Expression `++a < b`: reads `b`, increments `a`, then compares |
+| `a.dec_gt(b)` | Expression `--a > b` |
+| `f(…)`, `bhav(0x2016)(…)` | Tree call ([Calls](#calls)) |
+| `random(into: temp[0], below: 100)` | Primitive ([Primitives](#primitives)) |
+
+Assignments are Expression nodes too, but they always exit true, so they are statements, not conditions:
+
+| Form | Expression operator |
+|---|---|
+| `a = b`, `a += b`, `a -= b`, `a *= b`, `a /= b`, `a %= b`, `a &= b`, `a \|= b`, `a ^= b` | 0x05, 0x03, 0x04, 0x06, 0x07, 0x0C, 0x0D, 0x12, 0x13 |
+| `a = abs(b)` | 0x14 |
+| `wide(a) = wide(b)` | 0x15: copies two adjacent words |
+| `a.set_flag(n)`, `a.clear_flag(n)` | 0x09, 0x0A |
+| `expression(a, 0xNN, b)` | any operator code; codes above 0x15 raise error 1 |
+
+Arithmetic wraps at 16 bits, division by zero raises error 38, and `%=` is |a| mod |b| ([primitives.md](research/primitives.md#expression-operators-0x02-str-0x88)). `abs`, `wide` and `expression` exist only in these forms.
+
+`a.inc_lt(b)` is not `a += 1;` followed by `a < b`: it reads `b` before the increment, and on a motive it compares the truncated value where a plain read rounds half away from zero. Code that needs neither difference writes the two statements, and the compiler fuses them ([sima-design.md](sima-design.md#compiler)).
+
+A **comparison never has side effects**, so `!(a > b)` and `a <= b` mean the same and either may lower to the other. Both still read their operands, which can raise a VM error (error 8 past a slot count, error 46 for a missing constant), so a comparison is never dropped, even when its result is unused.
+
+## Conditions
+
+A condition combines node expressions with `!`, `&&` and `||`, which short-circuit, and parentheses. `true` and `false` are conditions too. `!` binds to a call, a method form or a parenthesised condition, so a comparison under `!` takes parentheses: `!(a > b)`.
+
+Conditions lower onto node targets and add no nodes of their own ([Lowering](#lowering)).
+
+## Calls
+
+A call names its callee:
+- by a function name, declared in the file or in the generated bindings (`channel_get_fun(…)`), or
+- by ID (`bhav(0x2016)(…)`).
+
+A name is a compile-time alias for the ID. At run time a call resolves by ID against the running tree table, as every SimAntics call does, so `channel_get_fun` from a semi-global tree reaches whatever tree 0x2016 the running object's semi-global holds.
+
+Arguments:
+
+| Form | Meaning | Encodings the compiler may use |
+|---|---|---|
+| `f(a, b, …)` | The callee's parameters get the listed values, then 0 | Values (at most 4 arguments), or literals (at most 8, all literal) |
+| `f(..temps)` | The callee's parameters are the caller's temps | Temps |
+| `f(..params)` | The callee's parameters are the caller's parameters | Params |
+
+The core never writes temps to pass arguments, so a list that fits neither the values nor the literals encoding is an error. The values encoding pads missing arguments with literal 0. The game's own default triple would read `me.attr[0]`, which the decompiler writes out where a callee can read it.
+
+## Primitives
+
+Every primitive is an intrinsic named by its `.sasm` mnemonic and taking its `.sasm` fields as named arguments ([sasm.md](formats/sasm.md#primitives)). The descriptions in `crates/simantics-asm/src/prims.rs` are the single source for both languages.
+
+```sima
+set_to_next(search: object_of_type, guid: 0x2CDBAC3A)
+animate_sim(anim: 1, table: adult, speed: -1, ik_object: stack.id, no_blend_out, sync)
+run_tree_by_name(name: 92, strings: global, how: push, skip_global, args: (local[3], local[4]))
+```
+
+- **Argument values:**
+  - `name: value`; values are numbers, decimals, places or lists `(v, …)`.
+  - An identifier value resolves first among the field's named values (`how: push`).
+  - A flag is set by writing its name alone; leaving it out clears it.
+  - Optional arguments are left out at their usual value, as in `.sasm`.
+- **`unknown(bN: 0xVV, …)`** carries operand bits that no field covers, for primitives whose handler might read them. Bit positions are in the layout of the node version the compiler emits.
+- **Node versions** are not part of Sima. The compiler emits the newest version that has a layout for every argument given. That is sound because the game converts older versions to the newest layout when a BHAV loads (confirmed for 0x6B), or because the handler ignores the version. Where neither is confirmed, the pseudo-argument `version: n` makes the compiler emit version *n*.
+- **Without a description:** `tutorial()` is primitive 0x0A, which exits true. `prim(0xNN, [0x01, …])` emits any opcode with raw operand bytes; the obsolete primitives raise error 5.
+
+## Statements
+
+| Statement | Meaning |
+|---|---|
+| `a = b;` and the other assignments | One Expression node |
+| `f(…);` | Call or primitive; a false exit takes the Error exit, as in half of Maxis' calls |
+| `f(…)?;` | Call or primitive; a false exit returns false from this function |
+| `_ = e;` | Evaluates a node expression and continues on either exit |
+| `assert c;` | Continues if `c` holds, otherwise takes the Error exit |
+| `if c { … } else if c { … } else { … }` | Branches |
+| `loop { … }`, `while c { … }` | Loops |
+| `break;`, `continue;` | Leave or restart the innermost loop; with a label, the labelled loop |
+| `'name: statement` | Labels a statement for `goto`, `break` and `continue` |
+| `goto 'name;` | Jumps to a labelled statement anywhere in the function |
+| `return c;` | Takes the true exit if `c` holds, the false exit otherwise |
+| `error();` | Takes the Error exit: VM error 1100, the in-game error dialog |
+| `fall_off_end();` | Branches past the last node: VM error 1104 |
+
+A block's last item may be a condition without `;`, which returns it, as in `return c;`. A function body has to end in a statement that leaves it (`return`, `goto`, `error()`, `fall_off_end()`, a `loop` without `break`) or in such a condition.
+
+`goto` may enter loops and blocks. Labels share one namespace per function.
+
+**`await`** may prefix a call or primitive that can yield: `await idle_for_input(ticks: param[0]);`. The core compiler accepts it and doesn't check it; once effect inference lands it becomes required on every call that can yield ([sima-design.md](sima-design.md#effects)).
+
+**Anchors.** `@n17` before a call or primitive pins its node to index 17. A tree that can be on a thread's stack when the game saves keeps its stop-point indices across versions ([r3-save-stacks.md](research/r3-save-stacks.md)), so the decompiler anchors every stop point (yielding primitives, and calls of trees that can yield) in such trees. A switch tree anchors every node an argument can select. Each index appears at most once per function, and the compiler lays out the other nodes around the anchored ones.
+
+## Grammar
+
+EBNF. Terminals are quoted or upper case: `IDENT`, `LABEL` (`'name`), `ANCHOR` (`@n17`), `INT`, `DECIMAL`, `STRING`. Resolution checks what the grammar leaves open: which places exist and can be written, which intrinsic takes which arguments, label targets, literal ranges. `error()` and `fall_off_end()` parse as calls. In `a.b.has_flag(n)` the last `.name(` is the method.
+
+```ebnf
+file         = { item } ;
+item         = { attribute } function ;
+attribute    = "#[" IDENT [ "(" attr_arg { "," attr_arg } [ "," ] ")" ] "]" ;
+attr_arg     = INT | STRING | IDENT "=" ( INT | STRING ) ;
+
+function     = "fn" IDENT "(" [ param { "," param } [ "," ] ] ")" "->" type block ;
+param        = "me" [ ":" type ] | ( IDENT | "_" ) ":" type ;
+type         = IDENT ;
+
+block        = "{" { statement } [ condition ] "}" ;
+statement    = [ LABEL ":" ] stmt ;
+stmt         = ";"
+             | assignment ";"
+             | node_call [ "?" ] ";"
+             | "_" "=" node_expr ";"
+             | "assert" condition ";"
+             | "if" condition block { "else" "if" condition block } [ "else" block ]
+             | "loop" block
+             | "while" condition block
+             | "break" [ LABEL ] ";"
+             | "continue" [ LABEL ] ";"
+             | "goto" LABEL ";"
+             | "return" condition ";" ;
+
+assignment   = place assign_op value
+             | place "=" "abs" "(" value ")"
+             | "wide" "(" place ")" "=" "wide" "(" place ")"
+             | place "." ( "set_flag" | "clear_flag" ) "(" value ")"
+             | "expression" "(" value "," INT "," value ")" ;
+assign_op    = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" ;
+
+condition    = and_cond { "||" and_cond } ;
+and_cond     = unary { "&&" unary } ;
+unary        = "!" negatable | negatable | comparison | "true" | "false" ;
+negatable    = "(" condition ")" | node_call | method_test | "!" negatable ;
+node_expr    = node_call | method_test | comparison ;
+comparison   = value cmp_op value ;
+cmp_op       = "==" | "!=" | "<" | "<=" | ">" | ">=" ;
+method_test  = place "." ( "has_flag" | "inc_lt" | "dec_gt" ) "(" value ")" ;
+
+node_call    = [ ANCHOR ] [ "await" ] callee "(" [ arg { "," arg } [ "," ] ] ")" ;
+callee       = IDENT | "bhav" "(" INT ")" ;
+arg          = value                                    (* positional: tree calls, prim *)
+             | "[" [ INT { "," INT } ] "]"              (* raw operand bytes: prim *)
+             | ".." IDENT                               (* ..temps, ..params *)
+             | IDENT ":" arg_value                      (* named: intrinsics *)
+             | "unknown" "(" IDENT ":" INT { "," IDENT ":" INT } ")"
+             | IDENT ;                                  (* a flag: intrinsics *)
+arg_value    = value | DECIMAL | "(" [ value { "," value } ] ")" ;
+
+value        = INT | place ;
+place        = root { "." IDENT | "[" value "]" } ;
+root         = "me" | IDENT
+             | "owner" "(" INT "," value ")"
+             | "bcon" "(" IDENT INT "," value ")" ;
+```
+
+## Lowering
+
+Each construct lowers to the nodes below. Nothing in the core needs scratch storage: the compiler adds no temp or local writes, so the round trip's requirement that temps match at every exit, call, yield and primitive holds by construction.
+
+**Node expressions and assignments** become one node each with the operands as written. A **statement** node's true edge goes to the next statement. Its false edge depends on the form:
+- `f(…);` goes to Error;
+- `f(…)?;` goes to the false exit;
+- `_ = e;` goes to the next statement.
+
+An assignment can't exit false, so its false edge goes to Error, as Maxis writes it.
+
+**Conditions** lower with two continuation targets, *T* and *F*:
+
+| Condition | Lowers to |
+|---|---|
+| node expression | its node, true edge → *T*, false edge → *F* |
+| `!c` | `c` with *T* and *F* swapped |
+| `a && b` | `a` with (*L*, *F*), where *L* is `b` with (*T*, *F*) |
+| `a \|\| b` | `a` with (*T*, *L*), where *L* is `b` with (*T*, *F*) |
+| `true`, `false` | no node: an edge to *T* or *F* |
+
+**Statements:**
+- `if c { A } else { B }` is `c` with (*A*, *B*), and both branches continue after the `if`.
+- `while c { A }` is `c` with (*A*, after the loop), and *A* continues at `c`.
+- `loop { A }` continues at *A*.
+- `assert c` is `c` with (next statement, Error).
+- `return c` is `c` with (true exit, false exit).
+- `break`, `continue` and `goto` are edges.
+- `error()` is an edge to the Error exit, `fall_off_end()` an edge to the index one past the last node.
+
+**Calls** use the encodings in [Calls](#calls), **primitives** the field descriptions plus `unknown` bits at the version chosen in [Primitives](#primitives). The header comes from `#[bhav]` and the signature: one parameter per declared slot, `locals` as given.
+
+**Layout.** Anchored nodes sit at their indices and the entry is node 0. The compiler may order the rest freely, merge identical tails and thread jumps. It may not change the order of node executions along any path, drop a node, or duplicate an anchored one.
+
+Node counts change, and the iteration limit (100,000 nodes between yields) counts nodes, so a loop that runs into the limit may stop at a different point. The round trip accepts that.
+
+## Canonical form
+
+The formatter prints the AST, so decompiled and hand-written code look alike.
+- Four-space indentation, `{` on the line that opens it, one statement per line.
+- A condition longer than 100 columns breaks before each `||` or `&&` at its level.
+- Attributes go on their own lines; one blank line separates functions.
+- Intrinsic arguments follow the description's order.
+- `!(a > b)` prints as `a <= b`.
+- Trailing `// …` notes say what a number refers to, as in `.sasm`: the tree a `run_tree_by_name` names, the object a GUID names, a constant's value.
+
+## Examples
+
+Level-1 output for two Maxis trees, with names from the generated bindings. Compare the `.sasm` in [sasm.md](formats/sasm.md#example) and [sima-example-tv-channels.md](sima-example-tv-channels.md#1-assembly-sasm-as-printed-today).
+
+"Wait For Notify" can yield, so its two `idle_for_input` nodes are anchored. The Expression nodes' leftover operand bytes are gone, because the Expression handler never reads them. `idle_for_input`'s leftover bytes disappear only once its description records that the handler reads nothing else (see [Open questions](#open-questions)).
+
+```sima
+#[bhav(0x0119, name = "Wait For Notify", tree_version = 0x8)]
+fn wait_for_notify(me, _: i16, _: i16) -> bool {
+    if param[1] == 0 {
+        if me.data.hurry_speed > 0
+            || me.motive.hunger < -99
+            || me.motive.bladder < -99
+            || me.motive.energy < -99
+        {
+            return true;
+        }
+        @n2 await idle_for_input(ticks: param[0]);
+    } else {
+        @n5 await idle_for_input(ticks: param[0], block_push: 1);
+    }
+    if me.data.flags.has_flag(notified_by_idle_for_input) {
+        me.data.flags.clear_flag(notified_by_idle_for_input);
+        return true;
+    }
+    if me.data.hurry_speed > 0 {
+        return true;
+    }
+    if me.person.interactions_linked_deleted != 1 {
+        return false;
+    }
+    me.person.interactions_linked_deleted = 0;
+    true
+}
+```
+
+"Channel - Find Max Fun Channel" never yields, so nothing is anchored. The two-node result tail is duplicated instead of jumped to. The callee "Channel - Can Pick Weather Channel?" keeps its padding arguments, which level 2 trims once it knows the callee's parameter count.
+
+```sima
+#[bhav(0x200A, name = "Channel - Find Max Fun Channel", locals = 4, tree_version = 0xFFFF8012, header_flag = 0x06)]
+fn channel_find_max_fun_channel(_: i16) -> bool {
+    stack.id = 0;
+    local[2] = -5;
+    param[0] = category[29];
+    while set_to_next(search: category_in_param0) {
+        if test_object_type(object: stack.id, guid: 0xF254EED7)  // Television - Channel - Weather
+            && !channel_can_pick_weather_channel(stack.id, stack.id, stack.id, stack.id)
+        {
+            continue;
+        }
+        if stack.semi_attr[0] != 0 && !satellite_dish_exists(..temps) {
+            continue;
+        }
+        if !run_tree_by_name(name: 4, strings: semiglobal, how: run, skip_global, skip_semiglobal) {  // "CT - Get Like Value"
+            continue;
+        }
+        local[0] = temp[0];
+        local[1] = stack.id;
+        if local[0] <= local[2] {
+            if local[0] != local[2] {
+                continue;
+            }
+            random(into: temp[0], below: 100, unknown(b8: 0x01));
+            if temp[0] < 40 {
+                continue;
+            }
+        }
+        local[2] = local[0];
+        local[3] = local[1];
+        if local[2] != tv_channel_like_values[4] {  // [4] = 3
+            continue;
+        }
+        random(into: temp[0], below: 100, unknown(b8: 0x01));
+        if temp[0] < 50 {
+            continue;
+        }
+        temp[0] = local[2];
+        temp[1] = local[3];
+        return true;
+    }
+    if local[3] <= 0 {
+        return false;
+    }
+    temp[0] = local[2];
+    temp[1] = local[3];
+    true
+}
+```
+
+## Open questions
+
+- **Which operand bytes each handler reads.** `unknown(…)` is printed for every uncovered bit of a primitive whose description doesn't record that the handler reads nothing else. Few descriptions record that yet. `random`'s byte 8 (set in 97% of Maxis nodes) alone puts `unknown(b8: 0x01)` on nearly every `random`.
+- **Node-version conversion** for the opcodes with their own operand classes (0x10, 0x16, 0x19, 0x1A, 0x1F, 0x24, 0x2D, 0x2E, 0x32, 0x33, 0x6D, 0x6E, 0x71) is presumed, not confirmed. Until it is, their older versions decompile with `version: n`.
+- **Values-mode calls to callees with more than four parameters**: what the callee reads past the fourth.
+- **Trees without nodes** raise error 1000 when called; the core has no form for them.

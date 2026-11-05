@@ -1,6 +1,6 @@
 # Sima — language, compiler, decompiler and interpreter
 
-Design of the high-level layer over SimAntics: the Sima language, its compiler to BHAVs, the structuring decompiler from BHAVs, and the partial interpreter. Syntax sketches are in [language-mockups.md](language-mockups.md); a worked example through all three forms (assembly, decompiler output, idiomatic Sima) is [sima-example-tv-channels.md](sima-example-tv-channels.md). The facts this design rests on are in [r3-vm-runtime.md](research/r3-vm-runtime.md) (VM semantics) and [r2-bhav-corpus.md](research/r2-bhav-corpus.md#control-and-data-flow) (corpus measurements).
+Design of the high-level layer over SimAntics: the Sima language, its compiler to BHAVs, the structuring decompiler from BHAVs, and the partial interpreter. The core language, everything that maps one to one onto nodes, is specified in [sima-reference.md](sima-reference.md). Syntax sketches of the rest are in [language-mockups.md](language-mockups.md); a worked example through all three forms (assembly, decompiler output, idiomatic Sima) is [sima-example-tv-channels.md](sima-example-tv-channels.md). The facts this design rests on are in [r3-vm-runtime.md](research/r3-vm-runtime.md) (VM semantics) and [r2-bhav-corpus.md](research/r2-bhav-corpus.md#control-and-data-flow) (corpus measurements).
 
 ## What each tool promises
 
@@ -97,7 +97,7 @@ Magic numbers are the main obstacle to reading SimAntics, so every index into a 
 
 - **A mod's own tables are declared by name and the compiler assigns indices.** Strings live in per-language TOML keyed by identifier, and code refers to the key (`strings.menu.friends_plus_20`). A literal used in place (`dialog("…")`, `animate("a-juggle-loop")`) is interned into the right table. Indices are recorded in `.meta`, so they stay stable between builds.
 - **The game's and other mods' tables get generated names**: `Anims::AJuggleLoop`, `objects::BabyBottle` (GUIDs by OBJD name), `Category::…`, BCON entries by their TRCN labels, attributes by their STR# `0x100` labels, engine fields by the behaviour tables. The identifier rules are the ones `.sasm` names already use. Generated per edition from the game data, never checked into a mod, and overridable from the annotation layer.
-- **Constants**: `const` is inlined; `#[tunable] const` goes into the object's BCON (with a TRCN label) and is read at run time.
+- **Constants**: `const` is inlined as a literal and known at compile time. `static` is an entry in the object's BCON (with a TRCN label), read at run time: tuning mods can change it, a missing entry raises error 46 and writing it raises error 19, so it is never a compile-time value. The game's BCONs are generated `static` tables and enums, and `bcon(scope instance, entry)` is the raw reference, spelled as in `.sasm`.
 - **Object and semi-global declarations** list attributes as plain fields (`in_use: bool,`), with the indices allocated into `.meta`; other members keep a keyword (`array`, `const`, `interaction`).
 - **Categories carry object types.** The library annotates a category with the interface or object type its members have (`#[objects(Channel)] TvChannel`), so `for channel in objects(category: Category::TvChannel)` infers `channel: Channel`. That is a claim, not a check: any mod can put an object in any category, and a dynamic call's failure branch is where a wrong claim shows.
 
@@ -146,6 +146,7 @@ A fixed set of built-in effects, inferred for every function by propagation over
 
 - Declared only at boundaries (externs, interfaces, Lua, dynamic calls): `#[effects(!yield, temps(0))]`. Elsewhere an annotation is an assertion the compiler checks. No user-defined effects and no handlers; the test harness's `stub` is the only thing that supplies a result for an effect.
 - `await` marks every call that can yield. A function whose effects depend on the code owner (a semi-global calling private trees) is checked per object that links it.
+- Functions are not marked `async`. Nothing about a yielding function's type differs, since the whole thread suspends; the effect would spread to every caller (29.6% of trees); and whether a tree yields depends on the object running it and on mods overriding its callees. Inference computes it; boundaries declare it with `#[effects(yield)]` or `#[effects(!yield)]`; the IDE shows it as a hint.
 
 ### Interactions
 
@@ -187,12 +188,14 @@ Pipeline:
 2. **Effect inference** over the call graph; check guard and ABI constraints.
 3. **Lower to node IR.**
    - Expressions onto locals (Expression is two-operand and in place); nested calls into sequences with result copies.
+   - `let` bindings onto local slots by liveness and interference. Slots a function uses raw (`local[i]`) are reserved. In persistent trees, variables live at a stop point keep their slot (`#[slot(n)] let …`, which the decompiler emits) and the local count stays pinned; elsewhere the layout is free.
    - The stack object as a per-frame register: loaded when an object's fields are accessed, an object-taking primitive needs it, or a `self` receiver is passed. Never reloaded after calls, since they can't change it.
    - Temps allocated per call site, honouring results, implicit primitive inputs and pinned ABIs.
    - Constants as references (BCON) or literals (`const`); strings interned.
    - Switch expansion for literal-only operands.
    - The false edge of a node that can't take it goes to Error, as Maxis does.
 4. **Clean up**: jump threading, merging identical tails, removing unreachable nodes. Nothing that would change the order of world effects.
+   - Fusing `x += 1` followed by `x < y` into one `++x < y` node (and `-= 1`, `>` into `--x > y`). The fused operator reads `y` before incrementing and compares a motive's truncated value where a plain read rounds, so it applies only when `x` isn't a motive and `y` can't alias `x`. The fused forms `x.inc_lt(y)` and `x.dec_gt(y)` stay in the core for the nodes that can't be split.
 5. **Lay out nodes.** Persistent trees (those that can yield) keep the indices of their stop points from `.meta`; other nodes fill around them. Non-persistent trees are laid out freely. Format `0x8009` always; at most 32,767 nodes.
 6. **Encode** through the existing node encoders, and write **source maps** (node → span) to `.meta`, so error dialogs and the interpreter's traces point at source lines.
 
@@ -202,8 +205,10 @@ Pipeline:
 
 Output comes in levels; each is complete for the whole corpus.
 
-1. **Structured.** CFG → Sima control flow: `if`/`loop`/`break`/`continue`/early `return`, short-circuit conditions, small exit tails duplicated rather than jumped to. `goto` with labels where nothing else fits (2.3% of trees, usually one or two), and for the 151 irreducible trees. Operands as intrinsics and raw slots (`temp[0]`, `param[1]`).
+1. **Structured.** CFG → Sima control flow: `if`/`loop`/`break`/`continue`/early `return`, short-circuit conditions, small exit tails duplicated rather than jumped to. `goto` with labels where nothing else fits (2.3% of trees, usually one or two), and for the 151 irreducible trees. Operands as intrinsics and raw slots (`temp[0]`, `param[1]`). Its output is exactly the core language of [sima-reference.md](sima-reference.md).
 2. **Analysed.** Using the primitive semantics table and callee summaries:
+   - locals split into variables by def–use webs: each web is a `let` with a generated name, a slot reused for unrelated values becomes several variables, and a web that reads a slot before any write starts as `let mut x = 0;` (locals start at 0, and the compiler drops that write while the slot is untouched); in persistent trees, webs live at a stop point keep their slot with `#[slot(n)]`;
+   - `x += 1; if x < y` rather than `x.inc_lt(y)` wherever the fused node can be split;
    - copy propagation and dead-store removal over slots (saving the stack object in a local that is never read back is dead, since it is per frame);
    - signatures: dead-on-entry parameters, results in temps, `Option` when the false exit means "not found", `self` where the tree reads the inherited stack object as an object and never as a plain number;
    - implicit `else error` dropped where the callee never returns false;
@@ -211,7 +216,7 @@ Output comes in levels; each is complete for the whole corpus.
    - `for o in objects(…)` from `set_to_next` loops, `match` from `==` chains (5,696 of length ≥2), `chance` from `random` + compare;
    - generated names for constants, strings, GUIDs and trees; constant values as comments, never inlined;
    - wrapper recognition: `#[inline]` library wrappers, by their compiled patterns ([standard library](#primitives-and-the-standard-library)).
-3. **Annotated.** Names, types, enums, interfaces and comments from the annotation sidecar, keyed by (group, instance, node) so they survive regeneration.
+3. **Annotated.** Names, types, enums, interfaces and comments from the annotation sidecar, keyed by (group, instance, node) so they survive regeneration. A variable is keyed by its slot and its web's lowest defining node (`local[0]@n4`, or `@entry` for a web live from entry), not by slot alone, since one slot can hold several variables.
 
 What the decompiler must not do: fold through calls (a mod may override "Satellite Dish Exists?", which always returns false in UC), drop arguments a callee ignores today, or assume constant values. What it can't know: names, intent, and the types of values that come from dynamic dispatch or the world, beyond what the annotation layer or a database heuristic supplies.
 
@@ -245,10 +250,11 @@ What the decompiler must not do: fold through calls (a mod may override "Satelli
 
 1. **Shared IR**: node IR, the primitive semantics table, CFG and dataflow (merging the flow survey's code).
 2. **Interpreter core** over pure and data primitives, with tests written in Rust against `.sasm` fixtures. It exists before the compiler so every later step has an oracle.
-3. **Decompiler level 1, parser and formatter for the subset it emits, and a compiler for that subset.** The corpus's decompiled trees are the compiler's first test suite; `plumb survey decompile` becomes a gate.
-4. **Decompiler levels 2–3 and effect inference**, growing the language with each recognised idiom: signatures, `Option`, loops over objects, `match`, names.
-5. **Idiomatic authoring**: interactions, interfaces, enums and tables over BCONs, string tables, `wrap`, the standard library, `test` blocks.
-6. **Debugging** through the daemon.
+3. **Operand coverage.** For every primitive in use, which operand bytes its handler reads, recorded in its description, so decompiled code carries `unknown(…)` only where a handler reads bits no field describes.
+4. **Decompiler level 1, parser and formatter for the core language ([sima-reference.md](sima-reference.md)), and a compiler for it.** The corpus's decompiled trees are the compiler's first test suite; `plumb survey decompile` becomes a gate.
+5. **Decompiler levels 2–3 and effect inference**, growing the language with each recognised idiom: variables, signatures, `Option`, loops over objects, `match`, names.
+6. **Idiomatic authoring**: interactions, interfaces, enums and tables over BCONs, string tables, `wrap`, the standard library, `test` blocks.
+7. **Debugging** through the daemon.
 
 ## Open questions
 

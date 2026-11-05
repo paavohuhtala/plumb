@@ -72,8 +72,7 @@ object JugglingBalls {
 
 const JUGGLE_MIN_ENERGY: i16 = 20;          // inlined as a literal
 
-#[tunable]
-const JUGGLE_FUN_GAIN: i16 = 12;            // stored in this object's BCON, editable without recompiling
+static JUGGLE_FUN_GAIN: i16 = 12;           // an entry in this object's BCON, read at run time, so tuning mods apply
 ```
 
 ### Objects are named values
@@ -128,7 +127,7 @@ Expressions lower onto SimAntics' two-operand, in-place Expression primitive, wi
 
 ### Yields
 
-A Sim's thread suspends at primitives such as routing, animation and dialogs. The compiler knows which primitives yield and follows calls through the call graph, and `await` marks every call that can yield, so a reader sees where the world can change. Whether a Maxis semi-global call yields can depend on the object it runs for, and on mods that override it; such functions are declared `may_yield`.
+A Sim's thread suspends at primitives such as routing, animation and dialogs. The compiler knows which primitives yield and follows calls through the call graph, and `await` marks every call that can yield, so a reader sees where the world can change. Whether a Maxis semi-global call yields can depend on the object it runs for, and on mods that override it; such functions declare it with `#[effects(yield)]`.
 
 Because the world can change at a yield, the compiler warns when a value read before an `await` is used after it without being read again:
 
@@ -233,12 +232,12 @@ object JugglingBalls { … }
 The decompiler renders Maxis trees in the same syntax. Control flow that doesn't reduce to `if`/`loop`/`match` is shown with labels and `goto`, which hand-written code rarely needs:
 
 ```sima
-fn "Social - Dance - Test"(actor: Person, target: Person) -> bool {
+fn social_dance_test(actor: Person, target: Person) -> bool {
     if target.age < Age::Teen {
-        goto reject;
+        goto 'reject;
     }
     …
-reject:
+'reject:
     return false;
 }
 ```
@@ -274,8 +273,8 @@ extern fn social_dance_test(actor: Person, target: Person) -> bool;
 
 ```toml
 # annotations/PersonGlobals/0x2xyz.toml
-[locals]
-0 = { name = "relationship_daily", type = "i16" }   # renamed and retyped in the IDE
+[variables]
+"local[0]@n4" = { name = "relationship_daily", type = "i16" }   # local 0 as first assigned at node 4, renamed and retyped in the IDE
 
 [nodes.7]
 note = "Teen ↔ adult check — compare with the Teen guard in 'Social - Flirt - Test'."
