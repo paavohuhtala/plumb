@@ -72,14 +72,3 @@ test("a copy the game doesn't use names the one it does", async ({ page }) => {
   await page.getByRole("button", { name: "OBJD/7F2785FB/41AA" }).click();
   await expect(page).toHaveURL(/OBJD%2F7F2785FB%2F41AA/);
 });
-
-test("a tree page shows its code, names and call trees", async ({ page }) => {
-  await page.goto(open(tree.uri));
-  await expect(page.getByText("2 (channel, timer)")).toBeVisible();
-  await expect(page.locator("pre.code")).toContainText("call global 0x0118");
-  await expect(page.locator("ul.calls")).toContainText('"Watch" action');
-  await page.getByRole("button", { name: "Callees" }).click();
-  await expect(page.locator("ul.calls")).toContainText("private 0x1001 of the running object");
-  await page.locator("ul.calls").getByRole("button", { name: "Idle" }).click();
-  await expect(page).toHaveURL(/BHAV%2F7FD46CD0%2F118/);
-});

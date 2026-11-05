@@ -10,9 +10,11 @@ import type { ObjectSummary } from "../api/ObjectSummary";
 import type { Package } from "../api/Package";
 import type { Page } from "../api/Page";
 import type { SearchHit } from "../api/SearchHit";
+import type { Source } from "../api/Source";
 import type { Status } from "../api/Status";
 import type { Tree } from "../api/Tree";
 import { useLang } from "./language";
+import { treeRef } from "./tree";
 
 export const useStatus = () => useQuery({ queryKey: ["status"], queryFn: () => get<Status>("status") });
 
@@ -25,12 +27,26 @@ export function useObject(uri: string, enabled = true) {
   });
 }
 
+/** A tree, by its key or URI; an owner in the URI doesn't change it. */
 export function useTree(uri: string, enabled = true) {
   const lang = useLang();
+  const { key } = treeRef(uri);
   return useQuery({
-    queryKey: ["tree", uri, lang],
-    queryFn: () => get<Tree>("tree", { key: uri, lang }),
+    queryKey: ["tree", key, lang],
+    queryFn: () => get<Tree>("tree", { key, lang }),
     enabled: enabled && !!lang,
+  });
+}
+
+/** The syntaxes a tree's code can be read in: Sima, `.sasm` with what the game reads, or every byte. */
+export type Syntax = "sima" | "sasm" | "sasm_exact";
+
+/** A tree's code in `syntax`, for the object in group `owner` or, without one, for all its users. Tree and symbol
+ *  names are English whatever the game language. */
+export function useSource(key: string, syntax: Syntax, owner: string | null) {
+  return useQuery({
+    queryKey: ["source", key, owner, syntax],
+    queryFn: () => get<Source>("source", { key, syntax, owner: owner ?? undefined }),
   });
 }
 

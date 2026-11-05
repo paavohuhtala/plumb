@@ -1,0 +1,142 @@
+// A tree's page, as in mockup 05: its code in Sima or assembly, its calls and its copies. A shared tree reads
+// differently for each object that runs it, so the page shows who it is read for and offers the others. The view
+// and the owner are part of the route; the owner is part of the tab's key.
+import { useState, type ReactNode } from "react";
+import type { Tree } from "../../api/Tree";
+import { retarget } from "../../lib/editors";
+import { useSource, useTree, type Syntax } from "../../lib/queries";
+import { treeRef, treeUri } from "../../lib/tree";
+import { navigate, type TreePart } from "../../route";
+import { Icon } from "../../ui/Icon";
+import { LocationBar, type Crumb } from "../../ui/LocationBar";
+import { Segmented } from "../../ui/Segmented";
+import { Overrides } from "../overrides/Overrides";
+import { CodeView } from "./CodeView";
+import { OwnerMenu } from "./OwnerMenu";
+import { TreeCalls } from "./TreeCalls";
+import styles from "./TreePage.module.css";
+
+type View = TreePart | "sima";
+
+const VIEWS = [
+  ["sima", "Sima"],
+  ["assembly", "Assembly"],
+  ["calls", "Calls"],
+  ["overrides", "Overrides"],
+] as const;
+
+/** What the text is, by where it came from. */
+const ORIGIN: Record<string, string> = { decompiled: "Decompiled", disassembled: "Disassembled", project: "Project" };
+
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function crumbsOf(t: Tree): Crumb[] {
+  const owner = t.objects[0];
+  const scope: Crumb =
+    t.scope === "private" && owner
+      ? { name: owner.name ?? "Object", onClick: () => navigate({ view: "resource", key: owner.key, part: "code" }) }
+      : { name: t.scope === "global" ? "Globals" : (t.library?.name ?? "Library") };
+  return [scope, { name: t.name ?? t.key.replace(/^plumb:/, "") }];
+}
+
+/** The tree's code in `syntax`, under a strip saying where it came from and what it leaves out; `children` go in
+ *  the strip. Decompiler diagnostics show as quiet notes, not in the text. */
+function Code({
+  treeKey,
+  owner,
+  syntax,
+  selected,
+  onSelect,
+  children,
+}: {
+  treeKey: string;
+  owner: string | null;
+  syntax: Syntax;
+  selected: number[];
+  onSelect: (nodes: number[]) => void;
+  children?: ReactNode;
+}) {
+  const query = useSource(treeKey, syntax, owner);
+  const source = query.data;
+  if (query.error) return <p className={styles.error}>{query.error.message}</p>;
+  if (!source) return <p className={styles.note}>Loading</p>;
+  const failed = source.diagnostics.find((d) => d.code === "decompile_failed");
+  const notes = source.diagnostics.filter((d) => d !== failed);
+  return (
+    <>
+      <div className={styles.lens}>
+        <span>{source.origin === "project" && source.path ? source.path : ORIGIN[source.origin]}</span>
+        {source.partial && <span>{sentence(source.partial)}</span>}
+        {children}
+      </div>
+      {failed && (
+        <p className={styles.notice} title={failed.message}>
+          <Icon name="alert" size={14} />
+          <span>The decompiler couldn't structure this tree, so it shows as assembly.</span>
+        </p>
+      )}
+      {notes.length > 0 && (
+        <ul className={styles.notes} aria-label="Notes">
+          {notes.map((d) => (
+            <li key={d.code} data-severity={d.severity}>
+              <Icon name={d.severity === "warning" ? "alert" : "info"} size={12} />
+              {d.message}
+            </li>
+          ))}
+        </ul>
+      )}
+      <CodeView
+        source={source}
+        label={source.syntax === "sima" ? "Sima" : "Assembly"}
+        selected={selected}
+        onSelect={onSelect}
+      />
+    </>
+  );
+}
+
+export function TreePage({ tabId, uri, part }: { tabId: string; uri: string; part?: TreePart }) {
+  const { key, owner } = treeRef(uri);
+  const tree = useTree(key);
+  const t = tree.data;
+  const view: View = part ?? "sima";
+  const [selected, setSelected] = useState<number[]>([]);
+  const [exact, setExact] = useState(false);
+  const show = (v: View) =>
+    navigate(v === "sima" ? { view: "resource", key: uri } : { view: "resource", key: uri, part: v });
+  const readFor = (o: string | null) =>
+    retarget(tabId, { view: "resource", key: treeUri({ key, owner: o }), ...(part ? { part } : {}) });
+  return (
+    <div className={styles.view}>
+      <LocationBar crumbs={t ? crumbsOf(t) : []}>
+        {t && t.scope !== "private" && <OwnerMenu tree={t} owner={owner} onChange={readFor} />}
+        <Segmented label="View" options={VIEWS} value={view} onChange={show} />
+      </LocationBar>
+      <div className={styles.scroller}>
+        {tree.error && <p className={styles.error}>{tree.error.message}</p>}
+        {view === "sima" && (
+          <Code treeKey={key} owner={owner} syntax="sima" selected={selected} onSelect={setSelected} />
+        )}
+        {view === "assembly" && (
+          <Code
+            treeKey={key}
+            owner={owner}
+            syntax={exact ? "sasm_exact" : "sasm"}
+            selected={selected}
+            onSelect={setSelected}
+          >
+            <button type="button" className={styles.toggle} aria-pressed={exact} onClick={() => setExact(!exact)}>
+              Every byte
+            </button>
+          </Code>
+        )}
+        {view === "calls" && t && <TreeCalls tree={t} />}
+        {view === "overrides" && (
+          <div className={styles.page}>
+            <Overrides resourceKey={key} fields={false} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

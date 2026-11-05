@@ -1,12 +1,13 @@
-import { entityKind } from "../EntityView";
+import { entityKind } from "../lib/entity";
 import { useEditors } from "../lib/editors";
-import { href } from "../route";
+import { href, isObjectPart } from "../route";
 import { SidePanel } from "../ui/SidePanel";
 import { Inspector } from "../views";
 import { ObjectInspector } from "../views/catalog/ObjectInspector";
 import { InteractionInspector, ObjectPageInspector } from "../views/object/ObjectPageInspector";
+import { TreeInspector } from "../views/tree/TreeInspector";
 
-/** The inspector: details of what is picked in the focused tab, or of the object it shows. */
+/** The inspector: details of what is picked in the focused tab, or of the object or tree it shows. */
 export function InspectorPanel() {
   const item = useEditors((s) => {
     const { picked, focused } = s;
@@ -15,13 +16,18 @@ export function InspectorPanel() {
       : undefined;
   });
   const route = useEditors((s) => s.focused?.route);
-  const object = route?.view === "resource" && entityKind(route.key) === "object" ? route : undefined;
+  const kind = route?.view === "resource" ? entityKind(route.key) : undefined;
+  const object = route?.view === "resource" && kind === "object" ? route : undefined;
+  const tree = route?.view === "resource" && kind === "tree" ? route : undefined;
   return (
     <SidePanel title="Inspector" side="right">
       {item?.kind === "object" && <ObjectInspector object={item.object} />}
       {item?.kind === "interaction" && <InteractionInspector object={item.object} interaction={item.interaction} />}
-      {!item && object && <ObjectPageInspector uri={object.key} part={object.part} />}
-      {(item?.kind === "entry" || (!item && !object)) && (
+      {!item && object && (
+        <ObjectPageInspector uri={object.key} part={isObjectPart(object.part) ? object.part : undefined} />
+      )}
+      {!item && tree && <TreeInspector uri={tree.key} />}
+      {(item?.kind === "entry" || (!item && !object && !tree)) && (
         <Inspector entry={item?.kind === "entry" ? item.entry : undefined} />
       )}
     </SidePanel>

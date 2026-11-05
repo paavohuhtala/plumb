@@ -4,7 +4,7 @@ import { Menu } from "@base-ui/react/menu";
 import { setLanguage, useLanguageMenu } from "../lib/language";
 import type { Language } from "../api/Language";
 import { Icon } from "../ui/Icon";
-import styles from "./LanguageMenu.module.css";
+import styles from "../ui/Menu.module.css";
 
 function Item({ language }: { language: Language }) {
   return (

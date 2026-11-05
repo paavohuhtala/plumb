@@ -1,4 +1,4 @@
-/* Styles for the views that predate the Pearl components (Home, PackageView, EntityView, the resource view). They
+/* Styles for the views that predate the Pearl components (Home, PackageView, the resource view). They
    move into CSS Modules as each view is rebuilt from its mockup. */
 .view {
   padding: 18px 22px 30px;

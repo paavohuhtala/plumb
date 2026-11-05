@@ -1,19 +1,29 @@
 // Routes: what an editor tab shows. The URL names the focused tab's route: `/`, `/catalog?path=…`,
-// `/package?path=…` or `/resource?key=plumb:…`, with `&part=…` for a view of an object other than its overview. Tabs and back and forward live in the editor store (lib/editors.ts).
+// `/package?path=…` or `/resource?key=plumb:…`, with `&part=…` for a view of an object or tree other than its first. Tabs and back and forward live in the editor store (lib/editors.ts).
 
 export type Route =
   | { view: "home" }
   /** The objects under a catalog category; the empty path lists every object. */
   | { view: "catalog"; path: string }
   | { view: "package"; path: string }
-  /** `part` picks a view of an object page; without it, the overview. */
-  | { view: "resource"; key: string; part?: ObjectPart };
+  /** `part` picks a view of an object or tree page; without it, the first. A tree's key can carry the object it
+   *  runs for, `?owner=<group>`. */
+  | { view: "resource"; key: string; part?: Part };
 
 /** The views of an object page besides its overview. */
 export const OBJECT_PARTS = ["interactions", "code", "tuning", "strings", "files"] as const;
 export type ObjectPart = (typeof OBJECT_PARTS)[number];
 
-const isPart = (value: string | null): value is ObjectPart => OBJECT_PARTS.includes(value as ObjectPart);
+/** The views of a tree page besides its Sima. */
+export const TREE_PARTS = ["assembly", "calls", "overrides"] as const;
+export type TreePart = (typeof TREE_PARTS)[number];
+
+export type Part = ObjectPart | TreePart;
+export const PARTS: readonly Part[] = [...OBJECT_PARTS, ...TREE_PARTS];
+
+export const isPart = (value: unknown): value is Part => PARTS.includes(value as Part);
+export const isObjectPart = (value: unknown): value is ObjectPart => OBJECT_PARTS.includes(value as ObjectPart);
+export const isTreePart = (value: unknown): value is TreePart => TREE_PARTS.includes(value as TreePart);
 
 export function parse(pathname: string, search: string): Route {
   const q = new URLSearchParams(search);
