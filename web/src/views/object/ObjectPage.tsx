@@ -7,6 +7,7 @@ import type { Table } from "../../api/Table";
 import { catalogCrumbs, categoryName } from "../../lib/catalog";
 import { useEditors } from "../../lib/editors";
 import { useCatalog, useLibrary, useObject } from "../../lib/queries";
+import { treeFor } from "../../lib/tree";
 import { href, navigate, type ObjectPart, type Route } from "../../route";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Label } from "../../ui/Label";
@@ -218,7 +219,7 @@ function Interactions({ o, tabId, route }: { o: GameObject; tabId: string; route
       const tree = rows[current]?.action.tree;
       if (!tree) return;
       e.preventDefault();
-      navigate({ view: "resource", key: tree.key });
+      navigate({ view: "resource", key: treeFor(tree.key, o.group) });
     }
   };
 
@@ -253,10 +254,10 @@ function Interactions({ o, tabId, route }: { o: GameObject; tabId: string; route
             </td>
             <td className={styles.num}>{it.autonomy}</td>
             <td>
-              <TreeLinkView link={it.action} />
+              <TreeLinkView link={it.action} owner={o.group} />
             </td>
             <td>
-              <TreeLinkView link={it.guard} />
+              <TreeLinkView link={it.guard} owner={o.group} />
             </td>
           </tr>
         ))}
@@ -265,7 +266,8 @@ function Interactions({ o, tabId, route }: { o: GameObject; tabId: string; route
   );
 }
 
-function TreeTable({ trees }: { trees: Named[] }) {
+/** Trees by instance; `owner` is the group of the object they are opened for. */
+function TreeTable({ trees, owner }: { trees: Named[]; owner?: string }) {
   return (
     <table className={styles.table}>
       <tbody>
@@ -273,7 +275,7 @@ function TreeTable({ trees }: { trees: Named[] }) {
           <tr key={t.key}>
             <td className={`${styles.code} ${styles.instance}`}>{instanceOf(t.key)}</td>
             <td>
-              <KeyLink named={t} />
+              <KeyLink named={owner ? { ...t, key: treeFor(t.key, owner) } : t} />
             </td>
           </tr>
         ))}
@@ -304,9 +306,15 @@ function Code({ o }: { o: GameObject }) {
                 <tr key={e.index}>
                   <td>{e.event}</td>
                   <td>
-                    <TreeLinkView link={e.action} />
+                    <TreeLinkView link={e.action} owner={o.group} />
                   </td>
-                  <td>{e.guard ? <TreeLinkView link={e.guard} /> : <span className={styles.dim}>None</span>}</td>
+                  <td>
+                    {e.guard ? (
+                      <TreeLinkView link={e.guard} owner={o.group} />
+                    ) : (
+                      <span className={styles.dim}>None</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -325,7 +333,7 @@ function Code({ o }: { o: GameObject }) {
             </small>
           </div>
           {library.error && <p className={styles.error}>{library.error.message}</p>}
-          {shown.length > 0 && <TreeTable trees={shown} />}
+          {shown.length > 0 && <TreeTable trees={shown} owner={o.group} />}
           {shown.length < trees.length && (
             <button type="button" className={styles.more} onClick={() => setAll(true)}>
               {trees.length - shown.length} more

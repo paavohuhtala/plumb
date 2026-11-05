@@ -9,7 +9,7 @@ import type {
   WorkspaceModel,
   WorkspaceNode,
 } from "react-resizable-panels";
-import { OBJECT_PARTS, href, parse, sameTab, setOpener, type OpenOptions, type Route } from "../route";
+import { href, isPart, parse, sameTab, setOpener, type OpenOptions, type Route } from "../route";
 import type { Entry } from "../api/Entry";
 import type { Interaction } from "../api/Interaction";
 import type { Object as GameObject } from "../api/Object";
@@ -67,9 +67,7 @@ function isRoute(value: unknown): value is Route {
   return (
     r.view === "home" ||
     ((r.view === "package" || r.view === "catalog") && typeof r.path === "string") ||
-    (r.view === "resource" &&
-      typeof r.key === "string" &&
-      (r.part === undefined || OBJECT_PARTS.includes(r.part as (typeof OBJECT_PARTS)[number])))
+    (r.view === "resource" && typeof r.key === "string" && (r.part === undefined || isPart(r.part)))
   );
 }
 
@@ -169,6 +167,17 @@ export function takeFocusRequest(): HTMLElement | null {
   const id = focusRequest;
   focusRequest = undefined;
   return id ? document.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"]`) : null;
+}
+
+/** Shows another route in a tab, such as the same tree for another owner, even where it would otherwise open a
+ *  tab of its own. */
+export function retarget(tabId: string, route: Route) {
+  const tab =
+    handle &&
+    tabsets(handle.getModel().root)
+      .flatMap((s) => s.tabs)
+      .find((t) => t.id === tabId);
+  if (tab) handle!.updateTab(tab.id, { data: { ...tab.data, route } });
 }
 
 /** Keeps a tab open: it stops being the preview tab. */

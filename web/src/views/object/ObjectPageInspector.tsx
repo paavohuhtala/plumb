@@ -65,11 +65,11 @@ export function InteractionInspector({ object: o, interaction: it }: { object: G
         )}
         <dt>Action</dt>
         <dd>
-          <TreeLinkView link={it.action} />
+          <TreeLinkView link={it.action} owner={o.group} />
         </dd>
         <dt>Guard</dt>
         <dd>
-          <TreeLinkView link={it.guard} />
+          <TreeLinkView link={it.guard} owner={o.group} />
         </dd>
         <dt>Autonomy</dt>
         <dd>{it.autonomy}</dd>

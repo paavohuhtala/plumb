@@ -1,0 +1,81 @@
+import { expect, test } from "@playwright/test";
+import type { Source } from "../src/api/Source";
+import { mockDaemon, object, tree } from "./mock";
+
+test.beforeEach(async ({ page }) => {
+  await mockDaemon(page);
+});
+
+const open = (key: string) => `/resource?key=${encodeURIComponent(key)}#token=test`;
+
+test("a tree page shows its Sima for all users, its assembly and its calls", async ({ page }) => {
+  await page.goto(open(tree.uri));
+  const editors = page.getByRole("region", { name: "Editors" });
+  await expect(editors.getByRole("region", { name: "Sima" })).toContainText("bhav(0x1001)()");
+  await expect(editors.getByRole("list", { name: "Notes" })).toContainText("The users' trees at 0x1001 differ.");
+  await expect(editors.getByRole("button", { name: "Read for: All users" })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Inspector" })).toContainText("2 (channel, timer)");
+
+  await editors.getByRole("button", { name: "Assembly" }).click();
+  await expect(page).toHaveURL(/part=assembly/);
+  await expect(editors.getByRole("region", { name: "Assembly" })).toContainText("call global 0x0118");
+  await expect(editors).toContainText("Operand bits the game doesn't read are still shown");
+  await editors.getByRole("button", { name: "Every byte" }).click();
+  await expect(editors).not.toContainText("Operand bits the game doesn't read");
+
+  await editors.getByRole("button", { name: "Calls" }).click();
+  await expect(editors.getByRole("list", { name: "Callers" })).toContainText('"Watch" action');
+  await editors.getByRole("button", { name: "Callees" }).click();
+  const callees = editors.getByRole("list", { name: "Callees" });
+  await expect(callees).toContainText("private 0x1001 of the running object");
+  await callees.getByRole("button", { name: "Idle" }).click();
+  await expect(page).toHaveURL(/BHAV%2F7FD46CD0%2F118/);
+});
+
+test("a shared tree opened from an object is read for it, and can be read for all users", async ({ page }) => {
+  await page.goto(`/resource?key=${encodeURIComponent(object.uri)}&part=interactions#token=test`);
+  const grid = page.getByRole("grid", { name: "Interactions" });
+  await grid.getByRole("button", { name: "Interaction - Watch", exact: true }).click();
+  await expect(page).toHaveURL(/owner%3D7F2785FB/);
+  const editors = page.getByRole("region", { name: "Editors" });
+  const sima = editors.getByRole("region", { name: "Sima" });
+  await expect(sima).toContainText("find_channel()");
+  await expect(editors.getByRole("button", { name: `Read for: ${object.name}` })).toBeVisible();
+
+  await sima.getByRole("button", { name: "idle" }).dblclick();
+  await expect(page).toHaveURL(/tree%2F7FD46CD0%2F118/);
+  await page.getByRole("button", { name: "Back (Alt+Left)" }).click();
+  await expect(sima).toContainText("find_channel()");
+
+  await editors.getByRole("button", { name: /^Read for:/ }).click();
+  await page.getByRole("menuitemradio", { name: "All users" }).click();
+  await expect(sima).toContainText("bhav(0x1001)()");
+  await expect(page).not.toHaveURL(/owner/);
+  await expect(editors.getByRole("tab")).toHaveCount(1);
+});
+
+test("a tree the decompiler can't structure shows as assembly, and says so", async ({ page }) => {
+  const failed: Source = {
+    key: tree.key,
+    syntax: "sasm_exact",
+    origin: "disassembled",
+    path: null,
+    owner: null,
+    partial: null,
+    text: 'bhav 0x2010 "Interaction - Watch" {\n}\n',
+    tokens: [],
+    map: [],
+    diagnostics: [
+      { severity: "error", code: "decompile_failed", message: "node 4 jumps out of its loop", range: null, nodes: [] },
+    ],
+    version: "0000000000000003",
+  };
+  await page.route("**/api/source?*", (route) => route.fulfill({ json: failed }));
+  await page.goto(open(tree.uri));
+  const editors = page.getByRole("region", { name: "Editors" });
+  await expect(
+    editors.getByText("The decompiler couldn't structure this tree, so it shows as assembly."),
+  ).toBeVisible();
+  await expect(editors.getByRole("region", { name: "Assembly" })).toContainText('bhav 0x2010 "Interaction - Watch"');
+  await expect(editors.getByRole("list", { name: "Notes" })).toHaveCount(0);
+});

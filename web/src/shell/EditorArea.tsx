@@ -1,7 +1,7 @@
 // The editor area: tabsets of routes. Drag a tab to an edge to split; double-click the preview tab to keep it.
 import { useCallback, useEffect, useRef } from "react";
 import { Separator, TabCloseButton, Workspace, type Orientation, type TabRenderProps } from "react-resizable-panels";
-import { EntityView, entityKind } from "../EntityView";
+import { entityKind } from "../lib/entity";
 import {
   attachWorkspace,
   closeTab,
@@ -16,9 +16,10 @@ import {
 } from "../lib/editors";
 import { categoryName } from "../lib/catalog";
 import { useCatalog, useObject, useTree } from "../lib/queries";
-import type { Route } from "../route";
+import { isObjectPart, isTreePart, type Route } from "../route";
 import { Icon, type IconName } from "../ui/Icon";
-import { Home, PackageView } from "../views";
+import { Home, PackageView, ResourceView } from "../views";
+import { TreePage } from "../views/tree/TreePage";
 import { CatalogView } from "../views/catalog/CatalogView";
 import { ObjectPage } from "../views/object/ObjectPage";
 import styles from "./EditorArea.module.css";
@@ -96,17 +97,31 @@ function DragPreview({ tab }: { tab: EditorTab }) {
 function TabContent({ tab }: { tab: EditorTab }) {
   const pick = useEditors((s) => s.pick);
   const route = tab.data.route;
-  const object = route.view === "resource" && entityKind(route.key) === "object";
+  const kind = route.view === "resource" ? entityKind(route.key) : undefined;
+  const page = kind === "object" || kind === "tree";
   return (
     <div className={styles.content}>
       {route.view === "catalog" && (
         // Unkeyed, so the filter and sort stay when a breadcrumb widens the list.
         <CatalogView tabId={tab.id} path={route.path} />
       )}
-      {route.view === "resource" && object && (
-        <ObjectPage key={route.key} tabId={tab.id} uri={route.key} part={route.part} />
+      {route.view === "resource" && kind === "object" && (
+        <ObjectPage
+          key={route.key}
+          tabId={tab.id}
+          uri={route.key}
+          part={isObjectPart(route.part) ? route.part : undefined}
+        />
       )}
-      {route.view !== "catalog" && !object && (
+      {route.view === "resource" && kind === "tree" && (
+        <TreePage
+          key={route.key}
+          tabId={tab.id}
+          uri={route.key}
+          part={isTreePart(route.part) ? route.part : undefined}
+        />
+      )}
+      {route.view !== "catalog" && !page && (
         <div className="view">
           {route.view === "home" && <Home />}
           {route.view === "package" && (
@@ -116,7 +131,7 @@ function TabContent({ tab }: { tab: EditorTab }) {
               onSelect={(entry) => pick(tab.id, route, { kind: "entry", entry })}
             />
           )}
-          {route.view === "resource" && <EntityView key={route.key} resourceKey={route.key} />}
+          {route.view === "resource" && <ResourceView key={route.key} resourceKey={route.key} />}
         </div>
       )}
     </div>

@@ -33,7 +33,10 @@ const library = { group: GLOBALS, name: "TelevisionGlobals", trees: 127, users: 
 const libraryEntity: LibraryEntity = {
   uri: `plumb:library/${GLOBALS}`,
   library,
-  users: [],
+  users: [
+    { key: `plumb:OBJD/${TV}/41A9`, name: 'Trottco 27" MultiVid IV Television' },
+    { key: "plumb:OBJD/7F0C4D39/41A7", name: "SoMa Wall-Eye Large Screen Flat Panel Television" },
+  ],
   trees: Array.from({ length: 14 }, (_, i) => ({
     key: `plumb:BHAV/${GLOBALS}/${(0x2000 + i).toString(16).toUpperCase()}`,
     name: `Television - Tree ${i}`,
@@ -176,12 +179,51 @@ const source: Source = {
   path: null,
   owner: null,
   partial: null,
-  text: '#[bhav(0x2010, name = "Interaction - Watch", locals = 2)]\nfn interaction_watch() -> bool {\n    idle()\n}\n',
+  text: '#[bhav(0x2010, name = "Interaction - Watch", locals = 2)]\nfn interaction_watch() -> bool {\n    bhav(0x1001)()\n    idle()\n}\n',
   tokens: [],
   map: [],
-  diagnostics: [],
+  diagnostics: [
+    {
+      severity: "info",
+      code: "divergent_call",
+      message: "The users' trees at 0x1001 differ.",
+      range: null,
+      nodes: [0],
+    },
+  ],
   version: "0000000000000001",
 };
+
+const at = (line: number, from: number, to: number) => ({
+  start: { line, column: from },
+  end: { line, column: to },
+});
+
+/** The tree for the television, with the tokens and node map the printers will emit: its private call has a
+ *  name, and `idle` links to its tree. */
+const ownSource: Source = {
+  ...source,
+  owner: TV,
+  text: '#[bhav(0x2010, name = "Interaction - Watch", locals = 2)]\nfn interaction_watch() -> bool {\n    find_channel()\n    idle()\n}\n',
+  tokens: [
+    { range: at(1, 0, 2), kind: "keyword", target: null },
+    { range: at(2, 4, 16), kind: "call", target: `plumb:tree/${TV}/1001` },
+    { range: at(3, 4, 8), kind: "call", target: "plumb:tree/7FD46CD0/118" },
+  ],
+  map: [
+    { node: 0, ranges: [at(2, 4, 18)] },
+    { node: 1, ranges: [at(3, 4, 10)] },
+  ],
+  diagnostics: [],
+  version: "0000000000000002",
+};
+
+/** The tree's source in `syntax` for `owner`: Sima for all users or for the television, or its .sasm. */
+function sourceOf(syntax: string, owner: string | null): Source {
+  if (syntax === "sima") return owner === TV ? ownSource : { ...source, owner };
+  const partial = syntax === "sasm" ? "operand bits the game doesn't read are still shown" : null;
+  return { ...source, syntax, origin: "disassembled", owner, partial, text: text.text!, diagnostics: [] };
+}
 
 const stack = (key: string): OverrideStack => ({
   key,
@@ -347,7 +389,7 @@ export async function mockDaemon(page: Page) {
       callers,
       callees,
       read: text,
-      source,
+      source: sourceOf(url.searchParams.get("syntax") ?? "sima", url.searchParams.get("owner")),
       overrides: stack(key),
       history: { key, files: [] },
       catalog,
