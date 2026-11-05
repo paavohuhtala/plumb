@@ -8,6 +8,7 @@ use anyhow::{Context as _, Result};
 use clap::Subcommand;
 use plumb_core::Package;
 use plumb_db::{GroupQuery, KeyQuery};
+use plumb_server::catalog::{self, Catalog, Sort};
 use plumb_server::entity::{self, CallLimits, Direction};
 use plumb_server::{text, workspace};
 use plumb_source::{Form, LOCAL_GROUP, Layout, PackageSymbols};
@@ -76,6 +77,26 @@ pub enum Command {
         #[arg(long, default_value_t = 3)]
         depth: u32,
     },
+    /// The Buy and Build mode categories with their object counts and paths.
+    Catalog,
+    /// The loaded objects in a catalog category and its subcategories.
+    Objects {
+        /// A path from `catalog`, e.g. `buy/seating`; `none` for objects outside the catalog;
+        /// every object if left out.
+        #[arg(default_value = "")]
+        category: String,
+        /// `name`, `price` or `pack`.
+        #[arg(long, default_value = "name")]
+        sort: Sort,
+        /// Descending.
+        #[arg(long)]
+        desc: bool,
+        #[arg(long, default_value_t = 0)]
+        offset: usize,
+        /// Most objects to list.
+        #[arg(long, default_value_t = 100)]
+        limit: usize,
+    },
     /// Find loaded resources by key, GUID, name or string text.
     Search {
         text: String,
@@ -104,6 +125,17 @@ impl Command {
             Self::Resolve { uri, limit } => entity::resolve(&index, &index.groups()?, &uri, limit)?.text(),
             Self::Callers { key, depth } => calls(&index, &key, Direction::Callers, depth)?,
             Self::Callees { key, depth } => calls(&index, &key, Direction::Callees, depth)?,
+            Self::Catalog => text::catalog(&catalog::categories(&Catalog::read(&index)?)),
+            Self::Objects {
+                category,
+                sort,
+                desc,
+                offset,
+                limit,
+            } => {
+                let page = catalog::objects(&Catalog::read(&index)?, &category, sort, desc, offset, limit);
+                text::objects(&category, &page)
+            }
         };
         print!("{out}");
         Ok(())

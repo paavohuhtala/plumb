@@ -281,11 +281,9 @@ async fn objects(
     State(state): State<Shared>,
     Query(q): Query<ObjectsQuery>,
 ) -> Result<Json<api::Page<api::ObjectSummary>>, Failure> {
-    let sort = match q.sort.as_deref() {
-        None | Some("name") => catalog::Sort::Name,
-        Some("price") => catalog::Sort::Price,
-        Some("pack") => catalog::Sort::Pack,
-        Some(other) => return Err(Failure(anyhow::anyhow!(BadRequest(format!("no sort {other}"))))),
+    let sort = match q.sort.as_deref().unwrap_or("name").parse() {
+        Ok(sort) => sort,
+        Err(e) => return Err(Failure(anyhow::anyhow!(BadRequest(format!("{e}"))))),
     };
     let offset = q.offset.unwrap_or(0);
     let limit = q.limit.unwrap_or(1000).min(10_000);
@@ -562,6 +560,8 @@ mod tests {
                 "resolve",
                 "callers",
                 "callees",
+                "catalog",
+                "objects",
                 "history"
             ]
         );

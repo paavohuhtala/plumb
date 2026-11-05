@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use crate::catalog;
 use crate::entity::{self, CallLimits, Direction};
 use crate::text;
 use crate::workspace::{self, Workspace};
@@ -115,6 +116,25 @@ fn tools() -> Value {
             }
         },
         {
+            "name": "catalog",
+            "description": "The Buy and Build mode categories with the number of loaded objects in each, and their paths for the objects tool; objects outside the catalog are under none. Multi-tile objects count once. Same as `plumb resource catalog`.",
+            "inputSchema": {"type": "object", "properties": {}}
+        },
+        {
+            "name": "objects",
+            "description": "The loaded objects in a catalog category and its subcategories, by OBJD key with catalog name, price, the first pack that has it, library and nonzero needs ratings. Same as `plumb resource objects`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "category": {"type": "string", "description": "A path from the catalog tool, e.g. buy/seating or build/garden/trees; none for objects outside the catalog; every object if empty"},
+                    "sort": {"type": "string", "enum": ["name", "price", "pack"], "description": "Default name"},
+                    "desc": {"type": "boolean", "description": "Descending"},
+                    "offset": {"type": "integer"},
+                    "limit": {"type": "integer", "description": "Most objects to list (default 100)"}
+                }
+            }
+        },
+        {
             "name": "history",
             "description": "A resource's versions across the expansion and stuff packs' copies of the files the game reads from the newest pack only (objects.package and others). Same as `plumb resource history`.",
             "inputSchema": {
@@ -186,6 +206,17 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
             }
             ws.with_groups(|index, groups| Ok(text::call_tree(&entity::calls(index, groups, key, direction, limits)?)))
         }
+        "catalog" => ws.catalog().map(|c| text::catalog(&catalog::categories(&c))),
+        "objects" => (|| -> anyhow::Result<String> {
+            let category = args.get("category").and_then(Value::as_str).unwrap_or_default();
+            let sort = args.get("sort").and_then(Value::as_str).unwrap_or("name").parse()?;
+            let desc = args.get("desc").and_then(Value::as_bool).unwrap_or(false);
+            let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(100).min(10_000) as usize;
+            let all = ws.catalog()?;
+            let page = catalog::objects(&all, category, sort, desc, offset, limit);
+            Ok(text::objects(category, &page))
+        })(),
         "search" => {
             let query = args.get("text").and_then(Value::as_str).unwrap_or_default();
             let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;

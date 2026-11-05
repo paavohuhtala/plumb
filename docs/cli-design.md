@@ -22,6 +22,8 @@ plumb [--config <file>] [--db <file>] <command>
     search <text>                    keys, GUIDs, names and strings
     resolve <uri>                    an object, tree, library or resource as a summary
     callers <key>, callees <key>     a tree's call tree (--depth)
+    catalog                          Buy and Build mode categories with object counts
+    objects [category]               a category's objects (--sort, --desc, --offset, --limit)
     diff, annotate                   to come
 
   package (pkg)                      package files on disk, no install needed

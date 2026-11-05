@@ -349,6 +349,19 @@ pub enum Sort {
     Pack,
 }
 
+impl std::str::FromStr for Sort {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> Result<Self> {
+        match s {
+            "name" => Ok(Self::Name),
+            "price" => Ok(Self::Price),
+            "pack" => Ok(Self::Pack),
+            _ => anyhow::bail!("sorts are name, price and pack"),
+        }
+    }
+}
+
 /// A page of the objects under category `under` (a path; every object if empty).
 pub fn objects(
     catalog: &Catalog,
@@ -375,7 +388,8 @@ pub fn objects(
         let order = match sort {
             Sort::Name => Ordering::Equal,
             Sort::Price => a.price.cmp(&b.price),
-            Sort::Pack => a.pack.cmp(&b.pack),
+            // User content without a pack last.
+            Sort::Pack => (a.pack.is_none(), &a.pack).cmp(&(b.pack.is_none(), &b.pack)),
         };
         let order = order.then_with(|| by_name(a, b));
         if descending { order.reverse() } else { order }

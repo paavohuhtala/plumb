@@ -464,3 +464,75 @@ pub fn call_tree(t: &api::CallTree) -> String {
     }
     out
 }
+
+/// The category tree with object counts and the paths `objects` takes; empty categories left
+/// out.
+pub fn catalog(roots: &[api::Category]) -> String {
+    fn walk(out: &mut Vec<(usize, String, u32, String)>, cats: &[api::Category], depth: usize) {
+        for c in cats.iter().filter(|c| c.count > 0) {
+            out.push((depth, c.path.clone(), c.count, c.name.clone()));
+            walk(out, &c.children, depth + 1);
+        }
+    }
+    let mut rows = Vec::new();
+    walk(&mut rows, roots, 0);
+    let width = rows.iter().map(|(d, p, ..)| d * 2 + p.len()).max().unwrap_or(0);
+    let mut out = String::new();
+    for (depth, path, count, name) in rows {
+        let at = format!("{}{path}", "  ".repeat(depth));
+        let _ = writeln!(out, "{at:<width$}  {count:>5}  {name}");
+    }
+    out
+}
+
+/// A page of a category's objects by key, with each one's category below `under` when it is
+/// deeper.
+pub fn objects(under: &str, page: &api::Page<api::ObjectSummary>) -> String {
+    let under = under.trim_matches('/');
+    let mut out = String::new();
+    let shown = page.items.len() as u32;
+    let range = match shown {
+        0 => String::new(),
+        _ if shown == page.total => String::new(),
+        _ => format!(", {}–{}", page.offset + 1, page.offset + shown),
+    };
+    let _ = writeln!(
+        out,
+        "{}: {}{range}",
+        if under.is_empty() { "All objects" } else { under },
+        count(page.total, "object", "objects")
+    );
+    let price = page
+        .items
+        .iter()
+        .map(|o| o.price.to_string().len() + 1)
+        .max()
+        .unwrap_or(0);
+    for o in &page.items {
+        let mut notes = Vec::new();
+        let rest = if under.is_empty() {
+            Some(o.category.as_str())
+        } else {
+            o.category.strip_prefix(under).and_then(|r| r.strip_prefix('/'))
+        };
+        notes.extend(rest.map(str::to_owned));
+        notes.extend(o.pack.clone());
+        if o.layer == api::Layer::User {
+            notes.push("user content".to_owned());
+        }
+        notes.extend(o.library.clone());
+        let ratings: Vec<String> = o.ratings.iter().map(|r| format!("{} {:+}", r.need, r.value)).collect();
+        if !ratings.is_empty() {
+            notes.push(ratings.join(" "));
+        }
+        let _ = writeln!(
+            out,
+            "{}  {:>price$}  \"{}\"  ({})",
+            o.key,
+            format!("§{}", o.price),
+            o.name,
+            notes.join(", ")
+        );
+    }
+    out
+}
