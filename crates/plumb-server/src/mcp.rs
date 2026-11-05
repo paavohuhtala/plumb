@@ -172,7 +172,7 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
         "resolve" => {
             let uri = args.get("uri").and_then(Value::as_str).unwrap_or_default();
             let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
-            ws.with_index(|index| Ok(entity::resolve(index, uri, limit)?.text()))
+            ws.with_groups(|index, groups| Ok(entity::resolve(index, groups, uri, limit)?.text()))
         }
         "callers" | "callees" => {
             let direction = if name == "callers" {
@@ -184,7 +184,7 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
             if let Some(depth) = args.get("depth").and_then(Value::as_u64) {
                 limits.depth = depth.clamp(1, 10) as u32;
             }
-            ws.with_index(|index| Ok(text::call_tree(&entity::calls(index, key, direction, limits)?)))
+            ws.with_groups(|index, groups| Ok(text::call_tree(&entity::calls(index, groups, key, direction, limits)?)))
         }
         "search" => {
             let query = args.get("text").and_then(Value::as_str).unwrap_or_default();

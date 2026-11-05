@@ -101,7 +101,7 @@ impl Command {
             Self::Overrides { key, fields } => text::overrides(&workspace::overrides(&index, &key, fields)?),
             Self::History { key, fields } => text::history(&workspace::pack_history(&index, &key, fields)?),
             Self::Search { text, limit } => text::search(&workspace::search(&index, &text, limit)?),
-            Self::Resolve { uri, limit } => entity::resolve(&index, &uri, limit)?.text(),
+            Self::Resolve { uri, limit } => entity::resolve(&index, &index.groups()?, &uri, limit)?.text(),
             Self::Callers { key, depth } => calls(&index, &key, Direction::Callers, depth)?,
             Self::Callees { key, depth } => calls(&index, &key, Direction::Callees, depth)?,
         };
@@ -115,7 +115,13 @@ fn calls(index: &plumb_db::Index, key: &str, direction: Direction, depth: u32) -
         depth,
         ..CallLimits::default()
     };
-    Ok(text::call_tree(&entity::calls(index, key, direction, limits)?))
+    Ok(text::call_tree(&entity::calls(
+        index,
+        &index.groups()?,
+        key,
+        direction,
+        limits,
+    )?))
 }
 
 /// The text form of `key` in the package at `path`, as `plumb unpack` writes it, in the layout

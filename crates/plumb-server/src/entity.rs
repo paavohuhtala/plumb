@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::{Result, bail};
 use plumb_api as api;
-use plumb_core::{ResourceKey, TypeId};
-use plumb_db::{GLOBAL_GROUP, GroupQuery, GroupView, Groups, Index, KeyQuery, Role};
+use plumb_core::{Package, ResourceKey, TypeId};
+use plumb_db::{GLOBAL_GROUP, GroupQuery, GroupView, Groups, Index, KeyQuery, Role, Winner};
 use plumb_resources::str::DEFAULT_LANGUAGE;
 use plumb_resources::tprp::TprpBody;
 use plumb_resources::ttab::TtabBody;
@@ -221,9 +221,8 @@ fn library(index: &Index, groups: &Groups, group: i64) -> Result<api::Library> {
 
 /// The semi-global library in `group`: its trees and tables, and the objects whose GLOB names
 /// it.
-pub fn library_entity(index: &Index, group: u32) -> Result<api::LibraryEntity> {
+pub fn library_entity(index: &Index, groups: &Groups, group: u32) -> Result<api::LibraryEntity> {
     let scope = i64::from(group);
-    let groups = index.groups()?;
     if !groups.is_semiglobal(scope) {
         bail!(BadRequest(format!(
             "no loaded GLOB names group {group:08X} as its library"
@@ -274,14 +273,13 @@ fn objd_key(index: &Index, address: ObjectAddress) -> Result<KeyQuery> {
 }
 
 /// The object an address names: an OBJD and the parts of its group.
-pub fn object(index: &Index, address: ObjectAddress) -> Result<api::Object> {
+pub fn object(index: &Index, groups: &Groups, address: ObjectAddress) -> Result<api::Object> {
     let key = objd_key(index, address)?;
     let Some(winner) = index.winner_of(&key)? else {
         bail!(BadRequest(format!("{key} is not loaded")));
     };
     let objd = Objd::parse(&index.contents(&winner)?)?;
     let scope = key.scope();
-    let groups = index.groups()?;
     let group = Group::new(index, scope)?;
     let field = |f: usize| u32::from(objd.fields[f]);
 
@@ -319,7 +317,7 @@ pub fn object(index: &Index, address: ObjectAddress) -> Result<api::Object> {
     {
         let menu = group.strings(TypeId::TTAS, table_id);
         for (i, it) in table.interactions.iter().enumerate() {
-            let link = |instance: u16| tree_link(index, &groups, scope, u32::from(instance));
+            let link = |instance: u16| tree_link(index, groups, scope, u32::from(instance));
             interactions.push(api::Interaction {
                 index: i as u32,
                 menu: menu
@@ -342,7 +340,7 @@ pub fn object(index: &Index, address: ObjectAddress) -> Result<api::Object> {
             let link = |instance: u16| -> Result<Option<api::TreeLink>> {
                 match instance {
                     0 => Ok(None),
-                    i => Ok(Some(tree_link(index, &groups, scope, u32::from(i))?)),
+                    i => Ok(Some(tree_link(index, groups, scope, u32::from(i))?)),
                 }
             };
             events.push(api::EventHook {
@@ -355,7 +353,7 @@ pub fn object(index: &Index, address: ObjectAddress) -> Result<api::Object> {
     }
 
     let library = match groups.semiglobal_of(scope) {
-        Some(lib) => Some(library(index, &groups, lib)?),
+        Some(lib) => Some(library(index, groups, lib)?),
         None => None,
     };
     Ok(api::Object {
@@ -382,34 +380,68 @@ pub fn object(index: &Index, address: ObjectAddress) -> Result<api::Object> {
     })
 }
 
-/// The pie menu text of interaction `site` of the TTAB at `key`, or the name of OBJf event
-/// `site`.
-fn run_label(index: &Index, key: &KeyQuery, via: &str, site: u32) -> Result<Option<String>> {
-    if via.starts_with("hook") {
-        return Ok(Some(event_name(site as usize)));
+/// The labels of what runs a tree: pie menu text read once per TTAB, from packages opened once
+/// per request, and OBJf event names.
+#[derive(Default)]
+struct Labels {
+    packages: HashMap<String, Package>,
+    /// TTAB key → the menu text of each interaction.
+    menus: HashMap<String, Vec<Option<String>>>,
+}
+
+impl Labels {
+    fn contents(&mut self, winner: &Winner) -> Result<Vec<u8>> {
+        let package = match self.packages.entry(winner.path.clone()) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => e.insert(Package::open_mapped(&winner.path)?),
+        };
+        let entry = package
+            .entries
+            .get(winner.idx)
+            .ok_or_else(|| anyhow::anyhow!("{} has no entry {}", winner.path, winner.idx))?;
+        Ok(package.read(entry)?.into_owned())
     }
-    let ttas = KeyQuery {
-        type_id: TypeId::TTAS,
-        ..key.clone()
-    };
-    let (Some(ttab), Some(menu)) = (index.winner_of(key)?, index.winner_of(&ttas)?) else {
-        return Ok(None);
-    };
-    let Ok(ttab) = Ttab::parse(&index.contents(&ttab)?) else {
-        return Ok(None);
-    };
-    let Ok(menu) = StrTable::parse(&index.contents(&menu)?) else {
-        return Ok(None);
-    };
-    let TtabBody::Table(table) = &ttab.body else {
-        return Ok(None);
-    };
-    let Some(it) = table.interactions.get(site as usize) else {
-        return Ok(None);
-    };
-    Ok(menu
-        .get_or_default(DEFAULT_LANGUAGE, it.string_index as usize)
-        .and_then(|e| text(&e.value)))
+
+    fn menus(&mut self, index: &Index, key: &KeyQuery) -> Result<Vec<Option<String>>> {
+        let ttas = KeyQuery {
+            type_id: TypeId::TTAS,
+            ..key.clone()
+        };
+        let (Some(ttab), Some(menu)) = (index.winner_of(key)?, index.winner_of(&ttas)?) else {
+            return Ok(Vec::new());
+        };
+        let (Ok(ttab), Ok(menu)) = (
+            Ttab::parse(&self.contents(&ttab)?),
+            StrTable::parse(&self.contents(&menu)?),
+        ) else {
+            return Ok(Vec::new());
+        };
+        let TtabBody::Table(table) = &ttab.body else {
+            return Ok(Vec::new());
+        };
+        Ok(table
+            .interactions
+            .iter()
+            .map(|it| {
+                menu.get_or_default(DEFAULT_LANGUAGE, it.string_index as usize)
+                    .and_then(|e| text(&e.value))
+            })
+            .collect())
+    }
+
+    /// The pie menu text of interaction `site` of the TTAB at `key`, or the name of OBJf event
+    /// `site`.
+    fn label(&mut self, index: &Index, key: &KeyQuery, via: &str, site: u32) -> Result<Option<String>> {
+        if via.starts_with("hook") {
+            return Ok(Some(event_name(site as usize)));
+        }
+        let uri = key.to_string();
+        if !self.menus.contains_key(&uri) {
+            let menus = self.menus(index, key)?;
+            self.menus.insert(uri.clone(), menus);
+        }
+        Ok(self.menus[&uri].get(site as usize).cloned().flatten())
+    }
 }
 
 fn scope_class(groups: &Groups, scope: i64) -> &'static str {
@@ -432,14 +464,13 @@ fn call_scope(instance: u32) -> &'static str {
 }
 
 /// The tree at `key`, with at most `limit` callers and runs.
-pub fn tree(index: &Index, key: KeyQuery, limit: usize) -> Result<api::Tree> {
+pub fn tree(index: &Index, groups: &Groups, key: KeyQuery, limit: usize) -> Result<api::Tree> {
     let Some(winner) = index.winner_of(&key)? else {
         bail!(BadRequest(format!("{key} is not loaded")));
     };
     let bhav = Bhav::parse(&index.contents(&winner)?)?;
     let scope = key.scope();
-    let groups = index.groups()?;
-    let class = scope_class(&groups, scope);
+    let class = scope_class(groups, scope);
 
     let mut objects = Vec::new();
     let mut library_of = None;
@@ -454,7 +485,7 @@ pub fn tree(index: &Index, key: KeyQuery, limit: usize) -> Result<api::Tree> {
                 });
             }
         }
-        "semiglobal" => library_of = Some(library(index, &groups, scope)?),
+        "semiglobal" => library_of = Some(library(index, groups, scope)?),
         _ => {}
     }
 
@@ -474,7 +505,8 @@ pub fn tree(index: &Index, key: KeyQuery, limit: usize) -> Result<api::Tree> {
         local_names = names(&labels.locals);
     }
 
-    let incoming = index.references_to_in(&key, &groups)?;
+    let incoming = index.references_to_in(&key, groups)?;
+    let mut labels = Labels::default();
     let mut callers = Vec::new();
     let mut runs = Vec::new();
     let mut seen = HashSet::new();
@@ -498,7 +530,7 @@ pub fn tree(index: &Index, key: KeyQuery, limit: usize) -> Result<api::Tree> {
             });
         } else {
             runs.push(api::Run {
-                label: run_label(index, &r.key, &r.via, r.site)?,
+                label: labels.label(index, &r.key, &r.via, r.site)?,
                 key: r.key.to_string(),
                 via: r.via,
                 site: r.site,
@@ -508,7 +540,7 @@ pub fn tree(index: &Index, key: KeyQuery, limit: usize) -> Result<api::Tree> {
 
     let mut callees = Vec::new();
     let mut called = HashSet::new();
-    for r in index.references_from_in(&key, &groups)? {
+    for r in index.references_from_in(&key, groups)? {
         if r.via != "call" || !called.insert(r.instance) {
             continue;
         }
@@ -580,7 +612,8 @@ impl Default for CallLimits {
 
 struct Calls<'a> {
     index: &'a Index,
-    groups: Groups,
+    labels: Labels,
+    groups: &'a Groups,
     direction: Direction,
     limits: CallLimits,
     nodes: Vec<api::CallNode>,
@@ -600,12 +633,12 @@ struct Child {
 }
 
 impl Calls<'_> {
-    fn children(&self, key: &KeyQuery) -> Result<Vec<Child>> {
+    fn children(&mut self, key: &KeyQuery) -> Result<Vec<Child>> {
         let mut out = Vec::new();
         let mut seen = HashSet::new();
         match self.direction {
             Direction::Callers => {
-                for r in self.index.references_to_in(key, &self.groups)? {
+                for r in self.index.references_to_in(key, self.groups)? {
                     let tree = r.via == "call";
                     if !tree && !["action", "guard", "hook", "hook guard"].contains(&r.via.as_str()) {
                         continue;
@@ -616,7 +649,7 @@ impl Calls<'_> {
                     let label = if tree {
                         None
                     } else {
-                        run_label(self.index, &r.key, &r.via, r.site)?
+                        self.labels.label(self.index, &r.key, &r.via, r.site)?
                     };
                     out.push(Child {
                         key: Some(r.key),
@@ -628,7 +661,7 @@ impl Calls<'_> {
                 }
             }
             Direction::Callees => {
-                for r in self.index.references_from_in(key, &self.groups)? {
+                for r in self.index.references_from_in(key, self.groups)? {
                     if r.via != "call" || !seen.insert((String::new(), String::new(), r.instance)) {
                         continue;
                     }
@@ -709,7 +742,13 @@ impl Calls<'_> {
 
 /// The callers or callees of the tree at `key`, to the limits' depth. Callers include the
 /// interactions and OBJf hooks running each tree, as leaves.
-pub fn calls(index: &Index, key: &str, direction: Direction, limits: CallLimits) -> Result<api::CallTree> {
+pub fn calls(
+    index: &Index,
+    groups: &Groups,
+    key: &str,
+    direction: Direction,
+    limits: CallLimits,
+) -> Result<api::CallTree> {
     let key = match Address::parse(key)? {
         Address::Tree(key) => key,
         _ => bail!(BadRequest(format!("{key} is not a tree"))),
@@ -719,7 +758,8 @@ pub fn calls(index: &Index, key: &str, direction: Direction, limits: CallLimits)
     }
     let mut calls = Calls {
         index,
-        groups: index.groups()?,
+        labels: Labels::default(),
+        groups,
         direction,
         limits,
         nodes: Vec::new(),
@@ -751,21 +791,20 @@ pub enum Resolved {
 }
 
 /// The entity or resource a URI names.
-pub fn resolve(index: &Index, uri: &str, limit: usize) -> Result<Resolved> {
+pub fn resolve(index: &Index, groups: &Groups, uri: &str, limit: usize) -> Result<Resolved> {
     Ok(match Address::parse(uri)? {
-        Address::Object(a) => Resolved::Object(Box::new(object(index, a)?)),
-        Address::Tree(key) => Resolved::Tree(Box::new(tree(index, key, limit)?)),
-        Address::Library(group) => Resolved::Library(Box::new(library_entity(index, group)?)),
-        Address::Resource(key) => Resolved::Resource(summary(index, &key)?),
+        Address::Object(a) => Resolved::Object(Box::new(object(index, groups, a)?)),
+        Address::Tree(key) => Resolved::Tree(Box::new(tree(index, groups, key, limit)?)),
+        Address::Library(group) => Resolved::Library(Box::new(library_entity(index, groups, group)?)),
+        Address::Resource(key) => Resolved::Resource(summary(index, groups, &key)?),
     })
 }
 
-fn summary(index: &Index, key: &KeyQuery) -> Result<api::Summary> {
+fn summary(index: &Index, groups: &Groups, key: &KeyQuery) -> Result<api::Summary> {
     let Some(winner) = index.winner_of(key)? else {
         bail!(BadRequest(format!("{key} is not loaded")));
     };
     let copies = index.copies(key)?.iter().filter(|c| c.role == Role::Live).count();
-    let groups = index.groups()?;
     Ok(api::Summary {
         key: key.to_string(),
         name: index.name_of(key)?,
@@ -774,8 +813,8 @@ fn summary(index: &Index, key: &KeyQuery) -> Result<api::Summary> {
         pack: winner.pack,
         package: winner.path,
         copies: copies as u32,
-        refers_to: index.references_from_in(key, &groups)?.len() as u32,
-        referred_to_by: index.references_to_in(key, &groups)?.len() as u32,
+        refers_to: index.references_from_in(key, groups)?.len() as u32,
+        referred_to_by: index.references_to_in(key, groups)?.len() as u32,
     })
 }
 
@@ -890,7 +929,8 @@ mod tests {
             .unwrap();
         index.derive().unwrap();
 
-        let o = object(&index, ObjectAddress::Guid(0xAABB_CCDD)).unwrap();
+        let groups = index.groups().unwrap();
+        let o = object(&index, &groups, ObjectAddress::Guid(0xAABB_CCDD)).unwrap();
         assert_eq!((o.name.as_deref(), o.price), (Some("Thing"), 120));
         assert_eq!(o.library.as_ref().unwrap().name.as_deref(), Some("Thing Globals"));
         let it = &o.interactions[0];
@@ -914,11 +954,18 @@ mod tests {
         let Ok(Address::Library(group)) = Address::parse(&format!("plumb:library/{semiglobal:08X}")) else {
             panic!("not a library address")
         };
-        let lib = library_entity(&index, group).unwrap();
+        let lib = library_entity(&index, &groups, group).unwrap();
         assert_eq!(lib.users[0].key, "plumb:OBJD/7F000001/41A7");
         assert_eq!(lib.trees[0].name.as_deref(), Some("Use - TEST"));
 
-        let callers = calls(&index, "BHAV/7F000001/1001", Direction::Callers, CallLimits::default()).unwrap();
+        let callers = calls(
+            &index,
+            &groups,
+            "BHAV/7F000001/1001",
+            Direction::Callers,
+            CallLimits::default(),
+        )
+        .unwrap();
         let lines: Vec<(u32, Option<&str>, &str, bool)> = callers
             .nodes
             .iter()
@@ -944,6 +991,6 @@ mod tests {
         let Ok(Address::Tree(key)) = Address::parse(uri) else {
             panic!("{uri} is not a tree")
         };
-        tree(index, key, 50).unwrap()
+        tree(index, &index.groups().unwrap(), key, 50).unwrap()
     }
 }

@@ -8,8 +8,8 @@ use anyhow::{Result, bail};
 use plumb_api as api;
 use plumb_core::TypeId;
 use plumb_db::{
-    Copy, Derivation, Diffed, Index, IndexPaths, KeyQuery, Layer, OverrideSummary, PackageRow, Role, Totals, Updated,
-    history, scan_install, scan_user,
+    Copy, Derivation, Diffed, Groups, Index, IndexPaths, KeyQuery, Layer, OverrideSummary, PackageRow, Role, Totals,
+    Updated, history, scan_install, scan_user,
 };
 use tokio::sync::broadcast;
 
@@ -33,6 +33,7 @@ pub struct Workspace {
     pool: Mutex<Vec<Index>>,
     packages: RwLock<Option<Arc<Vec<PackageRow>>>>,
     catalog: RwLock<Option<Arc<Catalog>>>,
+    groups: RwLock<Option<Arc<Groups>>>,
     info: RwLock<(Option<api::IndexInfo>, Option<api::IndexInfo>)>,
     indexing: Mutex<usize>,
     pub events: broadcast::Sender<api::Event>,
@@ -51,6 +52,7 @@ impl Workspace {
             pool: Mutex::new(Vec::new()),
             packages: RwLock::new(None),
             catalog: RwLock::new(None),
+            groups: RwLock::new(None),
             info: RwLock::new((None, None)),
             indexing: Mutex::new(0),
             events: broadcast::channel(64).0,
@@ -92,6 +94,22 @@ impl Workspace {
         Ok(catalog)
     }
 
+    /// Which groups use which libraries, read once per index update.
+    pub fn groups(&self) -> Result<Arc<Groups>> {
+        if let Some(groups) = self.groups.read().unwrap().as_ref() {
+            return Ok(groups.clone());
+        }
+        let groups = Arc::new(self.with_index(|index| index.groups())?);
+        *self.groups.write().unwrap() = Some(groups.clone());
+        Ok(groups)
+    }
+
+    /// Runs `f` on an index connection with the library map.
+    pub fn with_groups<T>(&self, f: impl FnOnce(&Index, &Groups) -> Result<T>) -> Result<T> {
+        let groups = self.groups()?;
+        self.with_index(|index| f(index, &groups))
+    }
+
     fn refresh_info(&self) -> Result<()> {
         let info = |path: &std::path::Path| -> Result<api::IndexInfo> {
             let totals = Index::open(path)?.totals()?;
@@ -112,6 +130,7 @@ impl Workspace {
         self.pool.lock().unwrap().clear();
         *self.packages.write().unwrap() = None;
         *self.catalog.write().unwrap() = None;
+        *self.groups.write().unwrap() = None;
         if let Err(e) = self.refresh_info() {
             eprintln!("reading index totals: {e:#}");
         }

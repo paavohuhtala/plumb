@@ -301,8 +301,8 @@ async fn objects(
 /// `key` is `plumb:object/<guid>` or an OBJD key.
 async fn object(State(state): State<Shared>, Query(q): Query<LimitedKeyQuery>) -> Result<Json<api::Object>, Failure> {
     let object = blocking(&state, move |ws| {
-        ws.with_index(|index| match entity::Address::parse(&q.key)? {
-            entity::Address::Object(a) => entity::object(index, a),
+        ws.with_groups(|index, groups| match entity::Address::parse(&q.key)? {
+            entity::Address::Object(a) => entity::object(index, groups, a),
             _ => anyhow::bail!(BadRequest(format!("{} is not an object", q.key))),
         })
     })
@@ -314,8 +314,8 @@ async fn object(State(state): State<Shared>, Query(q): Query<LimitedKeyQuery>) -
 async fn tree(State(state): State<Shared>, Query(q): Query<LimitedKeyQuery>) -> Result<Json<api::Tree>, Failure> {
     let limit = q.limit.unwrap_or(200).min(10_000);
     let tree = blocking(&state, move |ws| {
-        ws.with_index(|index| match entity::Address::parse(&q.key)? {
-            entity::Address::Tree(key) => entity::tree(index, key, limit),
+        ws.with_groups(|index, groups| match entity::Address::parse(&q.key)? {
+            entity::Address::Tree(key) => entity::tree(index, groups, key, limit),
             _ => anyhow::bail!(BadRequest(format!("{} is not a tree", q.key))),
         })
     })
@@ -329,8 +329,8 @@ async fn library(
     Query(q): Query<LimitedKeyQuery>,
 ) -> Result<Json<api::LibraryEntity>, Failure> {
     let library = blocking(&state, move |ws| {
-        ws.with_index(|index| match entity::Address::parse(&q.key)? {
-            entity::Address::Library(group) => entity::library_entity(index, group),
+        ws.with_groups(|index, groups| match entity::Address::parse(&q.key)? {
+            entity::Address::Library(group) => entity::library_entity(index, groups, group),
             _ => anyhow::bail!(BadRequest(format!("{} is not a library", q.key))),
         })
     })
@@ -350,7 +350,7 @@ async fn call_tree(state: Shared, q: CallsQuery, direction: entity::Direction) -
         limits.depth = depth.clamp(1, 10);
     }
     let tree = blocking(&state, move |ws| {
-        ws.with_index(|index| entity::calls(index, &q.key, direction, limits))
+        ws.with_groups(|index, groups| entity::calls(index, groups, &q.key, direction, limits))
     })
     .await?;
     Ok(Json(tree))
