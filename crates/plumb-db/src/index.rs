@@ -73,7 +73,8 @@ CREATE INDEX field_change_field ON field_change (field);
 ";
 
 /// Indexes added since the schema's version: created on open where missing.
-const LATER_INDEXES: &str = "CREATE INDEX IF NOT EXISTS entry_scope ON entry (scope);";
+const LATER_INDEXES: &str = "CREATE INDEX IF NOT EXISTS entry_scope ON entry (scope);
+CREATE INDEX IF NOT EXISTS entry_hash_scope ON entry (hash, scope);";
 
 pub struct Index {
     pub(crate) conn: Connection,

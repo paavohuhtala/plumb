@@ -178,9 +178,26 @@ pub struct Package {
     pub entries: Vec<Entry>,
     pub holes: Vec<Hole>,
     pub anomalies: Vec<Anomaly>,
-    data: Vec<u8>,
+    data: Bytes,
     /// Each key's first entry.
     by_key: HashMap<ResourceKey, usize>,
+}
+
+/// A package file's bytes: read into memory, or mapped.
+enum Bytes {
+    Owned(Vec<u8>),
+    Mapped(memmap2::Mmap),
+}
+
+impl std::ops::Deref for Bytes {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        match self {
+            Self::Owned(v) => v,
+            Self::Mapped(m) => m,
+        }
+    }
 }
 
 impl Package {
@@ -188,7 +205,21 @@ impl Package {
         Self::parse(std::fs::read(path)?)
     }
 
+    /// Opens a package by mapping the file instead of reading it, so reading a few resources of
+    /// a large package touches only their pages. The file must not change while the package is
+    /// open; on Windows it can't be deleted or replaced meanwhile.
+    pub fn open_mapped(path: impl AsRef<Path>) -> Result<Self, DbpfError> {
+        let file = std::fs::File::open(path)?;
+        // SAFETY: game and mod packages are only read while open; see the doc comment.
+        let map = unsafe { memmap2::Mmap::map(&file)? };
+        Self::parse_bytes(Bytes::Mapped(map))
+    }
+
     pub fn parse(data: Vec<u8>) -> Result<Self, DbpfError> {
+        Self::parse_bytes(Bytes::Owned(data))
+    }
+
+    fn parse_bytes(data: Bytes) -> Result<Self, DbpfError> {
         let header = Header::parse(&data)?;
         let format = header.index_format();
         let mut anomalies = Vec::new();

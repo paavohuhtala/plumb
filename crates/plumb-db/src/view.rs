@@ -27,7 +27,7 @@ impl GroupView {
         if let Some(p) = open.get(path) {
             return Some(p.clone());
         }
-        let p = Arc::new(Package::open(path).ok()?);
+        let p = Arc::new(Package::open_mapped(path).ok()?);
         open.insert(path.to_owned(), p.clone());
         Some(p)
     }

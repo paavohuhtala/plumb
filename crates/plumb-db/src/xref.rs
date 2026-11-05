@@ -166,7 +166,7 @@ impl Index {
 
     /// The decompressed contents of a winning copy, read from its package.
     pub fn contents(&self, winner: &Winner) -> Result<Vec<u8>> {
-        let package = Package::open(&winner.path)?;
+        let package = Package::open_mapped(&winner.path)?;
         let entry = package
             .entries
             .get(winner.idx)
@@ -370,11 +370,21 @@ impl Index {
         let mut seen = HashSet::new();
         for &(schema, layer) in self.schemas() {
             for (scope, instance, from) in &wanted {
+                // Private and semi-global references count only from some groups; filtering them
+                // through the (hash, scope) index skips every other copy of each referring
+                // content. Without statistics SQLite would scan entries by group instead.
+                let groups = match from {
+                    Some(f) => format!(
+                        " AND e.scope IN ({})",
+                        f.iter().map(i64::to_string).collect::<Vec<_>>().join(", ")
+                    ),
+                    None => String::new(),
+                };
                 let mut stmt = self.conn.prepare(&format!(
                     "SELECT e.type, e.scope, e.instance, e.resource, e.hash, r.site, r.via, r.sub, p.path, p.pack, p.rel
-                     FROM {schema}.ref r JOIN {schema}.entry e ON e.hash = r.hash
+                     FROM {schema}.ref r JOIN {schema}.entry e INDEXED BY entry_hash_scope ON e.hash = r.hash
                      JOIN {schema}.package p ON p.id = e.package
-                     WHERE r.type = ?1 AND r.instance = ?2 AND r.scope = ?3 AND p.role = 'live'
+                     WHERE r.type = ?1 AND r.instance = ?2 AND r.scope = ?3 AND p.role = 'live'{groups}
                      ORDER BY e.scope, e.instance, r.site"
                 ))?;
                 type Row = (
