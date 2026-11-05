@@ -50,5 +50,6 @@ core crates → analysis database → CLI / daemon (HTTP API, MCP, LSP) → web 
 - **Never write to the user's game Documents folder** (saves, Downloads). Read in place or copy to scratch. Deploying a test package needs the user's go-ahead and a `ts2test-` prefix.
 - **Parallel agents** work in worktrees under `.claude/`. Leave it alone, stage commits by explicit path (never `git add -A`), and expect master to move.
 - **Organize parallel work to avoid conflicts and duplicate work.** Split it by area of code rather than by feature, keep changes to shared crates additive, and put CLI commands in their own modules under `crates/plumb-cli/src/commands/` so `main.rs` changes stay small ([cli-design.md](docs/cli-design.md)).
+- Every MCP read tool has a `plumb resource` command of the same name (a test enforces it). Options every command needs are global on `Cli` and read through `Context`.
 - A running daemon locks `target/release/plumb.exe`: `plumb daemon stop` before `cargo build --release`.
 - `external/` (gitignored) holds reference sources such as SimPE and PJSE (the primary source for primitive operand layouts).
