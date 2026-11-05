@@ -299,7 +299,7 @@ fn wait_for_notify(me, _: i16, _: i16) -> bool {
         }
         @n2 await idle_for_input(ticks: param[0]);
     } else {
-        @n5 await idle_for_input(ticks: param[0], block_push: 1);
+        @n5 await idle_for_input(ticks: param[0], start_queued: 1);
     }
     if me.data.flags.has_flag(notified_by_idle_for_input) {
         me.data.flags.clear_flag(notified_by_idle_for_input);

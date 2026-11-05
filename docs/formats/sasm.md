@@ -21,7 +21,7 @@ n3:
     me.data.flags.has_flag(notified_by_idle_for_input) else n6
     me.data.flags.clear_flag(notified_by_idle_for_input) -> true
 n5:
-    idle_for_input(ticks: param[0], block_push: 1) -> n3
+    idle_for_input(ticks: param[0], start_queued: 1) -> n3
     …
 n9:
     me.motive.hunger < -99                       -> true else n10

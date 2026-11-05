@@ -532,6 +532,10 @@ const PUSH_INTERACTION: PrimSpec = PrimSpec {
             flag("pass_params", 14, 0x01),
             flag("icon_object_in_temp4", 14, 0x04),
             flag("icon_index_in_temp6", 14, 0x08),
+            // Skips the queue limits and lets Idle for Input start it at once.
+            flag("run_immediately", 3, 0x04),
+            // Keeps the current interaction from being cut short by a `run_immediately` push.
+            flag("not_interruptible", 14, 0x10),
         ],
     )],
 };
@@ -589,7 +593,8 @@ const IDLE_FOR_INPUT: PrimSpec = PrimSpec {
         0,
         &[
             field("ticks", Fixed(PARAM, Word(0))),
-            field("block_push", Num(Word(2))).opt(),
+            // Non-zero: start the queued interaction now rather than only return true.
+            field("start_queued", Num(Word(2))).opt(),
             flag("sub_queue", 4, 0x01),
         ],
     )],
@@ -1576,8 +1581,7 @@ pub static EXTRA_READS: &[(u8, Reads)] = &[
     (0x08, &[(0, &[extra(3, 0xFF), extra(7, 0xFF)])]),
     (0x0B, &[(0, &[])]),
     (0x0C, &[(0, &[extra(3, 0xFF)])]),
-    // Passed to the new queue entry; meanings unknown.
-    (0x0D, &[(0, &[extra(3, 0x04), extra(14, 0x10)])]),
+    (0x0D, &[(0, &[])]),
     (0x0E, &[(0, &[])]),
     (0x0F, &[(0, &[extra(3, 0xFF)])]),
     (0x10, &[(0, &[])]),
