@@ -53,6 +53,7 @@ export const object: GameObject = {
       action: { instance: 0x2010, tree: { key: `plumb:BHAV/${GLOBALS}/2010`, name: "Interaction - Watch" } },
       guard: { instance: 0x2011, tree: { key: `plumb:BHAV/${GLOBALS}/2011`, name: "Interaction - Watch - TEST" } },
       flags: ["visitor", "children", "adults", "elders", "teens"],
+      who: ["adults", "children", "teens", "elders"],
       autonomy: 50,
       adverts: [{ motive: "fun", delta: 30, min: 0, groups: ["adult", "child", "teen", "elder"] }],
     },

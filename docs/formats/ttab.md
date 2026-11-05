@@ -151,7 +151,7 @@ Anomaly: 17 copies of one format-`0x48` TTAB ("Reaction Interaction Table") have
 | 14 | `0x4000` | allow nested | allow nested |
 | 15 | `0x8000` | nest | nest |
 
-**Inversion:** for formats below `0x54`, PJSE shows bits 4, 5 and 6 inverted, so a set bit means "not available to children / demo child / adults". Its "no flags" button writes `0x0070` for old formats and `0x0000` for new ones, and changing the format across the `0x54` boundary flips those three bits on every item. So the meaning of bits 4–6 changed polarity at `0x54`.
+**Inversion:** for formats below `0x54`, PJSE shows bits 4, 5 and 6 inverted, so a set bit means "not available to children / demo child / adults". Its "no flags" button writes `0x0070` for old formats and `0x0000` for new ones, and changing the format across the `0x54` boundary flips those three bits on every item. So the meaning of bits 4–6 changed polarity at `0x54`. An old-format item with none of them set is therefore available to adults and children, and one from `0x54` with no age or species bit to nobody (**inferred** from PJSE; the game's reader is unchecked).
 
 `flags2` (u16). Labelled only for formats ≥ `0x54`, plus bit 0:
 

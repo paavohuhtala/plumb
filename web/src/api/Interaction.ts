@@ -18,7 +18,13 @@ guard: TreeLink | null,
  * The names of the set bits of both flag words, e.g. `adults`, `teens`, `visitor`, `joinable`;
  * unlabelled bits as `bit_<n>`.
  */
-flags: Array<string>, autonomy: number, 
+flags: Array<string>, 
+/**
+ * Who may use it, from the flags with the inverted bits of formats before 0x54 applied:
+ * `adults`, `children`, `teens`, `elders`, `toddlers`, `babies`, then animals (`adult_cats`,
+ * `puppies`, …; `dogs` and `cats` for every age before 0x54). Empty when no bit allows anyone.
+ */
+who: Array<string>, autonomy: number, 
 /**
  * What the interaction advertises to the Sims' autonomy, for humans.
  */

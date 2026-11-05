@@ -300,6 +300,46 @@ fn flags(format: u32, flags: u16, flags2: u16) -> Vec<String> {
     out
 }
 
+/// Who may use an interaction. Before format 0x54 the children and adults bits forbid rather
+/// than allow ([format notes](../../../docs/formats/ttab.md#flags)).
+fn who(format: u32, flags: u16, flags2: u16) -> Vec<String> {
+    let old = format < 0x54;
+    let set = |bits: u16, b: u16| bits & 1 << b != 0;
+    let mut out = Vec::new();
+    for (name, allowed) in [
+        ("adults", set(flags, 6) != old),
+        ("children", set(flags, 4) != old),
+        ("teens", set(flags, 11)),
+        ("elders", set(flags, 10)),
+        ("toddlers", set(flags, 9)),
+        ("babies", set(flags2, 0)),
+    ] {
+        if allowed {
+            out.push(name.to_owned());
+        }
+    }
+    let animals: &[(u16, u16, &str)] = if old {
+        &[(0, 12, "dogs"), (0, 13, "cats")]
+    } else {
+        &[
+            (0, 12, "adult_big_dogs"),
+            (1, 10, "elder_big_dogs"),
+            (1, 12, "adult_small_dogs"),
+            (1, 13, "elder_small_dogs"),
+            (1, 8, "puppies"),
+            (0, 13, "adult_cats"),
+            (1, 11, "elder_cats"),
+            (1, 9, "kittens"),
+        ]
+    };
+    for &(word, bit, name) in animals {
+        if set(if word == 0 { flags } else { flags2 }, bit) {
+            out.push(name.to_owned());
+        }
+    }
+    out
+}
+
 /// The nonzero human motive advertisements of an interaction, the groups with the same values
 /// merged, in motive order.
 fn adverts(format: u32, motives: &Motives) -> Vec<api::Advert> {
@@ -392,6 +432,7 @@ pub fn object(index: &Index, groups: &Groups, address: ObjectAddress) -> Result<
                 action: link(it.action)?,
                 guard: if it.guard == 0 { None } else { Some(link(it.guard)?) },
                 flags: flags(table.format, it.flags, it.flags2),
+                who: who(table.format, it.flags, it.flags2),
                 autonomy: it.autonomy,
                 adverts: adverts(table.format, &it.motives),
             });
@@ -927,6 +968,20 @@ mod tests {
     use simantics_asm::forms;
 
     use super::*;
+
+    #[test]
+    fn reads_who_may_use_an_interaction() {
+        // Before 0x54 a clear children or adults bit allows them.
+        assert_eq!(who(0x4F, 0x0000, 0), ["adults", "children"]);
+        assert_eq!(who(0x4F, 0x0870, 0), ["teens"]);
+        assert_eq!(who(0x4F, 0x2010, 0), ["adults", "cats"]);
+        assert_eq!(who(0x54, 0x0000, 0), Vec::<String>::new());
+        assert_eq!(
+            who(0x54, 0x0C50, 0x0001),
+            ["adults", "children", "teens", "elders", "babies"]
+        );
+        assert_eq!(who(0x54, 0x2000, 0x0A00), ["adult_cats", "elder_cats", "kittens"]);
+    }
 
     const OBJECT: u32 = 0x7F00_0001;
 
