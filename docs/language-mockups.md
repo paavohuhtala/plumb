@@ -331,5 +331,5 @@ $ plumb mods conflicts ~/Documents/EA\ Games/The\ Sims\ 2\ Ultimate\ Collection/
   BHAV PersonGlobals 0x2042  ModA.package, ModB.package     both replace — ModB wins
   ...
 
-$ plumb decompile "Global::Get Motive" --format sima
+$ plumb resource decompile "Global::Get Motive" --format sima
 ```
