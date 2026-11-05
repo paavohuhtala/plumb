@@ -91,7 +91,7 @@ Autonomy adds one condition before evaluating: the Sim's person data `0x24` (aut
 |---|---|---|---|---|
 | 0 | `flags` `0x0001` | Visitors | Required when the Sim is a visitor | **Verified** |
 | 1 | `0x0002` | Can Join | When a Sim's active interaction has it, other Sims get a join entry (pie menu and autonomy) running the item at that interaction's join index. In group autonomy it also multiplies the score by the leader or member joinable tuning | **Verified** |
-| 2 | `0x0004` | Run Immediate | Push Interaction skips its queue-limit checks for it | **Verified**; other effects open |
+| 2 | `0x0004` | Run Immediate | Push Interaction skips its queue-limit checks for it. Push Interaction's operand bit `b3&0x04` has the same effect and also lets Idle for Input start the interaction at once; this TTAB bit doesn't | **Verified**; other effects open |
 | 3 | `0x0008` | — | No getter, not in Edith's export, no test found | open; likely unused |
 | 5 | `0x0020` | — | Has a getter; not in Edith's export. No virtual call through its slot on a TTAB item and no inlined test of the bit was found. UC sets it on receiving or joining halves of socials ("Be Called Over", "Answer", "Join …", "Watch …") | open; possibly unused by the engine |
 | 7 | `0x0080` | Debug Only | See step 5 | **Verified** |
@@ -100,7 +100,7 @@ Autonomy adds one condition before evaluating: the Sim's person data `0x24` (aut
 | 15 | `0x8000` | Type SubQueue | The interaction goes to the sub-queue: offered only when the active interaction allows it and the sub-queue holds fewer than 5. Other interactions need a main queue under 7 entries, unless a queued entry has priority below 50 | **Verified** |
 | 17 | `flags2` `0x0002` | Parental Control | See step 4 | **Verified** |
 | 18 | `flags2` `0x0004` | Affects Ownership | When the interaction runs on a non-Sim object whose OBJD field `0x19` (ownership flags) has bit 0, the Sim's ownership of the object goes up by 1, to at most 100 | **Verified** |
-| 19 | `flags2` `0x0008` | Reset Motive Decay | When the interaction becomes the Sim's active interaction, the engine empties the Sim's list of motive changes, the per-hour deltas that Set Motive Change (`0x1D`) adds (`person_SetActiveInteraction`) | **Verified** |
+| 19 | `flags2` `0x0008` | Reset Motive Decay | Starting an interaction from the main queue always empties the Sim's list of motive changes, the per-hour deltas that Set Motive Change (`0x1D`) adds (`person_StartMainInteraction`). Starting one from the sub-queue empties it only when the item has this bit (`person_StartSubQueueInteraction`) | **Verified** |
 | 20 | `flags2` `0x0010` | Allow On Self | Autonomy skips a candidate whose target object is the Sim itself unless the item has it (`autonomy_EvaluateCandidates`). Whether the pie menu checks it too was not traced | **Verified** for autonomy |
 | 21 | `flags2` `0x0020` | Override Disable | Getter exists; no virtual call through its slot on a TTAB item and no inlined test of the bit was found | open |
 | 22 | `flags2` `0x0040` | — | The icon GUID and icon table index apply only when it is set | **Verified** |

@@ -159,7 +159,7 @@ The game reads `flags` and `flags2` as one 32-bit word and names its bits in Edi
 | 0 | `0x0001` | babies | |
 | 1 | `0x0002` | parental control | Unavailable while parental control is on |
 | 2 | `0x0004` | affects ownership | Raises the Sim's ownership of the target object |
-| 3 | `0x0008` | reset motive decay | When the interaction becomes the Sim's active one, every motive change set with Set Motive Change is cleared |
+| 3 | `0x0008` | reset motive decay | A sub-queue interaction clears the Sim's Set Motive Change deltas when it starts. Main-queue interactions always clear them |
 | 4 | `0x0010` | allow on self | Autonomy considers an interaction whose target is the Sim itself only with this bit |
 | 5 | `0x0020` | override disable | Has a getter; no user found |
 | 6 | `0x0040` | custom icon | The icon GUID and icon table index apply |
