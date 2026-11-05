@@ -60,7 +60,7 @@ const SPECIES_FIELD: usize = 0xBA;
 /// 0x1F: moves the destination (the stack object, or `DO(b5, b7)` with `b4 & 0x80`) to the
 /// next object of search `b4 & 0x7F` after the one it holds. Byte 8 (read whatever the node
 /// version): `0x01` includes disabled objects, `0x02` requires object data field `w9` to equal
-/// `w11`, `0x04` skips the field `0x6B` test.
+/// `w11`, `0x04` skips the field `0x6B` test (`include_tree_table_overrides`).
 ///
 /// The object searches walk the lot's object list from the current object, starting over
 /// when it isn't in the list, and leave the destination alone when nothing is found. The
@@ -75,16 +75,24 @@ fn set_to_next(cx: &mut Cx, ops: &[u8; 16]) -> Result<bool, Error> {
     } else {
         DataRef::new(STACK_ID, 0)
     };
+    if matches!(dest.owner, LITERAL | CONST | CONST_TEMP) {
+        return Err(Error::Vm(19));
+    }
     match search {
         // Career: not implemented by the handler.
         0x0A => return Ok(false),
-        // Whether the stack object exists; the destination is neither read nor written.
+        // Whether the stack object exists (0x1A), or is a Sim (0x1E); no destination write.
         0x1A => return Ok(cx.world.objects.contains_key(&cx.stack_object())),
+        0x1E => {
+            let sim = cx
+                .world
+                .objects
+                .get(&cx.stack_object())
+                .is_some_and(|o| o.person.is_some());
+            return Ok(sim);
+        }
         0x34.. => return Err(Error::Vm(30)),
         _ => {}
-    }
-    if matches!(dest.owner, LITERAL | CONST | CONST_TEMP) {
-        return Err(Error::Vm(19));
     }
     let current = cx.read(dest)?;
     let flags = ops[8];

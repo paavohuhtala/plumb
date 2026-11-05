@@ -382,10 +382,10 @@ fn inventory_op(p: &Prim) -> InventoryOp {
 
 /// How Set to Next writes its destination, by search type: the person searches write 0 when
 /// they find nothing, and the GUID searches too unless no definition has the GUID; "verify
-/// stack object" and career (`0x0A`) write nothing.
+/// stack object", "verify Sim", "verify neighbour" and career (`0x0A`) write nothing.
 fn set_to_next_write(search: Option<u32>) -> Option<Write> {
     match search {
-        Some(0x0A | 0x1A) => None,
+        Some(0x0A | 0x1A | 0x1D | 0x1E) => None,
         Some(0x01 | 0x28..=0x2D) => Some(Write::Always),
         Some(0x04 | 0x12) => Some(Write::May),
         _ => Some(Write::OnTrue),

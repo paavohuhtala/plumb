@@ -209,25 +209,25 @@ const SET_TO_NEXT_V0: [Field; 4] = [
         .implied(DataRef::new(STACK_ID, 0)),
 ];
 
-/// 0x1F: moves the stack object (or `into`) to the next object of a search.
+/// 0x1F: moves the stack object (or `into`) to the next object of a search. The game reads
+/// byte 8 whatever the node version.
 const SET_TO_NEXT: PrimSpec = PrimSpec {
     opcode: 0x1F,
-    variants: &[
-        (0, &SET_TO_NEXT_V0),
-        (
-            1,
-            &[
-                SET_TO_NEXT_V0[0],
-                SET_TO_NEXT_V0[1],
-                SET_TO_NEXT_V0[2],
-                SET_TO_NEXT_V0[3],
-                flag("include_disabled", 8, 0x01),
-                // Only objects whose object data field `data_field` equals `data_value`.
-                field("data_field", Kind::Num(Loc::Word(9))).when(When::Bit(8, 0x02)),
-                field("data_value", Kind::Signed(Loc::Word(11))).when(When::Bit(8, 0x02)),
-            ],
-        ),
-    ],
+    variants: &[(
+        0,
+        &[
+            SET_TO_NEXT_V0[0],
+            SET_TO_NEXT_V0[1],
+            SET_TO_NEXT_V0[2],
+            SET_TO_NEXT_V0[3],
+            flag("include_disabled", 8, 0x01),
+            // Only objects whose object data field `data_field` equals `data_value`.
+            field("data_field", Kind::Num(Loc::Word(9))).when(When::Bit(8, 0x02)),
+            field("data_value", Kind::Signed(Loc::Word(11))).when(When::Bit(8, 0x02)),
+            // Drops the requirement that object data field 0x6B (tree_table_override_data) is 0.
+            flag("include_tree_table_overrides", 8, 0x04),
+        ],
+    )],
 };
 
 /// 0x20: whether `object` has the GUID `guid`.
@@ -1289,7 +1289,8 @@ const ALTER_BUDGET_V0: [Field; 6] = [
     // 0 means 1.
     field("multiplier", Num(Word(7))).opt(),
     flag("multiplier_in_temp2", 4, 0x04),
-    flag("subtract", 4, 0x02),
+    // Negates the amount: a positive amount is spent, and with this flag earned.
+    flag("earn", 4, 0x02),
     flag("test_only", 4, 0x01),
 ];
 

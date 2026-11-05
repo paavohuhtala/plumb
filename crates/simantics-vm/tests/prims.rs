@@ -199,7 +199,7 @@ bhav 0x1001 "category in temp 0" {
     set_to_next(search: category_in_temp0) -> true else false
 }
 bhav 0x1002 "filter" {
-    set_to_next.v1(search: object, data_field: 5, data_value: 9) -> true else false
+    set_to_next(search: object, data_field: 5, data_value: 9) -> true else false
 }
 bhav 0x1003 "into a local" {
     locals 1
@@ -257,6 +257,9 @@ bhav 0x1003 "unknown type" {
 bhav 0x1004 "verify" {
     set_to_next(search: verify_stack_object) -> true else false
 }
+bhav 0x1005 "verify sim" {
+    set_to_next(search: verify_sim) -> true else false
+}
 "#,
         "",
     );
@@ -284,4 +287,6 @@ bhav 0x1004 "verify" {
     assert_eq!(temp0(&vm), 5, "an unknown GUID leaves the destination alone");
     assert_eq!(run(&mut vm, me, 0x1004, sim), Ok(true));
     assert_eq!(run(&mut vm, me, 0x1004, 99), Ok(false));
+    assert_eq!(run(&mut vm, me, 0x1005, sim), Ok(true));
+    assert_eq!(run(&mut vm, me, 0x1005, me), Ok(false), "not a Sim");
 }
