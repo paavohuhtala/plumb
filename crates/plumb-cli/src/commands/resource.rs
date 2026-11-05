@@ -248,8 +248,8 @@ fn decompile(cx: &Context, key: &str, package: Option<&Path>) -> Result<()> {
         let data = resources.get(&key).with_context(|| format!("{query} is not loaded"))?;
         let bhav = plumb_resources::Bhav::parse(&data).with_context(|| format!("{query} isn't a readable BHAV"))?;
         let symbols = PackageSymbols::new(resources);
-        let (text, _) = super::sima::decompile(resources, &symbols, key, &bhav);
-        print!("{text}");
+        let (printed, _) = super::sima::decompile(resources, &symbols, key, &bhav);
+        print!("{}", printed.text);
         Ok(())
     };
     if let Some(path) = package {

@@ -23,57 +23,87 @@ pub struct Function {
     pub body: Block,
 }
 
+/// Data that travels with the tree without being part of it: equality ignores it, so a tree
+/// printed and parsed back equals the one printed.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Meta<T>(pub T);
+
+impl<T> PartialEq for Meta<T> {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl<T> Eq for Meta<T> {}
+
+/// Where a node expression comes from: the node it decompiles, or the source text it was parsed
+/// from, as byte offsets.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Origin {
+    pub node: Option<u16>,
+    pub span: Option<(u32, u32)>,
+}
+
+impl Origin {
+    pub fn node(node: u16) -> Meta<Self> {
+        Meta(Self {
+            node: Some(node),
+            span: None,
+        })
+    }
+
+    pub fn span(start: usize, end: usize) -> Meta<Self> {
+        Meta(Self {
+            node: None,
+            span: Some((start as u32, end as u32)),
+        })
+    }
+}
+
 impl Function {
-    /// Drops the trailing notes, which print as comments and don't parse back.
-    pub fn clear_notes(&mut self) {
-        self.body.clear_notes();
+    /// The origin of every node expression, in source order.
+    pub fn origins(&self) -> Vec<Origin> {
+        let mut out = Vec::new();
+        self.body.origins(&mut out);
+        out
     }
 }
 
 impl Block {
-    fn clear_notes(&mut self) {
-        for s in &mut self.stmts {
-            match &mut s.kind {
-                StmtKind::Eval(e, _) => e.clear_note(),
-                StmtKind::Assert(c) | StmtKind::Return(c) => c.clear_notes(),
+    fn origins(&self, out: &mut Vec<Origin>) {
+        for s in &self.stmts {
+            match &s.kind {
+                StmtKind::Assign(a) => out.push(a.at.0),
+                StmtKind::Eval(e, _) => out.push(e.origin()),
+                StmtKind::Assert(c) | StmtKind::Return(c) => c.origins(out),
                 StmtKind::If(c, a, b) => {
-                    c.clear_notes();
-                    a.clear_notes();
+                    c.origins(out);
+                    a.origins(out);
                     if let Some(b) = b {
-                        b.clear_notes();
+                        b.origins(out);
                     }
                 }
                 StmtKind::While(c, b) => {
-                    c.clear_notes();
-                    b.clear_notes();
+                    c.origins(out);
+                    b.origins(out);
                 }
-                StmtKind::Loop(b) => b.clear_notes(),
+                StmtKind::Loop(b) => b.origins(out),
                 _ => {}
             }
         }
-        if let Some(c) = &mut self.tail {
-            c.clear_notes();
+        if let Some(c) = &self.tail {
+            c.origins(out);
         }
     }
 }
 
 impl Cond {
-    fn clear_notes(&mut self) {
+    fn origins(&self, out: &mut Vec<Origin>) {
         match self {
-            Self::Node(e) => e.clear_note(),
-            Self::Not(c) => c.clear_notes(),
-            Self::And(v) | Self::Or(v) => v.iter_mut().for_each(Self::clear_notes),
+            Self::Node(e) => out.push(e.origin()),
+            Self::Not(c) => c.origins(out),
+            Self::And(v) | Self::Or(v) => v.iter().for_each(|c| c.origins(out)),
             Self::True | Self::False => {}
-        }
-    }
-}
-
-impl NodeExpr {
-    fn clear_note(&mut self) {
-        match self {
-            Self::Call(c) => c.note = None,
-            Self::Intrinsic(i) => i.note = None,
-            _ => {}
         }
     }
 }
@@ -164,6 +194,7 @@ pub struct Assign {
     pub lhs: DataRef,
     pub op: u8,
     pub rhs: DataRef,
+    pub at: Meta<Origin>,
 }
 
 /// A condition over node expressions.
@@ -230,9 +261,18 @@ pub enum NodeExpr {
 impl NodeExpr {
     pub fn note(&self) -> Option<&str> {
         match self {
-            Self::Call(c) => c.note.as_deref(),
-            Self::Intrinsic(i) => i.note.as_deref(),
+            Self::Call(c) => c.note.0.as_deref(),
+            Self::Intrinsic(i) => i.note.0.as_deref(),
             _ => None,
+        }
+    }
+
+    pub fn origin(&self) -> Origin {
+        match self {
+            Self::Compare(c) => c.at.0,
+            Self::Method(m) => m.at.0,
+            Self::Call(c) => c.at.0,
+            Self::Intrinsic(i) => i.at.0,
         }
     }
 }
@@ -300,6 +340,7 @@ pub struct Compare {
     pub lhs: DataRef,
     pub op: CmpOp,
     pub rhs: DataRef,
+    pub at: Meta<Origin>,
 }
 
 impl Compare {
@@ -324,7 +365,10 @@ pub struct Call {
     pub callee: Callee,
     pub args: CallArgs,
     /// A trailing comment: the callee's name when the call names it by ID.
-    pub note: Option<String>,
+    pub note: Meta<Option<String>>,
+    /// The tree a named callee stands for, when the producer knows it.
+    pub tree: Meta<Option<u16>>,
+    pub at: Meta<Origin>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -351,7 +395,8 @@ pub struct Intrinsic {
     pub name: String,
     pub args: Vec<Arg>,
     /// A trailing comment: what a number refers to.
-    pub note: Option<String>,
+    pub note: Meta<Option<String>>,
+    pub at: Meta<Origin>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

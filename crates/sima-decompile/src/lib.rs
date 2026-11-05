@@ -63,9 +63,23 @@ pub struct Stats {
 pub struct Decompiled {
     pub function: Function,
     pub stats: Stats,
+    /// Nodes unreachable from node 0, which the function leaves out.
+    pub dropped: Vec<u16>,
+    /// Nodes that keep their index (`@n`).
+    pub anchors: Vec<u16>,
+    /// Calls of trees the environment knows nothing of.
+    pub unresolved: Vec<Unresolved>,
     /// Whether the function, lowered again, runs the tree's nodes edge for edge; the error says
     /// where it doesn't.
     pub check: Result<(), String>,
+}
+
+/// A call the environment can't resolve: no parameter count for its tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unresolved {
+    pub node: u16,
+    pub tree: u16,
+    pub scope: Option<Scope>,
 }
 
 /// A tree with what the decompiler needs to know of each node.
@@ -141,10 +155,11 @@ pub fn decompile(instance: u16, bhav: &Bhav, env: &dyn Env) -> Decompiled {
         own_scope: Scope::of_tree(instance as u32),
     };
     let marks = |n: u32| prepared.marks(n);
-    let expr = |n: u32| match nodes.form(&tree.nodes[n as usize], marks(n)) {
+    let expr = |n: u32| match nodes.form(n, &tree.nodes[n as usize], marks(n)) {
         Form::Expr(e) => e,
         Form::Assign(_) => unreachable!("assignments are statements"),
     };
+    let mut dropped = Vec::new();
     let body = if tree.nodes.is_empty() {
         stats.empty = true;
         Block::new(vec![Stmt::new(StmtKind::Error)])
@@ -153,7 +168,7 @@ pub fn decompile(instance: u16, bhav: &Bhav, env: &dyn Env) -> Decompiled {
             let Kind::Stmt(kind, n) = g.v[v as usize].kind else {
                 unreachable!("a statement vertex")
             };
-            match (kind, nodes.form(&tree.nodes[n as usize], marks(n))) {
+            match (kind, nodes.form(n, &tree.nodes[n as usize], marks(n))) {
                 (_, Form::Assign(a)) => StmtKind::Assign(a),
                 (graph::Stmt::Assert { negated }, Form::Expr(e)) => {
                     let c = ast::Cond::Node(e);
@@ -194,7 +209,8 @@ pub fn decompile(instance: u16, bhav: &Bhav, env: &dyn Env) -> Decompiled {
             best.unwrap()
         };
         let mut g = Graph::new(tree, fx, anchors);
-        stats.unreachable = g.unreachable;
+        stats.unreachable = g.dropped.len();
+        dropped.clone_from(&g.dropped);
         let mut best = shape(&g);
         // Copying a small merge into its predecessors can save jumps around it.
         if best.jumps() > 0 {
@@ -241,7 +257,32 @@ pub fn decompile(instance: u16, bhav: &Bhav, env: &dyn Env) -> Decompiled {
         body,
     };
     let check = check_prepared(&function, &prepared, &nodes);
-    Decompiled { function, stats, check }
+    let mut live = vec![true; tree.nodes.len()];
+    for &d in &dropped {
+        live[d as usize] = false;
+    }
+    let unresolved = (0..tree.nodes.len())
+        .filter(|&i| live[i])
+        .filter_map(|i| match tree.nodes[i].op {
+            Op::Call { tree, .. } if env.callee_args(tree).is_none() => Some(Unresolved {
+                node: i as u16,
+                tree,
+                scope: Scope::of_tree(tree as u32),
+            }),
+            _ => None,
+        })
+        .collect();
+    Decompiled {
+        function,
+        stats,
+        dropped,
+        anchors: (0..anchors.len())
+            .filter(|&i| anchors[i] && live[i])
+            .map(|i| i as u16)
+            .collect(),
+        unresolved,
+        check,
+    }
 }
 
 /// Checks that `function`, lowered by the reference's rules, runs the nodes of the tree
@@ -264,7 +305,7 @@ fn check_prepared(function: &Function, p: &Prepared, nodes: &Nodes) -> Result<()
         .map(|(i, n)| {
             let (t, f) = graph::live(&p.fx[i]);
             check::Node {
-                form: match nodes.form(n, p.marks(i as u32)) {
+                form: match nodes.form(i as u32, n, p.marks(i as u32)) {
                     Form::Assign(a) => check::Form::Assign(a),
                     Form::Expr(e) => check::Form::Expr(e),
                 },

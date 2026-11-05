@@ -43,9 +43,15 @@ fn round_trip(src: &str) -> (Bhav, Bhav) {
     let d = decompile(a[0].instance as u16, &original, &Alone);
     let text = sima::print::function(&d.function, Context::empty());
     let parsed = sima::parse::parse(&text, Default::default()).unwrap_or_else(|e| panic!("{e}\n{text}"));
-    let (id, compiled) = compile(&parsed.functions[0], &|_| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
-    assert_eq!(id, a[0].instance as u16);
-    (original, compiled)
+    let c = compile(&parsed.functions[0], &|_| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(c.id, a[0].instance as u16);
+    // Every compiled node maps back to the text of a node expression.
+    let exprs: Vec<(u32, u32)> = parsed.functions[0].origins().iter().filter_map(|o| o.span).collect();
+    for n in 0..c.bhav.nodes.len() as u16 {
+        let s = c.spans.iter().find(|s| s.node == n);
+        assert!(s.is_some_and(|s| exprs.contains(&(s.start, s.end))), "node {n}");
+    }
+    (original, c.bhav)
 }
 
 #[test]

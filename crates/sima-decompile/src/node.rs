@@ -25,31 +25,42 @@ pub struct Nodes<'a> {
 }
 
 impl Nodes<'_> {
-    pub fn form(&self, node: &Node, marks: Marks) -> Form {
+    /// The form of node `index`.
+    pub fn form(&self, index: u32, node: &Node, marks: Marks) -> Form {
+        let at = Origin::node(index as u16);
         match &node.op {
             Op::Expr(e) => {
                 let a = Assign {
                     lhs: e.lhs,
                     op: e.op,
                     rhs: e.rhs,
+                    at,
                 };
                 match e.op {
                     op if CmpOp::from_code(op).is_some() => Form::Expr(NodeExpr::Compare(Compare {
                         lhs: e.lhs,
                         op: CmpOp::from_code(op).unwrap(),
                         rhs: e.rhs,
+                        at,
                     })),
                     0x08 | 0x0B | 0x11 => Form::Expr(NodeExpr::Method(a)),
                     _ => Form::Assign(a),
                 }
             }
-            Op::Call { tree, args } => Form::Expr(NodeExpr::Call(self.call(node, *tree, args, marks))),
-            Op::Prim(p) => Form::Expr(NodeExpr::Intrinsic(self.intrinsic(node, p, marks))),
+            Op::Call { tree, args } => Form::Expr(NodeExpr::Call(Call {
+                at,
+                ..self.call(node, *tree, args, marks)
+            })),
+            Op::Prim(p) => Form::Expr(NodeExpr::Intrinsic(Intrinsic {
+                at,
+                ..self.intrinsic(node, p, marks)
+            })),
             Op::Other(0x0A) => Form::Expr(NodeExpr::Intrinsic(Intrinsic {
                 marks,
                 name: "tutorial".to_owned(),
                 args: Vec::new(),
-                note: None,
+                note: Meta(None),
+                at,
             })),
             Op::Other(op) => {
                 let len = self.bhav.layout().operand_len;
@@ -62,7 +73,8 @@ impl Nodes<'_> {
                         Arg::Positional(ArgValue::Hex(*op as u32, 2)),
                         Arg::Bytes(ops[..used].to_vec()),
                     ],
-                    note: None,
+                    note: Meta(None),
+                    at,
                 }))
             }
         }
@@ -100,9 +112,11 @@ impl Nodes<'_> {
         };
         Call {
             marks,
+            tree: Meta(matches!(callee, Callee::Name(_)).then_some(tree)),
             callee,
             args,
-            note,
+            note: Meta(note),
+            at: Meta::default(),
         }
     }
 
@@ -142,7 +156,8 @@ impl Nodes<'_> {
             marks,
             name: mnemonic::name(p.opcode).unwrap_or("prim").to_owned(),
             args,
-            note: (!notes.is_empty()).then(|| notes.join("; ")),
+            note: Meta((!notes.is_empty()).then(|| notes.join("; "))),
+            at: Meta::default(),
         }
     }
 }

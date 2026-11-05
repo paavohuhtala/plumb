@@ -1,16 +1,129 @@
 //! The formatter: prints a syntax tree in canonical form (`docs/sima-reference.md`, "Canonical
 //! form"), so decompiled and hand-written code look alike.
+//!
+//! Besides the text it gives what a code view needs without parsing it
+//! (`docs/tree-source-design.md`, "Result"): the tokens, each with what it names, and the span
+//! of every node expression whose origin is a node.
 
-use std::fmt::Write as _;
-
-use simantics_asm::Context;
-use simantics_asm::owner::{DataRef, LITERAL};
+use simantics_asm::operands::EXPRESSION;
+use simantics_asm::owner::{CONST, CONST_TEMP, DataRef, LITERAL, LOCAL, PARAM, TEMP};
+use simantics_asm::symbols::Scope;
+use simantics_asm::{Context, mnemonic};
 
 use crate::ast::*;
 
 /// Conditions longer than this break before each `||` or `&&` at their top level.
 const WIDTH: usize = 100;
 const INDENT: &str = "    ";
+
+/// Printed code. Offsets are bytes into `text`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Printed {
+    pub text: String,
+    /// In order, without overlaps; text between them is punctuation and space.
+    pub tokens: Vec<Token>,
+    /// One per printed node expression, in order; they never nest, and a node copied into
+    /// several places has a span for each.
+    pub spans: Vec<Span>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Token {
+    pub start: u32,
+    pub end: u32,
+    pub kind: TokenKind,
+    pub refers: Option<Ref>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenKind {
+    Keyword,
+    Name,
+    Call,
+    Primitive,
+    Operator,
+    Number,
+    String,
+    Comment,
+    Constant,
+    Label,
+    Anchor,
+}
+
+impl TokenKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Keyword => "keyword",
+            Self::Name => "name",
+            Self::Call => "call",
+            Self::Primitive => "primitive",
+            Self::Operator => "operator",
+            Self::Number => "number",
+            Self::String => "string",
+            Self::Comment => "comment",
+            Self::Constant => "constant",
+            Self::Label => "label",
+            Self::Anchor => "anchor",
+        }
+    }
+}
+
+/// What a token names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ref {
+    /// A tree, by instance; the scope follows from it.
+    Tree {
+        instance: u16,
+        scope: Option<Scope>,
+    },
+    /// A BCON entry; `entry` is `None` when a temp selects it.
+    Bcon {
+        scope: Option<Scope>,
+        instance: u16,
+        entry: Option<u16>,
+    },
+    Slot {
+        kind: SlotKind,
+        index: u16,
+    },
+    /// Any other place: an engine field, by data owner and value.
+    Field {
+        owner: u8,
+        value: u16,
+    },
+    Primitive {
+        opcode: u16,
+    },
+    /// A statement label, without the quote.
+    Label(String),
+    /// A node index, as an anchor gives it.
+    Node(u16),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlotKind {
+    Temp,
+    Param,
+    Local,
+}
+
+impl SlotKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Temp => "temp",
+            Self::Param => "param",
+            Self::Local => "local",
+        }
+    }
+}
+
+/// The text a node's expression occupies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    pub node: u16,
+    pub start: u32,
+    pub end: u32,
+}
 
 pub fn file(f: &File, cx: Context) -> String {
     let mut out = String::new();
@@ -24,199 +137,359 @@ pub fn file(f: &File, cx: Context) -> String {
 }
 
 pub fn function(f: &Function, cx: Context) -> String {
-    let mut p = Printer { cx, out: String::new() };
-    p.header(&f.header);
-    let mut params: Vec<String> = Vec::new();
+    printed(f, cx).text
+}
+
+/// A function with its tokens and node spans.
+pub fn printed(f: &Function, cx: Context) -> Printed {
+    let mut p = Printer {
+        e: Exprs { cx },
+        out: Text::default(),
+    };
+    p.e.header(&mut p.out, &f.header);
+    let o = &mut p.out;
+    o.kw("fn").plain(" ").tok(TokenKind::Name, &f.name, None).plain("(");
     if f.me {
-        params.push("me".to_owned());
+        o.kw("me");
     }
-    for name in &f.params {
-        params.push(format!("{}: i16", name.as_deref().unwrap_or("_")));
+    for (i, name) in f.params.iter().enumerate() {
+        if i > 0 || f.me {
+            o.plain(", ");
+        }
+        match name {
+            Some(n) => o.tok(
+                TokenKind::Name,
+                n,
+                Some(Ref::Slot {
+                    kind: SlotKind::Param,
+                    index: i as u16,
+                }),
+            ),
+            None => o.kw("_"),
+        };
+        o.plain(": ").kw("i16");
     }
-    let _ = write!(p.out, "fn {}({}) -> bool ", f.name, params.join(", "));
+    o.plain(") ").op("->").plain(" ").kw("bool").plain(" ");
     p.block_body(&f.body, 0, Vec::new());
-    p.out.push('\n');
-    p.out
+    p.out.plain("\n");
+    let Text { s, tokens, spans } = p.out;
+    Printed { text: s, tokens, spans }
+}
+
+/// Text with its tokens and spans, which move along when appended.
+#[derive(Debug, Clone, Default)]
+struct Text {
+    s: String,
+    tokens: Vec<Token>,
+    spans: Vec<Span>,
+}
+
+impl Text {
+    fn len(&self) -> usize {
+        self.s.len()
+    }
+
+    fn plain(&mut self, s: &str) -> &mut Self {
+        self.s.push_str(s);
+        self
+    }
+
+    fn tok(&mut self, kind: TokenKind, s: &str, refers: Option<Ref>) -> &mut Self {
+        let start = self.s.len() as u32;
+        self.s.push_str(s);
+        self.tokens.push(Token {
+            start,
+            end: self.s.len() as u32,
+            kind,
+            refers,
+        });
+        self
+    }
+
+    fn kw(&mut self, s: &str) -> &mut Self {
+        self.tok(TokenKind::Keyword, s, None)
+    }
+
+    fn op(&mut self, s: &str) -> &mut Self {
+        self.tok(TokenKind::Operator, s, None)
+    }
+
+    fn num(&mut self, s: &str) -> &mut Self {
+        self.tok(TokenKind::Number, s, None)
+    }
+
+    fn primitive(&mut self, name: &str, opcode: u16) -> &mut Self {
+        self.tok(TokenKind::Primitive, name, Some(Ref::Primitive { opcode }))
+    }
+
+    fn label(&mut self, l: &str) -> &mut Self {
+        self.tok(TokenKind::Label, &format!("'{l}"), Some(Ref::Label(l.to_owned())))
+    }
+
+    /// `keyword ` unless it is empty.
+    fn keyword(&mut self, keyword: &str) -> &mut Self {
+        if !keyword.is_empty() {
+            self.kw(keyword).plain(" ");
+        }
+        self
+    }
+
+    fn append(&mut self, t: &Text) -> &mut Self {
+        let d = self.s.len() as u32;
+        self.s.push_str(&t.s);
+        self.tokens.extend(t.tokens.iter().map(|k| Token {
+            start: k.start + d,
+            end: k.end + d,
+            ..k.clone()
+        }));
+        self.spans.extend(t.spans.iter().map(|k| Span {
+            start: k.start + d,
+            end: k.end + d,
+            ..*k
+        }));
+        self
+    }
+
+    /// Records the text since `start` as the span of `origin`'s node.
+    fn span(&mut self, origin: Origin, start: usize) {
+        if let Some(node) = origin.node {
+            self.spans.push(Span {
+                node,
+                start: start as u32,
+                end: self.s.len() as u32,
+            });
+        }
+    }
+
+    /// A trailing comment.
+    fn notes(&mut self, n: &[String]) -> &mut Self {
+        if !n.is_empty() {
+            self.plain("  ")
+                .tok(TokenKind::Comment, &format!("// {}", n.join("; ")), None);
+        }
+        self
+    }
+
+    /// The items joined by ` op `.
+    fn join(items: impl IntoIterator<Item = Text>, op: &str) -> Text {
+        let mut t = Text::default();
+        for (i, item) in items.into_iter().enumerate() {
+            if i > 0 {
+                t.plain(" ").op(op).plain(" ");
+            }
+            t.append(&item);
+        }
+        t
+    }
 }
 
 struct Printer<'a> {
+    e: Exprs<'a>,
+    out: Text,
+}
+
+/// Prints expressions; separate from [`Printer`] so it can write into the printer's text.
+struct Exprs<'a> {
     cx: Context<'a>,
-    out: String,
 }
 
 /// A condition as printed pieces: the operator joining them at the top level, and each piece
 /// with the notes of its nodes.
 struct Pieces {
     op: &'static str,
-    items: Vec<(String, Vec<String>)>,
+    items: Vec<(Text, Vec<String>)>,
+}
+
+impl Pieces {
+    fn flat(&self) -> Text {
+        Text::join(self.items.iter().map(|(t, _)| t.clone()), self.op)
+    }
+
+    fn notes(&self) -> Vec<String> {
+        self.items.iter().flat_map(|(_, n)| n.clone()).collect()
+    }
 }
 
 impl Printer<'_> {
-    fn header(&mut self, h: &Header) {
-        let mut args = Vec::new();
-        if let Some(id) = h.id {
-            args.push(format!("0x{id:04X}"));
-        }
-        if let Some(name) = &h.name {
-            args.push(format!("name = {}", quote(name)));
-        }
-        if h.locals != 0 {
-            args.push(format!("locals = {}", h.locals));
-        }
-        if h.tree_type != 0 {
-            args.push(format!("tree_type = {}", h.tree_type));
-        }
-        if h.tree_version != 0 {
-            args.push(format!("tree_version = 0x{:X}", h.tree_version));
-        }
-        if h.header_flag != 0 {
-            args.push(format!("header_flag = 0x{:02X}", h.header_flag));
-        }
-        if h.cache_flags != 0 {
-            args.push(format!("cache_flags = 0x{:02X}", h.cache_flags));
-        }
-        if args.is_empty() {
-            self.out.push_str("#[bhav]\n");
-        } else {
-            let _ = writeln!(self.out, "#[bhav({})]", args.join(", "));
-        }
-    }
-
     /// `{` with `open_notes`, the block's lines one level deeper than `depth`, and `}`
     /// (without a newline).
     fn block_body(&mut self, b: &Block, depth: usize, open_notes: Vec<String>) {
-        let _ = writeln!(self.out, "{{{}", notes(open_notes));
+        self.out.plain("{").notes(&open_notes).plain("\n");
         for s in &b.stmts {
             self.stmt(s, depth + 1);
         }
         if let Some(c) = &b.tail {
             let indent = INDENT.repeat(depth + 1);
-            self.cond_line(&indent, "", c, "");
+            self.out.plain(&indent);
+            self.cond_line(indent.len(), &indent, "", c, "");
         }
-        let _ = write!(self.out, "{}}}", INDENT.repeat(depth));
+        self.out.plain(&INDENT.repeat(depth)).plain("}");
     }
 
     fn stmt(&mut self, s: &Stmt, depth: usize) {
         let indent = INDENT.repeat(depth);
-        let label = s.label.as_ref().map(|l| format!("'{l}: ")).unwrap_or_default();
-        let lead = format!("{indent}{label}");
+        let line = self.out.len();
+        self.out.plain(&indent);
+        if let Some(l) = &s.label {
+            self.out.label(l).plain(": ");
+        }
+        let column = self.out.len() - line;
         match &s.kind {
             StmtKind::Assign(a) => {
-                let _ = writeln!(self.out, "{lead}{};", self.assign(a));
+                self.e.assign(&mut self.out, a);
+                self.out.plain(";\n");
             }
             StmtKind::Eval(e, on_false) => {
-                let text = self.node_expr(e);
-                let text = match on_false {
-                    OnFalse::Error => format!("{text};"),
-                    OnFalse::Return => format!("{text}?;"),
-                    OnFalse::Ignore => format!("_ = {text};"),
-                };
-                let _ = writeln!(
-                    self.out,
-                    "{lead}{text}{}",
-                    notes(e.note().into_iter().map(str::to_owned).collect())
-                );
+                if *on_false == OnFalse::Ignore {
+                    self.out.kw("_").plain(" ").op("=").plain(" ");
+                }
+                self.e.node_expr(&mut self.out, e);
+                if *on_false == OnFalse::Return {
+                    self.out.op("?");
+                }
+                let notes: Vec<String> = e.note().into_iter().map(str::to_owned).collect();
+                self.out.plain(";").notes(&notes).plain("\n");
             }
-            StmtKind::Assert(c) => self.cond_line(&lead, "assert ", c, ";"),
-            StmtKind::Return(c) => self.cond_line(&lead, "return ", c, ";"),
+            StmtKind::Assert(c) => self.cond_line(column, &indent, "assert", c, ";"),
+            StmtKind::Return(c) => self.cond_line(column, &indent, "return", c, ";"),
             StmtKind::If(c, then, otherwise) => {
-                let n = self.cond_open(&lead, &indent, "if ", c);
+                let n = self.cond_open(column, &indent, "if", c);
                 self.block_body(then, depth, n);
                 let mut otherwise = otherwise.as_ref();
                 while let Some(b) = otherwise {
+                    self.out.plain(" ").kw("else").plain(" ");
                     match else_if(b) {
                         Some((c, then, rest)) => {
-                            let n = self.cond_open(" else ", &indent, "if ", c);
+                            // It continues the line of the closing brace.
+                            let n = self.cond_open(indent.len() + "} else ".len(), &indent, "if", c);
                             self.block_body(then, depth, n);
                             otherwise = rest;
                         }
                         None => {
-                            self.out.push_str(" else ");
                             self.block_body(b, depth, Vec::new());
                             otherwise = None;
                         }
                     }
                 }
-                self.out.push('\n');
+                self.out.plain("\n");
             }
             StmtKind::Loop(b) => {
-                let _ = write!(self.out, "{lead}loop ");
+                self.out.kw("loop").plain(" ");
                 self.block_body(b, depth, Vec::new());
-                self.out.push('\n');
+                self.out.plain("\n");
             }
             StmtKind::While(c, b) => {
-                let n = self.cond_open(&lead, &indent, "while ", c);
+                let n = self.cond_open(column, &indent, "while", c);
                 self.block_body(b, depth, n);
-                self.out.push('\n');
+                self.out.plain("\n");
             }
-            StmtKind::Break(l) => {
-                let _ = writeln!(self.out, "{lead}break{};", label_suffix(l));
-            }
-            StmtKind::Continue(l) => {
-                let _ = writeln!(self.out, "{lead}continue{};", label_suffix(l));
+            StmtKind::Break(l) | StmtKind::Continue(l) => {
+                self.out.kw(if matches!(s.kind, StmtKind::Break(_)) {
+                    "break"
+                } else {
+                    "continue"
+                });
+                if let Some(l) = l {
+                    self.out.plain(" ").label(l);
+                }
+                self.out.plain(";\n");
             }
             StmtKind::Goto(l) => {
-                let _ = writeln!(self.out, "{lead}goto '{l};");
+                self.out.kw("goto").plain(" ").label(l).plain(";\n");
             }
             StmtKind::Error => {
-                let _ = writeln!(self.out, "{lead}error();");
+                self.out.kw("error").plain("();\n");
             }
             StmtKind::FallOffEnd => {
-                let _ = writeln!(self.out, "{lead}fall_off_end();");
+                self.out.kw("fall_off_end").plain("();\n");
             }
         }
     }
 
-    /// `lead keyword cond suffix`, broken before each top-level `||` or `&&` when too long.
-    fn cond_line(&mut self, lead: &str, keyword: &str, c: &Cond, suffix: &str) {
-        let pieces = self.pieces(c);
+    /// `keyword cond suffix` from `column`, broken before each top-level `||` or `&&` when too
+    /// long, with continuation lines indented from `indent`.
+    fn cond_line(&mut self, column: usize, indent: &str, keyword: &str, c: &Cond, suffix: &str) {
+        let pieces = self.e.pieces(c);
         let flat = pieces.flat();
-        let all_notes: Vec<String> = pieces.items.iter().flat_map(|(_, n)| n.clone()).collect();
-        if lead.len() + keyword.len() + flat.len() + suffix.len() <= WIDTH || pieces.items.len() < 2 {
-            let _ = writeln!(self.out, "{lead}{keyword}{flat}{suffix}{}", notes(all_notes));
+        let kw = if keyword.is_empty() { 0 } else { keyword.len() + 1 };
+        if column + kw + flat.len() + suffix.len() <= WIDTH || pieces.items.len() < 2 {
+            let notes = pieces.notes();
+            self.out
+                .keyword(keyword)
+                .append(&flat)
+                .plain(suffix)
+                .notes(&notes)
+                .plain("\n");
             return;
         }
-        let indent: String = lead.chars().take_while(|c| *c == ' ').collect();
         let last = pieces.items.len() - 1;
         for (i, (text, n)) in pieces.items.iter().enumerate() {
             let end = if i == last { suffix } else { "" };
             if i == 0 {
-                let _ = writeln!(self.out, "{lead}{keyword}{text}{end}{}", notes(n.clone()));
+                self.out.keyword(keyword);
             } else {
-                let _ = writeln!(
-                    self.out,
-                    "{indent}{INDENT}{} {text}{end}{}",
-                    pieces.op,
-                    notes(n.clone())
-                );
+                self.out.plain(indent).plain(INDENT).op(pieces.op).plain(" ");
             }
+            self.out.append(text).plain(end).notes(n).plain("\n");
         }
     }
 
-    /// `lead keyword cond ` before a block's `{`, or the broken form with `{` on a line of its
+    /// `keyword cond ` before a block's `{`, or the broken form with `{` on a line of its
     /// own. Returns the notes that go after the `{`.
-    fn cond_open(&mut self, lead: &str, indent: &str, keyword: &str, c: &Cond) -> Vec<String> {
-        let pieces = self.pieces(c);
+    fn cond_open(&mut self, column: usize, indent: &str, keyword: &str, c: &Cond) -> Vec<String> {
+        let pieces = self.e.pieces(c);
         let flat = pieces.flat();
-        // An `else if` continues the line of the closing brace.
-        let column = if lead.starts_with(" else") {
-            indent.len() + 1 + lead.len()
-        } else {
-            lead.len()
-        };
-        if column + keyword.len() + flat.len() + 2 <= WIDTH || pieces.items.len() < 2 {
-            let _ = write!(self.out, "{lead}{keyword}{flat} ");
-            return pieces.items.into_iter().flat_map(|(_, n)| n).collect();
+        if column + keyword.len() + 1 + flat.len() + 2 <= WIDTH || pieces.items.len() < 2 {
+            self.out.keyword(keyword).append(&flat).plain(" ");
+            return pieces.notes();
         }
         for (i, (text, n)) in pieces.items.iter().enumerate() {
             if i == 0 {
-                let _ = writeln!(self.out, "{lead}{keyword}{text}{}", notes(n.clone()));
+                self.out.keyword(keyword);
             } else {
-                let _ = writeln!(self.out, "{indent}{INDENT}{} {text}{}", pieces.op, notes(n.clone()));
+                self.out.plain(indent).plain(INDENT).op(pieces.op).plain(" ");
             }
+            self.out.append(text).notes(n).plain("\n");
         }
-        self.out.push_str(indent);
+        self.out.plain(indent);
         Vec::new()
+    }
+}
+
+impl Exprs<'_> {
+    fn header(&self, t: &mut Text, h: &Header) {
+        let mut args: Vec<(&str, TokenKind, String)> = Vec::new();
+        if let Some(id) = h.id {
+            args.push(("", TokenKind::Number, format!("0x{id:04X}")));
+        }
+        if let Some(name) = &h.name {
+            args.push(("name", TokenKind::String, quote(name)));
+        }
+        let mut num = |key, v: u32, show: String| {
+            if v != 0 {
+                args.push((key, TokenKind::Number, show));
+            }
+        };
+        num("locals", h.locals as u32, h.locals.to_string());
+        num("tree_type", h.tree_type as u32, h.tree_type.to_string());
+        num("tree_version", h.tree_version, format!("0x{:X}", h.tree_version));
+        num("header_flag", h.header_flag as u32, format!("0x{:02X}", h.header_flag));
+        num("cache_flags", h.cache_flags as u32, format!("0x{:02X}", h.cache_flags));
+        t.plain("#[").kw("bhav");
+        if !args.is_empty() {
+            t.plain("(");
+            for (i, (key, kind, v)) in args.iter().enumerate() {
+                if i > 0 {
+                    t.plain(", ");
+                }
+                if !key.is_empty() {
+                    t.tok(TokenKind::Name, key, None).plain(" = ");
+                }
+                t.tok(*kind, v, None);
+            }
+            t.plain(")");
+        }
+        t.plain("]\n");
     }
 
     fn pieces(&self, c: &Cond) -> Pieces {
@@ -241,42 +514,84 @@ impl Printer<'_> {
 
     /// `c` printed where it binds at least as tightly as `prec`: 1 for `||`, 2 for `&&`, 3 for
     /// an operand of `&&` or `!`.
-    fn cond(&self, c: &Cond, prec: u8) -> String {
+    fn cond(&self, c: &Cond, prec: u8) -> Text {
+        let mut t = Text::default();
         match c {
-            Cond::True => "true".to_owned(),
-            Cond::False => "false".to_owned(),
-            Cond::Node(e) => self.node_expr(e),
+            Cond::True => {
+                t.kw("true");
+            }
+            Cond::False => {
+                t.kw("false");
+            }
+            Cond::Node(e) => self.node_expr(&mut t, e),
             Cond::Not(inner) => match &**inner {
                 // Canonical form: `!(a > b)` is `a <= b`.
-                Cond::Node(NodeExpr::Compare(c)) => self.node_expr(&NodeExpr::Compare(c.negated())),
-                Cond::Node(_) | Cond::Not(_) => format!("!{}", self.cond(inner, 3)),
-                _ => format!("!({})", self.cond(inner, 1)),
+                Cond::Node(NodeExpr::Compare(c)) => self.node_expr(&mut t, &NodeExpr::Compare(c.negated())),
+                Cond::Node(_) | Cond::Not(_) => {
+                    t.op("!").append(&self.cond(inner, 3));
+                }
+                _ => {
+                    t.op("!").plain("(").append(&self.cond(inner, 1)).plain(")");
+                }
             },
-            Cond::Or(items) => {
-                let s = items.iter().map(|c| self.cond(c, 2)).collect::<Vec<_>>().join(" || ");
-                if prec > 1 { format!("({s})") } else { s }
-            }
-            Cond::And(items) => {
-                let s = items.iter().map(|c| self.cond(c, 3)).collect::<Vec<_>>().join(" && ");
-                if prec > 2 { format!("({s})") } else { s }
+            Cond::Or(items) | Cond::And(items) => {
+                let (op, inner, outer) = if matches!(c, Cond::Or(_)) {
+                    ("||", 2, 1)
+                } else {
+                    ("&&", 3, 2)
+                };
+                let s = Text::join(items.iter().map(|c| self.cond(c, inner)), op);
+                if prec > outer {
+                    t.plain("(").append(&s).plain(")");
+                } else {
+                    t = s;
+                }
             }
         }
+        t
     }
 
-    fn value(&self, r: &DataRef) -> String {
-        r.show(self.cx)
+    fn value(&self, t: &mut Text, r: &DataRef) {
+        let slot = |kind| Some(Ref::Slot { kind, index: r.value });
+        let (kind, refers) = match r.owner {
+            LITERAL => (TokenKind::Number, None),
+            TEMP => (TokenKind::Name, slot(SlotKind::Temp)),
+            PARAM => (TokenKind::Name, slot(SlotKind::Param)),
+            LOCAL => (TokenKind::Name, slot(SlotKind::Local)),
+            CONST | CONST_TEMP => (
+                TokenKind::Constant,
+                r.constant()
+                    .map(|(scope, instance, entry)| Ref::Bcon { scope, instance, entry }),
+            ),
+            owner => (TokenKind::Name, Some(Ref::Field { owner, value: r.value })),
+        };
+        t.tok(kind, &r.show(self.cx), refers);
     }
 
     /// A flag argument: its name when the place's flags have names.
-    fn flag(&self, lhs: &DataRef, rhs: &DataRef) -> String {
-        lhs.flag_names()
+    fn flag(&self, t: &mut Text, lhs: &DataRef, rhs: &DataRef) {
+        match lhs
+            .flag_names()
             .filter(|_| rhs.owner == LITERAL)
             .and_then(|names| names.iter().find(|(v, _)| *v == rhs.value as u32))
-            .map_or_else(|| self.value(rhs), |(_, n)| (*n).to_owned())
+        {
+            Some((_, n)) => {
+                t.tok(TokenKind::Constant, n, None);
+            }
+            None => self.value(t, rhs),
+        }
     }
 
-    fn assign(&self, a: &Assign) -> String {
-        let (l, r) = (self.value(&a.lhs), self.value(&a.rhs));
+    /// `l.name(…)`, where `arg` writes the argument.
+    fn method(&self, t: &mut Text, l: &DataRef, name: &str, arg: impl FnOnce(&mut Text)) {
+        self.value(t, l);
+        t.plain(".").primitive(name, EXPRESSION).plain("(");
+        arg(t);
+        t.plain(")");
+    }
+
+    fn assign(&self, t: &mut Text, a: &Assign) {
+        let start = t.len();
         let infix = match a.op {
             0x05 => "=",
             0x03 => "+=",
@@ -287,82 +602,171 @@ impl Printer<'_> {
             0x0D => "&=",
             0x12 => "|=",
             0x13 => "^=",
-            0x09 => return format!("{l}.set_flag({})", self.flag(&a.lhs, &a.rhs)),
-            0x0A => return format!("{l}.clear_flag({})", self.flag(&a.lhs, &a.rhs)),
-            0x14 => return format!("{l} = abs({r})"),
-            0x15 => return format!("wide({l}) = wide({r})"),
-            op => return format!("expression({l}, 0x{op:02X}, {r})"),
+            _ => "",
         };
-        format!("{l} {infix} {r}")
+        match a.op {
+            _ if !infix.is_empty() => {
+                self.value(t, &a.lhs);
+                t.plain(" ").op(infix).plain(" ");
+                self.value(t, &a.rhs);
+            }
+            0x09 => self.method(t, &a.lhs, "set_flag", |t| self.flag(t, &a.lhs, &a.rhs)),
+            0x0A => self.method(t, &a.lhs, "clear_flag", |t| self.flag(t, &a.lhs, &a.rhs)),
+            0x14 => {
+                self.value(t, &a.lhs);
+                t.plain(" ").op("=").plain(" ").primitive("abs", EXPRESSION).plain("(");
+                self.value(t, &a.rhs);
+                t.plain(")");
+            }
+            0x15 => {
+                t.primitive("wide", EXPRESSION).plain("(");
+                self.value(t, &a.lhs);
+                t.plain(") ")
+                    .op("=")
+                    .plain(" ")
+                    .primitive("wide", EXPRESSION)
+                    .plain("(");
+                self.value(t, &a.rhs);
+                t.plain(")");
+            }
+            op => {
+                t.primitive("expression", EXPRESSION).plain("(");
+                self.value(t, &a.lhs);
+                t.plain(", ").num(&format!("0x{op:02X}")).plain(", ");
+                self.value(t, &a.rhs);
+                t.plain(")");
+            }
+        }
+        t.span(a.at.0, start);
     }
 
-    fn node_expr(&self, e: &NodeExpr) -> String {
+    fn node_expr(&self, t: &mut Text, e: &NodeExpr) {
+        let start = t.len();
         match e {
-            NodeExpr::Compare(c) => format!("{} {} {}", self.value(&c.lhs), c.op.symbol(), self.value(&c.rhs)),
-            NodeExpr::Method(m) => {
-                let l = self.value(&m.lhs);
-                match m.op {
-                    0x08 => format!("{l}.has_flag({})", self.flag(&m.lhs, &m.rhs)),
-                    0x0B => format!("{l}.inc_lt({})", self.value(&m.rhs)),
-                    _ => format!("{l}.dec_gt({})", self.value(&m.rhs)),
-                }
+            NodeExpr::Compare(c) => {
+                self.value(t, &c.lhs);
+                t.plain(" ").op(c.op.symbol()).plain(" ");
+                self.value(t, &c.rhs);
             }
+            NodeExpr::Method(m) => match m.op {
+                0x08 => self.method(t, &m.lhs, "has_flag", |t| self.flag(t, &m.lhs, &m.rhs)),
+                0x0B => self.method(t, &m.lhs, "inc_lt", |t| self.value(t, &m.rhs)),
+                _ => self.method(t, &m.lhs, "dec_gt", |t| self.value(t, &m.rhs)),
+            },
             NodeExpr::Call(c) => {
-                let callee = match &c.callee {
-                    Callee::Name(n) => n.clone(),
-                    Callee::Id(id) => format!("bhav(0x{id:04X})"),
+                marks(t, c.marks);
+                let tree = |instance: u16| Ref::Tree {
+                    instance,
+                    scope: Scope::of_tree(instance as u32),
                 };
-                let args = match &c.args {
-                    CallArgs::Temps => "..temps".to_owned(),
-                    CallArgs::Params => "..params".to_owned(),
-                    CallArgs::List(v) => v.iter().map(|r| self.value(r)).collect::<Vec<_>>().join(", "),
+                match &c.callee {
+                    Callee::Name(n) => t.tok(TokenKind::Call, n, c.tree.0.map(tree)),
+                    Callee::Id(id) => t.tok(TokenKind::Call, &format!("bhav(0x{id:04X})"), Some(tree(*id))),
                 };
-                format!("{}{callee}({args})", marks(c.marks))
+                t.plain("(");
+                match &c.args {
+                    CallArgs::Temps => {
+                        t.op("..").kw("temps");
+                    }
+                    CallArgs::Params => {
+                        t.op("..").kw("params");
+                    }
+                    CallArgs::List(v) => {
+                        for (i, r) in v.iter().enumerate() {
+                            if i > 0 {
+                                t.plain(", ");
+                            }
+                            self.value(t, r);
+                        }
+                    }
+                }
+                t.plain(")");
             }
             NodeExpr::Intrinsic(i) => {
-                let args: Vec<String> = i.args.iter().map(|a| self.arg(a)).collect();
-                format!("{}{}({})", marks(i.marks), i.name, args.join(", "))
+                marks(t, i.marks);
+                let opcode = match (i.name.as_str(), i.args.first()) {
+                    ("prim", Some(Arg::Positional(ArgValue::Hex(n, _)))) => Some(*n as u16),
+                    _ => mnemonic::opcode(&i.name).map(u16::from),
+                };
+                t.tok(
+                    TokenKind::Primitive,
+                    &i.name,
+                    opcode.map(|opcode| Ref::Primitive { opcode }),
+                )
+                .plain("(");
+                for (k, a) in i.args.iter().enumerate() {
+                    if k > 0 {
+                        t.plain(", ");
+                    }
+                    self.arg(t, a);
+                }
+                t.plain(")");
+            }
+        }
+        t.span(e.origin(), start);
+    }
+
+    fn arg(&self, t: &mut Text, a: &Arg) {
+        match a {
+            Arg::Named(n, v) => {
+                t.tok(TokenKind::Name, n, None).plain(": ");
+                self.arg_value(t, v);
+            }
+            Arg::Flag(n) => {
+                t.tok(TokenKind::Name, n, None);
+            }
+            Arg::Positional(v) => self.arg_value(t, v),
+            Arg::Bytes(b) => {
+                t.plain("[");
+                for (i, x) in b.iter().enumerate() {
+                    if i > 0 {
+                        t.plain(", ");
+                    }
+                    t.num(&format!("0x{x:02X}"));
+                }
+                t.plain("]");
+            }
+            Arg::Unknown(bits) => {
+                t.kw("unknown").plain("(");
+                for (i, (b, v)) in bits.iter().enumerate() {
+                    if i > 0 {
+                        t.plain(", ");
+                    }
+                    t.tok(TokenKind::Name, &format!("b{b}"), None)
+                        .plain(": ")
+                        .num(&format!("0x{v:02X}"));
+                }
+                t.plain(")");
             }
         }
     }
 
-    fn arg(&self, a: &Arg) -> String {
-        match a {
-            Arg::Named(n, v) => format!("{n}: {}", self.arg_value(v)),
-            Arg::Flag(n) => n.clone(),
-            Arg::Positional(v) => self.arg_value(v),
-            Arg::Bytes(b) => format!(
-                "[{}]",
-                b.iter().map(|x| format!("0x{x:02X}")).collect::<Vec<_>>().join(", ")
-            ),
-            Arg::Unknown(bits) => format!(
-                "unknown({})",
-                bits.iter()
-                    .map(|(b, v)| format!("b{b}: 0x{v:02X}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-        }
-    }
-
-    fn arg_value(&self, v: &ArgValue) -> String {
+    fn arg_value(&self, t: &mut Text, v: &ArgValue) {
         match v {
-            ArgValue::Int(n) => n.to_string(),
-            ArgValue::Hex(n, digits) => format!("0x{n:0digits$X}"),
-            ArgValue::Decimal(s) | ArgValue::Ident(s) => s.clone(),
-            ArgValue::Place(r) => self.value(r),
-            ArgValue::List(v) => format!("({})", v.iter().map(|r| self.value(r)).collect::<Vec<_>>().join(", ")),
+            ArgValue::Int(n) => {
+                t.num(&n.to_string());
+            }
+            ArgValue::Hex(n, digits) => {
+                t.num(&format!("0x{n:0digits$X}"));
+            }
+            ArgValue::Decimal(s) => {
+                t.num(s);
+            }
+            ArgValue::Ident(s) => {
+                t.tok(TokenKind::Constant, s, None);
+            }
+            ArgValue::Place(r) => self.value(t, r),
+            ArgValue::List(v) => {
+                t.plain("(");
+                for (i, r) in v.iter().enumerate() {
+                    if i > 0 {
+                        t.plain(", ");
+                    }
+                    self.value(t, r);
+                }
+                t.plain(")");
+            }
         }
-    }
-}
-
-impl Pieces {
-    fn flat(&self) -> String {
-        self.items
-            .iter()
-            .map(|(t, _)| t.as_str())
-            .collect::<Vec<_>>()
-            .join(&format!(" {} ", self.op))
     }
 }
 
@@ -391,31 +795,19 @@ fn collect_notes(c: &Cond, out: &mut Vec<String>) {
     }
 }
 
-fn notes(n: Vec<String>) -> String {
-    if n.is_empty() {
-        String::new()
-    } else {
-        format!("  // {}", n.join("; "))
-    }
-}
-
-fn marks(m: Marks) -> String {
-    let mut s = String::new();
+fn marks(t: &mut Text, m: Marks) {
     if let Some(n) = m.anchor {
-        let _ = write!(s, "@n{n} ");
+        t.tok(TokenKind::Anchor, &format!("@n{n}"), Some(Ref::Node(n as u16)))
+            .plain(" ");
     }
     if m.awaits {
-        s.push_str("await ");
+        t.kw("await").plain(" ");
     }
-    s
-}
-
-fn label_suffix(l: &Option<String>) -> String {
-    l.as_ref().map(|l| format!(" '{l}")).unwrap_or_default()
 }
 
 /// A byte string as a Sima string literal: printable ASCII as is, other bytes as `\xNN`.
 pub fn quote(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
     let mut s = String::from("\"");
     for &b in bytes {
         match b {

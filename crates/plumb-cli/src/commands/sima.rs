@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use plumb_core::{ResourceKey, TypeId};
 use plumb_resources::Bhav;
 use plumb_source::{PackageSymbols, Resources};
+use sima::print::Printed;
 use sima_decompile::{Decompiled, Env, function_name};
 use simantics_asm::Context;
 use simantics_asm::symbols::{Frame, Scope, Symbols};
@@ -113,14 +114,15 @@ pub fn decompile(
     symbols: &PackageSymbols,
     key: ResourceKey,
     bhav: &Bhav,
-) -> (String, Decompiled) {
+) -> (Printed, Decompiled) {
     let (text, d, _) = decompile_checked(resources, symbols, key, bhav, false);
     (text, d)
 }
 
 /// The round trip of a decompiled tree.
 pub struct Checks {
-    /// Whether the printed Sima parses back to the same function, comments aside.
+    /// Whether the printed Sima parses back to the same function, comments aside, with each
+    /// node expression where the printer put it.
     pub parse: Result<(), String>,
     /// Whether that compiles to a tree that does what the original does.
     pub compile: Result<(), String>,
@@ -135,12 +137,12 @@ pub fn decompile_checked(
     key: ResourceKey,
     bhav: &Bhav,
     check: bool,
-) -> (String, Decompiled, Checks) {
+) -> (Printed, Decompiled, Checks) {
     let env = ViewEnv::new(resources, symbols, key.group, key.instance);
     let d = sima_decompile::decompile(key.instance as u16, bhav, &env);
-    let text = sima::print::function(&d.function, env.context());
+    let printed = sima::print::printed(&d.function, env.context());
     let checks = if check {
-        round_trip(&text, &d, &env, bhav)
+        round_trip(&printed, &d, &env, bhav)
     } else {
         Checks {
             parse: Ok(()),
@@ -148,11 +150,12 @@ pub fn decompile_checked(
             nodes: 0,
         }
     };
-    (text, d, checks)
+    (printed, d, checks)
 }
 
-/// Parses `text`, the printed form of `d`, compiles it and compares the result with `bhav`.
-pub fn round_trip(text: &str, d: &Decompiled, env: &ViewEnv, bhav: &Bhav) -> Checks {
+/// Parses `printed`, the printed form of `d`, compiles it and compares the result with `bhav`.
+pub fn round_trip(printed: &Printed, d: &Decompiled, env: &ViewEnv, bhav: &Bhav) -> Checks {
+    let text = printed.text.as_str();
     let parsed = match sima::parse::parse(text, env.names.clone()) {
         Ok(p) => p,
         Err(e) => {
@@ -163,10 +166,25 @@ pub fn round_trip(text: &str, d: &Decompiled, env: &ViewEnv, bhav: &Bhav) -> Che
             };
         }
     };
-    let mut want = d.function.clone();
-    want.clear_notes();
+    let printed_spans: Vec<(u32, u32)> = printed.spans.iter().map(|s| (s.start, s.end)).collect();
     let parse = match &parsed.functions[..] {
-        [f] if *f == want => Ok(()),
+        [f] if *f == d.function => {
+            let mut spans: Vec<(u32, u32)> = f.origins().iter().filter_map(|o| o.span).collect();
+            spans.sort();
+            let show = |s: Option<&(u32, u32)>| {
+                s.map_or("nothing".to_owned(), |&(a, b)| {
+                    format!("`{}`", &text[a as usize..b as usize])
+                })
+            };
+            match (0..spans.len().max(printed_spans.len())).find(|&i| spans.get(i) != printed_spans.get(i)) {
+                None => Ok(()),
+                Some(i) => Err(format!(
+                    "the parser finds {} where the printer put {}",
+                    show(spans.get(i)),
+                    show(printed_spans.get(i))
+                )),
+            }
+        }
         [f] => Err(first_difference(&sima::print::function(f, env.context()), text)),
         _ => Err(format!("{} functions", parsed.functions.len())),
     };
@@ -175,9 +193,15 @@ pub fn round_trip(text: &str, d: &Decompiled, env: &ViewEnv, bhav: &Bhav) -> Che
         None => Err("no function".to_owned()),
         Some(f) => sima_compile::compile(f, &|n| env.names.tree_by_identifier(n))
             .map_err(|e| format!("compile: {}", e.message))
-            .and_then(|(_, compiled)| {
-                nodes = compiled.nodes.len();
-                sima_compile::equiv::equivalent(bhav, &compiled, &|t| env.callee_args(t))
+            .and_then(|c| {
+                nodes = c.bhav.nodes.len();
+                if c.spans
+                    .iter()
+                    .any(|s| printed_spans.binary_search(&(s.start, s.end)).is_err())
+                {
+                    return Err("a compiled node maps to no node expression".to_owned());
+                }
+                sima_compile::equiv::equivalent(bhav, &c.bhav, &|t| env.callee_args(t))
             }),
     };
     Checks { parse, compile, nodes }

@@ -29,6 +29,8 @@ pub struct Stats {
     pub mismatches: usize,
     /// Trees whose printed Sima doesn't parse back to the same function.
     pub parse_errors: usize,
+    /// Trees whose source map leaves a live node without a span, or whose tokens overlap.
+    pub map_errors: usize,
     /// Trees whose Sima doesn't compile to a tree that does the same.
     pub round_trip_errors: usize,
     /// Nodes of the compiled trees.
@@ -60,6 +62,7 @@ impl Stats {
         self.panics += o.panics;
         self.mismatches += o.mismatches;
         self.parse_errors += o.parse_errors;
+        self.map_errors += o.map_errors;
         self.round_trip_errors += o.round_trip_errors;
         self.compiled_nodes += o.compiled_nodes;
         merge_hist(&mut self.round_trip_kinds, o.round_trip_kinds);
@@ -140,6 +143,10 @@ fn survey_package(file: &PackageFile) -> Stats {
             stats.parse_errors += 1;
             stats.examples.push(format!("parse: {}: {e}", at()));
         }
+        if let Err(e) = map_check(&text, &d) {
+            stats.map_errors += 1;
+            stats.examples.push(format!("map: {}: {e}", at()));
+        }
         stats.compiled_nodes += checks.nodes;
         if let Err(e) = checks.compile {
             stats.round_trip_errors += 1;
@@ -160,7 +167,7 @@ fn survey_package(file: &PackageFile) -> Stats {
             stats.examples.push(format!("mismatch: {}: {e}", at()));
         }
         let s = d.stats;
-        stats.text_bytes += text.len();
+        stats.text_bytes += text.text.len();
         stats.empty += s.empty as usize;
         stats.switch += s.switch as usize;
         stats.unreachable_nodes += s.unreachable;
@@ -181,6 +188,27 @@ fn survey_package(file: &PackageFile) -> Stats {
     stats
 }
 
+/// Every node the function runs has a span, and the tokens are in order without overlaps.
+fn map_check(p: &::sima::print::Printed, d: &sima_decompile::Decompiled) -> Result<(), String> {
+    if d.stats.empty {
+        return Ok(());
+    }
+    let mut spanned = vec![false; d.stats.nodes];
+    for s in &p.spans {
+        spanned[s.node as usize] = true;
+    }
+    for &n in &d.dropped {
+        spanned[n as usize] = true;
+    }
+    if let Some(n) = spanned.iter().position(|&s| !s) {
+        return Err(format!("node {n} has no span"));
+    }
+    if p.tokens.windows(2).any(|w| w[0].end > w[1].start) || p.spans.windows(2).any(|w| w[0].end > w[1].start) {
+        return Err("tokens or spans overlap".to_owned());
+    }
+    Ok(())
+}
+
 fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     let mut md = String::new();
     let w = &mut md;
@@ -188,7 +216,7 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     writeln!(w, "Every BHAV decompiled to Sima (level 1), lowered again and checked against the tree's live edges, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 17] = [
+    let rows: [(&str, String, String); 18] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
         ("Nodes", install.nodes.to_string(), downloads.nodes.to_string()),
         ("Panics", install.panics.to_string(), downloads.panics.to_string()),
@@ -201,6 +229,11 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             "Parse-back failures",
             install.parse_errors.to_string(),
             downloads.parse_errors.to_string(),
+        ),
+        (
+            "Source-map failures",
+            install.map_errors.to_string(),
+            downloads.map_errors.to_string(),
         ),
         (
             "Nodes after the round trip",

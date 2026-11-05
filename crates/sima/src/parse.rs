@@ -213,7 +213,9 @@ fn label(c: &mut Cursor) -> Result<Option<String>, AsmError> {
 }
 
 fn stmt(c: &mut Cursor) -> Result<StmtKind, AsmError> {
-    let kind = match c.peek_ident() {
+    c.skip_ws();
+    let start = c.pos();
+    let mut kind = match c.peek_ident() {
         Some("if") => {
             c.ident();
             let cond = condition(c)?;
@@ -281,7 +283,12 @@ fn stmt(c: &mut Cursor) -> Result<StmtKind, AsmError> {
             c.expect("=")?;
             c.expect_keyword("wide")?;
             let rhs = parenthesized(c)?;
-            StmtKind::Assign(Assign { lhs, op: 0x15, rhs })
+            StmtKind::Assign(Assign {
+                lhs,
+                op: 0x15,
+                rhs,
+                at: Meta::default(),
+            })
         }
         Some("expression") => {
             c.ident();
@@ -292,10 +299,15 @@ fn stmt(c: &mut Cursor) -> Result<StmtKind, AsmError> {
             c.expect(",")?;
             let rhs = DataRef::parse(c)?;
             c.expect(")")?;
-            StmtKind::Assign(Assign { lhs, op, rhs })
+            StmtKind::Assign(Assign {
+                lhs,
+                op,
+                rhs,
+                at: Meta::default(),
+            })
         }
         _ if starts_call(c) => {
-            let e = node_call(c)?;
+            let e = node_expr(c)?;
             if c.eat("?") {
                 StmtKind::Eval(e, OnFalse::Return)
             } else {
@@ -304,6 +316,9 @@ fn stmt(c: &mut Cursor) -> Result<StmtKind, AsmError> {
         }
         _ => StmtKind::Assign(assignment(c)?),
     };
+    if let StmtKind::Assign(a) = &mut kind {
+        a.at = Origin::span(start, c.end());
+    }
     c.expect(";")?;
     Ok(kind)
 }
@@ -338,7 +353,12 @@ fn assignment(c: &mut Cursor) -> Result<Assign, AsmError> {
             _ => return Err(c.error_at(at, "expected `set_flag` or `clear_flag`")),
         };
         let rhs = flag_arg(c, &lhs)?;
-        return Ok(Assign { lhs, op, rhs });
+        return Ok(Assign {
+            lhs,
+            op,
+            rhs,
+            at: Meta::default(),
+        });
     }
     c.skip_ws();
     if c.peek() == Some('=') && c.eat("==") {
@@ -353,12 +373,14 @@ fn assignment(c: &mut Cursor) -> Result<Assign, AsmError> {
             lhs,
             op: 0x14,
             rhs: parenthesized(c)?,
+            at: Meta::default(),
         });
     }
     Ok(Assign {
         lhs,
         op: *op,
         rhs: DataRef::parse(c)?,
+        at: Meta::default(),
     })
 }
 
@@ -444,7 +466,22 @@ const COMPARE: &[(&str, CmpOp)] = &[
     ("<", CmpOp::Lt),
 ];
 
+/// A node expression, with its span.
 fn node_expr(c: &mut Cursor) -> Result<NodeExpr, AsmError> {
+    c.skip_ws();
+    let start = c.pos();
+    let mut e = bare_node_expr(c)?;
+    let at = Origin::span(start, c.end());
+    match &mut e {
+        NodeExpr::Compare(x) => x.at = at,
+        NodeExpr::Method(x) => x.at = at,
+        NodeExpr::Call(x) => x.at = at,
+        NodeExpr::Intrinsic(x) => x.at = at,
+    }
+    Ok(e)
+}
+
+fn bare_node_expr(c: &mut Cursor) -> Result<NodeExpr, AsmError> {
     if starts_call(c) {
         return node_call(c);
     }
@@ -462,7 +499,12 @@ fn node_expr(c: &mut Cursor) -> Result<NodeExpr, AsmError> {
         } else {
             parenthesized(c)?
         };
-        return Ok(NodeExpr::Method(Assign { lhs, op, rhs }));
+        return Ok(NodeExpr::Method(Assign {
+            lhs,
+            op,
+            rhs,
+            at: Meta::default(),
+        }));
     }
     let (_, op) = COMPARE
         .iter()
@@ -472,6 +514,7 @@ fn node_expr(c: &mut Cursor) -> Result<NodeExpr, AsmError> {
         lhs,
         op: *op,
         rhs: DataRef::parse(c)?,
+        at: Meta::default(),
     }))
 }
 
@@ -522,7 +565,9 @@ fn node_call(c: &mut Cursor) -> Result<NodeExpr, AsmError> {
             marks,
             callee: Callee::Id(id),
             args: call_args(c)?,
-            note: None,
+            note: Meta(None),
+            tree: Meta(None),
+            at: Meta::default(),
         }));
     }
     if name == "tutorial" {
@@ -558,7 +603,9 @@ fn node_call(c: &mut Cursor) -> Result<NodeExpr, AsmError> {
         marks,
         callee: Callee::Name(name.to_owned()),
         args: call_args(c)?,
-        note: None,
+        note: Meta(None),
+        tree: Meta(None),
+        at: Meta::default(),
     }))
 }
 
@@ -567,7 +614,8 @@ fn intrinsic(marks: Marks, name: &str, args: Vec<Arg>) -> NodeExpr {
         marks,
         name: name.to_owned(),
         args,
-        note: None,
+        note: Meta(None),
+        at: Meta::default(),
     })
 }
 

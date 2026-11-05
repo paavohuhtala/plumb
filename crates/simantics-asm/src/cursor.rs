@@ -43,6 +43,11 @@ impl<'a> Cursor<'a> {
         self.pos = pos;
     }
 
+    /// The position after the last character read that isn't a space: where a span ends.
+    pub fn end(&self) -> usize {
+        self.src[..self.pos].trim_end().len()
+    }
+
     fn rest(&self) -> &'a str {
         &self.src[self.pos..]
     }

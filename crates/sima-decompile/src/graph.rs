@@ -133,7 +133,8 @@ impl Vertex {
 pub struct Graph {
     pub v: Vec<Vertex>,
     /// Nodes no live edge reaches from the entry.
-    pub unreachable: usize,
+    /// Nodes unreachable from node 0, which the code leaves out.
+    pub dropped: Vec<u16>,
     /// Node copies made by tail duplication.
     pub copies: usize,
 }
@@ -187,14 +188,14 @@ impl Graph {
             .collect();
         let mut g = Self {
             v,
-            unreachable: 0,
+            dropped: Vec::new(),
             copies: 0,
         };
         if g.v.is_empty() {
             return g;
         }
         g.prune();
-        g.unreachable = g.v.iter().filter(|v| v.dead).count();
+        g.dropped = (0..g.v.len()).filter(|&i| g.v[i].dead).map(|i| i as u16).collect();
         g.collapse();
         g.duplicate_tails(stops);
         g.collapse();

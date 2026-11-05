@@ -1,7 +1,8 @@
 //! Sima's core language to BHAVs (`docs/sima-reference.md`, "Lowering"): each node expression
 //! and assignment becomes one node, conditions become edges, and the layout puts the entry at
 //! node 0 and every anchored node at its index. Identical nodes with identical targets are
-//! merged, so tails the decompiler copied become one again.
+//! merged, so tails the decompiler copied become one again. Each compiled node maps back to
+//! the source spans it came from.
 
 mod encode;
 pub mod equiv;
@@ -10,6 +11,7 @@ use std::collections::HashMap;
 
 use plumb_resources::bhav::{Bhav, FILENAME_LEN, Node};
 use sima::ast::{Block, Cond, File, Function, NodeExpr, OnFalse, Stmt, StmtKind};
+use sima::print::Span;
 use simantics_asm::operands::EXPRESSION;
 use simantics_asm::owner::{DataRef, LITERAL};
 
@@ -30,9 +32,19 @@ impl std::fmt::Display for Error {
     }
 }
 
+/// A compiled function.
+#[derive(Debug, Clone)]
+pub struct Compiled {
+    pub id: u16,
+    pub bhav: Bhav,
+    /// For each node, the source text it was compiled from, as the parser's spans give it;
+    /// a node merged from several copies has a span for each. Sorted by position.
+    pub spans: Vec<Span>,
+}
+
 /// Compiles every function of a file. `tree` resolves a callee's name to its ID when the file
 /// doesn't declare it.
-pub fn compile_file(file: &File, tree: &dyn Fn(&str) -> Option<u16>) -> Result<Vec<(u16, Bhav)>, Error> {
+pub fn compile_file(file: &File, tree: &dyn Fn(&str) -> Option<u16>) -> Result<Vec<Compiled>, Error> {
     let own: HashMap<&str, u16> = file
         .functions
         .iter()
@@ -42,8 +54,8 @@ pub fn compile_file(file: &File, tree: &dyn Fn(&str) -> Option<u16>) -> Result<V
     file.functions.iter().map(|f| compile(f, &resolve)).collect()
 }
 
-/// Compiles one function into its tree ID and BHAV.
-pub fn compile(f: &Function, tree: &dyn Fn(&str) -> Option<u16>) -> Result<(u16, Bhav), Error> {
+/// Compiles one function.
+pub fn compile(f: &Function, tree: &dyn Fn(&str) -> Option<u16>) -> Result<Compiled, Error> {
     let err = |message: String| Error {
         function: f.name.clone(),
         message,
@@ -65,14 +77,14 @@ pub fn compile(f: &Function, tree: &dyn Fn(&str) -> Option<u16>) -> Result<(u16,
         tree,
     };
     let entry = lw.block(&f.body, END).map_err(err)?;
-    let nodes = lw.finish(entry).map_err(err)?;
+    let (nodes, spans) = lw.finish(entry).map_err(err)?;
     let name = f.header.name.clone().unwrap_or_else(|| f.name.as_bytes().to_vec());
     let mut filename = [0u8; FILENAME_LEN];
     let len = name.len().min(FILENAME_LEN - 1);
     filename[..len].copy_from_slice(&name[..len]);
-    Ok((
+    Ok(Compiled {
         id,
-        Bhav {
+        bhav: Bhav {
             filename,
             format: FORMAT,
             tree_type: f.header.tree_type,
@@ -84,7 +96,8 @@ pub fn compile(f: &Function, tree: &dyn Fn(&str) -> Option<u16>) -> Result<(u16,
             nodes,
             trailing: Vec::new(),
         },
-    ))
+        spans,
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -104,6 +117,7 @@ enum V {
         anchor: Option<u32>,
         t: usize,
         f: usize,
+        span: Option<(u32, u32)>,
     },
     Exit(Exit),
     /// Past the end of the function body.
@@ -137,7 +151,13 @@ impl Lower<'_> {
             NodeExpr::Intrinsic(i) => i.marks.anchor,
             _ => None,
         };
-        Ok(self.add(V::Node { op, anchor, t, f }))
+        Ok(self.add(V::Node {
+            op,
+            anchor,
+            t,
+            f,
+            span: e.origin().span,
+        }))
     }
 
     fn block(&mut self, b: &Block, next: usize) -> Result<usize, String> {
@@ -158,6 +178,7 @@ impl Lower<'_> {
                 anchor: None,
                 t: next,
                 f: ERROR,
+                span: a.at.0.span,
             }),
             StmtKind::Eval(e, on_false) => {
                 let f = match on_false {
@@ -272,8 +293,9 @@ impl Lower<'_> {
         Err("a loop runs no node".to_owned())
     }
 
-    /// Resolves jumps, merges identical nodes and lays the nodes out.
-    fn finish(mut self, entry: usize) -> Result<Vec<Node>, String> {
+    /// Resolves jumps, merges identical nodes and lays the nodes out; with the source spans
+    /// of each node.
+    fn finish(mut self, entry: usize) -> Result<(Vec<Node>, Vec<Span>), String> {
         // Every node's targets land on nodes or exits.
         for i in 0..self.v.len() {
             if let V::Node { t, f, .. } = self.v[i] {
@@ -291,12 +313,14 @@ impl Lower<'_> {
                 lhs: zero,
                 op: 0x02,
                 rhs: zero,
+                at: Default::default(),
             });
             entry = self.add(V::Node {
                 op,
                 anchor: None,
                 t: entry,
                 f: entry,
+                span: None,
             });
         }
         // Merge identical nodes until none are left, so copied tails become one.
@@ -403,7 +427,22 @@ impl Lower<'_> {
                 _ => index[&v] as u16,
             }
         };
-        Ok(taken
+        let mut spans: Vec<Span> = (0..self.v.len())
+            .filter_map(|i| match self.v[i] {
+                V::Node {
+                    span: Some((start, end)),
+                    ..
+                } => Some(Span {
+                    node: *index.get(&canon[i])? as u16,
+                    start,
+                    end,
+                }),
+                _ => None,
+            })
+            .collect();
+        spans.sort_by_key(|s| (s.start, s.node));
+        spans.dedup();
+        let nodes = taken
             .iter()
             .map(|x| match x.map(|x| &self.v[x]) {
                 Some(V::Node { op, t, f, .. }) => Node {
@@ -422,6 +461,7 @@ impl Lower<'_> {
                     operands: [0; 16],
                 },
             })
-            .collect())
+            .collect();
+        Ok((nodes, spans))
     }
 }

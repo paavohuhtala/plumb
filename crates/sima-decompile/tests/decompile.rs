@@ -257,15 +257,63 @@ n5:
 #[test]
 fn printed_sima_parses_back() {
     let (text, d) = run(WAIT_FOR_NOTIFY, &Alone);
-    let parsed = sima::parse::parse(&text, Default::default()).unwrap_or_else(|e| panic!("{e}
-{text}"));
-    let mut want = d.function.clone();
-    want.clear_notes();
-    assert_eq!(parsed.functions, vec![want]);
+    let parsed = sima::parse::parse(&text, Default::default()).unwrap_or_else(|e| {
+        panic!(
+            "{e}
+{text}"
+        )
+    });
+    assert_eq!(parsed.functions, vec![d.function.clone()]);
     // A changed literal parses to a different function.
     let changed = text.replace("< -99", "< -98");
     let parsed = sima::parse::parse(&changed, Default::default()).unwrap();
     assert_ne!(parsed.functions[0], d.function);
+}
+
+/// The printer's node spans cover every node, and the parser finds node expressions at the
+/// same places; tokens name what they refer to.
+#[test]
+fn source_maps_and_tokens() {
+    use sima::print::{Ref, SlotKind, TokenKind};
+    let (_, d) = run(WAIT_FOR_NOTIFY, &Alone);
+    let p = sima::print::printed(&d.function, Context::empty());
+    let text = |s: u32, e: u32| &p.text[s as usize..e as usize];
+    let at = |node: u16| -> Vec<&str> {
+        p.spans
+            .iter()
+            .filter(|s| s.node == node)
+            .map(|s| text(s.start, s.end))
+            .collect()
+    };
+    assert_eq!(at(0), ["param[1] == 0"]);
+    assert_eq!(at(2), ["@n2 await idle_for_input(ticks: param[0])"]);
+    assert_eq!(at(4), ["me.data.flags.clear_flag(notified_by_idle_for_input)"]);
+    for n in 0..12 {
+        assert!(!at(n).is_empty(), "node {n} has no span");
+    }
+    let parsed = sima::parse::parse(&p.text, Default::default()).unwrap();
+    let mut spans: Vec<(u32, u32)> = parsed.functions[0].origins().iter().filter_map(|o| o.span).collect();
+    spans.sort();
+    let printed: Vec<(u32, u32)> = p.spans.iter().map(|s| (s.start, s.end)).collect();
+    assert_eq!(spans, printed);
+
+    let token = |s: &str| p.tokens.iter().find(|t| text(t.start, t.end) == s).unwrap();
+    assert_eq!(token("fn").kind, TokenKind::Keyword);
+    assert_eq!(token("@n2").refers, Some(Ref::Node(2)));
+    assert_eq!(token("idle_for_input").refers, Some(Ref::Primitive { opcode: 0x11 }));
+    assert_eq!(
+        token("param[1]").refers,
+        Some(Ref::Slot {
+            kind: SlotKind::Param,
+            index: 1
+        })
+    );
+    assert_eq!(
+        token("me.data.hurry_speed").refers,
+        Some(Ref::Field { owner: 0x03, value: 85 })
+    );
+    assert_eq!(token("||").kind, TokenKind::Operator);
+    assert!(p.tokens.windows(2).all(|w| w[0].end <= w[1].start));
 }
 
 #[test]
