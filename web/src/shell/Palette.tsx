@@ -4,11 +4,13 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { Command } from "cmdk";
 import { goBack, goForward, takeFocusRequest } from "../lib/editors";
+import { ENGLISH, setLanguage, useLanguageMenu } from "../lib/language";
 import { effectiveTheme, useLayout } from "../lib/layout";
 import { setPaletteOpen, usePalette } from "../lib/palette";
 import { place } from "../lib/place";
 import { useSearch } from "../lib/queries";
 import { navigate } from "../route";
+import type { SearchHit } from "../api/SearchHit";
 import { Icon, type IconName } from "../ui/Icon";
 import styles from "./Palette.module.css";
 
@@ -32,7 +34,9 @@ const GROUPS: { name: string; icon: IconName; scope: Scope; kinds: string[] }[] 
   { name: "Strings", icon: "text", scope: "strings", kinds: ["string"] },
 ];
 
-const COMMANDS: { name: string; keys?: string; run: () => void }[] = [
+type Cmd = { name: string; keys?: string; run: () => void };
+
+const COMMANDS: Cmd[] = [
   { name: "Toggle sidebar", keys: "Ctrl B", run: () => useLayout.getState().toggle("left") },
   { name: "Toggle bottom panel", keys: "Ctrl J", run: () => useLayout.getState().toggle("bottom") },
   { name: "Toggle inspector", run: () => useLayout.getState().toggle("right") },
@@ -47,6 +51,22 @@ const COMMANDS: { name: string; keys?: string; run: () => void }[] = [
   { name: "Go forward", keys: "Alt →", run: goForward },
   { name: "Open your game", run: () => navigate({ view: "home" }) },
 ];
+
+/** Commands that switch the game language: to the game's own or English at any time, to any other language when its
+ *  name is typed. */
+function useLanguageCommands(typed: string): Cmd[] {
+  const { current, languages, game } = useLanguageMenu();
+  const needle = typed.toLowerCase();
+  return languages
+    .filter((l) => l.code !== current?.code)
+    .map((l) => ({ l, name: `Game language: ${l.native}` }))
+    .filter(({ l, name }) =>
+      typed
+        ? name.toLowerCase().includes(needle) || l.name.toLowerCase().includes(needle)
+        : l.code === game || l.code === ENGLISH,
+    )
+    .map(({ l, name }) => ({ name, run: () => setLanguage(l.code) }));
+}
 
 /** Runs a picked result; `side` is set when it was picked with Ctrl+Enter. */
 type Pick = (action: (side: boolean) => void) => void;
@@ -80,9 +100,17 @@ function Results({ query, scope, pick }: { query: string; scope: Scope; pick: Pi
   const searching = scope !== "commands" && typed !== "";
   const search = useSearch(searching ? text : "");
   const hits = searching ? (search.data ?? []) : [];
+  const languageCommands = useLanguageCommands(typed);
+  const { current, languages } = useLanguageMenu();
+  // A string found in another language than the one shown, such as the English of a Finnish name, says so.
+  const where = (hit: SearchHit) => {
+    const other = hit.language && hit.language !== current?.code;
+    const language = other ? languages.find((l) => l.code === hit.language)?.name : undefined;
+    return language ? `${language}, ${place(hit)}` : place(hit);
+  };
   const commands =
     scope === "all" || scope === "commands"
-      ? COMMANDS.filter((c) => c.name.toLowerCase().includes(typed.toLowerCase()))
+      ? [...COMMANDS.filter((c) => c.name.toLowerCase().includes(typed.toLowerCase())), ...languageCommands]
       : [];
   const groups = GROUPS.filter((g) => scope === "all" || g.scope === scope);
 
@@ -113,7 +141,7 @@ function Results({ query, scope, pick }: { query: string; scope: Scope; pick: Pi
               >
                 <Icon name={g.icon} />
                 <span className={styles.text}>{highlight(hit.text || hit.key, text)}</span>
-                <span className={styles.where}>{place(hit)}</span>
+                <span className={styles.where}>{where(hit)}</span>
               </Command.Item>
             ))}
           </Command.Group>

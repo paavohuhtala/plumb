@@ -54,6 +54,8 @@ export function sortObjects(objects: ObjectSummary[], sort: Sort, categoryName: 
   });
 }
 
-/** Whether `needle` (lowercased) is in the name, definition, GUID or library. */
+/** Whether `needle` (lowercased) is in the name, its English, the definition, GUID or library. */
 export const matches = (o: ObjectSummary, needle: string) =>
-  [o.name, o.definition ?? "", guidOf(o), o.library ?? ""].some((s) => s.toLowerCase().includes(needle));
+  [o.name, o.name_en ?? "", o.definition ?? "", guidOf(o), o.library ?? ""].some((s) =>
+    s.toLowerCase().includes(needle),
+  );

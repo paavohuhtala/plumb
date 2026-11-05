@@ -26,6 +26,12 @@
   text-wrap: balance;
 }
 
+.en {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .sub {
   margin-top: 2px;
   color: var(--muted);

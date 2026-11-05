@@ -261,9 +261,33 @@ export const languages: Languages = {
   ],
 };
 
+/** The television's catalog name and pie menu text in German. No fixture has Finnish, the game's language, so the
+ *  other tests see English. */
+export const GERMAN_NAME = "Trottco 27 MultiVid IV Fernseher";
+export const GERMAN_MENU = "Fernsehen";
+
+/** An object or listing row in `lang`, with its English alongside where that differs. */
+function localized<T extends { key: string; name: string | null; name_en: string | null }>(
+  o: T,
+  lang: string | null,
+): T {
+  if (lang !== "de" || o.key !== object.key) return o;
+  return { ...o, name: GERMAN_NAME, name_en: o.name };
+}
+
+function objectIn(lang: string | null): GameObject {
+  if (lang !== "de") return object;
+  const interactions = object.interactions.map((it) =>
+    it.menu === "Watch" ? { ...it, menu: GERMAN_MENU, menu_en: it.menu } : it,
+  );
+  return { ...localized(object, lang), interactions };
+}
+
 /** The page of objects under `category`, or of all of them for the empty path. */
-function objectsIn(category: string): ApiPage<ObjectSummary> {
-  const items = objectList.filter((o) => !category || o.category === category || o.category.startsWith(`${category}/`));
+function objectsIn(category: string, lang: string | null): ApiPage<ObjectSummary> {
+  const items = objectList
+    .filter((o) => !category || o.category === category || o.category.startsWith(`${category}/`))
+    .map((o) => localized(o, lang));
   return { total: items.length, offset: 0, items };
 }
 
@@ -295,11 +319,12 @@ export async function mockDaemon(page: Page) {
   await page.route("**/api/**", (route) => {
     const url = new URL(route.request().url());
     const key = url.searchParams.get("key") ?? "";
+    const lang = url.searchParams.get("lang");
     const answers: Record<string, unknown> = {
       status,
       packs: [],
       packages: { total: 0, offset: 0, items: [] },
-      object,
+      object: objectIn(lang),
       library: libraryEntity,
       tree,
       callers,
@@ -309,7 +334,7 @@ export async function mockDaemon(page: Page) {
       history: { key, files: [] },
       catalog,
       languages,
-      objects: objectsIn(url.searchParams.get("category") ?? ""),
+      objects: objectsIn(url.searchParams.get("category") ?? "", lang),
       search: search(url.searchParams.get("text") ?? ""),
     };
     const name = url.pathname.replace(/^\/api\//, "");

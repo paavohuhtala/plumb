@@ -97,6 +97,11 @@ function Overview({ o, show }: { o: GameObject; show: (view: View) => void }) {
     <div className={styles.page}>
       <header className={styles.hero}>
         <h2>{o.name ?? o.definition}</h2>
+        {o.name_en && (
+          <div className={styles.en} lang="en">
+            {o.name_en}
+          </div>
+        )}
         {o.name && o.definition !== o.name && <div className={styles.sub}>{o.definition}</div>}
         {o.description && <p className={styles.desc}>{o.description}</p>}
       </header>
@@ -241,7 +246,7 @@ function Interactions({ o, tabId, route }: { o: GameObject; tabId: string; route
       <tbody>
         {rows.map((it, i) => (
           <tr key={it.index} id={rowId(i)} data-index={i} aria-selected={it.index === selected} className={styles.row}>
-            <td>{it.menu ?? <span className={styles.dim}>No menu text</span>}</td>
+            <td title={it.menu_en ?? undefined}>{it.menu ?? <span className={styles.dim}>No menu text</span>}</td>
             <td>{whoText(it.who, it.flags) || <span className={styles.dim}>No one</span>}</td>
             <td>
               {it.adverts.length ? it.adverts.map(advertShort).join(", ") : <span className={styles.dim}>None</span>}

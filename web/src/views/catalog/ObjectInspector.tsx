@@ -14,6 +14,11 @@ export function ObjectInspector({ object: o }: { object: ObjectSummary }) {
     <div className={styles.inspector}>
       <div>
         <h3>{o.name}</h3>
+        {o.name_en && (
+          <div className={styles.sub} lang="en">
+            {o.name_en}
+          </div>
+        )}
         {o.definition && o.definition !== o.name && <div className={styles.sub}>{o.definition}</div>}
       </div>
       <dl className={styles.props}>

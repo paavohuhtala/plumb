@@ -11,6 +11,11 @@
   font-weight: 600;
 }
 
+/* Text that keeps its line breaks. */
+.text {
+  white-space: pre-line;
+}
+
 .sub {
   margin-top: 1px;
   color: var(--muted);

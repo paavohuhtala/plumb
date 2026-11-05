@@ -19,6 +19,14 @@ export function ObjectPageInspector({ uri, part }: { uri: string; part?: ObjectP
         <div className={styles.sub}>Object</div>
       </div>
       <dl className={styles.props}>
+        {(o.name_en || o.description_en) && (
+          <>
+            <dt>English</dt>
+            <dd lang="en" className={styles.text}>
+              {[o.name_en, o.description_en].filter(Boolean).join("\n")}
+            </dd>
+          </>
+        )}
         <dt>GUID</dt>
         <dd className={styles.code}>{hex(o.guid, 8)}</dd>
         <dt>Group</dt>
@@ -49,6 +57,12 @@ export function InteractionInspector({ object: o, interaction: it }: { object: G
         </div>
       </div>
       <dl className={styles.props}>
+        {it.menu_en && (
+          <>
+            <dt>English</dt>
+            <dd lang="en">{it.menu_en}</dd>
+          </>
+        )}
         <dt>Action</dt>
         <dd>
           <TreeLinkView link={it.action} />

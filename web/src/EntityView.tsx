@@ -2,13 +2,14 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { get } from "./client";
+import { useLang } from "./lib/language";
+import { useTree } from "./lib/queries";
 import { navigate } from "./route";
 import { Overrides, ResourceView } from "./views";
 import type { CallTree } from "./api/CallTree";
 import type { Library } from "./api/Library";
 import type { Named } from "./api/Named";
 import type { ResourceText } from "./api/ResourceText";
-import type { Tree } from "./api/Tree";
 
 /** Names in parentheses after a count, or nothing. */
 const names = (n: string[]) => (n.length ? ` (${n.join(", ")})` : "");
@@ -65,9 +66,11 @@ function Code({ treeKey }: { treeKey: string }) {
 function Calls({ treeKey }: { treeKey: string }) {
   const [direction, setDirection] = useState<"callers" | "callees">("callers");
   const [depth, setDepth] = useState(2);
+  const lang = useLang();
   const calls = useQuery({
-    queryKey: [direction, treeKey, depth],
-    queryFn: () => get<CallTree>(direction, { key: treeKey, depth }),
+    queryKey: [direction, treeKey, depth, lang],
+    queryFn: () => get<CallTree>(direction, { key: treeKey, depth, lang }),
+    enabled: !!lang,
   });
   return (
     <>
@@ -115,7 +118,7 @@ function Calls({ treeKey }: { treeKey: string }) {
 }
 
 export function TreeView({ uri }: { uri: string }) {
-  const tree = useQuery({ queryKey: ["tree", uri], queryFn: () => get<Tree>("tree", { key: uri }) });
+  const tree = useTree(uri);
   const t = tree.data;
   return (
     <section>

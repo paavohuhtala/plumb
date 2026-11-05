@@ -21,6 +21,7 @@ import {
   Folder,
   FolderOpen,
   Info,
+  Languages,
   Layers,
   LayoutGrid,
   List,
@@ -91,6 +92,7 @@ export const icons = {
   diff: Diff,
   undo: Undo2,
   info: Info,
+  lang: Languages,
 } as const satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof icons;

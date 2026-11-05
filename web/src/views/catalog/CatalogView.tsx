@@ -208,9 +208,13 @@ export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
                     aria-selected={idOf(o) === selected}
                     className={styles.row}
                   >
-                    <td className={styles.name} title={o.name}>
+                    <td className={styles.name} title={o.name_en ? `${o.name}\n${o.name_en}` : o.name}>
                       <b>{o.name}</b>
-                      {o.definition && o.definition !== o.name && <small>{o.definition}</small>}
+                      {o.name_en ? (
+                        <small lang="en">{o.name_en}</small>
+                      ) : (
+                        o.definition && o.definition !== o.name && <small>{o.definition}</small>
+                      )}
                     </td>
                     {several && <td className={styles.dim}>{categoryName(o.category)}</td>}
                     <td className={styles.num}>{money(o.price)}</td>
