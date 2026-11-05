@@ -527,3 +527,45 @@ pub struct Summary {
     pub refers_to: u32,
     pub referred_to_by: u32,
 }
+
+/// A catalog category with how many objects are under it.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Category {
+    /// `buy`, `buy/electronics`, `buy/electronics/tvs-and-computers`, `build/…` or `none`.
+    pub path: String,
+    pub name: String,
+    pub count: u32,
+    pub children: Vec<Category>,
+}
+
+/// An object in a catalog listing.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ObjectSummary {
+    /// The OBJD's key.
+    pub key: String,
+    /// `plumb:object/<guid>`.
+    pub uri: String,
+    /// The catalog name, or the OBJD's name without one.
+    pub name: String,
+    pub definition: Option<String>,
+    /// The category path; `none` outside the catalog.
+    pub category: String,
+    pub price: u32,
+    /// The first pack that has it; `None` for user content.
+    pub pack: Option<String>,
+    pub layer: Layer,
+    pub library: Option<String>,
+    /// The nonzero needs ratings, in the catalog's order.
+    pub ratings: Vec<Rating>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Rating {
+    /// `hunger`, `comfort`, `hygiene`, `bladder`, `energy`, `fun`, `environment`, `scratch` or
+    /// `chew`.
+    pub need: String,
+    pub value: i32,
+}

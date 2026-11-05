@@ -1,6 +1,7 @@
 //! The analysis database: every package of an install, what it is to the game, its entries and
 //! a hash of every entry's decompressed contents. Design: `docs/ide-design.md#index-and-queries`.
 
+mod catalog;
 mod derive;
 mod diff;
 mod index;
@@ -11,6 +12,7 @@ mod search;
 mod view;
 mod xref;
 
+pub use catalog::ObjectRow;
 pub use derive::{Derivation, Derived, Ref, derive};
 pub use diff::Diffed;
 pub use index::{Index, Updated};

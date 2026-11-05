@@ -13,6 +13,8 @@ use plumb_db::{
 };
 use tokio::sync::broadcast;
 
+use crate::catalog::Catalog;
+
 /// The install a daemon serves.
 #[derive(Debug, Clone)]
 pub struct Setup {
@@ -30,6 +32,7 @@ pub struct Workspace {
     pub setup: Setup,
     pool: Mutex<Vec<Index>>,
     packages: RwLock<Option<Arc<Vec<PackageRow>>>>,
+    catalog: RwLock<Option<Arc<Catalog>>>,
     info: RwLock<(Option<api::IndexInfo>, Option<api::IndexInfo>)>,
     indexing: Mutex<usize>,
     pub events: broadcast::Sender<api::Event>,
@@ -47,6 +50,7 @@ impl Workspace {
             setup,
             pool: Mutex::new(Vec::new()),
             packages: RwLock::new(None),
+            catalog: RwLock::new(None),
             info: RwLock::new((None, None)),
             indexing: Mutex::new(0),
             events: broadcast::channel(64).0,
@@ -77,6 +81,17 @@ impl Workspace {
         Ok(rows)
     }
 
+    /// The objects and libraries catalog listings are computed from, read once per index
+    /// update.
+    pub fn catalog(&self) -> Result<Arc<Catalog>> {
+        if let Some(catalog) = self.catalog.read().unwrap().as_ref() {
+            return Ok(catalog.clone());
+        }
+        let catalog = Arc::new(self.with_index(Catalog::read)?);
+        *self.catalog.write().unwrap() = Some(catalog.clone());
+        Ok(catalog)
+    }
+
     fn refresh_info(&self) -> Result<()> {
         let info = |path: &std::path::Path| -> Result<api::IndexInfo> {
             let totals = Index::open(path)?.totals()?;
@@ -96,6 +111,7 @@ impl Workspace {
     fn invalidate(&self) {
         self.pool.lock().unwrap().clear();
         *self.packages.write().unwrap() = None;
+        *self.catalog.write().unwrap() = None;
         if let Err(e) = self.refresh_info() {
             eprintln!("reading index totals: {e:#}");
         }
@@ -157,6 +173,10 @@ impl Workspace {
                     message: format!("{e:#}"),
                 }),
             }
+        }
+        // The first catalog request would otherwise wait for it.
+        if let Err(e) = self.catalog() {
+            eprintln!("reading the catalog: {e:#}");
         }
         *self.indexing.lock().unwrap() -= 1;
     }

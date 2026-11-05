@@ -174,6 +174,22 @@ impl Index {
         Ok(package.read(entry)?.into_owned())
     }
 
+    /// The names of every semi-global library, by group.
+    pub fn semiglobal_names(&self) -> Result<HashMap<i64, String>> {
+        let mut out = HashMap::new();
+        for (schema, _) in self.schemas() {
+            let mut stmt = self.conn.prepare(&format!(
+                "SELECT s.grp, n.name FROM {schema}.semiglobal s JOIN {schema}.name n ON n.hash = s.hash
+                 WHERE n.kind = 'semiglobal'"
+            ))?;
+            for row in stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))? {
+                let (group, name) = row?;
+                out.entry(group).or_insert(name);
+            }
+        }
+        Ok(out)
+    }
+
     /// The name of the semi-global library `group`, from a GLOB naming it.
     pub fn semiglobal_name(&self, group: i64) -> Result<Option<String>> {
         for (schema, _) in self.schemas() {

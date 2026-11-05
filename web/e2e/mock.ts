@@ -1,7 +1,9 @@
 // A mocked daemon: every /api route answers from fixtures, and the event websocket says hello.
 import type { Page } from "@playwright/test";
 import type { CallTree } from "../src/api/CallTree";
+import type { Category } from "../src/api/Category";
 import type { Object as GameObject } from "../src/api/Object";
+import type { ObjectSummary } from "../src/api/ObjectSummary";
 import type { OverrideStack } from "../src/api/OverrideStack";
 import type { ResourceText } from "../src/api/ResourceText";
 import type { Status } from "../src/api/Status";
@@ -147,6 +149,42 @@ const stack = (key: string): OverrideStack => ({
   others: 0,
 });
 
+export const catalog: Category[] = [
+  {
+    path: "buy",
+    name: "Buy mode",
+    count: 1,
+    children: [
+      {
+        path: "buy/electronics",
+        name: "Electronics",
+        count: 1,
+        children: [{ path: "buy/electronics/tvs-and-computers", name: "TVs and computers", count: 1, children: [] }],
+      },
+    ],
+  },
+  { path: "build", name: "Build mode", count: 0, children: [] },
+  { path: "none", name: "Not in the catalog", count: 0, children: [] },
+];
+
+export const objectList: ObjectSummary[] = [
+  {
+    key: object.key,
+    uri: object.uri,
+    name: object.name!,
+    definition: object.definition,
+    category: "buy/electronics/tvs-and-computers",
+    price: object.price,
+    pack: "Base",
+    layer: "game",
+    library: "TelevisionGlobals",
+    ratings: [
+      { need: "fun", value: 6 },
+      { need: "environment", value: 2 },
+    ],
+  },
+];
+
 /** Serves the fixtures in place of the daemon. */
 export async function mockDaemon(page: Page) {
   await page.routeWebSocket(/\/api\/events/, (ws) => {
@@ -166,6 +204,8 @@ export async function mockDaemon(page: Page) {
       read: text,
       overrides: stack(key),
       history: { key, files: [] },
+      catalog,
+      objects: { total: objectList.length, offset: 0, items: objectList },
     };
     const name = url.pathname.replace(/^\/api\//, "");
     if (!(name in answers)) return route.fulfill({ status: 404, json: { message: `no mock for ${name}` } });

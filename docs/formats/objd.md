@@ -81,6 +81,34 @@ What is **not** in the OBJD:
 - **OBJf.** The event-hook table is a separate resource with the same group and instance.
 - **Tree-table text.** In the TTAs.
 
+## Catalog categories
+
+Where Buy and Build mode list an object. Every catalog object in the UC install sets exactly one category bit and at most one subcategory bit. Multi-tile objects are listed by their master OBJD (`multi tile master id` nonzero, `sub index` 0xFFFF), which also holds the whole object's price; the tiles carry the category too and are left out. An object with neither field set (0 or 0xFFFF) is outside the catalog: controllers, tokens, memories, outfits, and parts other objects place, such as diagonal windows and counter variants.
+
+**Buy mode**: `function sort flags` (`0x28`) has one bit per category, `function sub sort` (`0x5E`) one bit per subcategory. Names follow SimPE's `ObjFunctionSubSort`; `0x80` is Miscellaneous in every category that has subcategories.
+
+| Bit | Category | Subcategory bits |
+|---|---|---|
+| `0x001` | Seating | 1 dining room chairs, 2 living room chairs, 4 sofas, 8 beds, 0x10 recreation |
+| `0x002` | Surfaces | 1 counters, 2 tables, 4 end tables, 8 desks, 0x10 coffee tables, 0x20 business |
+| `0x004` | Appliances | 1 cooking, 2 refrigerators, 4 small, 8 large |
+| `0x008` | Electronics | 1 entertainment, 2 TVs and computers, 4 audio, 8 small |
+| `0x010` | Plumbing | 1 toilets, 2 showers and tubs, 4 sinks, 8 hot tubs |
+| `0x020` | Decorative | 1 wall, 2 sculptures, 4 rugs, 8 plants, 0x10 mirrors, 0x20 curtains |
+| `0x040` | Miscellaneous | 2 dressers, 8 party, 0x10 children, 0x20 cars, 0x40 pets |
+| `0x080` | Lighting | 1 table, 2 floor, 4 wall, 8 ceiling, 0x10 outdoor |
+| `0x100` | Hobbies | 1 creative, 2 knowledge, 4 exercise, 8 recreation |
+| `0x400` | Aspiration rewards | none |
+| `0x800` | Career rewards | none |
+
+**Build mode**: `build mode type` (`0x45`) and `build mode subsort` (`0x4A`). SimPE doesn't name them; the names below come from the objects that use each value.
+
+| Type | Category | Subsort bits |
+|---|---|---|
+| `0x8` | Doors and windows | 1 doors, 2 multi-story windows, 4 windows, 8 gates, 0x10 arches, 0x100 multi-story doors |
+| `0x4` | Garden | 1 trees, 2 shrubs, 4 flowers, 0x10 gardening |
+| `0x1` | Architecture | 8 columns, 0x20 staircases, 0x40 pool, 0x100 multi-story columns, 0x200 connected columns, 0x400 garage, 0x800 elevators, 0x1000 architectural detail |
+
 ## All fields
 
 Labels are Maxis' (STR# `0xCC`, as mirrored by PJSE, with a few PJSE notes). Offsets are relative to the start of the resource. Fields marked *bool* are flagged as booleans in SimPE's property sheet; sort fields are bitfields whose bit names are in the PJSE STR# given in parentheses.

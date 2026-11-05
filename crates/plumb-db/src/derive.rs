@@ -22,7 +22,7 @@ use crate::index::Index;
 
 /// Bump when what is derived changes: the derived tables are then rebuilt from the contents,
 /// without reindexing packages.
-const DERIVED_VERSION: i64 = 3;
+const DERIVED_VERSION: i64 = 4;
 
 const SCHEMA: &str = "
 -- Contents examined.
@@ -54,12 +54,18 @@ CREATE INDEX guid_guid ON guid (guid);
 CREATE INDEX guid_hash ON guid (hash);
 -- The semi-global library group a GLOB names.
 CREATE TABLE semiglobal (hash BLOB PRIMARY KEY, grp INTEGER NOT NULL) WITHOUT ROWID;
+-- An OBJD's fields, as little-endian 16-bit words, for catalog listings.
+CREATE TABLE objd (hash BLOB PRIMARY KEY, fields BLOB NOT NULL) WITHOUT ROWID;
+-- A CTSS table's US English catalog name and description (strings 0 and 1).
+CREATE TABLE catalog (hash BLOB PRIMARY KEY, name TEXT, description TEXT) WITHOUT ROWID;
 -- US English strings of STR#, CTSS and TTAs tables: `idx` is the string's index.
 CREATE VIRTUAL TABLE string_search USING fts5 (text, hash UNINDEXED, idx UNINDEXED, tokenize = 'unicode61 remove_diacritics 2');
 ";
 
-const TABLES: [&str; 7] = [
+const TABLES: [&str; 9] = [
     "derived",
+    "objd",
+    "catalog",
     "ref",
     "name_search",
     "name",
@@ -110,6 +116,10 @@ pub struct Derived {
     pub guid: Option<u32>,
     pub semiglobal: Option<u32>,
     pub texts: Vec<(u32, String)>,
+    /// An OBJD's fields.
+    pub fields: Option<Vec<u16>>,
+    /// A CTSS table's catalog name and description.
+    pub catalog: Option<(Option<String>, Option<String>)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -220,6 +230,7 @@ pub fn derive(type_id: TypeId, data: &[u8]) -> Derived {
             let Ok(o) = Objd::parse(data) else { return out };
             out.names.push(("object", filename_text(&o.filename)));
             out.guid = Some(o.guid()).filter(|&g| g != 0);
+            out.fields = Some(o.fields.to_vec());
             let own = |via, type_id, field: usize| {
                 let instance = u32::from(o.fields[field]);
                 (instance != 0 && instance != 0xFFFF).then_some(Ref {
@@ -247,6 +258,14 @@ pub fn derive(type_id: TypeId, data: &[u8]) -> Derived {
         }
         TypeId::STR | TypeId::CTSS | TypeId::TTAS => {
             let Ok(table) = StrTable::parse(data) else { return out };
+            if type_id == TypeId::CTSS {
+                let text = |i| {
+                    let e = table.get_or_default(DEFAULT_LANGUAGE, i)?;
+                    let text = String::from_utf8_lossy(&e.value).trim().to_owned();
+                    (!text.is_empty()).then_some(text)
+                };
+                out.catalog = Some((text(0), text(1)));
+            }
             for (i, e) in table.language(DEFAULT_LANGUAGE).enumerate() {
                 let text = String::from_utf8_lossy(&e.value);
                 if !text.trim().is_empty() {
@@ -329,6 +348,9 @@ impl Index {
             let mut add_guid = tx.prepare("INSERT INTO guid (guid, hash) VALUES (?1, ?2)")?;
             let mut add_semiglobal = tx.prepare("INSERT OR REPLACE INTO semiglobal (hash, grp) VALUES (?1, ?2)")?;
             let mut add_text = tx.prepare("INSERT INTO string_search (text, hash, idx) VALUES (?1, ?2, ?3)")?;
+            let mut add_objd = tx.prepare("INSERT OR REPLACE INTO objd (hash, fields) VALUES (?1, ?2)")?;
+            let mut add_catalog =
+                tx.prepare("INSERT OR REPLACE INTO catalog (hash, name, description) VALUES (?1, ?2, ?3)")?;
             for (hash, d) in receive {
                 if add_derived.execute([&hash])? == 0 {
                     continue;
@@ -350,6 +372,13 @@ impl Index {
                 }
                 for (idx, text) in &d.texts {
                     add_text.execute(params![text, hash, idx])?;
+                }
+                if let Some(fields) = &d.fields {
+                    let bytes: Vec<u8> = fields.iter().flat_map(|f| f.to_le_bytes()).collect();
+                    add_objd.execute(params![hash, bytes])?;
+                }
+                if let Some((name, description)) = &d.catalog {
+                    add_catalog.execute(params![hash, name, description])?;
                 }
                 out.texts += d.texts.len();
             }

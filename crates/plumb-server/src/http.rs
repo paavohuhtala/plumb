@@ -16,7 +16,7 @@ use serde_json::Value;
 use tokio::sync::{Notify, broadcast};
 
 use crate::workspace::{self, BadRequest, Workspace};
-use crate::{entity, mcp};
+use crate::{catalog, entity, mcp};
 
 pub struct AppState {
     pub ws: Arc<Workspace>,
@@ -38,6 +38,8 @@ pub fn router(state: Shared) -> Router {
         .route("/api/references", get(references))
         .route("/api/read", get(read))
         .route("/api/search", get(search))
+        .route("/api/catalog", get(catalog_tree))
+        .route("/api/objects", get(objects))
         .route("/api/object", get(object))
         .route("/api/tree", get(tree))
         .route("/api/library", get(library))
@@ -254,6 +256,48 @@ async fn search(
     Ok(Json(hits))
 }
 
+async fn catalog_tree(State(state): State<Shared>) -> Result<Json<Vec<api::Category>>, Failure> {
+    let tree = blocking(&state, |ws| {
+        let catalog = ws.catalog()?;
+        Ok(catalog::categories(&catalog))
+    })
+    .await?;
+    Ok(Json(tree))
+}
+
+#[derive(Deserialize)]
+struct ObjectsQuery {
+    /// A category path; every object without one.
+    category: Option<String>,
+    /// `name` (the default), `price` or `pack`.
+    sort: Option<String>,
+    #[serde(default)]
+    desc: bool,
+    offset: Option<usize>,
+    limit: Option<usize>,
+}
+
+async fn objects(
+    State(state): State<Shared>,
+    Query(q): Query<ObjectsQuery>,
+) -> Result<Json<api::Page<api::ObjectSummary>>, Failure> {
+    let sort = match q.sort.as_deref() {
+        None | Some("name") => catalog::Sort::Name,
+        Some("price") => catalog::Sort::Price,
+        Some("pack") => catalog::Sort::Pack,
+        Some(other) => return Err(Failure(anyhow::anyhow!(BadRequest(format!("no sort {other}"))))),
+    };
+    let offset = q.offset.unwrap_or(0);
+    let limit = q.limit.unwrap_or(1000).min(10_000);
+    let category = q.category.unwrap_or_default();
+    let page = blocking(&state, move |ws| {
+        let catalog = ws.catalog()?;
+        Ok(catalog::objects(&catalog, &category, sort, q.desc, offset, limit))
+    })
+    .await?;
+    Ok(Json(page))
+}
+
 /// `key` is `plumb:object/<guid>` or an OBJD key.
 async fn object(State(state): State<Shared>, Query(q): Query<LimitedKeyQuery>) -> Result<Json<api::Object>, Failure> {
     let object = blocking(&state, move |ws| {
@@ -392,10 +436,7 @@ async fn frontend(uri: axum::http::Uri) -> Response {
         _ => match Frontend::get("index.html") {
             Some(file) => (file, "index.html"),
             None => {
-                return error(
-                    StatusCode::NOT_FOUND,
-                    "this build has no web UI (pnpm build in web/)",
-                );
+                return error(StatusCode::NOT_FOUND, "this build has no web UI (pnpm build in web/)");
             }
         },
     };
