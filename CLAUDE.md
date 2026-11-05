@@ -1,12 +1,12 @@
 # Plumb
 
-A modern toolchain and IDE for The Sims 2 modding: text sources for game resources that build deterministically into `.package` files, a high-level language (Sima) that compiles to SimAntics, a whole-game analysis database, and a "Ghidra for The Sims 2" on top of it.
+A modern toolchain and IDE for The Sims 2 modding: text and asset sources for game resources that build into `.package` files, a high-level language (Sima) that compiles to SimAntics, a whole-game analysis database, and a "Ghidra for The Sims 2" on top of it.
 
 Names: **Plumb** (toolchain, `plumb` CLI), **PlumbEd** (IDE), **Sima** (language). Don't use "ts2", "Sims" or "Sim" as product names; "TS2" as the game's abbreviation is fine. The repo folder stays `ts2modtools`.
 
 ## Goals
 
-- **Version control.** Every mod lives in git as plain text and builds into a package deterministically.
+- **Version control.** Every mod lives in git as text and standard asset files and builds into a package from them.
 - **Compatibility.** Conflicts between mods are visible, explainable and, where possible, mechanically resolvable.
 - **Understanding the game.** The shipped SimAntics corpus is readable, searchable, cross-referenced and annotatable, for modders and agents.
 - **Approachable scripting.** Sima for SimAntics, plus docs and typings for the game's Lua.
@@ -37,7 +37,7 @@ core crates → analysis database → CLI / daemon (HTTP API, MCP, LSP) → web 
 ## Principles
 
 - **Target the fully patched game** (final engine, in practice Ultimate/Legacy Collection). Engine features such as Lua prim `0x7E` are always available; the content baseline is the base game, and any EP/SP content is an explicit dependency.
-- **Fidelity.** Unpack → build reproduces the same decompressed resources (canonical order and compression), not byte-identical packages. Corpus surveys must show 0 mismatches; keep default gates light, since full surveys are heavy.
+- **Fidelity.** Unpack → build gives an object that behaves and looks the same in game. Coding resources round-trip to the same decompressed resources, since that is easy and the strongest test: corpus surveys must show 0 mismatches. Never recompress an already-compressed texture. Pipelines must be testable automatically and content-addressed, so caching works; make output deterministic where that is easy, not where it doesn't help. Keep default gates light, since full surveys are heavy.
 - **Model what the game actually does.** Decode resources the way the game reads them; confirm semantics by RE or in-game tests, and mark inferred behaviour as such.
 - **Don't assume the install is pure Maxis.** Some mods (e.g. CEP) live in the game folder; track provenance.
 - **Sima is Rust-inspired, not a Rust subset.** Borrow Rust syntax where it means something in the 16-bit SimAntics model; drop ceremony that doesn't (`self`, not `&mut self`).
