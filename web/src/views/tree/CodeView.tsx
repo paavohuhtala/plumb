@@ -1,8 +1,9 @@
 // A source's text, read-only: line numbers, lines of tokens, and the nodes each line holds. A token that names
 // something is a link: a click highlights it everywhere, a double click opens what it names, or for a label goes
 // to its node. Hovering a call peeks at the tree. A click on a line selects its nodes, which the tree's other views
-// share; the selection scrolls into view wherever it was made.
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+// share; the selection scrolls into view wherever it was made. The arrow keys step through the lines with nodes,
+// Enter opens the line's first call, and Escape clears the selection.
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { PreviewCard } from "@base-ui/react/preview-card";
 import type { Source } from "../../api/Source";
 import { navigate } from "../../route";
@@ -74,6 +75,28 @@ export function CodeView({
     const on = line && nodes.get(Number(line.dataset.line));
     if (on) onSelect(on);
   };
+  const steps = useMemo(() => [...nodes.keys()].toSorted((a, b) => a - b), [nodes]);
+  const onKeyDown = (e: KeyboardEvent) => {
+    const at = steps.findIndex((l) => nodes.get(l)!.some((n) => selected.includes(n)));
+    const to: Record<string, number> = {
+      ArrowDown: at < 0 ? 0 : Math.min(steps.length - 1, at + 1),
+      ArrowUp: at < 0 ? 0 : Math.max(0, at - 1),
+      Home: 0,
+      End: steps.length - 1,
+    };
+    if (e.key in to && steps.length) {
+      e.preventDefault();
+      onSelect(nodes.get(steps[to[e.key]])!);
+    } else if (e.key === "Enter" && at >= 0) {
+      const call = lines[steps[at]].find((s) => s.kind === "call" && s.target && opens(s.target));
+      if (!call) return;
+      e.preventDefault();
+      navigate({ view: "resource", key: opens(call.target!)! });
+    } else if (e.key === "Escape") {
+      onSelect([]);
+      setLit(null);
+    }
+  };
 
   // Runs when the selection or the text changes, after the lines are marked; it reads them from the DOM.
   useEffect(() => {
@@ -90,9 +113,9 @@ export function CodeView({
           <div key={i}>{i + 1}</div>
         ))}
       </div>
-      {/* A click on a line selects its nodes; keyboard selection comes with the graph. */}
-      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events */}
-      <div className={styles.lines} onClick={pickLine} ref={linesRef}>
+      {/* The lines take focus for the keys above; a selection is of nodes, not of text. */}
+      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/no-noninteractive-tabindex */}
+      <div className={styles.lines} onClick={pickLine} onKeyDown={onKeyDown} tabIndex={0} ref={linesRef}>
         {lines.map((segs, i) => {
           const on = nodes.get(i);
           return (

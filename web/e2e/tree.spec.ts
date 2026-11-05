@@ -54,6 +54,15 @@ test("a shared tree opened from an object is read for it, and can be read for al
     .click();
   await expect(sima.locator("[data-selected]")).toHaveText("    idle()");
 
+  await sima.getByText("find_channel").click();
+  await page.keyboard.press("ArrowDown");
+  await expect(sima.locator("[data-selected]")).toHaveText("    idle()");
+  await page.keyboard.press("ArrowUp");
+  await expect(sima.locator("[data-selected]")).toHaveText("    find_channel()");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/tree%2F7F2785FB%2F1001/);
+  await page.getByRole("button", { name: "Back (Alt+Left)" }).click();
+
   await sima.getByRole("button", { name: "idle" }).dblclick();
   await expect(page).toHaveURL(/tree%2F7FD46CD0%2F118/);
   await page.getByRole("button", { name: "Back (Alt+Left)" }).click();
