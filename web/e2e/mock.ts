@@ -6,6 +6,7 @@ import type { Languages } from "../src/api/Languages";
 import type { Object as GameObject } from "../src/api/Object";
 import type { ObjectSummary } from "../src/api/ObjectSummary";
 import type { OverrideStack } from "../src/api/OverrideStack";
+import type { Page as ApiPage } from "../src/api/Page";
 import type { ResourceText } from "../src/api/ResourceText";
 import type { SearchHit } from "../src/api/SearchHit";
 import type { Status } from "../src/api/Status";
@@ -172,13 +173,16 @@ export const catalog: Category[] = [
   {
     path: "buy",
     name: "Buy mode",
-    count: 1,
+    count: 3,
     children: [
       {
         path: "buy/electronics",
         name: "Electronics",
-        count: 1,
-        children: [{ path: "buy/electronics/tvs-and-computers", name: "TVs and computers", count: 1, children: [] }],
+        count: 3,
+        children: [
+          { path: "buy/electronics/tvs-and-computers", name: "TVs and computers", count: 2, children: [] },
+          { path: "buy/electronics/audio", name: "Audio", count: 1, children: [] },
+        ],
       },
     ],
   },
@@ -203,6 +207,35 @@ export const objectList: ObjectSummary[] = [
       { need: "environment", value: 2 },
     ],
   },
+  {
+    key: `plumb:OBJD/7F0C4D39/41A7`,
+    uri: "plumb:object/0C1A39B4",
+    name: "SoMa Wall-Eye Large Screen Flat Panel Television",
+    name_en: null,
+    definition: "Television - Floor - Expensive",
+    category: "buy/electronics/tvs-and-computers",
+    price: 3500,
+    pack: "EP2",
+    layer: "game",
+    library: "TelevisionGlobals",
+    ratings: [
+      { need: "fun", value: 9 },
+      { need: "environment", value: 3 },
+    ],
+  },
+  {
+    key: `plumb:OBJD/7F5A4C71/41A7`,
+    uri: "plumb:object/5A4C7100",
+    name: "Zimmerform Stereo",
+    name_en: null,
+    definition: "Stereo - Floor - Cheap",
+    category: "buy/electronics/audio",
+    price: 125,
+    pack: "Base",
+    layer: "game",
+    library: "StereoGlobals",
+    ratings: [{ need: "fun", value: 3 }],
+  },
 ];
 
 export const languages: Languages = {
@@ -213,6 +246,12 @@ export const languages: Languages = {
     { id: 11, code: "fi", name: "Finnish", native: "Suomi", indexed: true, tables: 3639 },
   ],
 };
+
+/** The page of objects under `category`, or of all of them for the empty path. */
+function objectsIn(category: string): ApiPage<ObjectSummary> {
+  const items = objectList.filter((o) => !category || o.category === category || o.category.startsWith(`${category}/`));
+  return { total: items.length, offset: 0, items };
+}
 
 const hit = (kind: string, key: string, found: string, index: number | null = null): SearchHit => ({
   key,
@@ -255,7 +294,7 @@ export async function mockDaemon(page: Page) {
       history: { key, files: [] },
       catalog,
       languages,
-      objects: { total: objectList.length, offset: 0, items: objectList },
+      objects: objectsIn(url.searchParams.get("category") ?? ""),
       search: search(url.searchParams.get("text") ?? ""),
     };
     const name = url.pathname.replace(/^\/api\//, "");

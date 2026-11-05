@@ -1,0 +1,29 @@
+.head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 10px;
+  border: 0;
+  border-top: 1px solid var(--line-soft);
+  background: transparent;
+  font-weight: 600;
+  text-align: left;
+}
+
+.section:first-child .head {
+  border-top: 0;
+}
+
+.twisty {
+  width: 10px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}

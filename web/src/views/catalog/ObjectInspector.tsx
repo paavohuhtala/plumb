@@ -1,0 +1,50 @@
+// The inspector for an object picked in a catalog list: what the list shows, and the way to open it.
+import { Fragment } from "react";
+import type { ObjectSummary } from "../../api/ObjectSummary";
+import { categoryName } from "../../lib/catalog";
+import { useCatalog } from "../../lib/queries";
+import { navigate } from "../../route";
+import { Button } from "../../ui/Button";
+import { NEEDS, guidOf, money, packOf } from "./objects";
+import styles from "./ObjectInspector.module.css";
+
+const needName = (need: string) => NEEDS.find(([n]) => n === need)?.[1] ?? need;
+
+export function ObjectInspector({ object: o }: { object: ObjectSummary }) {
+  const catalog = useCatalog();
+  return (
+    <div className={styles.inspector}>
+      <div>
+        <h3>{o.name}</h3>
+        {o.definition && o.definition !== o.name && <div className={styles.sub}>{o.definition}</div>}
+      </div>
+      <dl className={styles.props}>
+        <dt>Price</dt>
+        <dd>{money(o.price)}</dd>
+        {o.ratings.map((r) => (
+          <Fragment key={r.need}>
+            <dt>{needName(r.need)}</dt>
+            <dd>{r.value}</dd>
+          </Fragment>
+        ))}
+        <dt>Category</dt>
+        <dd>{categoryName(catalog.data, o.category)}</dd>
+        <dt>GUID</dt>
+        <dd className={styles.code}>{guidOf(o)}</dd>
+        {o.library && (
+          <>
+            <dt>Library</dt>
+            <dd>{o.library}</dd>
+          </>
+        )}
+        <dt>Pack</dt>
+        <dd>{packOf(o)}</dd>
+      </dl>
+      <div>
+        <Button variant="primary" onClick={() => navigate({ view: "resource", key: o.uri })}>
+          Open
+        </Button>
+      </div>
+    </div>
+  );
+}

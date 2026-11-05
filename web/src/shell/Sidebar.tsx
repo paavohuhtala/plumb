@@ -1,14 +1,33 @@
 import { useLayout } from "../lib/layout";
+import { useCatalog, usePackages } from "../lib/queries";
+import { Section } from "../ui/Section";
 import { SidePanel } from "../ui/SidePanel";
+import { CatalogTree } from "./CatalogTree";
 import { PackageBrowser } from "./PackageBrowser";
 
 const titles = { browser: "Browser", search: "Search", project: "Project", agents: "Agents" } as const;
+
+function Browser() {
+  const catalog = useCatalog();
+  const packages = usePackages();
+  const objects = catalog.data?.reduce((n, c) => n + c.count, 0);
+  return (
+    <>
+      <Section title="Catalog" count={objects?.toLocaleString("en-US")}>
+        <CatalogTree />
+      </Section>
+      <Section title="Packages" count={packages.data?.total.toLocaleString("en-US")} defaultOpen={false}>
+        <PackageBrowser />
+      </Section>
+    </>
+  );
+}
 
 export function Sidebar() {
   const view = useLayout((s) => s.sidebar);
   return (
     <SidePanel title={titles[view]} side="left">
-      {view === "browser" && <PackageBrowser />}
+      {view === "browser" && <Browser />}
     </SidePanel>
   );
 }

@@ -64,3 +64,42 @@
 .error {
   color: var(--err);
 }
+
+/* A row with its own expand button beside the row's main button. */
+.split {
+  display: flex;
+  align-items: center;
+  border-radius: 7px;
+}
+
+.split:hover {
+  background: var(--sel);
+}
+
+.split:has([aria-current="true"]) {
+  background: var(--sel-strong);
+}
+
+.split > .row {
+  flex: 1;
+  min-width: 0;
+  padding-left: 2px;
+  background: transparent;
+}
+
+.expander {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.empty {
+  color: var(--muted);
+}

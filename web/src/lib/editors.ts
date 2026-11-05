@@ -11,6 +11,7 @@ import type {
 } from "react-resizable-panels";
 import { href, parse, setOpener, type OpenOptions, type Route } from "../route";
 import type { Entry } from "../api/Entry";
+import type { ObjectSummary } from "../api/ObjectSummary";
 
 /** A tab shows a route. The preview tab is replaced by the next route opened; any other tab stays. */
 export type TabData = { route: Route; preview: boolean };
@@ -23,17 +24,20 @@ type Editors = {
   focused: { tabId: string; route: Route } | undefined;
   canBack: boolean;
   canForward: boolean;
-  /** A package entry picked in a tab's list, for the inspector. */
-  picked: { tabId: string; entry: Entry } | undefined;
-  pick: (tabId: string, entry: Entry) => void;
+  /** What is picked in a tab's list, for the inspector, while the tab shows the route it was picked in. */
+  picked: { tabId: string; at: string; item: Picked } | undefined;
+  pick: (tabId: string, route: Route, item: Picked) => void;
 };
+
+/** A package entry or a catalog object, picked in a list. */
+export type Picked = { kind: "entry"; entry: Entry } | { kind: "object"; object: ObjectSummary };
 
 export const useEditors = create<Editors>()((set) => ({
   focused: undefined,
   canBack: false,
   canForward: false,
   picked: undefined,
-  pick: (tabId, entry) => set({ picked: { tabId, entry } }),
+  pick: (tabId, route, item) => set({ picked: { tabId, at: href(route), item } }),
 }));
 
 const STORAGE_KEY = "plumbed-editors";
@@ -57,7 +61,7 @@ function isRoute(value: unknown): value is Route {
   const r = value as Record<string, unknown>;
   return (
     r.view === "home" ||
-    (r.view === "package" && typeof r.path === "string") ||
+    ((r.view === "package" || r.view === "catalog") && typeof r.path === "string") ||
     (r.view === "resource" && typeof r.key === "string")
   );
 }

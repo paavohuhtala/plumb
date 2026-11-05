@@ -1,14 +1,12 @@
 // The Browser sidebar view: every package of the install and the user folder, by pack and folder.
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { get } from "../client";
 import { useEditors } from "../lib/editors";
+import { usePackages } from "../lib/queries";
 import { navigate } from "../route";
 import { Icon } from "../ui/Icon";
 import { SearchField } from "../ui/SearchField";
-import type { Page } from "../api/Page";
 import type { Package } from "../api/Package";
-import styles from "./PackageBrowser.module.css";
+import styles from "../ui/Tree.module.css";
 
 type Folder = { name: string; folders: Map<string, Folder>; packages: Package[] };
 
@@ -90,10 +88,7 @@ export function PackageBrowser() {
   const [filter, setFilter] = useState("");
   const route = useEditors((s) => s.focused?.route);
   const selected = route?.view === "package" ? route.path : undefined;
-  const packages = useQuery({
-    queryKey: ["packages"],
-    queryFn: () => get<Page<Package>>("packages", { limit: 10000 }),
-  });
+  const packages = usePackages();
   const groups = useMemo(() => {
     const needle = filter.toLowerCase();
     const items = (packages.data?.items ?? []).filter((p) => p.rel.toLowerCase().includes(needle));

@@ -14,10 +14,12 @@ import {
   type EditorTab,
   type TabData,
 } from "../lib/editors";
-import { useObject, useTree } from "../lib/queries";
+import { categoryName } from "../lib/catalog";
+import { useCatalog, useObject, useTree } from "../lib/queries";
 import type { Route } from "../route";
 import { Icon, type IconName } from "../ui/Icon";
 import { Home, PackageView } from "../views";
+import { CatalogView } from "../views/catalog/CatalogView";
 import styles from "./EditorArea.module.css";
 
 const defaultModel = savedModel() ?? initialModel();
@@ -33,9 +35,12 @@ function useTitle(route: Route): { title: string; icon: IconName } {
   const key = route.view === "resource" ? route.key : "";
   const object = useObject(key, kind === "object");
   const tree = useTree(key, kind === "tree");
+  const catalog = useCatalog();
   switch (route.view) {
     case "home":
       return { title: "Your game", icon: "folder" };
+    case "catalog":
+      return { title: categoryName(catalog.data, route.path), icon: "grid" };
     case "package":
       return { title: route.path.split("/").pop() ?? route.path, icon: "file" };
     case "resource":
@@ -92,13 +97,22 @@ function TabContent({ tab }: { tab: EditorTab }) {
   const route = tab.data.route;
   return (
     <div className={styles.content}>
-      <div className="view">
-        {route.view === "home" && <Home />}
-        {route.view === "package" && (
-          <PackageView key={route.path} path={route.path} onSelect={(entry) => pick(tab.id, entry)} />
-        )}
-        {route.view === "resource" && <EntityView key={route.key} resourceKey={route.key} />}
-      </div>
+      {route.view === "catalog" ? (
+        // Unkeyed, so the filter and sort stay when a breadcrumb widens the list.
+        <CatalogView tabId={tab.id} path={route.path} />
+      ) : (
+        <div className="view">
+          {route.view === "home" && <Home />}
+          {route.view === "package" && (
+            <PackageView
+              key={route.path}
+              path={route.path}
+              onSelect={(entry) => pick(tab.id, route, { kind: "entry", entry })}
+            />
+          )}
+          {route.view === "resource" && <EntityView key={route.key} resourceKey={route.key} />}
+        </div>
+      )}
     </div>
   );
 }
