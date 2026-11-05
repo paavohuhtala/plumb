@@ -16,7 +16,7 @@ Sources: PJSE's wrapper `external/SimPE/pjse/pjseCoderPlugin/SimPe BHAV/TtabWrap
 | 0x4E | … | items | `item count` × item, layout depends on format |
 | … | … | tree-table name | Formats ≥ `0x46`, see below. PJSE keeps it as an opaque footer |
 
-68 resources in the UC check are exactly 68 bytes long (filename plus `00 00 08 00`) and carry no header at all. Pass them through.
+68 resources in the UC check are exactly 68 bytes long (filename plus `00 00 08 00`): four NPC and job controller tables per pack (`Controller - Light`, `- NPC`, `- Scenarios`, `Job Finder`, instance `0x81`). They use the game's legacy layout, which has no magic: i16 item count, i16 format, a u32 when the format is 9 or more, then the items. The game refuses formats below 8, so these read as empty tables of format 8 (`ttab_Read`, **RE**).
 
 ## Format versions
 
@@ -159,9 +159,9 @@ The game reads `flags` and `flags2` as one 32-bit word and names its bits in Edi
 | 0 | `0x0001` | babies | |
 | 1 | `0x0002` | parental control | Unavailable while parental control is on |
 | 2 | `0x0004` | affects ownership | Raises the Sim's ownership of the target object |
-| 3 | `0x0008` | reset motive decay | Use not traced |
-| 4 | `0x0010` | allow on self | Use not traced |
-| 5 | `0x0020` | override disable | Use not traced |
+| 3 | `0x0008` | reset motive decay | A sub-queue interaction clears the Sim's Set Motive Change deltas when it starts. Main-queue interactions always clear them |
+| 4 | `0x0010` | allow on self | Autonomy considers an interaction whose target is the Sim itself only with this bit |
+| 5 | `0x0020` | override disable | Has a getter; no user found |
 | 6 | `0x0040` | custom icon | The icon GUID and icon table index apply |
 | 7 | `0x0080` | preferred by furious | Scores higher for a furious Sim |
 | 8 | `0x0100` | puppies | |

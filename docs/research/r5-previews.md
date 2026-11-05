@@ -116,14 +116,13 @@ Real object GMDCs carry several placeholder elements, several UV sets and morph 
 
 **TXMT** (version 11): `cSGResource`, description, material type, `n × (name, value)` string pairs, and a texture name list. Property names match case-insensitively. Colours are comma-separated floats.
 
-**TXTR** (version 9):
-- Header: width, height, format, mip count, then a float, a block count and a name.
-- One block of mips, **stored smallest first**. Each mip is either inline bytes or a LIFO name.
-- A colour, and a bump-map scale (default 10.0).
+**TXTR and LIFO** are specified in [txtr.md](../formats/txtr.md). That layout is read from the game's own `cImageData` and `cLevelInfo` reader and writer and checked against all 31,875 TXTRs and 13,111 LIFOs in the install, so it is **Verified** in full. What matters for previews:
 
-Formats: 1 BGRA8, 2 BGR8, 3 and 6 8-bit (6 is used by bump height maps), 4 DXT1, 5 DXT3, 8 DXT5, 9 BGR8. The largest one or two mips are usually LIFOs, which are decoded with the TXTR's format.
-
-- DXT1 needs the 1-bit-alpha mode; SimPE drops it.
+- Mip levels are stored smallest first, and the largest one or two are usually LIFOs, decoded with the TXTR's format.
+- Formats: 1 BGRA8, 2 BGR8, 3 alpha-only A8, 4 DXT1, 5 DXT3, 6 L8 height map, 7 L16 height map (unused), 8 DXT5. Format 9 (BGR8 normal map) is what the game builds from a height map at run time; it doesn't occur in files.
+- The game decodes no DXT itself; it hands DXT levels to Direct3D. DXT1 needs the 1-bit-alpha mode, which SimPE drops.
+- Height maps become normal maps scaled by the TXTR's bump scale (10.0 in all data).
+- Cube maps (`*-envcube`) are one TXTR with six textures.
 - Desktop browsers take DXT directly through `WEBGL_compressed_texture_s3tc`. The daemon can decode for the rest.
 
 ## Coordinates
@@ -351,3 +350,4 @@ Each with what would settle it:
 5. Object front direction (±Y) and cull winding after the root rotation. Settle by rendering an object with text on it.
 6. The wall UV generator and diagonal walls; how drop-shadow quads are placed and what `tsNoShadow` does. Settle with a capture of a wall's vertex buffer.
 7. The resource word hashed into custom floor and wall thumbnail keys. Settle with a breakpoint on the hash call.
+8. What the TXTR header float (1 for objects, 2 for Sims, 3 for UI) controls. The only reader found keeps the maximum over a set of composited textures; settle by tracing that value further, or by editing it on a test texture and comparing in game.

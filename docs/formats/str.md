@@ -51,27 +51,27 @@ Exception: in format `0x0000` the "format code" is really one zero byte followed
 
 ### Language codes
 
-UC tables use language IDs 1–44 (each with about 1.1–1.4 million entries across the spot check; ID 1 has twice as many) and ID 45 in 124 entries. PJSE's list (STR# `0x1E6`, sourced from Quaxi and Dizzy) names them as follows; SimPE's `MetaData.Languages` enum covers 0–20, 26 and 35 with the same meaning.
+UC tables use language IDs 1–44 (each with about 1.1–1.4 million entries across the spot check; ID 1 has twice as many) and ID 45 in 124 entries. The names are the game's own (`lang_GetEnglishName` in the executable, which knows IDs 1–44); PJSE's list (STR# `0x1E6`) and SimPE's `MetaData.Languages` enum agree where they overlap. How the game picks one is in [r3-game-language.md](../research/r3-game-language.md).
 
 | ID | Language | ID | Language | ID | Language |
 |---|---|---|---|---|---|
 | 0 | unknown | 15 | Japanese | 30 | Romanian |
-| 1 | English (US), the default | 16 | Polish | 31 | Latin? (PJSE: "maybe Latvian") |
-| 2 | English (UK) | 17 | Simplified Chinese | 32 | Slovak? |
-| 3 | French | 18 | Traditional Chinese | 33 | Albanian? |
-| 4 | German | 19 | Thai | 34 | Turkish? |
+| 1 | English (US), the default | 16 | Polish | 31 | Latin |
+| 2 | English (UK) | 17 | Simplified Chinese | 32 | Slovak |
+| 3 | French | 18 | Traditional Chinese | 33 | Albanian |
+| 4 | German | 19 | Thai | 34 | Turkish |
 | 5 | Italian | 20 | Korean | 35 | Brazilian Portuguese |
-| 6 | Spanish | 21 | Hindi | 36 | Swiss French? |
-| 7 | Dutch | 22 | Arabic | 37 | Canadian French? |
-| 8 | Danish | 23 | Bulgarian | 38 | Belgian French? |
-| 9 | Swedish | 24 | Cyrillic | 39 | Swiss German? |
-| 10 | Norwegian | 25 | Ukrainian | 40 | Swiss Italian? |
-| 11 | Finnish | 26 | Czech | 41 | Belgian Dutch? |
-| 12 | Hebrew | 27 | Greek | 42 | Mexican Spanish? |
-| 13 | Russian | 28 | Hungarian | 43 | Tagalog? |
-| 14 | Portuguese | 29 | Icelandic | 44 | Vietnamese? |
+| 6 | Spanish | 21 | Hindi | 36 | Swiss French |
+| 7 | Dutch | 22 | Arabic | 37 | Canadian French |
+| 8 | Danish | 23 | Bulgarian | 38 | Belgian French |
+| 9 | Swedish | 24 | Cyrillic | 39 | Swiss German |
+| 10 | Norwegian | 25 | Ukrainian | 40 | Swiss Italian |
+| 11 | Finnish | 26 | Czech | 41 | Belgian Dutch |
+| 12 | Hebrew | 27 | Greek | 42 | Mexican Spanish |
+| 13 | Russian | 28 | Hungarian | 43 | Tagalog |
+| 14 | Portuguese | 29 | Icelandic | 44 | Vietnamese |
 
-PJSE marks IDs 31–44 with "Latvian?", meaning the list there is a guess. In UC, IDs 21–25, 27 and 29–34 all have exactly 1,188,736 entries and 36–42 exactly 1,132,143, which suggests filler copies rather than real translations; IDs 1–20, 26, 28 and 35 have about 1.4 million each. To verify in R2.
+In UC, IDs 21–25, 27 and 29–34 all have exactly 1,188,736 entries and 36–42 exactly 1,132,143, which suggests filler copies rather than real translations; IDs 1–20, 26, 28 and 35 have about 1.4 million each. The game can only be set to the 22 languages its installer numbers map to.
 
 ### Text encoding
 
