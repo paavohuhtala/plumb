@@ -549,7 +549,9 @@ fn node_call(c: &mut Cursor) -> Result<NodeExpr, AsmError> {
                 format!("`{name}` has no description; write `prim(0x{op:02X}, [...])`"),
             ));
         };
-        let fields = spec.variants.last().map_or(&[][..], |(_, f)| *f);
+        // The layout the game converts older nodes to.
+        let version = simantics_asm::upgrade::newest(op as u16).max(spec.variants.last().map_or(0, |v| v.0));
+        let fields = spec.fields(version);
         return Ok(intrinsic(marks, name, prim_args(c, fields)?));
     }
     Ok(NodeExpr::Call(Call {

@@ -1,6 +1,7 @@
 //! `plumb survey decompile`: decompiles every BHAV in the corpus to Sima and measures the
 //! output: jumps structured code can't express, anchors, copied tails, unsupported trees.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -17,7 +18,7 @@ use crate::commands::sima;
 use crate::config::Config;
 use crate::corpus::{self, PackageFile};
 
-const MAX_EXAMPLES: usize = 20;
+const MAX_EXAMPLES: usize = 60;
 
 #[derive(Debug, Default, serde::Serialize)]
 pub struct Stats {
@@ -28,6 +29,12 @@ pub struct Stats {
     pub mismatches: usize,
     /// Trees whose printed Sima doesn't parse back to the same function.
     pub parse_errors: usize,
+    /// Trees whose Sima doesn't compile to a tree that does the same.
+    pub round_trip_errors: usize,
+    /// Nodes of the compiled trees.
+    pub compiled_nodes: usize,
+    /// The first words of each round-trip failure → trees.
+    pub round_trip_kinds: BTreeMap<String, usize>,
     pub empty: usize,
     pub switch: usize,
     pub unreachable_nodes: usize,
@@ -53,6 +60,9 @@ impl Stats {
         self.panics += o.panics;
         self.mismatches += o.mismatches;
         self.parse_errors += o.parse_errors;
+        self.round_trip_errors += o.round_trip_errors;
+        self.compiled_nodes += o.compiled_nodes;
+        merge_hist(&mut self.round_trip_kinds, o.round_trip_kinds);
         self.empty += o.empty;
         self.switch += o.switch;
         self.unreachable_nodes += o.unreachable_nodes;
@@ -121,14 +131,29 @@ fn survey_package(file: &PackageFile) -> Stats {
         let result = catch_unwind(AssertUnwindSafe(|| {
             sima::decompile_checked(&package, &symbols, entry.key, &bhav, true)
         }));
-        let Ok((text, d, parsed)) = result else {
+        let Ok((text, d, checks)) = result else {
             stats.panics += 1;
             stats.examples.push(format!("panic: {}", at()));
             continue;
         };
-        if let Err(e) = parsed {
+        if let Err(e) = checks.parse {
             stats.parse_errors += 1;
             stats.examples.push(format!("parse: {}: {e}", at()));
+        }
+        stats.compiled_nodes += checks.nodes;
+        if let Err(e) = checks.compile {
+            stats.round_trip_errors += 1;
+            let kind: String = e
+                .split(|c: char| c.is_ascii_digit() || c == '`')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
+            let n = stats.round_trip_kinds.entry(kind).or_default();
+            *n += 1;
+            if *n <= 3 {
+                stats.examples.push(format!("round trip: {}: {e}", at()));
+            }
         }
         if let Err(e) = &d.check {
             stats.mismatches += 1;
@@ -160,10 +185,10 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     let mut md = String::new();
     let w = &mut md;
     writeln!(w, "# Decompile survey\n").unwrap();
-    writeln!(w, "Every BHAV decompiled to Sima (level 1), lowered again and checked against the tree's live edges, and printed and parsed back. Took {seconds:.1} s.\n").unwrap();
+    writeln!(w, "Every BHAV decompiled to Sima (level 1), lowered again and checked against the tree's live edges, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 15] = [
+    let rows: [(&str, String, String); 17] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
         ("Nodes", install.nodes.to_string(), downloads.nodes.to_string()),
         ("Panics", install.panics.to_string(), downloads.panics.to_string()),
@@ -176,6 +201,16 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             "Parse-back failures",
             install.parse_errors.to_string(),
             downloads.parse_errors.to_string(),
+        ),
+        (
+            "Nodes after the round trip",
+            share(install.compiled_nodes, install.nodes),
+            share(downloads.compiled_nodes, downloads.nodes),
+        ),
+        (
+            "Round-trip failures",
+            install.round_trip_errors.to_string(),
+            downloads.round_trip_errors.to_string(),
         ),
         (
             "Trees without nodes",
@@ -223,6 +258,18 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
         writeln!(w, "\n## {title}\n").unwrap();
         let hist: Vec<_> = s.goto_hist.iter().map(|(k, v)| format!("{k}: {v}")).collect();
         writeln!(w, "Gotos per tree: {}\n", hist.join(", ")).unwrap();
+        if !s.round_trip_kinds.is_empty() {
+            writeln!(
+                w,
+                "Round-trip failures by kind:
+"
+            )
+            .unwrap();
+            for (k, n) in &s.round_trip_kinds {
+                writeln!(w, "- {n}: {k}").unwrap();
+            }
+            writeln!(w).unwrap();
+        }
         if !s.most_gotos.is_empty() {
             writeln!(w, "Most gotos:\n").unwrap();
             for (n, at) in &s.most_gotos {

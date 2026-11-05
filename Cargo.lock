@@ -805,6 +805,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sima",
+ "sima-compile",
  "sima-decompile",
  "simantics-asm",
  "simantics-ir",
@@ -1239,6 +1240,17 @@ name = "sima"
 version = "0.1.0"
 dependencies = [
  "simantics-asm",
+]
+
+[[package]]
+name = "sima-compile"
+version = "0.1.0"
+dependencies = [
+ "plumb-resources",
+ "sima",
+ "sima-decompile",
+ "simantics-asm",
+ "simantics-ir",
 ]
 
 [[package]]

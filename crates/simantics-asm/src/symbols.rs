@@ -195,6 +195,9 @@ pub struct Layer {
     trees: BTreeMap<u16, String>,
     /// Tree names to instances; `None` when two trees share the name.
     tree_names: BTreeMap<String, Option<u16>>,
+    /// Tree names shortened to identifiers ([`identifier`]), to instances; `None` when two
+    /// trees share the identifier.
+    tree_identifiers: BTreeMap<String, Option<u16>>,
     constants: BTreeMap<u16, Constants>,
     constant_names: BTreeMap<String, usize>,
     strings: BTreeMap<u16, Vec<String>>,
@@ -206,6 +209,12 @@ impl Layer {
             .entry(name.clone())
             .and_modify(|i| *i = None)
             .or_insert(Some(instance));
+        if let Some(id) = identifier(&name) {
+            self.tree_identifiers
+                .entry(id)
+                .and_modify(|i| *i = None)
+                .or_insert(Some(instance));
+        }
         self.trees.insert(instance, name);
     }
 
@@ -265,6 +274,27 @@ impl Symbols {
         let scope = Scope::of_tree(opcode as u32)?;
         let name = self.tree(opcode)?;
         (self.tree_by_name(scope, name) == Some(opcode)).then_some(name)
+    }
+
+    /// The tree's name as an identifier, if no other tree in any scope shortens to it, so a
+    /// call can be written by it in any language that resolves [`Self::tree_by_identifier`].
+    pub fn tree_identifier(&self, opcode: u16) -> Option<String> {
+        let id = identifier(self.tree(opcode)?)?;
+        (self.tree_by_identifier(&id) == Some(opcode)).then_some(id)
+    }
+
+    /// The tree whose name shortens to `id`, if only one in all scopes does.
+    pub fn tree_by_identifier(&self, id: &str) -> Option<u16> {
+        let mut found = None;
+        for layer in self.layers.iter().flatten() {
+            match layer.tree_identifiers.get(id) {
+                None => {}
+                Some(None) => return None,
+                Some(Some(i)) if found.is_none() => found = Some(*i),
+                Some(Some(_)) => return None,
+            }
+        }
+        found
     }
 
     pub fn tree_by_name(&self, scope: Scope, name: &str) -> Option<u16> {

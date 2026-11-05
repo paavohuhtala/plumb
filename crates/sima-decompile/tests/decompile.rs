@@ -256,17 +256,16 @@ n5:
 /// Every fixture's printed Sima parses back to the decompiled function.
 #[test]
 fn printed_sima_parses_back() {
-    for src in [WAIT_FOR_NOTIFY] {
-        let (text, d) = run(src, &Alone);
-        let parsed = sima::parse::parse(&text, Default::default()).unwrap_or_else(|e| panic!("{e}\n{text}"));
-        let mut want = d.function.clone();
-        want.clear_notes();
-        assert_eq!(parsed.functions, vec![want]);
-        // A changed literal parses to a different function.
-        let changed = text.replace("< -99", "< -98");
-        let parsed = sima::parse::parse(&changed, Default::default()).unwrap();
-        assert_ne!(parsed.functions[0], d.function);
-    }
+    let (text, d) = run(WAIT_FOR_NOTIFY, &Alone);
+    let parsed = sima::parse::parse(&text, Default::default()).unwrap_or_else(|e| panic!("{e}
+{text}"));
+    let mut want = d.function.clone();
+    want.clear_notes();
+    assert_eq!(parsed.functions, vec![want]);
+    // A changed literal parses to a different function.
+    let changed = text.replace("< -99", "< -98");
+    let parsed = sima::parse::parse(&changed, Default::default()).unwrap();
+    assert_ne!(parsed.functions[0], d.function);
 }
 
 #[test]

@@ -128,6 +128,12 @@ pub fn upgrade(opcode: u16, version: u8, format: u16, ops: &mut Operands) -> u8 
     }
 }
 
+/// The node version the game converts a primitive to, which is the one to write: 0 for
+/// primitives without versioned layouts.
+pub fn newest(opcode: u16) -> u8 {
+    upgrade(opcode, 0, 0x8009, &mut [0; 16])
+}
+
 /// Relationship version 0 names a pair of objects; version 1 has explicit owners.
 fn relationship(ops: &mut Operands) {
     const ME: (u8, u16) = (0x03, 0x0B);

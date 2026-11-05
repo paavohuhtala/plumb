@@ -125,7 +125,7 @@ Arguments:
 | `f(..temps)` | The callee's parameters are the caller's temps | Temps |
 | `f(..params)` | The callee's parameters are the caller's parameters | Params |
 
-The core never writes temps to pass arguments, so a list that fits neither the values nor the literals encoding is an error. The values encoding pads missing arguments with literal 0. The game's own default triple would read `me.attr[0]`, which the decompiler writes out where a callee can read it.
+The core never writes temps to pass arguments, so a list that fits neither the values nor the literals encoding is an error. The values encoding pads missing arguments with literal 0, and the game passes 0 for parameters past the fourth ([r3-vm-runtime.md](research/r3-vm-runtime.md#calls-and-arguments)), so both encodings mean the same for any list that fits. The game's own default triple would read `me.attr[0]`, which the decompiler writes out where a callee can read it.
 
 ## Primitives
 
@@ -372,5 +372,4 @@ fn channel_find_max_fun_channel(_: i16) -> bool {
 ## Open questions
 
 - **Flags with unknown meanings.** The bits `unknown(…)` carries: most often Push Interaction's byte 3 bit `0x04` (8,701 Maxis nodes) and Break Point's byte 3, the high byte of an owner word (30,958 nodes, which raise error 91 if they run). Naming them takes in-game tests.
-- **Values-mode calls to callees with more than four parameters**: what the callee reads past the fourth.
 - **Trees without nodes** raise error 1000 when called; the core has no form for them.

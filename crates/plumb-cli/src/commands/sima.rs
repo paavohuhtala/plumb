@@ -97,7 +97,9 @@ impl Env for ViewEnv<'_> {
     }
 
     fn callee_name(&self, tree: u16) -> Option<String> {
-        self.names.unique_tree(tree).and_then(function_name)
+        self.names
+            .tree_identifier(tree)
+            .filter(|id| function_name(id).as_deref() == Some(id.as_str()))
     }
 
     fn callee_yields(&self, tree: u16) -> Option<bool> {
@@ -116,31 +118,69 @@ pub fn decompile(
     (text, d)
 }
 
-/// [`decompile`], and with `check_parse` whether the text parses back to the same function.
+/// The round trip of a decompiled tree.
+pub struct Checks {
+    /// Whether the printed Sima parses back to the same function, comments aside.
+    pub parse: Result<(), String>,
+    /// Whether that compiles to a tree that does what the original does.
+    pub compile: Result<(), String>,
+    /// The compiled tree's node count.
+    pub nodes: usize,
+}
+
+/// [`decompile`], and with `check` the round trip through the parser and the compiler.
 pub fn decompile_checked(
     resources: &dyn Resources,
     symbols: &PackageSymbols,
     key: ResourceKey,
     bhav: &Bhav,
-    check_parse: bool,
-) -> (String, Decompiled, Result<(), String>) {
+    check: bool,
+) -> (String, Decompiled, Checks) {
     let env = ViewEnv::new(resources, symbols, key.group, key.instance);
     let d = sima_decompile::decompile(key.instance as u16, bhav, &env);
     let text = sima::print::function(&d.function, env.context());
-    let parsed = if check_parse { reparse(&text, &d, &env) } else { Ok(()) };
-    (text, d, parsed)
+    let checks = if check {
+        round_trip(&text, &d, &env, bhav)
+    } else {
+        Checks {
+            parse: Ok(()),
+            compile: Ok(()),
+            nodes: 0,
+        }
+    };
+    (text, d, checks)
 }
 
-/// Whether `text`, the printed form of `d`, parses back to the same function, comments aside.
-pub fn reparse(text: &str, d: &Decompiled, env: &ViewEnv) -> Result<(), String> {
-    let parsed = sima::parse::parse(text, env.names.clone()).map_err(|e| e.to_string())?;
+/// Parses `text`, the printed form of `d`, compiles it and compares the result with `bhav`.
+pub fn round_trip(text: &str, d: &Decompiled, env: &ViewEnv, bhav: &Bhav) -> Checks {
+    let parsed = match sima::parse::parse(text, env.names.clone()) {
+        Ok(p) => p,
+        Err(e) => {
+            return Checks {
+                parse: Err(e.to_string()),
+                compile: Err("doesn't parse".to_owned()),
+                nodes: 0,
+            };
+        }
+    };
     let mut want = d.function.clone();
     want.clear_notes();
-    match &parsed.functions[..] {
+    let parse = match &parsed.functions[..] {
         [f] if *f == want => Ok(()),
         [f] => Err(first_difference(&sima::print::function(f, env.context()), text)),
         _ => Err(format!("{} functions", parsed.functions.len())),
-    }
+    };
+    let mut nodes = 0;
+    let compile = match parsed.functions.first() {
+        None => Err("no function".to_owned()),
+        Some(f) => sima_compile::compile(f, &|n| env.names.tree_by_identifier(n))
+            .map_err(|e| format!("compile: {}", e.message))
+            .and_then(|(_, compiled)| {
+                nodes = compiled.nodes.len();
+                sima_compile::equiv::equivalent(bhav, &compiled, &|t| env.callee_args(t))
+            }),
+    };
+    Checks { parse, compile, nodes }
 }
 
 /// The first line where two texts differ.

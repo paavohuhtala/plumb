@@ -1,0 +1,121 @@
+//! Compiler tests: decompiled fixtures compile to trees that do the same, and the equivalence
+//! check notices trees that don't.
+
+use plumb_resources::bhav::Bhav;
+use sima_compile::{compile, equiv::equivalent};
+use sima_decompile::{Env, decompile};
+use simantics_asm::{Context, assemble};
+
+struct Alone;
+
+impl Env for Alone {
+    fn context(&self) -> Context<'_> {
+        Context::empty()
+    }
+}
+
+const SEARCH: &str = r#"
+bhav 0x1001 "Find" {
+    format 0x8009
+    args 1
+    locals 1
+    tree_version 0x00000000
+
+    stack.id = 0
+n1:
+    set_to_next(search: object_of_type, guid: 0x00001234) else n5
+    stack.attr[0] == 0                           -> n1 else n3
+n3:
+    call global 0x0123 (stack.id, param[0])      -> n4 else n1
+n4:
+    local[0] = stack.id                          -> n6
+n5:
+    local[0] = 0                                 -> false
+n6:
+    random(into: temp[0], below: 100)            -> true
+}
+"#;
+
+/// Decompiles, prints, parses and compiles `src`'s tree.
+fn round_trip(src: &str) -> (Bhav, Bhav) {
+    let a = assemble(src).unwrap_or_else(|e| panic!("{e}"));
+    let original = a[0].bhav.clone();
+    let d = decompile(a[0].instance as u16, &original, &Alone);
+    let text = sima::print::function(&d.function, Context::empty());
+    let parsed = sima::parse::parse(&text, Default::default()).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    let (id, compiled) = compile(&parsed.functions[0], &|_| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(id, a[0].instance as u16);
+    (original, compiled)
+}
+
+#[test]
+fn a_search_loop_round_trips() {
+    let (original, compiled) = round_trip(SEARCH);
+    assert_eq!(equivalent(&original, &compiled, &|_| None), Ok(()));
+    assert_eq!(compiled.nodes.len(), original.nodes.len());
+    assert_eq!((compiled.arg_count, compiled.local_count), (1, 1));
+}
+
+#[test]
+fn equivalence_notices_changes() {
+    let (original, compiled) = round_trip(SEARCH);
+    // Another operand.
+    let mut changed = compiled.clone();
+    let at = changed.nodes.iter().position(|n| n.opcode == 0x02).unwrap();
+    changed.nodes[at].operands[0] ^= 1;
+    assert!(equivalent(&original, &changed, &|_| None).is_err());
+    // Swapped edges.
+    let mut changed = compiled.clone();
+    let n = &mut changed.nodes[1];
+    std::mem::swap(&mut n.true_target, &mut n.false_target);
+    assert!(equivalent(&original, &changed, &|_| None).is_err());
+    // Another exit.
+    let mut changed = compiled.clone();
+    for n in &mut changed.nodes {
+        if n.true_target == 0xFFFD {
+            n.true_target = 0xFFFE;
+        }
+    }
+    assert!(equivalent(&original, &changed, &|_| None).is_err());
+}
+
+#[test]
+fn anchored_nodes_keep_their_indices() {
+    // Sleep nodes yield, so they are stop points the layout must keep.
+    let (original, compiled) = round_trip(
+        r#"
+bhav 0x1002 "Naps" {
+    format 0x8009
+    args 1
+    locals 0
+    tree_version 0x00000000
+
+    param[0] == 0                                -> n3 else n1
+n1:
+    param[0] -= 1                                -> n2
+n2:
+    param[0] > 5                                 -> true else n4
+n3:
+    sleep(ticks: param[0])                       -> true
+n4:
+    sleep(ticks: param[0])                       -> n2
+}
+"#,
+    );
+    assert_eq!(equivalent(&original, &compiled, &|_| None), Ok(()));
+    for i in [3, 4] {
+        assert_eq!(compiled.nodes[i].opcode, 0x00, "node {i} is a sleep");
+    }
+}
+
+#[test]
+fn compile_errors_name_the_problem() {
+    let f = |src: &str| {
+        let p = sima::parse::parse(src, Default::default()).unwrap_or_else(|e| panic!("{e}"));
+        compile(&p.functions[0], &|_| None).unwrap_err().message
+    };
+    assert!(f("#[bhav(0x1000)] fn f() -> bool { temp[0] = 1; }").contains("past its end"));
+    assert!(f("#[bhav(0x1000)] fn f() -> bool { nowhere(); true }").contains("no tree is named"));
+    assert!(f("#[bhav(0x1000)] fn f() -> bool { goto 'x; }").contains("names no statement"));
+    assert!(f("fn f() -> bool { true }").contains("no tree ID"));
+}
