@@ -75,12 +75,28 @@ This matches the layout PJSE decodes ([primitives.md](primitives.md#calling-othe
   | anything else | none |
 
   No call can reach an ID above `0x2710` (10,000), even though the BHAV format allows them; the call raises 17 "Bad gosub tree number." No BHAV in the install or the Downloads checked has an instance outside `0x0100`–`0x2710`. Maxis trees contain 138 calls to `0x7FFF`, which can't resolve; the groups seen include a family-editing debug object and Open for Business's salon chair. Whether those nodes are reachable is not checked.
-- Run Functional Tree and Run Tree by Name push onto the same thread with the target's tree table and set the callee frame's stack object to the target: for `0x14` the caller's stack object, for `0x1C` the object whose definition was searched (which object that is per operand mode is **inferred**). The caller's stack object is unchanged on return.
+- Run Functional Tree pushes onto the same thread with the caller's stack object's tree table and makes that object the callee frame's stack object. The caller's stack object is unchanged on return. Run Tree by Name works per operand mode ([below](#run-tree-by-name)).
 - So "private" and "semi-global" are relative to the running object, not to the tree that makes the call. A semi-global tree that calls a private ID calls the running object's own private tree; Maxis semi-globals do this 243 times. A global tree can do the same.
 - The semi-global group comes from the first GLOB resource in the object definition's group (any instance). Its name is read from offset `0x40`: as a length byte and that many characters, unless the resource's last byte is zero, in which case as a NUL-terminated string. That covers all three GLOB layouts in [small-resources.md](../formats/small-resources.md#glob). The name becomes a group through the resource manager; the executable's group-name hash is the CRC-24 `GroupHash` of [resource-types.md](../formats/resource-types.md#group-hash), and that's presumably what it uses (**inferred**). An object with no GLOB has no semi-global group, so its semi-global calls raise 17 (**inferred**: the lookup then asks for group 0, which holds no BHAVs).
 - A frame stores its tree's ID, not the tree. The interpreter looks the tree up again through the frame's table at every step and raises 1103 "Tree not found." if it's gone.
 - Which copy of a (BHAV, group, ID) key wins when several packages contain one is up to the resource manager: the last-registered package, with no merging ([r3-resource-loading.md](r3-resource-loading.md#which-copy-wins)).
-- Run Tree by Name reads the tree's name from STR# `0x12F` in the global, semi-global or private group (operand flags), then searches the target definition's groups by BHAV file name: private first, then semi-global, then global, skipping the last two when the operand says so ([primitives.md](primitives.md#catalogue)). A private tree with the same name shadows a semi-global or global one.
+- **Private and semi-global strings** follow the same rule as private calls and constants: they belong to the definition that owns the running frame's tree table, not to Me and not to the BHAV's own group. Run Tree by Name's name and Dialog's strings look up that definition (frame → tree table → owner GUID → definition) and read STR# from its OBJD group (private) or its GLOB's group (semi-global). **Verified** (`prim_1C_Run_Tree_by_Name`, `prim_24_Dialog`). Animate Object (`0x69`) differs: its animation list is the animated object's own definition, and the running tree's owner only with `b10&0x20`; it falls back from the private table to the semi-global one when the private entry is missing. **Verified** (`prim_69_Animate_Object`).
+
+### Run Tree by Name
+
+`0x1C` reads the tree's name from STR# `0x12F` (scope as above; global with `b2.0`, semi-global with `b2.1`), then searches one definition's trees by BHAV file name: private first, then semi-global, then global, skipping the last two when the operand says so ([primitives.md](primitives.md#catalogue)). A private tree with the same name shadows a semi-global or global one. Per `b5` (**verified**, `prim_1C_Run_Tree_by_Name`):
+
+| `b5` | STR# 0xDE | Definition searched | Runs on | Callee's stack object |
+|---|---|---|---|---|
+| 0 | run in my stack | the stack object's | Me, at once | the stack object (**inferred**) |
+| 1 | run in stack object's stack | the stack object's | the stack object, at once | the stack object (**inferred**) |
+| 2 | push onto my stack | the stack object's | Me, pushed as a call | the stack object |
+| 3 | push onto my stack by GUID | the definition whose GUID is Temp 0 (low) and Temp 1 (high); error 122 if none | Me, pushed as a call | the stack object, or Me when there is none |
+
+- Modes 0–2 need a stack object (error 21 without one); `b5` above 3 raises 44. A name that isn't found takes the false exit.
+- Modes 0 and 1 run the tree to completion inside the primitive and take its result as the node's branch; the tree table is the searched definition's. How that nested run sets up its frame was not traced, hence the inferred stack object.
+- Modes 2 and 3 push the tree with the searched definition's tree table, set the node's state word to 1 and return "continue". When the callee returns the node runs again, sees state 1, and takes the callee's result.
+- Arguments: `b2.5` copies up to four of the caller's params, `b2.4` passes the three values `DO(b6,w7)`, `DO(b9,w10)`, `DO(b12,w13)`, otherwise there are none.
 
 ## Primitives
 
@@ -170,4 +186,4 @@ Argument counts and conventions per function are not recorded yet.
 - Alter Budget's direction flag, and who writes globals `0x0D`/`0x0E` ("Budget Mod/Div 10000").
 - Where animation event trees run, and whether Create New Object Instance runs the new object's init inline.
 - Guards: Me and stack object binding, and whether the guard path saves and restores temps.
-- Run Tree by Name: which object each operand mode targets.
+- Run Tree by Name modes 0 and 1: how the nested run sets its frame (stack object, params).
