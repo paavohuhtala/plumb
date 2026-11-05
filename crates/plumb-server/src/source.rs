@@ -347,6 +347,11 @@ impl Targets {
                     None => format!("plumb:BCON/{group:X}/{instance:X}"),
                 }
             }
+            Ref::String { scope, table, index } => {
+                let group = self.group(Some(*scope))?;
+                format!("plumb:STR#/{group:X}/{table:X}#{index}")
+            }
+            Ref::Guid(guid) => format!("plumb:object/{guid:08X}"),
             Ref::Slot { kind, index } => format!("{}#{}[{index}]", self.tree, kind.name()),
             Ref::Field { owner, value } => format!("plumb:field/{owner:X}/{value:X}"),
             Ref::Primitive { opcode } => format!("plumb:primitive/{opcode:X}"),

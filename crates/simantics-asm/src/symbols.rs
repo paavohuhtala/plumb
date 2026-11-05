@@ -184,6 +184,7 @@ impl Table {
 struct Constants {
     name: Option<String>,
     labels: Table,
+    values: Vec<i16>,
 }
 
 /// The names one group contributes.
@@ -224,7 +225,21 @@ impl Layer {
             *self.constant_names.entry(n.clone()).or_default() += 1;
         }
         let labels = Table::from_labels(labels);
-        self.constants.insert(instance, Constants { name, labels });
+        self.constants.insert(
+            instance,
+            Constants {
+                name,
+                labels,
+                values: Vec::new(),
+            },
+        );
+    }
+
+    /// The entries of a constant table [`Layer::add_constants`] added.
+    pub fn set_constant_values(&mut self, instance: u16, values: Vec<i16>) {
+        if let Some(c) = self.constants.get_mut(&instance) {
+            c.values = values;
+        }
     }
 
     pub fn add_strings(&mut self, instance: u16, strings: Vec<String>) {
@@ -319,6 +334,16 @@ impl Symbols {
     /// The label of a constant table entry.
     pub fn constant_label(&self, scope: Scope, instance: u16, entry: u16) -> Option<&str> {
         self.layer(scope)?.constants.get(&instance)?.labels.name(entry)
+    }
+
+    /// The value of a constant table entry.
+    pub fn constant_value(&self, scope: Scope, instance: u16, entry: u16) -> Option<i16> {
+        self.layer(scope)?
+            .constants
+            .get(&instance)?
+            .values
+            .get(entry as usize)
+            .copied()
     }
 
     /// The table an unqualified constant table name stands for, with its entry labels.

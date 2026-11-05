@@ -356,3 +356,85 @@ fn hand(me, count: i16) -> bool {
         assert!(sima::parse::parse(bad, Default::default()).is_err(), "{bad}");
     }
 }
+
+/// A tree with a constant, a named tree and an object, under symbols that know them.
+const REFS: &str = r#"
+bhav 0x1001 "Refs" {
+    format 0x8009
+    args 0
+    locals 0
+
+    temp[0] == bcon(private 0x1000, 2)          else false
+    test_object_type(object: stack.id, guid: 0xF254EED7) else false
+    run_tree_by_name(name: 1, strings: private, how: run) -> true else false
+}
+"#;
+
+struct Named {
+    symbols: simantics_asm::symbols::Symbols,
+    frame: simantics_asm::symbols::Frame,
+}
+
+impl Env for Named {
+    fn context(&self) -> Context<'_> {
+        Context {
+            symbols: &self.symbols,
+            frame: &self.frame,
+        }
+    }
+}
+
+fn named() -> Named {
+    use simantics_asm::symbols::{Frame, Layer, Symbols};
+    use std::sync::Arc;
+    let mut layer = Layer::default();
+    layer.add_constants(0x1000, "Tuning", &["", "", ""]);
+    layer.set_constant_values(0x1000, vec![10, 20, 30]);
+    layer.add_strings(0x12F, vec!["CT - First".to_owned(), "CT - Second".to_owned()]);
+    let mut symbols = Symbols::new();
+    symbols.layers[0] = Some(Arc::new(layer));
+    symbols.objects = Some(Arc::new([(0xF254EED7, "Weather Channel".to_owned())].into()));
+    Named {
+        symbols,
+        frame: Frame::new(),
+    }
+}
+
+/// Strings and objects intrinsics name are token references, constants get their values as
+/// notes, and comments go above the statements that run their nodes.
+#[test]
+fn references_notes_and_comments() {
+    use sima::print::{Ref, TokenKind};
+    use simantics_asm::symbols::Scope;
+    let env = named();
+    let (text, d) = run(REFS, &env);
+    assert!(text.contains("if temp[0] != tuning[2] {  // [2] = 30"), "{text}");
+    assert!(text.contains("// \"CT - Second\""), "{text}");
+    let comments = [(0, "Is it tuned?".to_owned()), (2, "Two\nlines".to_owned())].into();
+    let p = sima::print::printed_with(&d.function, env.context(), &comments);
+    let at = |s: &str| {
+        p.tokens
+            .iter()
+            .find(|t| &p.text[t.start as usize..t.end as usize] == s)
+            .unwrap()
+    };
+    assert_eq!(at("0xF254EED7").refers, Some(Ref::Guid(0xF254EED7)));
+    assert_eq!(
+        at("1").refers,
+        Some(Ref::String {
+            scope: Scope::Private,
+            table: 0x12F,
+            index: 1
+        })
+    );
+    assert_eq!(at("// Is it tuned?").refers, Some(Ref::Node(0)));
+    assert_eq!(at("// lines").kind, TokenKind::Comment);
+    assert!(p.text.contains("    // Two\n    // lines\n"), "{}", p.text);
+    // Comments don't move the nodes: the text still parses to the same function.
+    let parsed = sima::parse::parse(&p.text, env.symbols.clone()).unwrap();
+    assert_eq!(parsed.functions, vec![d.function.clone()]);
+    // Spans end before trailing notes.
+    let spans: Vec<(u32, u32)> = parsed.functions[0].origins().iter().filter_map(|o| o.span).collect();
+    let printed: Vec<(u32, u32)> = p.spans.iter().map(|s| (s.start, s.end)).collect();
+    assert_eq!(spans, printed);
+}

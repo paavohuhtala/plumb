@@ -228,6 +228,7 @@ impl<'a> PackageSymbols<'a> {
                         })
                         .unwrap_or_default();
                     layer.add_constants(instance as u16, &filename_text(&bcon.filename), &labels);
+                    layer.set_constant_values(instance as u16, bcon.values);
                 }
                 TypeId::STR if is_referenced_strings(instance) => {
                     if let Some(strings) = self.strings(group, instance) {

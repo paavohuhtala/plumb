@@ -212,34 +212,55 @@ fn instruction(bhav: &Bhav, node: &Node, cx: Context, own_scope: Option<Scope>, 
     Line { text, unused, notes }
 }
 
-/// Strings and object names a primitive's numbers refer to, for notes beside it; `own_scope` is
-/// the scope of the tree it is in.
-pub fn prim_notes(p: &Prim, symbols: &Symbols, own_scope: Option<Scope>) -> Vec<String> {
+/// What a primitive's number refers to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrimRef {
+    /// A STR# entry, 0-based.
+    String { scope: Scope, table: u16, index: u16 },
+    /// An object, by GUID.
+    Guid(u32),
+}
+
+/// The fields of `p` that name a string or an object, by field name; a string's scope is the
+/// first that has it, of those the game looks in. `own_scope` is the scope of the tree `p` is
+/// in.
+pub fn prim_refs(p: &Prim, symbols: &Symbols, own_scope: Option<Scope>) -> Vec<(&'static str, PrimRef)> {
     let num = |name| match p.value(name) {
         Some(Value::Num(n)) => Some(*n),
         Some(Value::Ref(r)) if r.owner == LITERAL => Some(r.value as u32),
         _ => None,
     };
     let flag = |name| matches!(p.value(name), Some(Value::Flag(true)));
-    let string = |scope: Option<Scope>, table: u32, index: u32| {
-        let text = symbols.string(scope?, u16::try_from(table).ok()?, index as usize)?;
-        Some(quote_note(text))
+    // The first scope with the entry, else the first one.
+    let string = |scopes: &[Option<Scope>], table: u32, index: u32| {
+        let (table, index) = (u16::try_from(table).ok()?, u16::try_from(index).ok()?);
+        let scopes: Vec<Scope> = scopes.iter().flatten().copied().collect();
+        let scope = scopes
+            .iter()
+            .copied()
+            .find(|&s| symbols.string(s, table, index as usize).is_some())
+            .or(scopes.first().copied())?;
+        Some(PrimRef::String { scope, table, index })
     };
-    let mut notes = Vec::new();
+    let mut refs = Vec::new();
+    let mut push = |field, r: Option<PrimRef>| refs.extend(r.map(|r| (field, r)));
     match p.opcode {
         // Animations: STR# `table` in the tree's group; 0x80 is the global adult table.
         0x6A..=0x6C => {
             if let (Some(anim), Some(table)) = (num("anim"), num("table")) {
-                let found = match table {
-                    0x80 => string(Some(Scope::Global), 0x81, anim),
-                    t => string(own_scope, t, anim).or_else(|| string(Some(Scope::Private), t, anim)),
-                };
-                notes.extend(found);
+                push(
+                    "anim",
+                    match table {
+                        0x80 => string(&[Some(Scope::Global)], 0x81, anim),
+                        t => string(&[own_scope, Some(Scope::Private)], t, anim),
+                    },
+                );
             }
         }
         // Object animations: STR# 0x86 in the object's group.
-        0x69 => notes.extend(
-            num("anim").and_then(|a| string(own_scope, 0x86, a).or_else(|| string(Some(Scope::Private), 0x86, a))),
+        0x69 => push(
+            "anim",
+            num("anim").and_then(|a| string(&[own_scope, Some(Scope::Private)], 0x86, a)),
         ),
         // Run Tree by Name: STR# 0x12F, entry `name`.
         0x1C => {
@@ -248,10 +269,11 @@ pub fn prim_notes(p: &Prim, symbols: &Symbols, own_scope: Option<Scope>) -> Vec<
                 Some(2) => Scope::Semiglobal,
                 _ => Scope::Private,
             };
-            notes.extend(
+            push(
+                "name",
                 num("name")
                     .filter(|&n| n > 0)
-                    .and_then(|n| string(Some(scope), 0x12F, n - 1)),
+                    .and_then(|n| string(&[Some(scope)], 0x12F, n - 1)),
             );
         }
         // Dialog: the message, STR# 0x12D.
@@ -263,20 +285,28 @@ pub fn prim_notes(p: &Prim, symbols: &Symbols, own_scope: Option<Scope>) -> Vec<
             } else {
                 Scope::Private
             };
-            notes.extend(
+            push(
+                "message",
                 num("message")
                     .filter(|&n| n > 0)
-                    .and_then(|n| string(Some(scope), 0x12D, n - 1)),
+                    .and_then(|n| string(&[Some(scope)], 0x12D, n - 1)),
             );
         }
         _ => {}
     }
-    if let Some(guid) = num("guid")
-        && let Some(name) = symbols.object(guid)
-    {
-        notes.push(name.to_owned());
-    }
-    notes
+    push("guid", num("guid").map(PrimRef::Guid));
+    refs
+}
+
+/// Notes on what `p`'s numbers refer to: strings quoted, objects by name.
+pub fn prim_notes(p: &Prim, symbols: &Symbols, own_scope: Option<Scope>) -> Vec<String> {
+    prim_refs(p, symbols, own_scope)
+        .into_iter()
+        .filter_map(|(_, r)| match r {
+            PrimRef::String { scope, table, index } => symbols.string(scope, table, index as usize).map(quote_note),
+            PrimRef::Guid(guid) => symbols.object(guid).map(str::to_owned),
+        })
+        .collect()
 }
 
 fn quote_note(text: &str) -> String {

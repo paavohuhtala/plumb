@@ -8,6 +8,8 @@ use crate::symbols::{Context, Frame, Symbols};
 pub struct Cursor<'a> {
     src: &'a str,
     pos: usize,
+    /// The last run of space and comments skipped: where it started and ended.
+    skipped: (usize, usize),
     /// Names the source may use besides the fixed ones.
     pub symbols: Symbols,
     /// Parameter and local names of the block being read.
@@ -23,6 +25,7 @@ impl<'a> Cursor<'a> {
         Self {
             src,
             pos: 0,
+            skipped: (0, 0),
             symbols: Symbols::new(),
             frame: Frame::new(),
         }
@@ -43,9 +46,15 @@ impl<'a> Cursor<'a> {
         self.pos = pos;
     }
 
-    /// The position after the last character read that isn't a space: where a span ends.
+    /// The position after the last character read that isn't space or a comment: where a
+    /// span ends.
     pub fn end(&self) -> usize {
-        self.src[..self.pos].trim_end().len()
+        let before = if self.pos == self.skipped.1 {
+            self.skipped.0
+        } else {
+            self.pos
+        };
+        self.src[..before].trim_end().len()
     }
 
     fn rest(&self) -> &'a str {
@@ -53,6 +62,7 @@ impl<'a> Cursor<'a> {
     }
 
     pub fn skip_ws(&mut self) {
+        let start = self.pos;
         loop {
             let rest = self.rest();
             let trimmed = rest.trim_start();
@@ -62,6 +72,9 @@ impl<'a> Cursor<'a> {
             } else {
                 break;
             }
+        }
+        if self.pos != start {
+            self.skipped = (start, self.pos);
         }
     }
 

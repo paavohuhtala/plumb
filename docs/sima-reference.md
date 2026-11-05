@@ -323,7 +323,7 @@ fn wait_for_notify(me, _: i16, _: i16) -> bool {
 fn channel_find_max_fun_channel(_: i16) -> bool {
     stack.id = 0;
     local[2] = -5;
-    param[0] = category[29];
+    param[0] = category[29];  // [29] = 29
     while set_to_next(search: category_in_param0) {
         if test_object_type(object: stack.id, guid: 0xF254EED7)  // Television - Channel - Weather
             && !channel_can_pick_weather_channel(stack.id, stack.id, stack.id, stack.id)

@@ -4,6 +4,7 @@
 //! Places are data-owner references, spelled as `.sasm` spells them, so the tree holds them as
 //! [`DataRef`]s and the printer names them from a [`simantics_asm::Context`].
 
+pub use simantics_asm::disasm::PrimRef;
 pub use simantics_asm::owner::DataRef;
 
 /// A source file: functions in one group.
@@ -98,7 +99,7 @@ impl Block {
 }
 
 impl Cond {
-    fn origins(&self, out: &mut Vec<Origin>) {
+    pub(crate) fn origins(&self, out: &mut Vec<Origin>) {
         match self {
             Self::Node(e) => out.push(e.origin()),
             Self::Not(c) => c.origins(out),
@@ -396,6 +397,8 @@ pub struct Intrinsic {
     pub args: Vec<Arg>,
     /// A trailing comment: what a number refers to.
     pub note: Meta<Option<String>>,
+    /// The strings and objects arguments name, by field.
+    pub refs: Meta<Vec<(&'static str, PrimRef)>>,
     pub at: Meta<Origin>,
 }
 

@@ -2,7 +2,7 @@
 
 use plumb_resources::bhav::Bhav;
 use sima::ast::*;
-use simantics_asm::disasm::prim_notes;
+use simantics_asm::disasm::{prim_notes, prim_refs};
 use simantics_asm::mnemonic;
 use simantics_asm::operands::CallArgs as IrArgs;
 use simantics_asm::owner::{DataRef, LITERAL};
@@ -60,6 +60,7 @@ impl Nodes<'_> {
                 name: "tutorial".to_owned(),
                 args: Vec::new(),
                 note: Meta(None),
+                refs: Meta(Vec::new()),
                 at,
             })),
             Op::Other(op) => {
@@ -74,6 +75,7 @@ impl Nodes<'_> {
                         Arg::Bytes(ops[..used].to_vec()),
                     ],
                     note: Meta(None),
+                    refs: Meta(Vec::new()),
                     at,
                 }))
             }
@@ -151,12 +153,14 @@ impl Nodes<'_> {
         if !bits.is_empty() {
             args.push(Arg::Unknown(bits));
         }
-        let notes = prim_notes(p, self.env.context().symbols, self.own_scope);
+        let symbols = self.env.context().symbols;
+        let notes = prim_notes(p, symbols, self.own_scope);
         Intrinsic {
             marks,
             name: mnemonic::name(p.opcode).unwrap_or("prim").to_owned(),
             args,
             note: Meta((!notes.is_empty()).then(|| notes.join("; "))),
+            refs: Meta(prim_refs(p, symbols, self.own_scope)),
             at: Meta::default(),
         }
     }

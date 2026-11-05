@@ -615,6 +615,7 @@ fn intrinsic(marks: Marks, name: &str, args: Vec<Arg>) -> NodeExpr {
         name: name.to_owned(),
         args,
         note: Meta(None),
+        refs: Meta(Vec::new()),
         at: Meta::default(),
     })
 }

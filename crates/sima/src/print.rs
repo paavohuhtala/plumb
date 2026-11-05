@@ -5,6 +5,8 @@
 //! (`docs/tree-source-design.md`, "Result"): the tokens, each with what it names, and the span
 //! of every node expression whose origin is a node.
 
+use std::collections::BTreeMap;
+
 use simantics_asm::operands::EXPRESSION;
 use simantics_asm::owner::{CONST, CONST_TEMP, DataRef, LITERAL, LOCAL, PARAM, TEMP};
 use simantics_asm::symbols::Scope;
@@ -94,6 +96,14 @@ pub enum Ref {
     Primitive {
         opcode: u16,
     },
+    /// A STR# entry, 0-based.
+    String {
+        scope: Scope,
+        table: u16,
+        index: u16,
+    },
+    /// An object, by GUID.
+    Guid(u32),
     /// A statement label, without the quote.
     Label(String),
     /// A node index, as an anchor gives it.
@@ -142,9 +152,16 @@ pub fn function(f: &Function, cx: Context) -> String {
 
 /// A function with its tokens and node spans.
 pub fn printed(f: &Function, cx: Context) -> Printed {
+    printed_with(f, cx, &BTreeMap::new())
+}
+
+/// [`printed`], with comments on nodes as `//` lines above the statements that run them; their
+/// tokens name the node.
+pub fn printed_with(f: &Function, cx: Context, comments: &BTreeMap<u16, String>) -> Printed {
     let mut p = Printer {
         e: Exprs { cx },
         out: Text::default(),
+        comments,
     };
     p.e.header(&mut p.out, &f.header);
     let o = &mut p.out;
@@ -286,6 +303,7 @@ impl Text {
 struct Printer<'a> {
     e: Exprs<'a>,
     out: Text,
+    comments: &'a BTreeMap<u16, String>,
 }
 
 /// Prints expressions; separate from [`Printer`] so it can write into the printer's text.
@@ -320,14 +338,49 @@ impl Printer<'_> {
         }
         if let Some(c) = &b.tail {
             let indent = INDENT.repeat(depth + 1);
+            let mut nodes = Vec::new();
+            c.origins(&mut nodes);
+            self.comment_lines(&indent, &nodes);
             self.out.plain(&indent);
             self.cond_line(indent.len(), &indent, "", c, "");
         }
         self.out.plain(&INDENT.repeat(depth)).plain("}");
     }
 
+    /// The comments on `nodes`, one `//` line each, at `indent`.
+    fn comment_lines(&mut self, indent: &str, nodes: &[Origin]) {
+        for n in nodes.iter().filter_map(|o| o.node) {
+            if let Some(text) = self.comments.get(&n) {
+                for line in text.lines() {
+                    self.out
+                        .plain(indent)
+                        .tok(TokenKind::Comment, format!("// {line}").trim_end(), Some(Ref::Node(n)))
+                        .plain("\n");
+                }
+            }
+        }
+    }
+
     fn stmt(&mut self, s: &Stmt, depth: usize) {
         let indent = INDENT.repeat(depth);
+        if !self.comments.is_empty() {
+            let mut nodes = Vec::new();
+            match &s.kind {
+                StmtKind::Assign(a) => nodes.push(a.at.0),
+                StmtKind::Eval(e, _) => nodes.push(e.origin()),
+                StmtKind::Assert(c) | StmtKind::Return(c) | StmtKind::While(c, _) => c.origins(&mut nodes),
+                StmtKind::If(c, _, otherwise) => {
+                    c.origins(&mut nodes);
+                    let mut otherwise = otherwise.as_ref();
+                    while let Some((c, _, rest)) = otherwise.and_then(else_if) {
+                        c.origins(&mut nodes);
+                        otherwise = rest;
+                    }
+                }
+                _ => {}
+            }
+            self.comment_lines(&indent, &nodes);
+        }
         let line = self.out.len();
         self.out.plain(&indent);
         if let Some(l) = &s.label {
@@ -337,7 +390,8 @@ impl Printer<'_> {
         match &s.kind {
             StmtKind::Assign(a) => {
                 self.e.assign(&mut self.out, a);
-                self.out.plain(";\n");
+                let notes = self.e.constant_notes(&[a.lhs, a.rhs]);
+                self.out.plain(";").notes(&notes).plain("\n");
             }
             StmtKind::Eval(e, on_false) => {
                 if *on_false == OnFalse::Ignore {
@@ -347,7 +401,7 @@ impl Printer<'_> {
                 if *on_false == OnFalse::Return {
                     self.out.op("?");
                 }
-                let notes: Vec<String> = e.note().into_iter().map(str::to_owned).collect();
+                let notes = self.e.notes(e);
                 self.out.plain(";").notes(&notes).plain("\n");
             }
             StmtKind::Assert(c) => self.cond_line(column, &indent, "assert", c, ";"),
@@ -492,6 +546,44 @@ impl Exprs<'_> {
         t.plain("]\n");
     }
 
+    /// The notes on a node expression: what its numbers name, and its constants' values.
+    fn notes(&self, e: &NodeExpr) -> Vec<String> {
+        let mut n: Vec<String> = e.note().into_iter().map(str::to_owned).collect();
+        n.extend(self.constant_notes(&places(e)));
+        n
+    }
+
+    /// `[4] = 3` for each constant entry among `refs` whose value is known; `label = 3` when
+    /// the entry has a label.
+    fn constant_notes(&self, refs: &[DataRef]) -> Vec<String> {
+        let mut n: Vec<String> = Vec::new();
+        for r in refs {
+            let Some((Some(scope), instance, Some(entry))) = r.constant() else {
+                continue;
+            };
+            let Some(v) = self.cx.symbols.constant_value(scope, instance, entry) else {
+                continue;
+            };
+            let note = match self.cx.symbols.constant_label(scope, instance, entry) {
+                Some(label) => format!("{label} = {v}"),
+                None => format!("[{entry}] = {v}"),
+            };
+            if !n.contains(&note) {
+                n.push(note);
+            }
+        }
+        n
+    }
+
+    fn collect_notes(&self, c: &Cond, out: &mut Vec<String>) {
+        match c {
+            Cond::Node(e) => out.extend(self.notes(e)),
+            Cond::Not(c) => self.collect_notes(c, out),
+            Cond::And(v) | Cond::Or(v) => v.iter().for_each(|c| self.collect_notes(c, out)),
+            Cond::True | Cond::False => {}
+        }
+    }
+
     fn pieces(&self, c: &Cond) -> Pieces {
         let (op, items): (&'static str, Vec<&Cond>) = match c {
             Cond::Or(items) => ("||", items.iter().collect()),
@@ -505,7 +597,7 @@ impl Exprs<'_> {
                 .into_iter()
                 .map(|c| {
                     let mut n = Vec::new();
-                    collect_notes(c, &mut n);
+                    self.collect_notes(c, &mut n);
                     (self.cond(c, prec), n)
                 })
                 .collect(),
@@ -698,7 +790,7 @@ impl Exprs<'_> {
                     if k > 0 {
                         t.plain(", ");
                     }
-                    self.arg(t, a);
+                    self.arg(t, a, &i.refs.0);
                 }
                 t.plain(")");
             }
@@ -706,16 +798,21 @@ impl Exprs<'_> {
         t.span(e.origin(), start);
     }
 
-    fn arg(&self, t: &mut Text, a: &Arg) {
+    /// An argument; `refs` says what the intrinsic's numbers name.
+    fn arg(&self, t: &mut Text, a: &Arg, refs: &[(&str, PrimRef)]) {
         match a {
             Arg::Named(n, v) => {
                 t.tok(TokenKind::Name, n, None).plain(": ");
-                self.arg_value(t, v);
+                let refers = refs.iter().find(|(f, _)| f == n).map(|(_, r)| match *r {
+                    PrimRef::String { scope, table, index } => Ref::String { scope, table, index },
+                    PrimRef::Guid(guid) => Ref::Guid(guid),
+                });
+                self.arg_value(t, v, refers);
             }
             Arg::Flag(n) => {
                 t.tok(TokenKind::Name, n, None);
             }
-            Arg::Positional(v) => self.arg_value(t, v),
+            Arg::Positional(v) => self.arg_value(t, v, None),
             Arg::Bytes(b) => {
                 t.plain("[");
                 for (i, x) in b.iter().enumerate() {
@@ -741,19 +838,20 @@ impl Exprs<'_> {
         }
     }
 
-    fn arg_value(&self, t: &mut Text, v: &ArgValue) {
+    /// A value, whose number names `refers`.
+    fn arg_value(&self, t: &mut Text, v: &ArgValue, refers: Option<Ref>) {
         match v {
             ArgValue::Int(n) => {
-                t.num(&n.to_string());
+                t.tok(TokenKind::Number, &n.to_string(), refers);
             }
             ArgValue::Hex(n, digits) => {
-                t.num(&format!("0x{n:0digits$X}"));
+                t.tok(TokenKind::Number, &format!("0x{n:0digits$X}"), refers);
             }
             ArgValue::Decimal(s) => {
                 t.num(s);
             }
             ArgValue::Ident(s) => {
-                t.tok(TokenKind::Constant, s, None);
+                t.tok(TokenKind::Constant, s, refers);
             }
             ArgValue::Place(r) => self.value(t, r),
             ArgValue::List(v) => {
@@ -786,12 +884,24 @@ fn else_if(b: &Block) -> Option<(&Cond, &Block, Option<&Block>)> {
     }
 }
 
-fn collect_notes(c: &Cond, out: &mut Vec<String>) {
-    match c {
-        Cond::Node(e) => out.extend(e.note().map(str::to_owned)),
-        Cond::Not(c) => collect_notes(c, out),
-        Cond::And(v) | Cond::Or(v) => v.iter().for_each(|c| collect_notes(c, out)),
-        Cond::True | Cond::False => {}
+/// The places a node expression reads or writes.
+fn places(e: &NodeExpr) -> Vec<DataRef> {
+    match e {
+        NodeExpr::Compare(c) => vec![c.lhs, c.rhs],
+        NodeExpr::Method(m) => vec![m.lhs, m.rhs],
+        NodeExpr::Call(c) => match &c.args {
+            CallArgs::List(v) => v.clone(),
+            _ => Vec::new(),
+        },
+        NodeExpr::Intrinsic(i) => i
+            .args
+            .iter()
+            .flat_map(|a| match a {
+                Arg::Named(_, ArgValue::Place(r)) | Arg::Positional(ArgValue::Place(r)) => vec![*r],
+                Arg::Named(_, ArgValue::List(v)) | Arg::Positional(ArgValue::List(v)) => v.clone(),
+                _ => Vec::new(),
+            })
+            .collect(),
     }
 }
 
