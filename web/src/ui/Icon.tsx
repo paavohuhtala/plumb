@@ -1,19 +1,17 @@
 import { icons, type IconName } from "./icons";
 import styles from "./Icon.module.css";
 
-/** A Pearl icon, drawn in the current text colour; decorative unless given a label. */
-export function Icon({ name, size, label }: { name: IconName; size?: number; label?: string }) {
-  const [viewBox, body] = icons[name];
+/** An icon in the current text colour, with Pearl's lighter stroke (Lucide's default is 2); decorative unless given a label. */
+export function Icon({ name, size = 16, label }: { name: IconName; size?: number; label?: string }) {
+  const Glyph = icons[name];
   return (
-    <svg
+    <Glyph
       className={styles.icon}
-      viewBox={viewBox}
-      style={size ? { width: size, height: size } : undefined}
+      size={size}
+      strokeWidth={1.75}
       role={label ? "img" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
-      // The bodies are the mockups' static SVG markup, from icons.ts.
-      dangerouslySetInnerHTML={{ __html: body }}
     />
   );
 }

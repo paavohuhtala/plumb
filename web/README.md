@@ -20,6 +20,7 @@ Node 24 or later and pnpm (the version in `packageManager`). pnpm installs only 
 - React, TypeScript, Vite.
 - TanStack Query for everything from the daemon; Zustand for client state: layout, editor groups and tabs, selection, navigation history.
 - Base UI for popovers, menus, dialogs, tooltips and form fields; cmdk for go to anything; react-resizable-panels for the shell's splitters and the editor area's tabsets (its Workspace). Trees, lists, tables and code views are our own, on TanStack Virtual and Table.
+- Icons: Lucide, through `ui/Icon` and the named set in `ui/icons.ts`.
 - Graphs: ELK in a worker, drawn as SVG.
 - Styles: CSS Modules over the Pearl tokens in plain CSS custom properties. Fonts are self-hosted: the UI runs offline.
 - oxlint (type-aware) and oxfmt; Vitest; Playwright.
