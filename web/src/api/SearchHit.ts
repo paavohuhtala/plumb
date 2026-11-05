@@ -16,4 +16,8 @@ text: string,
 /**
  * The string's index in its table.
  */
-index: number | null, layer: Layer, pack: string, rel: string, };
+index: number | null, 
+/**
+ * The code of the string's language; `None` for keys, GUIDs and names.
+ */
+language: string | null, layer: Layer, pack: string, rel: string, };

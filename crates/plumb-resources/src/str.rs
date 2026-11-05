@@ -8,6 +8,12 @@ use crate::bin::{Error, Filename, Put, Reader, Result};
 /// US English; formats without a language byte implicitly hold this language.
 pub const DEFAULT_LANGUAGE: u8 = 1;
 
+/// The languages Maxis data has real translations in. The other IDs hold filler copies
+/// ([format notes](../../../docs/formats/str.md#language-codes)).
+pub const TRANSLATED: [u8; 23] = [
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 26, 28, 35,
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StrFormat {
     /// `0xFFFD`: language byte, value and description per entry.

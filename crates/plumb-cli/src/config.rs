@@ -11,6 +11,10 @@ pub struct Config {
     pub game_dir: PathBuf,
     /// The user's Sims 2 documents folder (containing `Downloads`).
     pub user_dir: Option<PathBuf>,
+    /// Languages to make strings searchable in besides US English and the game's language,
+    /// by code (`fi`, `de`, …).
+    #[serde(default)]
+    pub languages: Vec<String>,
     /// The file this was read from.
     #[serde(skip)]
     pub path: PathBuf,

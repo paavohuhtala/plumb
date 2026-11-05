@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use plumb_resources::str::DEFAULT_LANGUAGE;
+
 use crate::catalog;
 use crate::entity::{self, CallLimits, Direction};
 use crate::text;
@@ -192,7 +194,7 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
         "resolve" => {
             let uri = args.get("uri").and_then(Value::as_str).unwrap_or_default();
             let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
-            ws.with_groups(|index, groups| Ok(entity::resolve(index, groups, uri, limit)?.text()))
+            ws.with_groups(|index, groups| Ok(entity::resolve(index, groups, uri, limit, DEFAULT_LANGUAGE)?.text()))
         }
         "callers" | "callees" => {
             let direction = if name == "callers" {
@@ -204,7 +206,16 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
             if let Some(depth) = args.get("depth").and_then(Value::as_u64) {
                 limits.depth = depth.clamp(1, 10) as u32;
             }
-            ws.with_groups(|index, groups| Ok(text::call_tree(&entity::calls(index, groups, key, direction, limits)?)))
+            ws.with_groups(|index, groups| {
+                Ok(text::call_tree(&entity::calls(
+                    index,
+                    groups,
+                    key,
+                    direction,
+                    limits,
+                    DEFAULT_LANGUAGE,
+                )?))
+            })
         }
         "catalog" => ws.catalog().map(|c| text::catalog(&catalog::categories(&c))),
         "objects" => (|| -> anyhow::Result<String> {
@@ -214,13 +225,13 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
             let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
             let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(100).min(10_000) as usize;
             let all = ws.catalog()?;
-            let page = catalog::objects(&all, category, sort, desc, offset, limit);
+            let page = catalog::objects(&all, category, sort, desc, offset, limit, DEFAULT_LANGUAGE);
             Ok(text::objects(category, &page))
         })(),
         "search" => {
             let query = args.get("text").and_then(Value::as_str).unwrap_or_default();
             let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
-            ws.with_index(|index| Ok(text::search(&workspace::search(index, query, limit)?)))
+            ws.with_index(|index| Ok(text::search(&workspace::search(index, query, limit, DEFAULT_LANGUAGE)?)))
         }
         _ => Err(anyhow::anyhow!("no tool {name}")),
     };

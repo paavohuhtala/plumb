@@ -819,6 +819,7 @@ dependencies = [
  "serde",
  "thiserror",
  "walkdir",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

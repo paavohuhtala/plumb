@@ -56,14 +56,16 @@ const LANGUAGES: &[(u8, &str)] = &[
     (35, "pt-br"),
 ];
 
-fn language_code(id: u8) -> String {
+/// A language's code (`en-us`, `fi`, …), or `lang-N` for IDs without one.
+pub fn language_code(id: u8) -> String {
     match LANGUAGES.iter().find(|(i, _)| *i == id) {
         Some((_, code)) => (*code).to_owned(),
         None => format!("lang-{id}"),
     }
 }
 
-fn language_id(code: &str) -> Option<u8> {
+/// The language ID of a code from [`language_code`].
+pub fn language_id(code: &str) -> Option<u8> {
     LANGUAGES
         .iter()
         .find(|(_, c)| *c == code)
@@ -87,6 +89,18 @@ fn legacy_encoding(language: u8) -> &'static Encoding {
         27 => WINDOWS_1253,
         34 => WINDOWS_1254,
         _ => WINDOWS_1252,
+    }
+}
+
+/// A string's text: UTF-8, or else the language's legacy code page; cut at the first NUL.
+pub fn decode(bytes: &[u8], language: u8) -> String {
+    let bytes = &bytes[..bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())];
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_owned(),
+        Err(_) => legacy_encoding(language)
+            .decode_without_bom_handling(bytes)
+            .0
+            .into_owned(),
     }
 }
 

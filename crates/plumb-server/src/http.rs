@@ -16,7 +16,7 @@ use serde_json::Value;
 use tokio::sync::{Notify, broadcast};
 
 use crate::workspace::{self, BadRequest, Workspace};
-use crate::{catalog, entity, mcp};
+use crate::{catalog, entity, language, mcp};
 
 pub struct AppState {
     pub ws: Arc<Workspace>,
@@ -39,6 +39,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/read", get(read))
         .route("/api/search", get(search))
         .route("/api/catalog", get(catalog_tree))
+        .route("/api/languages", get(languages))
         .route("/api/objects", get(objects))
         .route("/api/object", get(object))
         .route("/api/tree", get(tree))
@@ -216,6 +217,13 @@ async fn history(State(state): State<Shared>, Query(q): Query<KeyQuery>) -> Resu
 struct LimitedKeyQuery {
     key: String,
     limit: Option<usize>,
+    /// A language code for the strings; US English without one.
+    lang: Option<String>,
+}
+
+/// The language a `lang` parameter names.
+fn lang(code: &Option<String>) -> Result<u8, Failure> {
+    language::parse(code.as_deref()).map_err(|e| Failure(anyhow::anyhow!(BadRequest(format!("{e}")))))
 }
 
 async fn references(
@@ -242,6 +250,7 @@ async fn read(
 struct SearchQuery {
     text: String,
     limit: Option<usize>,
+    lang: Option<String>,
 }
 
 async fn search(
@@ -249,11 +258,16 @@ async fn search(
     Query(q): Query<SearchQuery>,
 ) -> Result<Json<Vec<api::SearchHit>>, Failure> {
     let limit = q.limit.unwrap_or(50).min(1000);
+    let lang = lang(&q.lang)?;
     let hits = blocking(&state, move |ws| {
-        ws.with_index(|index| workspace::search(index, &q.text, limit))
+        ws.with_index(|index| workspace::search(index, &q.text, limit, lang))
     })
     .await?;
     Ok(Json(hits))
+}
+
+async fn languages(State(state): State<Shared>) -> Result<Json<api::Languages>, Failure> {
+    Ok(Json(blocking(&state, |ws| ws.languages()).await?))
 }
 
 async fn catalog_tree(State(state): State<Shared>) -> Result<Json<Vec<api::Category>>, Failure> {
@@ -275,6 +289,7 @@ struct ObjectsQuery {
     desc: bool,
     offset: Option<usize>,
     limit: Option<usize>,
+    lang: Option<String>,
 }
 
 async fn objects(
@@ -288,9 +303,10 @@ async fn objects(
     let offset = q.offset.unwrap_or(0);
     let limit = q.limit.unwrap_or(1000).min(10_000);
     let category = q.category.unwrap_or_default();
+    let lang = lang(&q.lang)?;
     let page = blocking(&state, move |ws| {
         let catalog = ws.catalog()?;
-        Ok(catalog::objects(&catalog, &category, sort, q.desc, offset, limit))
+        Ok(catalog::objects(&catalog, &category, sort, q.desc, offset, limit, lang))
     })
     .await?;
     Ok(Json(page))
@@ -298,9 +314,10 @@ async fn objects(
 
 /// `key` is `plumb:object/<guid>` or an OBJD key.
 async fn object(State(state): State<Shared>, Query(q): Query<LimitedKeyQuery>) -> Result<Json<api::Object>, Failure> {
+    let lang = lang(&q.lang)?;
     let object = blocking(&state, move |ws| {
         ws.with_groups(|index, groups| match entity::Address::parse(&q.key)? {
-            entity::Address::Object(a) => entity::object(index, groups, a),
+            entity::Address::Object(a) => entity::object(index, groups, a, lang),
             _ => anyhow::bail!(BadRequest(format!("{} is not an object", q.key))),
         })
     })
@@ -311,9 +328,10 @@ async fn object(State(state): State<Shared>, Query(q): Query<LimitedKeyQuery>) -
 /// `key` is `plumb:tree/<group>/<instance>` or a BHAV key.
 async fn tree(State(state): State<Shared>, Query(q): Query<LimitedKeyQuery>) -> Result<Json<api::Tree>, Failure> {
     let limit = q.limit.unwrap_or(200).min(10_000);
+    let lang = lang(&q.lang)?;
     let tree = blocking(&state, move |ws| {
         ws.with_groups(|index, groups| match entity::Address::parse(&q.key)? {
-            entity::Address::Tree(key) => entity::tree(index, groups, key, limit),
+            entity::Address::Tree(key) => entity::tree(index, groups, key, limit, lang),
             _ => anyhow::bail!(BadRequest(format!("{} is not a tree", q.key))),
         })
     })
@@ -326,9 +344,10 @@ async fn library(
     State(state): State<Shared>,
     Query(q): Query<LimitedKeyQuery>,
 ) -> Result<Json<api::LibraryEntity>, Failure> {
+    let lang = lang(&q.lang)?;
     let library = blocking(&state, move |ws| {
         ws.with_groups(|index, groups| match entity::Address::parse(&q.key)? {
-            entity::Address::Library(group) => entity::library_entity(index, groups, group),
+            entity::Address::Library(group) => entity::library_entity(index, groups, group, lang),
             _ => anyhow::bail!(BadRequest(format!("{} is not a library", q.key))),
         })
     })
@@ -340,6 +359,7 @@ async fn library(
 struct CallsQuery {
     key: String,
     depth: Option<u32>,
+    lang: Option<String>,
 }
 
 async fn call_tree(state: Shared, q: CallsQuery, direction: entity::Direction) -> Result<Json<api::CallTree>, Failure> {
@@ -347,8 +367,9 @@ async fn call_tree(state: Shared, q: CallsQuery, direction: entity::Direction) -
     if let Some(depth) = q.depth {
         limits.depth = depth.clamp(1, 10);
     }
+    let lang = lang(&q.lang)?;
     let tree = blocking(&state, move |ws| {
-        ws.with_groups(|index, groups| entity::calls(index, groups, &q.key, direction, limits))
+        ws.with_groups(|index, groups| entity::calls(index, groups, &q.key, direction, limits, lang))
     })
     .await?;
     Ok(Json(tree))
@@ -471,6 +492,8 @@ mod tests {
             game_dir: dir.clone(),
             user_dir: None,
             paths: IndexPaths::new(&dir, None, Some(&dir.join("game.db"))).unwrap(),
+            game_language: None,
+            languages: Vec::new(),
         };
         router(Arc::new(AppState {
             ws: Arc::new(Workspace::new(setup).unwrap()),

@@ -89,3 +89,71 @@ pub fn find_packages(dir: &Path) -> Vec<PathBuf> {
     paths.sort();
     paths
 }
+
+/// The language the game is set to play in, as the registry records it: the per-user setting
+/// (`SIMS_LANGUAGE` under `HKCU\Software\Electronic Arts\The Sims 25`, an English language name
+/// such as `Finnish`), else the installer's language name. Which of these the game itself
+/// reads is not confirmed. `None` off Windows or without either value.
+pub fn game_language() -> Option<String> {
+    #[cfg(windows)]
+    {
+        registry::string(
+            registry::CURRENT_USER,
+            r"Software\Electronic Arts\The Sims 25",
+            "SIMS_LANGUAGE",
+        )
+        .or_else(|| {
+            registry::string(
+                registry::LOCAL_MACHINE,
+                r"SOFTWARE\EA GAMES\The Sims 2\1.0",
+                "LanguageName",
+            )
+        })
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+#[cfg(windows)]
+mod registry {
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6432KEY, RegGetValueW,
+    };
+
+    pub const CURRENT_USER: HKEY = HKEY_CURRENT_USER;
+    pub const LOCAL_MACHINE: HKEY = HKEY_LOCAL_MACHINE;
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain([0]).collect()
+    }
+
+    /// A string value, read from the 32-bit view the game's installer writes to.
+    pub fn string(root: HKEY, key: &str, value: &str) -> Option<String> {
+        let (key, value) = (wide(key), wide(value));
+        let mut buffer = [0u16; 256];
+        let mut size = (buffer.len() * 2) as u32;
+        // SAFETY: the key and value names are NUL-terminated and the buffer holds `size` bytes.
+        let status = unsafe {
+            RegGetValueW(
+                root,
+                key.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_SZ | RRF_SUBKEY_WOW6432KEY,
+                std::ptr::null_mut(),
+                buffer.as_mut_ptr().cast(),
+                &mut size,
+            )
+        };
+        if status != ERROR_SUCCESS {
+            return None;
+        }
+        let len = (size as usize / 2).min(buffer.len());
+        let text = String::from_utf16_lossy(&buffer[..len]);
+        Some(text.trim_end_matches('\0').to_owned())
+    }
+}

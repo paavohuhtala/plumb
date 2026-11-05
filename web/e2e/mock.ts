@@ -2,6 +2,7 @@
 import type { Page } from "@playwright/test";
 import type { CallTree } from "../src/api/CallTree";
 import type { Category } from "../src/api/Category";
+import type { Languages } from "../src/api/Languages";
 import type { Object as GameObject } from "../src/api/Object";
 import type { ObjectSummary } from "../src/api/ObjectSummary";
 import type { OverrideStack } from "../src/api/OverrideStack";
@@ -30,6 +31,8 @@ export const object: GameObject = {
   definition: "Television - Floor - Moderate",
   name: 'Trottco 27" MultiVid IV Television',
   description: 'Keep yourself entertained with this 27" television from Trottco.',
+  name_en: null,
+  description_en: null,
   guid: 0x3738a2e9,
   price: 500,
   category: "buy/electronics/tvs-and-computers",
@@ -50,6 +53,7 @@ export const object: GameObject = {
     {
       index: 0,
       menu: "Watch",
+      menu_en: null,
       action: { instance: 0x2010, tree: { key: `plumb:BHAV/${GLOBALS}/2010`, name: "Interaction - Watch" } },
       guard: { instance: 0x2011, tree: { key: `plumb:BHAV/${GLOBALS}/2011`, name: "Interaction - Watch - TEST" } },
       flags: ["visitor", "children", "adults", "elders", "teens"],
@@ -186,6 +190,7 @@ export const objectList: ObjectSummary[] = [
     key: object.key,
     uri: object.uri,
     name: object.name!,
+    name_en: null,
     definition: object.definition,
     category: "buy/electronics/tvs-and-computers",
     price: object.price,
@@ -198,6 +203,15 @@ export const objectList: ObjectSummary[] = [
     ],
   },
 ];
+
+export const languages: Languages = {
+  game: "fi",
+  languages: [
+    { id: 1, code: "en-us", name: "English (US)", native: "English (US)", indexed: true, tables: 5499 },
+    { id: 4, code: "de", name: "German", native: "Deutsch", indexed: false, tables: 3673 },
+    { id: 11, code: "fi", name: "Finnish", native: "Suomi", indexed: true, tables: 3639 },
+  ],
+};
 
 /** Serves the fixtures in place of the daemon. */
 export async function mockDaemon(page: Page) {
@@ -219,6 +233,7 @@ export async function mockDaemon(page: Page) {
       overrides: stack(key),
       history: { key, files: [] },
       catalog,
+      languages,
       objects: { total: objectList.length, offset: 0, items: objectList },
     };
     const name = url.pathname.replace(/^\/api\//, "");

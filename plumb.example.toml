@@ -7,3 +7,7 @@ game_dir = 'C:\Program Files\EA Games\The Sims 2 Ultimate Collection'
 # Your Sims 2 documents folder (contains Downloads, Neighborhoods, ...).
 # The toolchain only reads from it.
 user_dir = 'C:\Users\you\Documents\EA Games\The Sims 2 Ultimate Collection'
+
+# Languages to make strings searchable in, besides US English and the language the game
+# plays in (read from the registry). Codes as in string table sources: fi, de, fr, pt-br, ...
+# languages = ['de']

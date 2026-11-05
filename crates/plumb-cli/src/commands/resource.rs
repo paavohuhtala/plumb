@@ -8,6 +8,7 @@ use anyhow::{Context as _, Result};
 use clap::Subcommand;
 use plumb_core::Package;
 use plumb_db::{GroupQuery, KeyQuery};
+use plumb_resources::str::DEFAULT_LANGUAGE;
 use plumb_server::catalog::{self, Catalog, Sort};
 use plumb_server::entity::{self, CallLimits, Direction};
 use plumb_server::{text, workspace};
@@ -121,8 +122,10 @@ impl Command {
             Self::References { key, limit } => text::references(&workspace::references(&index, &key, limit)?),
             Self::Overrides { key, fields } => text::overrides(&workspace::overrides(&index, &key, fields)?),
             Self::History { key, fields } => text::history(&workspace::pack_history(&index, &key, fields)?),
-            Self::Search { text, limit } => text::search(&workspace::search(&index, &text, limit)?),
-            Self::Resolve { uri, limit } => entity::resolve(&index, &index.groups()?, &uri, limit)?.text(),
+            Self::Search { text, limit } => text::search(&workspace::search(&index, &text, limit, DEFAULT_LANGUAGE)?),
+            Self::Resolve { uri, limit } => {
+                entity::resolve(&index, &index.groups()?, &uri, limit, DEFAULT_LANGUAGE)?.text()
+            }
             Self::Callers { key, depth } => calls(&index, &key, Direction::Callers, depth)?,
             Self::Callees { key, depth } => calls(&index, &key, Direction::Callees, depth)?,
             Self::Catalog => text::catalog(&catalog::categories(&Catalog::read(&index)?)),
@@ -133,7 +136,15 @@ impl Command {
                 offset,
                 limit,
             } => {
-                let page = catalog::objects(&Catalog::read(&index)?, &category, sort, desc, offset, limit);
+                let page = catalog::objects(
+                    &Catalog::read(&index)?,
+                    &category,
+                    sort,
+                    desc,
+                    offset,
+                    limit,
+                    DEFAULT_LANGUAGE,
+                );
                 text::objects(&category, &page)
             }
         };
@@ -153,6 +164,7 @@ fn calls(index: &plumb_db::Index, key: &str, direction: Direction, depth: u32) -
         key,
         direction,
         limits,
+        DEFAULT_LANGUAGE,
     )?))
 }
 

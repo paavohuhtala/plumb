@@ -11,6 +11,7 @@ use plumb_db::{
     Copy, Derivation, Diffed, Groups, Index, IndexPaths, KeyQuery, Layer, OverrideSummary, PackageRow, Role, Totals,
     Updated, history, scan_install, scan_user,
 };
+use plumb_resources::str::DEFAULT_LANGUAGE;
 use tokio::sync::broadcast;
 
 use crate::catalog::Catalog;
@@ -21,6 +22,10 @@ pub struct Setup {
     pub game_dir: PathBuf,
     pub user_dir: Option<PathBuf>,
     pub paths: IndexPaths,
+    /// The language the game plays in, if the install records one.
+    pub game_language: Option<u8>,
+    /// The languages strings are searchable in besides US English.
+    pub languages: Vec<u8>,
 }
 
 /// Field changes listed per copy or version.
@@ -92,6 +97,36 @@ impl Workspace {
         let catalog = Arc::new(self.with_index(Catalog::read)?);
         *self.catalog.write().unwrap() = Some(catalog.clone());
         Ok(catalog)
+    }
+
+    /// The languages the loaded objects' catalog strings are translated into, US English first.
+    pub fn languages(&self) -> Result<api::Languages> {
+        let catalog = self.catalog()?;
+        let mut ids: Vec<u8> = catalog.translated.keys().copied().collect();
+        ids.retain(|&l| l != DEFAULT_LANGUAGE);
+        ids.sort();
+        ids.insert(0, DEFAULT_LANGUAGE);
+        let languages = ids
+            .into_iter()
+            .filter_map(|id| {
+                let (name, native) = crate::language::names(id)?;
+                Some(api::Language {
+                    id,
+                    code: crate::language::code(id),
+                    name: name.to_owned(),
+                    native: native.to_owned(),
+                    indexed: id == DEFAULT_LANGUAGE || self.setup.languages.contains(&id),
+                    tables: match id {
+                        DEFAULT_LANGUAGE => catalog.count() as u32,
+                        _ => catalog.translated.get(&id).copied().unwrap_or(0),
+                    },
+                })
+            })
+            .collect();
+        Ok(api::Languages {
+            game: self.setup.game_language.map(crate::language::code),
+            languages,
+        })
     }
 
     /// Which groups use which libraries, read once per index update.
@@ -233,7 +268,7 @@ pub fn refresh_game(setup: &Setup) -> Result<GameRefreshed> {
     let updated = index.update(&found)?;
     let totals = index.totals()?;
     let history = index.diff_history()?;
-    let derived = index.derive()?;
+    let derived = index.derive(&setup.languages)?;
     Ok(GameRefreshed {
         updated,
         totals,
@@ -251,7 +286,7 @@ pub fn refresh_user(setup: &Setup) -> Result<Option<UserRefreshed>> {
     let found = scan_user(user_dir);
     let mut index = Index::open(user_db)?;
     let updated = index.update(&found)?;
-    let derived = index.derive()?;
+    let derived = index.derive(&setup.languages)?;
     index.attach_game(&setup.paths.game)?;
     let overrides = index.diff_overrides()?;
     let summary = index.override_summary()?;
@@ -526,7 +561,7 @@ pub fn references(index: &Index, key: &str, limit: usize) -> Result<api::Referen
 
 /// Loaded resources matching `text`: a key URI or a GUID exactly, then names containing it and
 /// strings with its words, at most `limit` of each.
-pub fn search(index: &Index, text: &str, limit: usize) -> Result<Vec<api::SearchHit>> {
+pub fn search(index: &Index, text: &str, limit: usize, lang: u8) -> Result<Vec<api::SearchHit>> {
     let mut out = Vec::new();
     let mut exact = |key: &KeyQuery, kind: &str| -> Result<()> {
         if let Some(w) = index.winner_of(key)? {
@@ -535,6 +570,7 @@ pub fn search(index: &Index, text: &str, limit: usize) -> Result<Vec<api::Search
                 kind: kind.to_owned(),
                 text: index.name_of(key)?.unwrap_or_default(),
                 index: None,
+                language: None,
                 layer: layer(w.layer),
                 pack: w.pack,
                 rel: w.rel,
@@ -553,12 +589,13 @@ pub fn search(index: &Index, text: &str, limit: usize) -> Result<Vec<api::Search
             exact(&key, "guid")?;
         }
     }
-    for hit in index.search(text, limit)? {
+    for hit in index.search(text, limit, lang)? {
         out.push(api::SearchHit {
             key: hit.key.to_string(),
             kind: hit.kind,
             text: hit.text,
             index: hit.index,
+            language: hit.language.map(crate::language::code),
             layer: layer(hit.layer),
             pack: hit.pack,
             rel: hit.rel,

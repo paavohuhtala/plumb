@@ -24,9 +24,14 @@ key: string,
  */
 definition: string, 
 /**
- * The catalog name and description, in US English.
+ * The catalog name and description in the requested language, each falling back to US
+ * English.
  */
-name: string | null, description: string | null, guid: number, price: number, 
+name: string | null, description: string | null, 
+/**
+ * The US English catalog name and description, where they differ.
+ */
+name_en: string | null, description_en: string | null, guid: number, price: number, 
 /**
  * The catalog category path, as in [`ObjectSummary`]; `none` outside the catalog.
  */

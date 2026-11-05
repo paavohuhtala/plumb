@@ -15,9 +15,13 @@ key: string,
  */
 uri: string, 
 /**
- * The catalog name, or the OBJD's name without one.
+ * The catalog name in the requested language, or the OBJD's name without one.
  */
-name: string, definition: string | null, 
+name: string, 
+/**
+ * The US English catalog name, where it differs from `name`.
+ */
+name_en: string | null, definition: string | null, 
 /**
  * The category path; `none` outside the catalog.
  */

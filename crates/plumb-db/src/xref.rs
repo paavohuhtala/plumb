@@ -585,7 +585,7 @@ mod tests {
             position: Some(position),
         };
         index.update(&[live(&game, "Base", 0)]).unwrap();
-        index.derive().unwrap();
+        index.derive(&[]).unwrap();
 
         let from = index.references_from(&key("BHAV/7F000001/1000")).unwrap();
         let targets: Vec<String> = from.iter().map(|r| r.targets[0].to_string()).collect();
@@ -613,18 +613,18 @@ mod tests {
             index.objects_with_guid(0xAABB_CCDD).unwrap(),
             [key("OBJD/7F000001/41A7")]
         );
-        let hits = index.search("hello", 10).unwrap();
+        let hits = index.search("hello", 10, 1).unwrap();
         assert_eq!(
             (hits[0].key.to_string().as_str(), hits[0].index),
             ("plumb:STR#/7F000001/12D", Some(0))
         );
-        assert_eq!(index.search("Thing", 10).unwrap()[0].kind, "object");
+        assert_eq!(index.search("Thing", 10, 1).unwrap()[0].kind, "object");
         drop(index);
 
         // With the mod on top, the overridden tree's calls no longer count.
         let mut user = Index::open(&dir.join("user.db")).unwrap();
         user.update(&[live(&downloads, "User", 0)]).unwrap();
-        user.derive().unwrap();
+        user.derive(&[]).unwrap();
         user.attach_game(&dir.join("game.db")).unwrap();
         assert!(user.references_to(&key("BHAV/7FD46CD0/105")).unwrap().is_empty());
         assert_eq!(user.references_from(&key("BHAV/7F000001/1000")).unwrap().len(), 0);

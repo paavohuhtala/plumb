@@ -10,19 +10,20 @@ use std::time::Instant;
 use anyhow::Result;
 use plumb_core::{Package, TypeId};
 use plumb_resources::bin::filename_text;
-use plumb_resources::str::DEFAULT_LANGUAGE;
+use plumb_resources::str::{DEFAULT_LANGUAGE, TRANSLATED};
 use plumb_resources::ttab::TtabBody;
 use plumb_resources::{Bcon, Bhav, Glob, Objd, Objf, StrTable, Ttab, objd};
 use rayon::prelude::*;
 use rusqlite::{Connection, params};
 use simantics_asm::Scope;
+use simantics_asm::forms::str::decode;
 use simantics_asm::refs::{Target, references};
 
 use crate::index::Index;
 
 /// Bump when what is derived changes: the derived tables are then rebuilt from the contents,
 /// without reindexing packages.
-const DERIVED_VERSION: i64 = 4;
+const DERIVED_VERSION: i64 = 5;
 
 const SCHEMA: &str = "
 -- Contents examined.
@@ -56,10 +57,12 @@ CREATE INDEX guid_hash ON guid (hash);
 CREATE TABLE semiglobal (hash BLOB PRIMARY KEY, grp INTEGER NOT NULL) WITHOUT ROWID;
 -- An OBJD's fields, as little-endian 16-bit words, for catalog listings.
 CREATE TABLE objd (hash BLOB PRIMARY KEY, fields BLOB NOT NULL) WITHOUT ROWID;
--- A CTSS table's US English catalog name and description (strings 0 and 1).
-CREATE TABLE catalog (hash BLOB PRIMARY KEY, name TEXT, description TEXT) WITHOUT ROWID;
--- US English strings of STR#, CTSS and TTAs tables: `idx` is the string's index.
-CREATE VIRTUAL TABLE string_search USING fts5 (text, hash UNINDEXED, idx UNINDEXED, tokenize = 'unicode61 remove_diacritics 2');
+-- A CTSS table's catalog name and description (strings 0 and 1): US English, and each other
+-- translated language where it differs from US English.
+CREATE TABLE catalog (hash BLOB NOT NULL, lang INTEGER NOT NULL, name TEXT, description TEXT, PRIMARY KEY (hash, lang)) WITHOUT ROWID;
+-- Strings of STR#, CTSS and TTAs tables in the indexed languages: US English, and the others
+-- where they differ from US English. `idx` is the string's index.
+CREATE VIRTUAL TABLE string_search USING fts5 (text, hash UNINDEXED, idx UNINDEXED, lang UNINDEXED, tokenize = 'unicode61 remove_diacritics 2');
 ";
 
 const TABLES: [&str; 9] = [
@@ -115,11 +118,12 @@ pub struct Derived {
     pub names: Vec<(&'static str, String)>,
     pub guid: Option<u32>,
     pub semiglobal: Option<u32>,
-    pub texts: Vec<(u32, String)>,
+    /// Strings to search: (language, index, text).
+    pub texts: Vec<(u8, u32, String)>,
     /// An OBJD's fields.
     pub fields: Option<Vec<u16>>,
-    /// A CTSS table's catalog name and description.
-    pub catalog: Option<(Option<String>, Option<String>)>,
+    /// A CTSS table's catalog name and description by language.
+    pub catalog: Vec<(u8, Option<String>, Option<String>)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -165,7 +169,8 @@ fn tree_ref(site: u32, via: &'static str, instance: u32) -> Option<Ref> {
 }
 
 /// What is derived from contents `data` of type `type_id`; empty if they don't parse.
-pub fn derive(type_id: TypeId, data: &[u8]) -> Derived {
+/// What an index keeps of one resource; strings in US English and the other `languages`.
+pub fn derive(type_id: TypeId, data: &[u8], languages: &[u8]) -> Derived {
     let mut out = Derived::default();
     match type_id {
         TypeId::BHAV => {
@@ -258,18 +263,41 @@ pub fn derive(type_id: TypeId, data: &[u8]) -> Derived {
         }
         TypeId::STR | TypeId::CTSS | TypeId::TTAS => {
             let Ok(table) = StrTable::parse(data) else { return out };
+            let strings = |lang: u8| -> Vec<String> {
+                table
+                    .language(lang)
+                    .map(|e| decode(&e.value, lang).trim().to_owned())
+                    .collect()
+            };
+            let english = strings(DEFAULT_LANGUAGE);
             if type_id == TypeId::CTSS {
-                let text = |i| {
-                    let e = table.get_or_default(DEFAULT_LANGUAGE, i)?;
-                    let text = String::from_utf8_lossy(&e.value).trim().to_owned();
-                    (!text.is_empty()).then_some(text)
-                };
-                out.catalog = Some((text(0), text(1)));
+                let pick = |list: &[String], i: usize| list.get(i).filter(|t| !t.is_empty()).cloned();
+                let en = (pick(&english, 0), pick(&english, 1));
+                for lang in TRANSLATED {
+                    let list = if lang == DEFAULT_LANGUAGE {
+                        english.clone()
+                    } else {
+                        strings(lang)
+                    };
+                    let (name, description) = (pick(&list, 0), pick(&list, 1));
+                    let differs = (name.is_some() && name != en.0) || (description.is_some() && description != en.1);
+                    if lang == DEFAULT_LANGUAGE || differs {
+                        out.catalog.push((lang, name, description));
+                    }
+                }
             }
-            for (i, e) in table.language(DEFAULT_LANGUAGE).enumerate() {
-                let text = String::from_utf8_lossy(&e.value);
-                if !text.trim().is_empty() {
-                    out.texts.push((i as u32, text.into_owned()));
+            for &lang in std::iter::once(&DEFAULT_LANGUAGE).chain(languages.iter().filter(|&&l| l != DEFAULT_LANGUAGE))
+            {
+                let list = if lang == DEFAULT_LANGUAGE {
+                    english.clone()
+                } else {
+                    strings(lang)
+                };
+                for (i, text) in list.into_iter().enumerate() {
+                    let same = lang != DEFAULT_LANGUAGE && english.get(i) == Some(&text);
+                    if !text.is_empty() && !same {
+                        out.texts.push((lang, i as u32, text));
+                    }
                 }
             }
         }
@@ -291,10 +319,30 @@ pub struct Derivation {
 impl Index {
     /// Derives references, names, GUIDs and text from every content not examined before,
     /// reading each from one package that holds it.
-    pub fn derive(&mut self) -> Result<Derivation> {
+    /// Strings are searchable in US English and the other `languages`; a different set than
+    /// the last derivation's derives everything again.
+    pub fn derive(&mut self, languages: &[u8]) -> Result<Derivation> {
         let start = Instant::now();
         let mut out = Derivation::default();
         ensure_schema(&self.conn)?;
+        let mut languages: Vec<u8> = languages.iter().copied().filter(|&l| l != DEFAULT_LANGUAGE).collect();
+        languages.sort();
+        languages.dedup();
+        let set = languages.iter().map(u8::to_string).collect::<Vec<_>>().join(",");
+        let indexed: Option<String> = self
+            .conn
+            .query_row("SELECT value FROM meta WHERE key = 'languages'", [], |r| r.get(0))
+            .ok();
+        if indexed.as_deref() != Some(set.as_str()) {
+            for table in TABLES {
+                self.conn.execute_batch(&format!("DELETE FROM {table}"))?;
+            }
+            self.conn.execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES ('languages', ?1)",
+                [&set],
+            )?;
+        }
+        let languages = &languages;
         let types: Vec<String> = TYPES.iter().map(|t| t.0.to_string()).collect();
         // One entry holding each content not examined yet: (package, entry index, type).
         let mut todo: HashMap<[u8; 16], (i64, usize, u32)> = HashMap::new();
@@ -332,7 +380,7 @@ impl Index {
                     let Ok(package) = Package::open(path) else { return };
                     for &(idx, hash, type_id) in items {
                         let derived = match package.entries.get(idx).map(|e| package.read(e)) {
-                            Some(Ok(data)) => derive(TypeId(type_id), &data),
+                            Some(Ok(data)) => derive(TypeId(type_id), &data, languages),
                             _ => Derived::default(),
                         };
                         let _ = send.send((hash, derived));
@@ -347,10 +395,11 @@ impl Index {
             let mut add_name_search = tx.prepare("INSERT INTO name_search (rowid, name) VALUES (?1, ?2)")?;
             let mut add_guid = tx.prepare("INSERT INTO guid (guid, hash) VALUES (?1, ?2)")?;
             let mut add_semiglobal = tx.prepare("INSERT OR REPLACE INTO semiglobal (hash, grp) VALUES (?1, ?2)")?;
-            let mut add_text = tx.prepare("INSERT INTO string_search (text, hash, idx) VALUES (?1, ?2, ?3)")?;
+            let mut add_text =
+                tx.prepare("INSERT INTO string_search (text, hash, idx, lang) VALUES (?1, ?2, ?3, ?4)")?;
             let mut add_objd = tx.prepare("INSERT OR REPLACE INTO objd (hash, fields) VALUES (?1, ?2)")?;
             let mut add_catalog =
-                tx.prepare("INSERT OR REPLACE INTO catalog (hash, name, description) VALUES (?1, ?2, ?3)")?;
+                tx.prepare("INSERT OR REPLACE INTO catalog (hash, lang, name, description) VALUES (?1, ?2, ?3, ?4)")?;
             for (hash, d) in receive {
                 if add_derived.execute([&hash])? == 0 {
                     continue;
@@ -370,15 +419,15 @@ impl Index {
                 if let Some(group) = d.semiglobal {
                     add_semiglobal.execute(params![hash, group])?;
                 }
-                for (idx, text) in &d.texts {
-                    add_text.execute(params![text, hash, idx])?;
+                for (lang, idx, text) in &d.texts {
+                    add_text.execute(params![text, hash, idx, lang])?;
                 }
                 if let Some(fields) = &d.fields {
                     let bytes: Vec<u8> = fields.iter().flat_map(|f| f.to_le_bytes()).collect();
                     add_objd.execute(params![hash, bytes])?;
                 }
-                if let Some((name, description)) = &d.catalog {
-                    add_catalog.execute(params![hash, name, description])?;
+                for (lang, name, description) in &d.catalog {
+                    add_catalog.execute(params![hash, lang, name, description])?;
                 }
                 out.texts += d.texts.len();
             }

@@ -1,11 +1,11 @@
 //! Search over loaded resources: names (trees, objects, constant tables, semi-global libraries)
-//! by substring, and US English strings by words. Only winning copies are found.
+//! by substring, and strings by words, in US English and one other language. Only winning copies are found.
 
 use std::collections::HashSet;
 
 use anyhow::Result;
 use plumb_core::TypeId;
-use rusqlite::params;
+use rusqlite::types::Value;
 
 use crate::index::Index;
 use crate::query::{KeyQuery, Layer};
@@ -19,6 +19,8 @@ pub struct Hit {
     pub text: String,
     /// The string's index in its table.
     pub index: Option<u32>,
+    /// The string's language.
+    pub language: Option<u8>,
     pub layer: Layer,
     pub pack: String,
     pub rel: String,
@@ -32,7 +34,8 @@ fn phrase(text: &str) -> String {
 impl Index {
     /// Loaded resources whose name contains `text`, then strings containing its words, at most
     /// `limit` of each.
-    pub fn search(&self, text: &str, limit: usize) -> Result<Vec<Hit>> {
+    /// Strings match in US English and `language`, if it is indexed.
+    pub fn search(&self, text: &str, limit: usize, language: u8) -> Result<Vec<Hit>> {
         let text = text.trim();
         if text.is_empty() {
             return Ok(Vec::new());
@@ -41,23 +44,35 @@ impl Index {
         let mut seen = HashSet::new();
         // Trigram matching needs three characters; shorter names are matched by scanning.
         let names = if text.chars().count() >= 3 {
-            "SELECT n.hash, n.kind, n.name, NULL FROM {s}.name_search JOIN {s}.name n ON n.id = name_search.rowid
+            "SELECT n.hash, n.kind, n.name, NULL, NULL FROM {s}.name_search JOIN {s}.name n ON n.id = name_search.rowid
              WHERE name_search MATCH ?1 LIMIT ?3"
         } else {
-            "SELECT hash, kind, name, NULL FROM {s}.name WHERE name LIKE '%' || ?2 || '%' LIMIT ?3"
+            "SELECT hash, kind, name, NULL, NULL FROM {s}.name WHERE name LIKE '%' || ?2 || '%' LIMIT ?3"
         };
-        let strings = "SELECT hash, 'string', text, idx FROM {s}.string_search WHERE string_search MATCH ?1 LIMIT ?3";
-        for sql in [names, strings] {
+        let strings = "SELECT hash, 'string', text, idx, lang FROM {s}.string_search
+                       WHERE string_search MATCH ?1 AND lang IN (1, ?4) LIMIT ?3";
+        for (sql, is_strings) in [(names, false), (strings, true)] {
             let mut found = 0;
             for &(schema, _) in self.schemas() {
                 let mut stmt = self.conn.prepare(&sql.replace("{s}", schema))?;
                 // Over-fetch: copies that lost to an override are dropped below.
-                let rows: Vec<([u8; 16], String, String, Option<u32>)> = stmt
-                    .query_map(params![phrase(text), text, (limit * 4) as i64], |r| {
-                        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-                    })?
+                type Row = ([u8; 16], String, String, Option<u32>, Option<u8>);
+                let rows: Vec<Row> = stmt
+                    .query_map(
+                        rusqlite::params_from_iter(
+                            [
+                                Value::Text(phrase(text)),
+                                Value::Text(text.to_owned()),
+                                Value::Integer((limit * 4) as i64),
+                                Value::Integer(i64::from(language)),
+                            ]
+                            .into_iter()
+                            .take(if is_strings { 4 } else { 3 }),
+                        ),
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                    )?
                     .collect::<rusqlite::Result<_>>()?;
-                for (hash, kind, found_text, index) in rows {
+                for (hash, kind, found_text, index, lang) in rows {
                     if found >= limit {
                         break;
                     }
@@ -70,6 +85,7 @@ impl Index {
                             kind: kind.clone(),
                             text: found_text.clone(),
                             index,
+                            language: lang,
                             layer: hit.1,
                             pack: hit.2,
                             rel: hit.3,

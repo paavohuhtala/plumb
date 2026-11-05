@@ -7,7 +7,7 @@ import type { TreeLink } from "./TreeLink";
  */
 export type Interaction = { index: number, 
 /**
- * The pie menu text, in US English.
+ * The pie menu text in the requested language, falling back to US English.
  */
 menu: string | null, action: TreeLink, 
 /**
@@ -19,6 +19,10 @@ guard: TreeLink | null,
  * unlabelled bits as `bit_<n>`.
  */
 flags: Array<string>, 
+/**
+ * The US English menu text, where it differs from `menu`.
+ */
+menu_en: string | null, 
 /**
  * Who may use it, from the flags with the inverted bits of formats before 0x54 applied:
  * `adults`, `children`, `teens`, `elders`, `toddlers`, `babies`, then animals (`adult_cats`,

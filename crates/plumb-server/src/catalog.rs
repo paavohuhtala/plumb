@@ -216,17 +216,34 @@ const NONE: &str = "none";
 /// What listings are computed from, read once per index update.
 pub struct Catalog {
     objects: Vec<ObjectRow>,
+    /// Language → objects with a catalog name or description translated into it.
+    pub translated: HashMap<u8, u32>,
     groups: Groups,
     libraries: HashMap<i64, String>,
 }
 
 impl Catalog {
     pub fn read(index: &Index) -> Result<Self> {
+        let objects = one_per_guid(index.objects()?.into_iter().filter(|r| !is_tile(r)).collect());
+        let mut translated = HashMap::new();
+        for row in &objects {
+            for (lang, ..) in &row.translations {
+                *translated.entry(*lang).or_insert(0) += 1;
+            }
+        }
         Ok(Self {
-            objects: one_per_guid(index.objects()?.into_iter().filter(|r| !is_tile(r)).collect()),
+            objects,
+            translated,
             groups: index.groups()?,
             libraries: index.semiglobal_names()?,
         })
+    }
+}
+
+impl Catalog {
+    /// The number of objects listed.
+    pub fn count(&self) -> usize {
+        self.objects.len()
     }
 }
 
@@ -407,6 +424,7 @@ pub fn objects(
     descending: bool,
     offset: usize,
     limit: usize,
+    lang: u8,
 ) -> api::Page<api::ObjectSummary> {
     let under = under.trim_matches('/');
     let mut items: Vec<api::ObjectSummary> = catalog
@@ -417,7 +435,7 @@ pub fn objects(
             let inside = under.is_empty()
                 || category == under
                 || category.strip_prefix(under).is_some_and(|rest| rest.starts_with('/'));
-            inside.then(|| summary(r, category, &catalog.groups, &catalog.libraries))
+            inside.then(|| summary(r, category, &catalog.groups, &catalog.libraries, lang))
         })
         .collect();
     let by_name = |a: &api::ObjectSummary, b: &api::ObjectSummary| a.name.to_lowercase().cmp(&b.name.to_lowercase());
@@ -438,20 +456,39 @@ pub fn objects(
     }
 }
 
-fn summary(row: &ObjectRow, category: String, groups: &Groups, libraries: &HashMap<i64, String>) -> api::ObjectSummary {
+fn summary(
+    row: &ObjectRow,
+    category: String,
+    groups: &Groups,
+    libraries: &HashMap<i64, String>,
+    lang: u8,
+) -> api::ObjectSummary {
     let guid = guid(row);
     let ratings = ratings(&row.fields);
     let price = u32::from(row.field(PRICE));
+    let english = row
+        .catalog_name
+        .as_deref()
+        .or(row.name.as_deref())
+        .map(|n| n.trim().to_owned())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| row.key.to_string());
+    let translated = row
+        .translations
+        .iter()
+        .find(|t| t.0 == lang)
+        .and_then(|t| t.1.as_deref())
+        .map(|n| n.trim().to_owned())
+        .filter(|n| !n.is_empty() && *n != english);
+    let (name, name_en) = match translated {
+        Some(name) => (name, Some(english)),
+        None => (english, None),
+    };
     api::ObjectSummary {
         key: row.key.to_string(),
         uri: format!("plumb:object/{guid:08X}"),
-        name: row
-            .catalog_name
-            .as_deref()
-            .or(row.name.as_deref())
-            .map(|n| n.trim().to_owned())
-            .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| row.key.to_string()),
+        name,
+        name_en,
         definition: row.name.clone(),
         category,
         price,
@@ -485,6 +522,7 @@ mod tests {
             name: Some(name.to_owned()),
             catalog_name: None,
             description: None,
+            translations: Vec::new(),
             fields,
         }
     }
@@ -508,6 +546,7 @@ mod tests {
 
         let catalog = Catalog {
             objects: vec![tv, odd, door, token],
+            translated: HashMap::new(),
             groups: Groups::default(),
             libraries: HashMap::new(),
         };
@@ -518,7 +557,7 @@ mod tests {
         assert_eq!(subs, ["TVs and computers", "Unnamed 0x40"]);
         assert_eq!((tree[2].path.as_str(), tree[2].count), ("none", 1));
 
-        let page = objects(&catalog, "buy", Sort::Price, true, 0, 10);
+        let page = objects(&catalog, "buy", Sort::Price, true, 0, 10, 1);
         let names: Vec<&str> = page.items.iter().map(|o| o.name.as_str()).collect();
         assert_eq!(names, ["TV", "Odd"]);
 

@@ -289,9 +289,39 @@ pub struct SearchHit {
     pub text: String,
     /// The string's index in its table.
     pub index: Option<u32>,
+    /// The code of the string's language; `None` for keys, GUIDs and names.
+    pub language: Option<String>,
     pub layer: Layer,
     pub pack: String,
     pub rel: String,
+}
+
+/// The languages an install has translations in, for `lang` parameters.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Languages {
+    /// The code of the language the game plays in, if the install records one.
+    pub game: Option<String>,
+    pub languages: Vec<Language>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Language {
+    /// The language byte of string tables.
+    pub id: u8,
+    /// `en-us`, `fi`, `pt-br`, `zh-hans`, …
+    pub code: String,
+    /// In English.
+    pub name: String,
+    /// In the language itself.
+    pub native: String,
+    /// Whether strings are searchable in it. Catalog names and descriptions are listed in every
+    /// language, the rest of its strings shown on entity pages.
+    pub indexed: bool,
+    /// Objects whose catalog name or description is translated into it (every object for US
+    /// English).
+    pub tables: u32,
 }
 
 /// A loaded resource's text form, as `plumb unpack` writes it.
@@ -331,9 +361,13 @@ pub struct Object {
     pub key: String,
     /// The OBJD's name.
     pub definition: String,
-    /// The catalog name and description, in US English.
+    /// The catalog name and description in the requested language, each falling back to US
+    /// English.
     pub name: Option<String>,
     pub description: Option<String>,
+    /// The US English catalog name and description, where they differ.
+    pub name_en: Option<String>,
+    pub description_en: Option<String>,
     pub guid: u32,
     pub price: u32,
     /// The catalog category path, as in [`ObjectSummary`]; `none` outside the catalog.
@@ -397,7 +431,7 @@ pub struct LibraryEntity {
 #[ts(export)]
 pub struct Interaction {
     pub index: u32,
-    /// The pie menu text, in US English.
+    /// The pie menu text in the requested language, falling back to US English.
     pub menu: Option<String>,
     pub action: TreeLink,
     /// `None` without a guard.
@@ -405,6 +439,8 @@ pub struct Interaction {
     /// The names of the set bits of both flag words, e.g. `adults`, `teens`, `visitor`, `joinable`;
     /// unlabelled bits as `bit_<n>`.
     pub flags: Vec<String>,
+    /// The US English menu text, where it differs from `menu`.
+    pub menu_en: Option<String>,
     /// Who may use it, from the flags with the inverted bits of formats before 0x54 applied:
     /// `adults`, `children`, `teens`, `elders`, `toddlers`, `babies`, then animals (`adult_cats`,
     /// `puppies`, …; `dogs` and `cats` for every age before 0x54). Empty when no bit allows anyone.
@@ -575,8 +611,10 @@ pub struct ObjectSummary {
     pub key: String,
     /// `plumb:object/<guid>`.
     pub uri: String,
-    /// The catalog name, or the OBJD's name without one.
+    /// The catalog name in the requested language, or the OBJD's name without one.
     pub name: String,
+    /// The US English catalog name, where it differs from `name`.
+    pub name_en: Option<String>,
     pub definition: Option<String>,
     /// The category path; `none` outside the catalog.
     pub category: String,

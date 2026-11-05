@@ -16,6 +16,7 @@ use plumb_resources::{Bcon, Bhav, Objd, Objf, StrTable, Tprp, Ttab, objd};
 use plumb_source::Resources as _;
 use simantics_asm::Scope;
 use simantics_asm::forms::objf::event_name;
+use simantics_asm::forms::str::decode;
 use simantics_asm::forms::ttab::{flag_names, group_name, motive_name};
 
 use crate::catalog;
@@ -77,6 +78,26 @@ fn tree_uri(key: &KeyQuery) -> String {
     format!("plumb:tree/{}/{:X}", group_text(&key.group), key.instance)
 }
 
+/// String `i` of `table` in `lang`, falling back to US English, and the US English text where it
+/// differs.
+fn localized(table: &StrTable, lang: u8, i: usize) -> (Option<String>, Option<String>) {
+    let get = |l: u8| {
+        let text = decode(&table.get(l, i)?.value, l).trim().to_owned();
+        (!text.is_empty()).then_some(text)
+    };
+    let en = get(DEFAULT_LANGUAGE);
+    if lang == DEFAULT_LANGUAGE {
+        return (en, None);
+    }
+    match get(lang) {
+        Some(text) => {
+            let en = en.filter(|e| *e != text);
+            (Some(text), en)
+        }
+        None => (en, None),
+    }
+}
+
 /// The text up to the first NUL, trimmed; `None` if that leaves nothing.
 fn text(bytes: &[u8]) -> Option<String> {
     let bytes = &bytes[..bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())];
@@ -91,6 +112,8 @@ struct Group<'a> {
     view: GroupView,
     /// (type, instance) → key, resource word 0 preferred.
     keys: HashMap<(TypeId, u32), ResourceKey>,
+    /// The language strings are counted in.
+    lang: u8,
 }
 
 impl<'a> Group<'a> {
@@ -108,7 +131,12 @@ impl<'a> Group<'a> {
             scope,
             view,
             keys,
+            lang: DEFAULT_LANGUAGE,
         })
+    }
+
+    fn in_language(self, lang: u8) -> Self {
+        Self { lang, ..self }
     }
 
     fn get(&self, type_id: TypeId, instance: u32) -> Option<Vec<u8>> {
@@ -182,7 +210,8 @@ impl<'a> Group<'a> {
             .collect()
     }
 
-    /// The CTSS, TTAs and STR# tables, with their number of US English strings.
+    /// The CTSS, TTAs and STR# tables, with their number of strings in the group's language, or
+    /// of US English strings without any.
     fn string_tables(&self) -> Result<Vec<api::Table>> {
         let mut out = Vec::new();
         for type_id in [TypeId::CTSS, TypeId::TTAS, TypeId::STR] {
@@ -191,7 +220,10 @@ impl<'a> Group<'a> {
                 out.push(api::Table {
                     key: self.key(type_id, i)?.to_string(),
                     name: table.as_ref().and_then(|t| text(&t.filename)),
-                    count: table.map_or(0, |t| t.language(DEFAULT_LANGUAGE).count() as u32),
+                    count: table.map_or(0, |t| match t.language(self.lang).count() {
+                        0 => t.language(DEFAULT_LANGUAGE).count() as u32,
+                        n => n as u32,
+                    }),
                 });
             }
         }
@@ -239,14 +271,14 @@ fn library(index: &Index, groups: &Groups, group: i64) -> Result<api::Library> {
 
 /// The semi-global library in `group`: its trees and tables, and the objects whose GLOB names
 /// it.
-pub fn library_entity(index: &Index, groups: &Groups, group: u32) -> Result<api::LibraryEntity> {
+pub fn library_entity(index: &Index, groups: &Groups, group: u32, lang: u8) -> Result<api::LibraryEntity> {
     let scope = i64::from(group);
     if !groups.is_semiglobal(scope) {
         bail!(BadRequest(format!(
             "no loaded GLOB names group {group:08X} as its library"
         )));
     }
-    let lib = Group::new(index, scope)?;
+    let lib = Group::new(index, scope)?.in_language(lang);
     let mut users = Vec::new();
     let mut user_groups = groups.users(scope).to_vec();
     user_groups.sort();
@@ -379,21 +411,21 @@ fn adverts(format: u32, motives: &Motives) -> Vec<api::Advert> {
 }
 
 /// The object an address names: an OBJD and the parts of its group.
-pub fn object(index: &Index, groups: &Groups, address: ObjectAddress) -> Result<api::Object> {
+/// The object an address names, its strings in `lang`.
+pub fn object(index: &Index, groups: &Groups, address: ObjectAddress, lang: u8) -> Result<api::Object> {
     let key = objd_key(index, address)?;
     let Some(winner) = index.winner_of(&key)? else {
         bail!(BadRequest(format!("{key} is not loaded")));
     };
     let objd = Objd::parse(&index.contents(&winner)?)?;
     let scope = key.scope();
-    let group = Group::new(index, scope)?;
+    let group = Group::new(index, scope)?.in_language(lang);
     let field = |f: usize| u32::from(objd.fields[f]);
 
     let catalog = group.strings(TypeId::CTSS, field(objd::field::CATALOG_STRINGS_ID));
-    let catalog_text = |i| {
-        let table = catalog.as_ref()?;
-        text(&table.get_or_default(DEFAULT_LANGUAGE, i)?.value)
-    };
+    let catalog_text = |i| catalog.as_ref().map_or((None, None), |t| localized(t, lang, i));
+    let (name, name_en) = catalog_text(0);
+    let (description, description_en) = catalog_text(1);
 
     let master = objd.fields[objd::field::MULTI_TILE_MASTER_ID];
     let mut tiles = Vec::new();
@@ -424,11 +456,13 @@ pub fn object(index: &Index, groups: &Groups, address: ObjectAddress) -> Result<
         let menu = group.strings(TypeId::TTAS, table_id);
         for (i, it) in table.interactions.iter().enumerate() {
             let link = |instance: u16| tree_link(index, groups, scope, u32::from(instance));
+            let (text, text_en) = menu
+                .as_ref()
+                .map_or((None, None), |m| localized(m, lang, it.string_index as usize));
             interactions.push(api::Interaction {
                 index: i as u32,
-                menu: menu
-                    .as_ref()
-                    .and_then(|m| text(&m.get_or_default(DEFAULT_LANGUAGE, it.string_index as usize)?.value)),
+                menu: text,
+                menu_en: text_en,
                 action: link(it.action)?,
                 guard: if it.guard == 0 { None } else { Some(link(it.guard)?) },
                 flags: flags(table.format, it.flags, it.flags2),
@@ -483,8 +517,10 @@ pub fn object(index: &Index, groups: &Groups, address: ObjectAddress) -> Result<
         uri: format!("plumb:object/{:08X}", objd.guid()),
         key: key.to_string(),
         definition: text(&objd.filename).unwrap_or_default(),
-        name: catalog_text(0),
-        description: catalog_text(1),
+        name,
+        description,
+        name_en,
+        description_en,
         guid: objd.guid(),
         price: field(objd::field::PRICE),
         category: catalog::category_path(&objd.fields),
@@ -509,14 +545,22 @@ pub fn object(index: &Index, groups: &Groups, address: ObjectAddress) -> Result<
 
 /// The labels of what runs a tree: pie menu text read once per TTAB, from packages opened once
 /// per request, and OBJf event names.
-#[derive(Default)]
 struct Labels {
+    lang: u8,
     packages: HashMap<String, Package>,
     /// TTAB key → the menu text of each interaction.
     menus: HashMap<String, Vec<Option<String>>>,
 }
 
 impl Labels {
+    fn new(lang: u8) -> Self {
+        Self {
+            lang,
+            packages: HashMap::new(),
+            menus: HashMap::new(),
+        }
+    }
+
     fn contents(&mut self, winner: &Winner) -> Result<Vec<u8>> {
         let package = match self.packages.entry(winner.path.clone()) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
@@ -549,10 +593,7 @@ impl Labels {
         Ok(table
             .interactions
             .iter()
-            .map(|it| {
-                menu.get_or_default(DEFAULT_LANGUAGE, it.string_index as usize)
-                    .and_then(|e| text(&e.value))
-            })
+            .map(|it| localized(&menu, self.lang, it.string_index as usize).0)
             .collect())
     }
 
@@ -590,8 +631,8 @@ fn call_scope(instance: u32) -> &'static str {
     }
 }
 
-/// The tree at `key`, with at most `limit` callers and runs.
-pub fn tree(index: &Index, groups: &Groups, key: KeyQuery, limit: usize) -> Result<api::Tree> {
+/// The tree at `key`, with at most `limit` callers and runs, labelled in `lang`.
+pub fn tree(index: &Index, groups: &Groups, key: KeyQuery, limit: usize, lang: u8) -> Result<api::Tree> {
     let Some(winner) = index.winner_of(&key)? else {
         bail!(BadRequest(format!("{key} is not loaded")));
     };
@@ -633,7 +674,7 @@ pub fn tree(index: &Index, groups: &Groups, key: KeyQuery, limit: usize) -> Resu
     }
 
     let incoming = index.references_to_in(&key, groups)?;
-    let mut labels = Labels::default();
+    let mut labels = Labels::new(lang);
     let mut callers = Vec::new();
     let mut runs = Vec::new();
     let mut seen = HashSet::new();
@@ -877,6 +918,7 @@ pub fn calls(
     key: &str,
     direction: Direction,
     limits: CallLimits,
+    lang: u8,
 ) -> Result<api::CallTree> {
     let key = match Address::parse(key)? {
         Address::Tree(key) => key,
@@ -887,7 +929,7 @@ pub fn calls(
     }
     let mut calls = Calls {
         index,
-        labels: Labels::default(),
+        labels: Labels::new(lang),
         groups,
         direction,
         limits,
@@ -919,12 +961,12 @@ pub enum Resolved {
     Resource(api::Summary),
 }
 
-/// The entity or resource a URI names.
-pub fn resolve(index: &Index, groups: &Groups, uri: &str, limit: usize) -> Result<Resolved> {
+/// The entity or resource a URI names, with strings in `lang`.
+pub fn resolve(index: &Index, groups: &Groups, uri: &str, limit: usize, lang: u8) -> Result<Resolved> {
     Ok(match Address::parse(uri)? {
-        Address::Object(a) => Resolved::Object(Box::new(object(index, groups, a)?)),
-        Address::Tree(key) => Resolved::Tree(Box::new(tree(index, groups, key, limit)?)),
-        Address::Library(group) => Resolved::Library(Box::new(library_entity(index, groups, group)?)),
+        Address::Object(a) => Resolved::Object(Box::new(object(index, groups, a, lang)?)),
+        Address::Tree(key) => Resolved::Tree(Box::new(tree(index, groups, key, limit, lang)?)),
+        Address::Library(group) => Resolved::Library(Box::new(library_entity(index, groups, group, lang)?)),
         Address::Resource(key) => Resolved::Resource(summary(index, groups, &key)?),
     })
 }
@@ -1027,9 +1069,18 @@ mod tests {
                 ),
                 (
                     key(TypeId::CTSS, OBJECT, 0x7D0),
-                    strings("en-us = [\"Thing\", \"A fine thing.\"]"),
+                    strings(
+                        "en-us = [\"Thing\", \"A fine thing.\"]
+fi = [\"Juttu\", \"A fine thing.\"]",
+                    ),
                 ),
-                (key(TypeId::TTAS, OBJECT, 0x80), strings("en-us = [\"Use\"]")),
+                (
+                    key(TypeId::TTAS, OBJECT, 0x80),
+                    strings(
+                        "en-us = [\"Use\"]
+fi = [\"Käytä\"]",
+                    ),
+                ),
                 (
                     key(TypeId::TTAB, OBJECT, 0x80),
                     forms::ttab::from_toml(
@@ -1070,10 +1121,42 @@ mod tests {
                 position: Some(0),
             }])
             .unwrap();
-        index.derive().unwrap();
+        index.derive(&[11]).unwrap();
 
         let groups = index.groups().unwrap();
-        let o = object(&index, &groups, ObjectAddress::Guid(0xAABB_CCDD)).unwrap();
+        let fi = object(&index, &groups, ObjectAddress::Guid(0xAABB_CCDD), 11).unwrap();
+        assert_eq!(
+            (fi.name.as_deref(), fi.name_en.as_deref()),
+            (Some("Juttu"), Some("Thing"))
+        );
+        assert_eq!(
+            (fi.description.as_deref(), fi.description_en.as_deref()),
+            (Some("A fine thing."), None)
+        );
+        let menu = &fi.interactions[0];
+        assert_eq!(
+            (menu.menu.as_deref(), menu.menu_en.as_deref()),
+            (Some("Käytä"), Some("Use"))
+        );
+        let page = crate::catalog::objects(
+            &crate::catalog::Catalog::read(&index).unwrap(),
+            "",
+            crate::catalog::Sort::Name,
+            false,
+            0,
+            10,
+            11,
+        );
+        assert_eq!(
+            (page.items[0].name.as_str(), page.items[0].name_en.as_deref()),
+            ("Juttu", Some("Thing"))
+        );
+        let hits = index.search("juttu", 10, 11).unwrap();
+        assert_eq!((hits.len(), hits[0].language), (1, Some(11)));
+        assert!(index.search("juttu", 10, 1).unwrap().is_empty());
+
+        let o = object(&index, &groups, ObjectAddress::Guid(0xAABB_CCDD), 1).unwrap();
+        assert_eq!(o.name_en, None);
         assert_eq!((o.name.as_deref(), o.price), (Some("Thing"), 120));
         assert_eq!(o.library.as_ref().unwrap().name.as_deref(), Some("Thing Globals"));
         let it = &o.interactions[0];
@@ -1097,7 +1180,7 @@ mod tests {
         let Ok(Address::Library(group)) = Address::parse(&format!("plumb:library/{semiglobal:08X}")) else {
             panic!("not a library address")
         };
-        let lib = library_entity(&index, &groups, group).unwrap();
+        let lib = library_entity(&index, &groups, group, 1).unwrap();
         assert_eq!(lib.users[0].key, "plumb:OBJD/7F000001/41A7");
         assert_eq!(lib.trees[0].name.as_deref(), Some("Use - TEST"));
 
@@ -1107,6 +1190,7 @@ mod tests {
             "BHAV/7F000001/1001",
             Direction::Callers,
             CallLimits::default(),
+            1,
         )
         .unwrap();
         let lines: Vec<(u32, Option<&str>, &str, bool)> = callers
@@ -1134,6 +1218,6 @@ mod tests {
         let Ok(Address::Tree(key)) = Address::parse(uri) else {
             panic!("{uri} is not a tree")
         };
-        tree(index, &index.groups().unwrap(), key, 50).unwrap()
+        tree(index, &index.groups().unwrap(), key, 50, 1).unwrap()
     }
 }
