@@ -619,8 +619,36 @@ fn call_scope(instance: u32) -> &'static str {
     }
 }
 
-/// The tree at `key`, with at most `limit` callers and runs, labelled in `lang`.
-pub fn tree(index: &Index, groups: &Groups, key: KeyQuery, limit: usize, lang: u8) -> Result<api::Tree> {
+/// The tree that a call to `instance` reaches when the object in group `owner` runs it, for
+/// calls that depend on the running object; `None` if that object has no such tree.
+fn owned_call(index: &Index, groups: &Groups, owner: u32, instance: u32) -> Result<Option<KeyQuery>> {
+    let group = match instance {
+        0x1000..=0x1FFF => i64::from(owner),
+        0x2000..=0x2710 => match groups.semiglobal_of(i64::from(owner)) {
+            Some(g) => g,
+            None => return Ok(None),
+        },
+        _ => return Ok(None),
+    };
+    let key = KeyQuery {
+        type_id: TypeId::BHAV,
+        group: GroupQuery::Group(u32::try_from(group).unwrap_or(u32::MAX)),
+        instance,
+        resource: None,
+    };
+    Ok(index.winner_of(&key)?.map(|_| key))
+}
+
+/// The tree at `key`, with at most `limit` callers and runs, labelled in `lang`; calls that
+/// depend on the running object resolve against the object in group `owner` when given.
+pub fn tree(
+    index: &Index,
+    groups: &Groups,
+    key: KeyQuery,
+    limit: usize,
+    lang: u8,
+    owner: Option<u32>,
+) -> Result<api::Tree> {
     let Some(winner) = index.winner_of(&key)? else {
         bail!(BadRequest(format!("{key} is not loaded")));
     };
@@ -700,10 +728,15 @@ pub fn tree(index: &Index, groups: &Groups, key: KeyQuery, limit: usize, lang: u
         if r.via != "call" || !called.insert(r.instance) {
             continue;
         }
-        let tree = match r.targets.first() {
+        let target = match (r.targets.first(), owner) {
+            (Some(t), _) => Some(t.clone()),
+            (None, Some(o)) if r.depends_on_object => owned_call(index, groups, o, r.instance)?,
+            _ => None,
+        };
+        let tree = match target {
             Some(t) => Some(api::Named {
                 key: t.to_string(),
-                name: index.name_of(t)?,
+                name: index.name_of(&t)?,
             }),
             None => None,
         };
@@ -776,6 +809,8 @@ struct Calls<'a> {
     expanded: HashSet<String>,
     truncated: bool,
     more: u32,
+    /// The object running the trees, which calls depending on it resolve against.
+    owner: Option<u32>,
 }
 
 /// One child of a node: a tree to expand, or a leaf (an interaction, a hook, an unresolved
@@ -823,7 +858,12 @@ impl Calls<'_> {
                     if r.via != "call" || !seen.insert((String::new(), String::new(), r.instance)) {
                         continue;
                     }
-                    let child = match r.targets.first() {
+                    let target = match (r.targets.first(), self.owner) {
+                        (Some(t), _) => Some(t.clone()),
+                        (None, Some(o)) if r.depends_on_object => owned_call(self.index, self.groups, o, r.instance)?,
+                        _ => None,
+                    };
+                    let child = match target.as_ref() {
                         Some(t) => Child {
                             name: self.index.name_of(t)?,
                             key: Some(t.clone()),
@@ -899,7 +939,8 @@ impl Calls<'_> {
 }
 
 /// The callers or callees of the tree at `key`, to the limits' depth. Callers include the
-/// interactions and OBJf hooks running each tree, as leaves.
+/// interactions and OBJf hooks running each tree, as leaves. Callees that depend on the running
+/// object resolve against the object in group `owner` when given.
 pub fn calls(
     index: &Index,
     groups: &Groups,
@@ -907,6 +948,7 @@ pub fn calls(
     direction: Direction,
     limits: CallLimits,
     lang: u8,
+    owner: Option<u32>,
 ) -> Result<api::CallTree> {
     let key = match Address::parse(key)? {
         Address::Tree(key) => key,
@@ -925,6 +967,7 @@ pub fn calls(
         expanded: HashSet::from([key.to_string()]),
         truncated: false,
         more: 0,
+        owner,
     };
     calls.walk(&key, 1, None)?;
     Ok(api::CallTree {
@@ -953,7 +996,7 @@ pub enum Resolved {
 pub fn resolve(index: &Index, groups: &Groups, uri: &str, limit: usize, lang: u8) -> Result<Resolved> {
     Ok(match Address::parse(uri)? {
         Address::Object(a) => Resolved::Object(Box::new(object(index, groups, a, lang)?)),
-        Address::Tree(key) => Resolved::Tree(Box::new(tree(index, groups, key, limit, lang)?)),
+        Address::Tree(key) => Resolved::Tree(Box::new(tree(index, groups, key, limit, lang, None)?)),
         Address::Library(group) => Resolved::Library(Box::new(library_entity(index, groups, group, lang)?)),
         Address::Resource(key) => Resolved::Resource(summary(index, groups, &key)?),
     })
@@ -1173,6 +1216,15 @@ fi = [\"Käytä\"]",
         let shared = tree_of(&index, &format!("BHAV/{semiglobal:08X}/2000"));
         assert_eq!(shared.scope, "semiglobal");
         assert!(shared.callees[0].depends_on_object);
+        assert!(shared.callees[0].tree.is_none());
+        let Ok(Address::Tree(key)) = Address::parse(&format!("BHAV/{semiglobal:08X}/2000")) else {
+            panic!("not a tree address")
+        };
+        let owned = tree(&index, &groups, key, 50, 1, Some(0x7F00_0001)).unwrap();
+        assert_eq!(
+            owned.callees[0].tree.as_ref().map(|t| t.key.as_str()),
+            Some("plumb:BHAV/7F000001/1001")
+        );
 
         let Ok(Address::Library(group)) = Address::parse(&format!("plumb:library/{semiglobal:08X}")) else {
             panic!("not a library address")
@@ -1188,6 +1240,7 @@ fi = [\"Käytä\"]",
             Direction::Callers,
             CallLimits::default(),
             1,
+            None,
         )
         .unwrap();
         let lines: Vec<(u32, Option<&str>, &str, bool)> = callers
@@ -1215,6 +1268,6 @@ fi = [\"Käytä\"]",
         let Ok(Address::Tree(key)) = Address::parse(uri) else {
             panic!("{uri} is not a tree")
         };
-        tree(index, &index.groups().unwrap(), key, 50, 1).unwrap()
+        tree(index, &index.groups().unwrap(), key, 50, 1, None).unwrap()
     }
 }

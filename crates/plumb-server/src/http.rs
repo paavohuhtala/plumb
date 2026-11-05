@@ -222,6 +222,25 @@ struct LimitedKeyQuery {
     lang: Option<String>,
 }
 
+/// The group an `owner` parameter names, in hex.
+fn owner(hex: &Option<String>) -> Result<Option<u32>, Failure> {
+    hex.as_deref()
+        .map(|h| {
+            u32::from_str_radix(h.trim_start_matches("0x"), 16)
+                .map_err(|_| Failure(anyhow::anyhow!(BadRequest(format!("owner {h} is not a group in hex")))))
+        })
+        .transpose()
+}
+
+#[derive(Deserialize)]
+struct TreeQuery {
+    key: String,
+    limit: Option<usize>,
+    lang: Option<String>,
+    /// The group of the object running the tree, in hex.
+    owner: Option<String>,
+}
+
 /// The language a `lang` parameter names.
 fn lang(code: &Option<String>) -> Result<u8, Failure> {
     language::parse(code.as_deref()).map_err(|e| Failure(anyhow::anyhow!(BadRequest(format!("{e}")))))
@@ -348,12 +367,13 @@ async fn object(State(state): State<Shared>, Query(q): Query<LimitedKeyQuery>) -
 }
 
 /// `key` is `plumb:tree/<group>/<instance>` or a BHAV key.
-async fn tree(State(state): State<Shared>, Query(q): Query<LimitedKeyQuery>) -> Result<Json<api::Tree>, Failure> {
+async fn tree(State(state): State<Shared>, Query(q): Query<TreeQuery>) -> Result<Json<api::Tree>, Failure> {
     let limit = q.limit.unwrap_or(200).min(10_000);
     let lang = lang(&q.lang)?;
+    let owner = owner(&q.owner)?;
     let tree = blocking(&state, move |ws| {
         ws.with_groups(|index, groups| match entity::Address::parse(&q.key)? {
-            entity::Address::Tree(key) => entity::tree(index, groups, key, limit, lang),
+            entity::Address::Tree(key) => entity::tree(index, groups, key, limit, lang, owner),
             _ => anyhow::bail!(BadRequest(format!("{} is not a tree", q.key))),
         })
     })
@@ -382,6 +402,8 @@ struct CallsQuery {
     key: String,
     depth: Option<u32>,
     lang: Option<String>,
+    /// The group of the object running the trees, in hex.
+    owner: Option<String>,
 }
 
 async fn call_tree(state: Shared, q: CallsQuery, direction: entity::Direction) -> Result<Json<api::CallTree>, Failure> {
@@ -390,8 +412,9 @@ async fn call_tree(state: Shared, q: CallsQuery, direction: entity::Direction) -
         limits.depth = depth.clamp(1, 10);
     }
     let lang = lang(&q.lang)?;
+    let owner = owner(&q.owner)?;
     let tree = blocking(&state, move |ws| {
-        ws.with_groups(|index, groups| entity::calls(index, groups, &q.key, direction, limits, lang))
+        ws.with_groups(|index, groups| entity::calls(index, groups, &q.key, direction, limits, lang, owner))
     })
     .await?;
     Ok(Json(tree))

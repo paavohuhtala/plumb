@@ -191,6 +191,7 @@ fn calls(index: &plumb_db::Index, key: &str, direction: Direction, depth: u32) -
         direction,
         limits,
         DEFAULT_LANGUAGE,
+        None,
     )?))
 }
 
