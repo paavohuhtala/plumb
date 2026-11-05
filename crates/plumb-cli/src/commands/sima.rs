@@ -38,7 +38,8 @@ impl<'a> ViewEnv<'a> {
         Self {
             resources,
             names: symbols.for_tree(group, instance),
-            frame: symbols.frame(group, instance),
+            // Level 1 writes raw slots; the signature declares no names.
+            frame: Frame::new(),
             object,
             semiglobal,
             yields: RefCell::new(HashMap::new()),
@@ -111,8 +112,41 @@ pub fn decompile(
     key: ResourceKey,
     bhav: &Bhav,
 ) -> (String, Decompiled) {
+    let (text, d, _) = decompile_checked(resources, symbols, key, bhav, false);
+    (text, d)
+}
+
+/// [`decompile`], and with `check_parse` whether the text parses back to the same function.
+pub fn decompile_checked(
+    resources: &dyn Resources,
+    symbols: &PackageSymbols,
+    key: ResourceKey,
+    bhav: &Bhav,
+    check_parse: bool,
+) -> (String, Decompiled, Result<(), String>) {
     let env = ViewEnv::new(resources, symbols, key.group, key.instance);
     let d = sima_decompile::decompile(key.instance as u16, bhav, &env);
     let text = sima::print::function(&d.function, env.context());
-    (text, d)
+    let parsed = if check_parse { reparse(&text, &d, &env) } else { Ok(()) };
+    (text, d, parsed)
+}
+
+/// Whether `text`, the printed form of `d`, parses back to the same function, comments aside.
+pub fn reparse(text: &str, d: &Decompiled, env: &ViewEnv) -> Result<(), String> {
+    let parsed = sima::parse::parse(text, env.names.clone()).map_err(|e| e.to_string())?;
+    let mut want = d.function.clone();
+    want.clear_notes();
+    match &parsed.functions[..] {
+        [f] if *f == want => Ok(()),
+        [f] => Err(first_difference(&sima::print::function(f, env.context()), text)),
+        _ => Err(format!("{} functions", parsed.functions.len())),
+    }
+}
+
+/// The first line where two texts differ.
+fn first_difference(a: &str, b: &str) -> String {
+    match a.lines().zip(b.lines()).enumerate().find(|(_, (x, y))| x != y) {
+        Some((i, (x, y))) => format!("line {}: `{}` parses as `{}`", i + 1, y.trim(), x.trim()),
+        None => "the trees differ, the text doesn't".to_owned(),
+    }
 }

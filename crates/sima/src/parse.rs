@@ -1,0 +1,688 @@
+//! The parser for Sima's core language (`docs/sima-reference.md`, "Grammar"). Places are
+//! read as `.sasm` reads data owners, with names from the symbols given; intrinsic arguments
+//! by the primitive's field descriptions.
+
+use simantics_asm::AsmError;
+use simantics_asm::cursor::Cursor;
+use simantics_asm::mnemonic;
+use simantics_asm::owner::{DataRef, LITERAL};
+use simantics_asm::prim::{Field, Kind};
+use simantics_asm::prims;
+use simantics_asm::symbols::Symbols;
+
+use crate::ast::*;
+
+/// Parses a file, with `symbols` naming data, constants and trees.
+pub fn parse(src: &str, symbols: Symbols) -> Result<File, AsmError> {
+    let src = blank_block_comments(src);
+    let mut c = Cursor::new(&src);
+    c.symbols = symbols;
+    let mut functions = Vec::new();
+    while !c.at_end() {
+        functions.push(function(&mut c)?);
+    }
+    Ok(File { functions })
+}
+
+/// `/* … */` comments, which nest, as spaces, so positions stay where they are.
+fn blank_block_comments(src: &str) -> String {
+    let b = src.as_bytes();
+    let mut out = String::with_capacity(src.len());
+    let (mut depth, mut i, mut line_comment, mut string) = (0usize, 0, false, false);
+    while i < b.len() {
+        let two = &b[i..(i + 2).min(b.len())];
+        if depth == 0 && !line_comment && !string && two == b"//" {
+            line_comment = true;
+        } else if line_comment && b[i] == b'\n' {
+            line_comment = false;
+        } else if depth == 0 && !line_comment && b[i] == b'"' {
+            string = !string;
+        } else if string && b[i] == b'\\' {
+            out.push_str(&src[i..i + 2]);
+            i += 2;
+            continue;
+        } else if !line_comment && !string && two == b"/*" {
+            depth += 1;
+            out.push_str("  ");
+            i += 2;
+            continue;
+        } else if depth > 0 && two == b"*/" {
+            depth -= 1;
+            out.push_str("  ");
+            i += 2;
+            continue;
+        }
+        if depth > 0 {
+            out.push(if b[i] == b'\n' { '\n' } else { ' ' });
+            i += 1;
+        } else {
+            let ch = src[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
+fn function(c: &mut Cursor) -> Result<Function, AsmError> {
+    let mut header = None;
+    while c.eat("#[") {
+        let at = c.pos();
+        match c.ident() {
+            Some("bhav") => header = Some(bhav_attr(c)?),
+            Some(other) => return Err(c.error_at(at, format!("unknown attribute `{other}`"))),
+            None => return Err(c.error("expected an attribute")),
+        }
+        c.expect("]")?;
+    }
+    c.expect_keyword("fn")?;
+    let name = c
+        .ident()
+        .ok_or_else(|| c.error("expected the function's name"))?
+        .to_owned();
+    c.expect("(")?;
+    let (mut me, mut params) = (false, Vec::new());
+    while !c.eat(")") {
+        if me || !params.is_empty() {
+            c.expect(",")?;
+            if c.eat(")") {
+                break;
+            }
+        }
+        if c.eat_keyword("me") {
+            if me || !params.is_empty() {
+                return Err(c.error("`me` comes first"));
+            }
+            me = true;
+            if c.eat(":") {
+                c.ident().ok_or_else(|| c.error("expected a type"))?;
+            }
+            continue;
+        }
+        let p = c.ident().ok_or_else(|| c.error("expected a parameter"))?;
+        c.expect(":")?;
+        if !c.eat_keyword("i16") {
+            return Err(c.error("parameters are `i16`"));
+        }
+        params.push((p != "_").then(|| p.to_owned()));
+    }
+    c.expect("->")?;
+    if !c.eat_keyword("bool") {
+        return Err(c.error("functions return `bool`"));
+    }
+    let body = block(c)?;
+    Ok(Function {
+        header: header.unwrap_or_default(),
+        name,
+        me,
+        params,
+        body,
+    })
+}
+
+fn bhav_attr(c: &mut Cursor) -> Result<Header, AsmError> {
+    let mut h = Header::default();
+    if !c.eat("(") {
+        return Ok(h);
+    }
+    let mut first = true;
+    while !c.eat(")") {
+        if !first {
+            c.expect(",")?;
+            if c.eat(")") {
+                break;
+            }
+        }
+        if first && matches!(c.peek(), Some(ch) if ch.is_ascii_digit()) {
+            h.id = Some(c.u16()?);
+            first = false;
+            continue;
+        }
+        first = false;
+        let at = c.pos();
+        let key = c.ident().ok_or_else(|| c.error("expected a field of `bhav`"))?;
+        c.expect("=")?;
+        match key {
+            "name" => h.name = Some(c.string()?),
+            "locals" => h.locals = c.u8()?,
+            "tree_type" => h.tree_type = c.u8()?,
+            "tree_version" => h.tree_version = c.u32()?,
+            "header_flag" => h.header_flag = c.u8()?,
+            "cache_flags" => h.cache_flags = c.u8()?,
+            other => return Err(c.error_at(at, format!("unknown field `{other}` of `bhav`"))),
+        }
+    }
+    Ok(h)
+}
+
+fn block(c: &mut Cursor) -> Result<Block, AsmError> {
+    c.expect("{")?;
+    let mut b = Block::default();
+    loop {
+        if c.eat("}") {
+            return Ok(b);
+        }
+        if b.tail.is_some() {
+            return Err(c.error("expected `}` after the block's condition"));
+        }
+        match item(c)? {
+            Item::Stmt(s) => b.stmts.push(*s),
+            Item::Tail(t) => b.tail = Some(t),
+        }
+    }
+}
+
+enum Item {
+    Stmt(Box<Stmt>),
+    Tail(Cond),
+}
+
+fn item(c: &mut Cursor) -> Result<Item, AsmError> {
+    if c.eat("'") {
+        let label = c.ident().ok_or_else(|| c.error("expected a label"))?.to_owned();
+        c.expect(":")?;
+        let kind = stmt(c)?;
+        return Ok(Item::Stmt(Box::new(Stmt {
+            label: Some(label),
+            kind,
+        })));
+    }
+    // A condition followed by `}` is the block's tail.
+    let at = c.pos();
+    let keyword = c.peek_ident();
+    if !matches!(
+        keyword,
+        Some(
+            "if" | "loop" | "while" | "break" | "continue" | "goto" | "return" | "assert" | "_" | "wide" | "expression"
+        )
+    ) && let Ok(cond) = condition(c)
+        && c.peek() == Some('}')
+    {
+        return Ok(Item::Tail(cond));
+    }
+    c.set_pos(at);
+    Ok(Item::Stmt(Box::new(Stmt::new(stmt(c)?))))
+}
+
+fn label(c: &mut Cursor) -> Result<Option<String>, AsmError> {
+    if c.eat("'") {
+        Ok(Some(c.ident().ok_or_else(|| c.error("expected a label"))?.to_owned()))
+    } else {
+        Ok(None)
+    }
+}
+
+fn stmt(c: &mut Cursor) -> Result<StmtKind, AsmError> {
+    let kind = match c.peek_ident() {
+        Some("if") => {
+            c.ident();
+            let cond = condition(c)?;
+            let then = block(c)?;
+            let otherwise = if c.eat_keyword("else") {
+                if c.peek_ident() == Some("if") {
+                    Some(Block::new(vec![Stmt::new(stmt(c)?)]))
+                } else {
+                    Some(block(c)?)
+                }
+            } else {
+                None
+            };
+            return Ok(StmtKind::If(cond, then, otherwise));
+        }
+        Some("loop") => {
+            c.ident();
+            return Ok(StmtKind::Loop(block(c)?));
+        }
+        Some("while") => {
+            c.ident();
+            let cond = condition(c)?;
+            return Ok(StmtKind::While(cond, block(c)?));
+        }
+        Some("break") => {
+            c.ident();
+            StmtKind::Break(label(c)?)
+        }
+        Some("continue") => {
+            c.ident();
+            StmtKind::Continue(label(c)?)
+        }
+        Some("goto") => {
+            c.ident();
+            StmtKind::Goto(label(c)?.ok_or_else(|| c.error("expected a label"))?)
+        }
+        Some("return") => {
+            c.ident();
+            StmtKind::Return(condition(c)?)
+        }
+        Some("assert") => {
+            c.ident();
+            StmtKind::Assert(condition(c)?)
+        }
+        Some("_") => {
+            c.ident();
+            c.expect("=")?;
+            StmtKind::Eval(node_expr(c)?, OnFalse::Ignore)
+        }
+        Some("error") if followed_by_call(c) => {
+            c.ident();
+            c.expect("(")?;
+            c.expect(")")?;
+            StmtKind::Error
+        }
+        Some("fall_off_end") if followed_by_call(c) => {
+            c.ident();
+            c.expect("(")?;
+            c.expect(")")?;
+            StmtKind::FallOffEnd
+        }
+        Some("wide") => {
+            c.ident();
+            let lhs = parenthesized(c)?;
+            c.expect("=")?;
+            c.expect_keyword("wide")?;
+            let rhs = parenthesized(c)?;
+            StmtKind::Assign(Assign { lhs, op: 0x15, rhs })
+        }
+        Some("expression") => {
+            c.ident();
+            c.expect("(")?;
+            let lhs = DataRef::parse(c)?;
+            c.expect(",")?;
+            let op = c.u8()?;
+            c.expect(",")?;
+            let rhs = DataRef::parse(c)?;
+            c.expect(")")?;
+            StmtKind::Assign(Assign { lhs, op, rhs })
+        }
+        _ if starts_call(c) => {
+            let e = node_call(c)?;
+            if c.eat("?") {
+                StmtKind::Eval(e, OnFalse::Return)
+            } else {
+                StmtKind::Eval(e, OnFalse::Error)
+            }
+        }
+        _ => StmtKind::Assign(assignment(c)?),
+    };
+    c.expect(";")?;
+    Ok(kind)
+}
+
+fn parenthesized(c: &mut Cursor) -> Result<DataRef, AsmError> {
+    c.expect("(")?;
+    let r = DataRef::parse(c)?;
+    c.expect(")")?;
+    Ok(r)
+}
+
+/// Assignment operators by spelling, longest first.
+const ASSIGN: &[(&str, u8)] = &[
+    ("+=", 0x03),
+    ("-=", 0x04),
+    ("*=", 0x06),
+    ("/=", 0x07),
+    ("%=", 0x0C),
+    ("&=", 0x0D),
+    ("|=", 0x12),
+    ("^=", 0x13),
+    ("=", 0x05),
+];
+
+fn assignment(c: &mut Cursor) -> Result<Assign, AsmError> {
+    let lhs = DataRef::parse(c)?;
+    if c.eat_here(".") {
+        let at = c.pos();
+        let op = match c.ident() {
+            Some("set_flag") => 0x09,
+            Some("clear_flag") => 0x0A,
+            _ => return Err(c.error_at(at, "expected `set_flag` or `clear_flag`")),
+        };
+        let rhs = flag_arg(c, &lhs)?;
+        return Ok(Assign { lhs, op, rhs });
+    }
+    c.skip_ws();
+    if c.peek() == Some('=') && c.eat("==") {
+        return Err(c.error("a comparison isn't a statement; use `assert` or `_ =`"));
+    }
+    let (_, op) = ASSIGN
+        .iter()
+        .find(|(s, _)| c.eat(s))
+        .ok_or_else(|| c.error("expected an assignment"))?;
+    if *op == 0x05 && c.eat_keyword("abs") {
+        return Ok(Assign {
+            lhs,
+            op: 0x14,
+            rhs: parenthesized(c)?,
+        });
+    }
+    Ok(Assign {
+        lhs,
+        op: *op,
+        rhs: DataRef::parse(c)?,
+    })
+}
+
+/// `(n)` after `has_flag`, `set_flag` or `clear_flag`: a flag name the place's flags have, or
+/// a value.
+fn flag_arg(c: &mut Cursor, lhs: &DataRef) -> Result<DataRef, AsmError> {
+    c.expect("(")?;
+    let at = c.pos();
+    if let (Some(names), Some(name)) = (lhs.flag_names(), c.peek_ident())
+        && let Some((v, _)) = names.iter().find(|(_, n)| *n == name)
+    {
+        c.ident();
+        if c.eat(")") {
+            return Ok(DataRef::new(LITERAL, *v as u16));
+        }
+        c.set_pos(at);
+    }
+    let r = DataRef::parse(c)?;
+    c.expect(")")?;
+    Ok(r)
+}
+
+fn condition(c: &mut Cursor) -> Result<Cond, AsmError> {
+    let mut items = vec![and_cond(c)?];
+    while c.eat("||") {
+        items.push(and_cond(c)?);
+    }
+    Ok(if items.len() == 1 {
+        items.pop().unwrap()
+    } else {
+        Cond::Or(items)
+    })
+}
+
+fn and_cond(c: &mut Cursor) -> Result<Cond, AsmError> {
+    let mut items = vec![unary(c)?];
+    while c.eat("&&") {
+        items.push(unary(c)?);
+    }
+    Ok(if items.len() == 1 {
+        items.pop().unwrap()
+    } else {
+        Cond::And(items)
+    })
+}
+
+fn unary(c: &mut Cursor) -> Result<Cond, AsmError> {
+    c.skip_ws();
+    if c.eat("!") {
+        // `!` binds to a call, a method test, a parenthesised condition or another `!`.
+        let inner = if c.peek() == Some('(') || c.peek() == Some('!') {
+            unary(c)?
+        } else {
+            let e = node_expr(c)?;
+            if matches!(e, NodeExpr::Compare(_)) {
+                return Err(c.error("a comparison under `!` takes parentheses"));
+            }
+            Cond::Node(e)
+        };
+        return Ok(Cond::Not(Box::new(inner)));
+    }
+    if c.eat("(") {
+        let inner = condition(c)?;
+        c.expect(")")?;
+        return Ok(inner);
+    }
+    if c.eat_keyword("true") {
+        return Ok(Cond::True);
+    }
+    if c.eat_keyword("false") {
+        return Ok(Cond::False);
+    }
+    Ok(Cond::Node(node_expr(c)?))
+}
+
+/// Comparison operators by spelling, longest first.
+const COMPARE: &[(&str, CmpOp)] = &[
+    ("==", CmpOp::Eq),
+    ("!=", CmpOp::Ne),
+    (">=", CmpOp::Ge),
+    ("<=", CmpOp::Le),
+    (">", CmpOp::Gt),
+    ("<", CmpOp::Lt),
+];
+
+fn node_expr(c: &mut Cursor) -> Result<NodeExpr, AsmError> {
+    if starts_call(c) {
+        return node_call(c);
+    }
+    let lhs = DataRef::parse(c)?;
+    if c.eat_here(".") {
+        let at = c.pos();
+        let op = match c.ident() {
+            Some("has_flag") => 0x08,
+            Some("inc_lt") => 0x0B,
+            Some("dec_gt") => 0x11,
+            _ => return Err(c.error_at(at, "expected `has_flag`, `inc_lt` or `dec_gt`")),
+        };
+        let rhs = if op == 0x08 {
+            flag_arg(c, &lhs)?
+        } else {
+            parenthesized(c)?
+        };
+        return Ok(NodeExpr::Method(Assign { lhs, op, rhs }));
+    }
+    let (_, op) = COMPARE
+        .iter()
+        .find(|(s, _)| c.eat(s))
+        .ok_or_else(|| c.error("expected a comparison"))?;
+    Ok(NodeExpr::Compare(Compare {
+        lhs,
+        op: *op,
+        rhs: DataRef::parse(c)?,
+    }))
+}
+
+/// Whether an identifier and `(` follow, as `name(` with no space between.
+fn followed_by_call(c: &mut Cursor) -> bool {
+    let at = c.pos();
+    let yes = c.ident().is_some() && c.eat_here("(");
+    c.set_pos(at);
+    yes
+}
+
+/// Whether a call or primitive starts here: an anchor, `await`, or a name and `(` that isn't
+/// a place such as `bcon(…)`.
+fn starts_call(c: &mut Cursor) -> bool {
+    match c.peek() {
+        Some('@') => return true,
+        Some(ch) if !ch.is_ascii_alphabetic() => return false,
+        _ => {}
+    }
+    match c.peek_ident() {
+        Some("await") => true,
+        Some("bcon" | "owner") => false,
+        Some(_) => followed_by_call(c),
+        None => false,
+    }
+}
+
+fn node_call(c: &mut Cursor) -> Result<NodeExpr, AsmError> {
+    let mut marks = Marks::default();
+    if c.eat("@") {
+        let at = c.pos();
+        let a = c
+            .ident()
+            .filter(|a| a.starts_with('n'))
+            .and_then(|a| a[1..].parse().ok());
+        marks.anchor = Some(a.ok_or_else(|| c.error_at(at, "expected an anchor `@n17`"))?);
+    }
+    if c.eat_keyword("await") {
+        marks.awaits = true;
+    }
+    let at = c.pos();
+    let name = c.ident().ok_or_else(|| c.error("expected a call"))?;
+    if name == "bhav" {
+        c.expect("(")?;
+        let id = c.u16()?;
+        c.expect(")")?;
+        return Ok(NodeExpr::Call(Call {
+            marks,
+            callee: Callee::Id(id),
+            args: call_args(c)?,
+            note: None,
+        }));
+    }
+    if name == "tutorial" {
+        c.expect("(")?;
+        c.expect(")")?;
+        return Ok(intrinsic(marks, name, Vec::new()));
+    }
+    if name == "prim" {
+        c.expect("(")?;
+        let op = c.u8()?;
+        c.expect(",")?;
+        let bytes = byte_list(c)?;
+        c.expect(")")?;
+        return Ok(intrinsic(
+            marks,
+            name,
+            vec![Arg::Positional(ArgValue::Hex(op as u32, 2)), Arg::Bytes(bytes)],
+        ));
+    }
+    if let Some(op) = mnemonic::opcode(name) {
+        let Some(spec) = prims::spec(op) else {
+            return Err(c.error_at(
+                at,
+                format!("`{name}` has no description; write `prim(0x{op:02X}, [...])`"),
+            ));
+        };
+        let fields = spec.variants.last().map_or(&[][..], |(_, f)| *f);
+        return Ok(intrinsic(marks, name, prim_args(c, fields)?));
+    }
+    Ok(NodeExpr::Call(Call {
+        marks,
+        callee: Callee::Name(name.to_owned()),
+        args: call_args(c)?,
+        note: None,
+    }))
+}
+
+fn intrinsic(marks: Marks, name: &str, args: Vec<Arg>) -> NodeExpr {
+    NodeExpr::Intrinsic(Intrinsic {
+        marks,
+        name: name.to_owned(),
+        args,
+        note: None,
+    })
+}
+
+fn byte_list(c: &mut Cursor) -> Result<Vec<u8>, AsmError> {
+    c.expect("[")?;
+    let mut out = Vec::new();
+    while !c.eat("]") {
+        if !out.is_empty() {
+            c.expect(",")?;
+        }
+        out.push(c.u8()?);
+    }
+    Ok(out)
+}
+
+fn call_args(c: &mut Cursor) -> Result<CallArgs, AsmError> {
+    c.expect("(")?;
+    if c.eat("..") {
+        let at = c.pos();
+        let args = match c.ident() {
+            Some("temps") => CallArgs::Temps,
+            Some("params") => CallArgs::Params,
+            _ => return Err(c.error_at(at, "expected `..temps` or `..params`")),
+        };
+        c.expect(")")?;
+        return Ok(args);
+    }
+    let mut v = Vec::new();
+    while !c.eat(")") {
+        if !v.is_empty() {
+            c.expect(",")?;
+        }
+        v.push(DataRef::parse(c)?);
+    }
+    Ok(CallArgs::List(v))
+}
+
+fn prim_args(c: &mut Cursor, fields: &'static [Field]) -> Result<Vec<Arg>, AsmError> {
+    c.expect("(")?;
+    let mut args = Vec::new();
+    while !c.eat(")") {
+        if !args.is_empty() {
+            c.expect(",")?;
+        }
+        let at = c.pos();
+        let name = c.ident().ok_or_else(|| c.error("expected an argument"))?;
+        if name == "unknown" {
+            args.push(unknown(c)?);
+            continue;
+        }
+        let f = fields.iter().find(|f| f.name == name).ok_or_else(|| {
+            let names: Vec<_> = fields.iter().filter(|f| !f.ignored).map(|f| f.name).collect();
+            c.error_at(
+                at,
+                format!("unknown argument `{name}`; expected one of {}", names.join(", ")),
+            )
+        })?;
+        if !c.eat(":") {
+            if !matches!(f.kind, Kind::Flag(..)) {
+                return Err(c.error(format!("expected `:` and a value for `{name}`")));
+            }
+            args.push(Arg::Flag(name.to_owned()));
+            continue;
+        }
+        if f.implied.is_some() && c.eat_keyword("none") {
+            args.push(Arg::Named(name.to_owned(), ArgValue::Ident("none".to_owned())));
+            continue;
+        }
+        args.push(Arg::Named(name.to_owned(), arg_value(c, f)?));
+    }
+    Ok(args)
+}
+
+fn unknown(c: &mut Cursor) -> Result<Arg, AsmError> {
+    c.expect("(")?;
+    let mut bits = Vec::new();
+    while !c.eat(")") {
+        if !bits.is_empty() {
+            c.expect(",")?;
+        }
+        let at = c.pos();
+        let byte = c
+            .ident()
+            .filter(|b| b.starts_with('b'))
+            .and_then(|b| b[1..].parse::<u8>().ok())
+            .filter(|&b| b < 16)
+            .ok_or_else(|| c.error_at(at, "expected an operand byte `b0`…`b15`"))?;
+        c.expect(":")?;
+        bits.push((byte, c.u8()?));
+    }
+    Ok(Arg::Unknown(bits))
+}
+
+fn arg_value(c: &mut Cursor, f: &Field) -> Result<ArgValue, AsmError> {
+    Ok(match f.kind {
+        Kind::Num(_) | Kind::Signed(_) => ArgValue::Int(c.int()?),
+        Kind::Hex(l) => ArgValue::Hex(c.u32()?, (l.width() as usize).div_ceil(4)),
+        Kind::Scaled(_, den) => ArgValue::Decimal(decimal(c.scaled(den as i64)?, den)),
+        Kind::Enum(..) | Kind::Index1(_) => match c.peek_ident() {
+            Some(name) => {
+                c.ident();
+                ArgValue::Ident(name.to_owned())
+            }
+            None => ArgValue::Int(c.int()?),
+        },
+        Kind::Flag(..) => return Err(c.error(format!("`{}` is a flag; write it without a value", f.name))),
+        Kind::Owner(..) | Kind::Mode(..) | Kind::Fixed(..) | Kind::Choice(..) => ArgValue::Place(DataRef::parse(c)?),
+        Kind::Args(_) => {
+            c.expect("(")?;
+            let mut v = Vec::new();
+            while !c.eat(")") {
+                if !v.is_empty() {
+                    c.expect(",")?;
+                }
+                v.push(DataRef::parse(c)?);
+            }
+            ArgValue::List(v)
+        }
+    })
+}

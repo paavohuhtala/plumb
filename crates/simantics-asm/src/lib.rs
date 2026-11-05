@@ -7,7 +7,7 @@
 //! the same bytes; anything else is printed as raw bytes.
 
 pub mod asm;
-mod cursor;
+pub mod cursor;
 pub mod disasm;
 pub mod fields;
 pub mod forms;

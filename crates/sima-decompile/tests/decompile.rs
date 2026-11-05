@@ -252,3 +252,60 @@ n5:
         "{text}"
     );
 }
+
+/// Every fixture's printed Sima parses back to the decompiled function.
+#[test]
+fn printed_sima_parses_back() {
+    for src in [WAIT_FOR_NOTIFY] {
+        let (text, d) = run(src, &Alone);
+        let parsed = sima::parse::parse(&text, Default::default()).unwrap_or_else(|e| panic!("{e}\n{text}"));
+        let mut want = d.function.clone();
+        want.clear_notes();
+        assert_eq!(parsed.functions, vec![want]);
+        // A changed literal parses to a different function.
+        let changed = text.replace("< -99", "< -98");
+        let parsed = sima::parse::parse(&changed, Default::default()).unwrap();
+        assert_ne!(parsed.functions[0], d.function);
+    }
+}
+
+#[test]
+fn the_parser_reads_hand_written_forms() {
+    let src = r#"
+/* A block comment /* nested */ before the function. */
+#[bhav(0x1004, locals = 1)]
+fn hand(me, count: i16) -> bool {
+    'top: loop {
+        local[0] += 1;
+        if !(local[0] > param[0]) && !bhav(0x0123)(..temps) {
+            continue 'top;
+        }
+        _ = random(into: temp[0], below: 100);
+        goto 'done;
+    }
+    'done: assert me.attr[1] != 0;
+    me.data.flags.set_flag(notified_by_idle_for_input);
+    error();
+}
+"#;
+    let f = sima::parse::parse(src, Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    let f = &f.functions[0];
+    assert_eq!((f.header.id, f.header.locals, f.me), (Some(0x1004), 1, true));
+    assert_eq!(f.params, vec![Some("count".to_owned())]);
+    let printed = sima::print::function(f, Context::empty());
+    // Canonical form flips the negated comparison.
+    assert!(
+        printed.contains("if local[0] <= param[0] && !bhav(0x0123)(..temps) {"),
+        "{printed}"
+    );
+    let again = sima::parse::parse(&printed, Default::default()).unwrap();
+    assert_eq!(sima::print::function(&again.functions[0], Context::empty()), printed);
+    for bad in [
+        "fn f() -> bool { temp[0] == 1; }",
+        "fn f() -> bool { !temp[0] > 1 }",
+        "fn f() -> bool { random(into: temp[0], nope: 1); true }",
+        "fn f(x: bool) -> bool { true }",
+    ] {
+        assert!(sima::parse::parse(bad, Default::default()).is_err(), "{bad}");
+    }
+}

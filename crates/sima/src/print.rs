@@ -247,7 +247,8 @@ impl Printer<'_> {
             Cond::False => "false".to_owned(),
             Cond::Node(e) => self.node_expr(e),
             Cond::Not(inner) => match &**inner {
-                Cond::Node(NodeExpr::Compare(_)) => format!("!({})", self.cond(inner, 1)),
+                // Canonical form: `!(a > b)` is `a <= b`.
+                Cond::Node(NodeExpr::Compare(c)) => self.node_expr(&NodeExpr::Compare(c.negated())),
                 Cond::Node(_) | Cond::Not(_) => format!("!{}", self.cond(inner, 3)),
                 _ => format!("!({})", self.cond(inner, 1)),
             },

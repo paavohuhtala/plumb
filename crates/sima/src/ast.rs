@@ -23,6 +23,61 @@ pub struct Function {
     pub body: Block,
 }
 
+impl Function {
+    /// Drops the trailing notes, which print as comments and don't parse back.
+    pub fn clear_notes(&mut self) {
+        self.body.clear_notes();
+    }
+}
+
+impl Block {
+    fn clear_notes(&mut self) {
+        for s in &mut self.stmts {
+            match &mut s.kind {
+                StmtKind::Eval(e, _) => e.clear_note(),
+                StmtKind::Assert(c) | StmtKind::Return(c) => c.clear_notes(),
+                StmtKind::If(c, a, b) => {
+                    c.clear_notes();
+                    a.clear_notes();
+                    if let Some(b) = b {
+                        b.clear_notes();
+                    }
+                }
+                StmtKind::While(c, b) => {
+                    c.clear_notes();
+                    b.clear_notes();
+                }
+                StmtKind::Loop(b) => b.clear_notes(),
+                _ => {}
+            }
+        }
+        if let Some(c) = &mut self.tail {
+            c.clear_notes();
+        }
+    }
+}
+
+impl Cond {
+    fn clear_notes(&mut self) {
+        match self {
+            Self::Node(e) => e.clear_note(),
+            Self::Not(c) => c.clear_notes(),
+            Self::And(v) | Self::Or(v) => v.iter_mut().for_each(Self::clear_notes),
+            Self::True | Self::False => {}
+        }
+    }
+}
+
+impl NodeExpr {
+    fn clear_note(&mut self) {
+        match self {
+            Self::Call(c) => c.note = None,
+            Self::Intrinsic(i) => i.note = None,
+            _ => {}
+        }
+    }
+}
+
 /// `#[bhav(id, …)]`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Header {
@@ -324,4 +379,20 @@ pub enum ArgValue {
     Ident(String),
     Place(DataRef),
     List(Vec<DataRef>),
+}
+
+/// A fixed-point value as decimal text: `v` over `den`, e.g. `0.5` or `-1.25`.
+pub fn decimal(v: i64, den: u32) -> String {
+    let den = den as u64;
+    let mut s = format!("{}{}", if v < 0 { "-" } else { "" }, v.unsigned_abs() / den);
+    let mut frac = v.unsigned_abs() % den;
+    if frac != 0 {
+        s.push('.');
+        while frac != 0 {
+            frac *= 10;
+            s.push(char::from(b'0' + (frac / den) as u8));
+            frac %= den;
+        }
+    }
+    s
 }

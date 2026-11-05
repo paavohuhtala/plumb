@@ -161,7 +161,7 @@ fn arg_value(f: &Field, v: &Value) -> ArgValue {
         (_, Value::Ref(r)) => ArgValue::Place(*r),
         (_, Value::Refs(r)) => ArgValue::List(r.clone()),
         (Kind::Signed(l), Value::Num(n)) => ArgValue::Int(signed(l.width(), *n)),
-        (Kind::Scaled(l, den), Value::Num(n)) => ArgValue::Decimal(decimal(signed(l.width(), *n), den)),
+        (Kind::Scaled(l, den), Value::Num(n)) => ArgValue::Decimal(sima::ast::decimal(signed(l.width(), *n), den)),
         (Kind::Hex(l), Value::Num(n)) => ArgValue::Hex(*n, (l.width() as usize).div_ceil(4)),
         (Kind::Enum(_, names), Value::Num(n)) => match names.iter().find(|(v, _)| v == n) {
             Some((_, name)) => ArgValue::Ident((*name).to_owned()),
@@ -178,21 +178,6 @@ fn arg_value(f: &Field, v: &Value) -> ArgValue {
 fn signed(width: u32, n: u32) -> i64 {
     let shift = 64 - width;
     ((n as i64) << shift) >> shift
-}
-
-fn decimal(v: i64, den: u32) -> String {
-    let den = den as u64;
-    let mut s = format!("{}{}", if v < 0 { "-" } else { "" }, v.unsigned_abs() / den);
-    let mut frac = v.unsigned_abs() % den;
-    if frac != 0 {
-        s.push('.');
-        while frac != 0 {
-            frac *= 10;
-            s.push(char::from(b'0' + (frac / den) as u8));
-            frac %= den;
-        }
-    }
-    s
 }
 
 /// Owners that are Me's data.

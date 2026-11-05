@@ -26,6 +26,8 @@ pub struct Stats {
     pub panics: usize,
     /// Trees whose Sima, lowered again, doesn't run the same nodes.
     pub mismatches: usize,
+    /// Trees whose printed Sima doesn't parse back to the same function.
+    pub parse_errors: usize,
     pub empty: usize,
     pub switch: usize,
     pub unreachable_nodes: usize,
@@ -50,6 +52,7 @@ impl Stats {
         self.nodes += o.nodes;
         self.panics += o.panics;
         self.mismatches += o.mismatches;
+        self.parse_errors += o.parse_errors;
         self.empty += o.empty;
         self.switch += o.switch;
         self.unreachable_nodes += o.unreachable_nodes;
@@ -116,13 +119,17 @@ fn survey_package(file: &PackageFile) -> Stats {
         stats.trees += 1;
         stats.nodes += bhav.nodes.len();
         let result = catch_unwind(AssertUnwindSafe(|| {
-            sima::decompile(&package, &symbols, entry.key, &bhav)
+            sima::decompile_checked(&package, &symbols, entry.key, &bhav, true)
         }));
-        let Ok((text, d)) = result else {
+        let Ok((text, d, parsed)) = result else {
             stats.panics += 1;
             stats.examples.push(format!("panic: {}", at()));
             continue;
         };
+        if let Err(e) = parsed {
+            stats.parse_errors += 1;
+            stats.examples.push(format!("parse: {}: {e}", at()));
+        }
         if let Err(e) = &d.check {
             stats.mismatches += 1;
             stats.examples.push(format!("mismatch: {}: {e}", at()));
@@ -153,10 +160,10 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     let mut md = String::new();
     let w = &mut md;
     writeln!(w, "# Decompile survey\n").unwrap();
-    writeln!(w, "Every BHAV decompiled to Sima (level 1), lowered again and checked against the tree's live edges. Took {seconds:.1} s.\n").unwrap();
+    writeln!(w, "Every BHAV decompiled to Sima (level 1), lowered again and checked against the tree's live edges, and printed and parsed back. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 14] = [
+    let rows: [(&str, String, String); 15] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
         ("Nodes", install.nodes.to_string(), downloads.nodes.to_string()),
         ("Panics", install.panics.to_string(), downloads.panics.to_string()),
@@ -164,6 +171,11 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             "Control-flow mismatches",
             install.mismatches.to_string(),
             downloads.mismatches.to_string(),
+        ),
+        (
+            "Parse-back failures",
+            install.parse_errors.to_string(),
+            downloads.parse_errors.to_string(),
         ),
         (
             "Trees without nodes",
