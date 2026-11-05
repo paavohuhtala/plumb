@@ -4,9 +4,9 @@ import type { Advert } from "../../api/Advert";
 /** Human ages, youngest first, as the daemon names them in `who`. */
 const AGES = ["babies", "toddlers", "children", "teens", "adults", "elders"];
 
-/** Animals in `who`: by age and size, or by species alone in formats before 0x54. */
-const CATS = new Set(["cats", "kittens", "adult_cats", "elder_cats"]);
-const DOGS = new Set(["dogs", "puppies", "adult_small_dogs", "adult_big_dogs", "elder_small_dogs", "elder_big_dogs"]);
+/** Animals in `who`, by age and size. */
+const CATS = new Set(["kittens", "adult_cats", "elder_cats"]);
+const DOGS = new Set(["puppies", "adult_small_dogs", "adult_big_dogs", "elder_small_dogs", "elder_big_dogs"]);
 
 /** Flags that say who can use an interaction rather than how it runs. */
 const WHO_FLAGS = new Set([...AGES, ...CATS, ...DOGS, "visitor", "not_children", "not_adults"]);
