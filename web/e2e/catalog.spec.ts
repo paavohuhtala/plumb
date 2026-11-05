@@ -58,7 +58,9 @@ test("a click shows an object in the inspector, and a double click opens it", as
   await expect(
     page.getByRole("region", { name: "Editors" }).getByRole("heading", { name: object.name! }),
   ).toBeVisible();
-  await expect(inspector.getByRole("heading", { name: object.name! })).toBeHidden();
+  // The catalog's pick goes with the list; the inspector shows the open object instead.
+  await expect(inspector.getByText("Category")).toBeHidden();
+  await expect(inspector.getByText("Object", { exact: true })).toBeVisible();
 });
 
 test("a breadcrumb widens the list and keeps the filter", async ({ page }) => {

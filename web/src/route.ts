@@ -1,12 +1,19 @@
 // Routes: what an editor tab shows. The URL names the focused tab's route: `/`, `/catalog?path=…`,
-// `/package?path=…` or `/resource?key=plumb:…`. Tabs and back and forward live in the editor store (lib/editors.ts).
+// `/package?path=…` or `/resource?key=plumb:…`, with `&part=…` for a view of an object other than its overview. Tabs and back and forward live in the editor store (lib/editors.ts).
 
 export type Route =
   | { view: "home" }
   /** The objects under a catalog category; the empty path lists every object. */
   | { view: "catalog"; path: string }
   | { view: "package"; path: string }
-  | { view: "resource"; key: string };
+  /** `part` picks a view of an object page; without it, the overview. */
+  | { view: "resource"; key: string; part?: ObjectPart };
+
+/** The views of an object page besides its overview. */
+export const OBJECT_PARTS = ["interactions", "code", "tuning", "strings"] as const;
+export type ObjectPart = (typeof OBJECT_PARTS)[number];
+
+const isPart = (value: string | null): value is ObjectPart => OBJECT_PARTS.includes(value as ObjectPart);
 
 export function parse(pathname: string, search: string): Route {
   const q = new URLSearchParams(search);
@@ -14,7 +21,10 @@ export function parse(pathname: string, search: string): Route {
   const key = q.get("key");
   if (pathname === "/catalog") return { view: "catalog", path: path ?? "" };
   if (pathname === "/package" && path) return { view: "package", path };
-  if (pathname === "/resource" && key) return { view: "resource", key };
+  if (pathname === "/resource" && key) {
+    const part = q.get("part");
+    return isPart(part) ? { view: "resource", key, part } : { view: "resource", key };
+  }
   return { view: "home" };
 }
 
@@ -27,9 +37,13 @@ export function href(route: Route): string {
     case "package":
       return `/package?${new URLSearchParams({ path: route.path })}`;
     case "resource":
-      return `/resource?${new URLSearchParams({ key: route.key })}`;
+      return `/resource?${new URLSearchParams(route.part ? { key: route.key, part: route.part } : { key: route.key })}`;
   }
 }
+
+/** Whether two routes belong in the same tab: the views of one object share it. */
+export const sameTab = (a: Route, b: Route) =>
+  a.view === "resource" && b.view === "resource" ? a.key === b.key : href(a) === href(b);
 
 export type OpenOptions = {
   /** Open in a new tab rather than the preview tab. */

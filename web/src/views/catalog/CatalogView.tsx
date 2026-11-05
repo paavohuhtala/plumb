@@ -3,11 +3,11 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { ObjectSummary } from "../../api/ObjectSummary";
-import { ALL_OBJECTS, byPath, trail } from "../../lib/catalog";
+import { ALL_OBJECTS, byPath, catalogCrumbs } from "../../lib/catalog";
 import { useEditors } from "../../lib/editors";
 import { useCatalog, useObjects } from "../../lib/queries";
 import { navigate } from "../../route";
-import { Icon } from "../../ui/Icon";
+import { LocationBar } from "../../ui/LocationBar";
 import { SearchField } from "../../ui/SearchField";
 import { NEEDS, firstDesc, matches, money, packOf, rating, sortObjects, type Sort, type SortKey } from "./objects";
 import styles from "./CatalogView.module.css";
@@ -31,27 +31,6 @@ const idOf = (o: ObjectSummary) => `${o.key} ${o.uri}`;
 function rowOf(e: MouseEvent) {
   const tr = (e.target as HTMLElement).closest<HTMLElement>("tr[data-index]");
   return tr ? Number(tr.dataset.index) : -1;
-}
-
-function Crumbs({ path }: { path: string }) {
-  const catalog = useCatalog();
-  const crumbs = [{ path: "", name: ALL_OBJECTS }, ...trail(catalog.data ?? [], path)];
-  return (
-    <nav className={styles.crumbs} aria-label="Location">
-      {crumbs.map((c, i) => (
-        <span key={c.path} className={styles.crumb}>
-          {i > 0 && <Icon name="right" size={10} />}
-          <button
-            type="button"
-            aria-current={c.path === path ? "page" : undefined}
-            onClick={() => navigate({ view: "catalog", path: c.path })}
-          >
-            {c.name}
-          </button>
-        </span>
-      ))}
-    </nav>
-  );
 }
 
 function Header({
@@ -153,9 +132,7 @@ export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
 
   return (
     <div className={styles.view}>
-      <div className={styles.bar}>
-        <Crumbs path={path} />
-      </div>
+      <LocationBar crumbs={catalogCrumbs(catalog.data, path)} />
       <div className={styles.head}>
         <h2>{title}</h2>
       </div>

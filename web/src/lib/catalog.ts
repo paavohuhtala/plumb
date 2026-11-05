@@ -1,6 +1,8 @@
 // The catalog's category tree: paths are slash-separated (`buy/electronics/tvs-and-computers`), and the empty path
 // stands for every object.
 import type { Category } from "../api/Category";
+import { navigate } from "../route";
+import type { Crumb } from "../ui/LocationBar";
 
 export const ALL_OBJECTS = "All objects";
 
@@ -35,4 +37,12 @@ export function byPath(roots: Category[]): Map<string, Category> {
   };
   walk(roots);
   return out;
+}
+
+/** Breadcrumbs from every object down to the category at `path`, each opening its list. */
+export function catalogCrumbs(roots: Category[] | undefined, path: string): Crumb[] {
+  return [{ path: "", name: ALL_OBJECTS }, ...trail(roots ?? [], path)].map((c) => ({
+    name: c.name,
+    onClick: () => navigate({ view: "catalog", path: c.path }),
+  }));
 }

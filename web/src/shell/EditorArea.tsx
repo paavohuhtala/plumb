@@ -20,6 +20,7 @@ import type { Route } from "../route";
 import { Icon, type IconName } from "../ui/Icon";
 import { Home, PackageView } from "../views";
 import { CatalogView } from "../views/catalog/CatalogView";
+import { ObjectPage } from "../views/object/ObjectPage";
 import styles from "./EditorArea.module.css";
 
 const defaultModel = savedModel() ?? initialModel();
@@ -95,12 +96,17 @@ function DragPreview({ tab }: { tab: EditorTab }) {
 function TabContent({ tab }: { tab: EditorTab }) {
   const pick = useEditors((s) => s.pick);
   const route = tab.data.route;
+  const object = route.view === "resource" && entityKind(route.key) === "object";
   return (
     <div className={styles.content}>
-      {route.view === "catalog" ? (
+      {route.view === "catalog" && (
         // Unkeyed, so the filter and sort stay when a breadcrumb widens the list.
         <CatalogView tabId={tab.id} path={route.path} />
-      ) : (
+      )}
+      {route.view === "resource" && object && (
+        <ObjectPage key={route.key} tabId={tab.id} uri={route.key} part={route.part} />
+      )}
+      {route.view !== "catalog" && !object && (
         <div className="view">
           {route.view === "home" && <Home />}
           {route.view === "package" && (

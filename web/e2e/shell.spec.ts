@@ -7,20 +7,21 @@ test.beforeEach(async ({ page }) => {
 
 const tabs = (page: Page) => page.getByRole("region", { name: "Editors" }).getByRole("tab");
 const open = (key: string) => `/resource?key=${encodeURIComponent(key)}#token=test`;
+const interactions = (key: string) => `/resource?key=${encodeURIComponent(key)}&part=interactions#token=test`;
 
 test("a link replaces the preview tab, and Back returns to what it showed", async ({ page }) => {
-  await page.goto(open(object.uri));
+  await page.goto(interactions(object.uri));
   await expect(page.getByRole("tab", { name: object.name! })).toBeVisible();
   await page.getByRole("button", { name: "Interaction - Watch", exact: true }).click();
   await expect(tabs(page)).toHaveCount(1);
   await expect(page.getByRole("tab", { name: tree.name! })).toBeVisible();
   await page.getByRole("button", { name: "Back (Alt+Left)" }).click();
-  await expect(page.getByRole("heading", { name: object.name! })).toBeVisible();
+  await expect(page.getByRole("grid", { name: "Interactions" })).toBeVisible();
   await expect(page).toHaveURL(/object%2F3738A2E9/);
 });
 
 test("a kept tab stays when the next link opens", async ({ page }) => {
-  await page.goto(open(object.uri));
+  await page.goto(interactions(object.uri));
   await page.getByRole("tab", { name: object.name! }).dblclick();
   await page.getByRole("button", { name: "Interaction - Watch", exact: true }).click();
   await expect(tabs(page)).toHaveCount(2);
@@ -53,7 +54,7 @@ test("the status bar shows the connection and the index", async ({ page }) => {
 });
 
 test("a middle click closes a tab", async ({ page }) => {
-  await page.goto(open(object.uri));
+  await page.goto(interactions(object.uri));
   await tabs(page).first().dblclick();
   await page.getByRole("button", { name: "Interaction - Watch", exact: true }).click();
   await expect(tabs(page)).toHaveCount(2);

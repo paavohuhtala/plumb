@@ -3,6 +3,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { get } from "../client";
 import type { Category } from "../api/Category";
+import type { LibraryEntity } from "../api/LibraryEntity";
 import type { Object as GameObject } from "../api/Object";
 import type { ObjectSummary } from "../api/ObjectSummary";
 import type { Package } from "../api/Package";
@@ -18,6 +19,14 @@ export const useObject = (uri: string, enabled = true) =>
 
 export const useTree = (uri: string, enabled = true) =>
   useQuery({ queryKey: ["tree", uri], queryFn: () => get<Tree>("tree", { key: uri }), enabled });
+
+/** A semi-global library and its trees, by its group. */
+export const useLibrary = (group: string, enabled = true) =>
+  useQuery({
+    queryKey: ["library", group],
+    queryFn: () => get<LibraryEntity>("library", { key: `plumb:library/${group}` }),
+    enabled,
+  });
 
 /** Names and strings matching `text`; the previous results stay while the next ones load. */
 export const useSearch = (text: string) =>

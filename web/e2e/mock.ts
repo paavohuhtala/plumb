@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import type { CallTree } from "../src/api/CallTree";
 import type { Category } from "../src/api/Category";
 import type { Languages } from "../src/api/Languages";
+import type { LibraryEntity } from "../src/api/LibraryEntity";
 import type { Object as GameObject } from "../src/api/Object";
 import type { ObjectSummary } from "../src/api/ObjectSummary";
 import type { OverrideStack } from "../src/api/OverrideStack";
@@ -26,6 +27,19 @@ export const status: Status = {
 };
 
 const library = { group: GLOBALS, name: "TelevisionGlobals", trees: 127, users: 20 };
+
+/** The library with 14 of its trees, two more than the Code view lists at first. */
+const libraryEntity: LibraryEntity = {
+  uri: `plumb:library/${GLOBALS}`,
+  library,
+  users: [],
+  trees: Array.from({ length: 14 }, (_, i) => ({
+    key: `plumb:BHAV/${GLOBALS}/${(0x2000 + i).toString(16).toUpperCase()}`,
+    name: `Television - Tree ${i}`,
+  })),
+  constants: [],
+  strings: [],
+};
 
 export const object: GameObject = {
   uri: "plumb:object/3738A2E9",
@@ -286,6 +300,7 @@ export async function mockDaemon(page: Page) {
       packs: [],
       packages: { total: 0, offset: 0, items: [] },
       object,
+      library: libraryEntity,
       tree,
       callers,
       callees,

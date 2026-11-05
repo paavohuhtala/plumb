@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { href, parse } from "./route";
+import { href, parse, sameTab } from "./route";
 
 test("a key URI goes in the query, escaped", () => {
   expect(href({ view: "resource", key: "plumb:BHAV/7F92832C/200A" })).toBe(
@@ -17,4 +17,13 @@ test("a catalog route round-trips, and the empty path lists everything", () => {
   expect(parse(url.pathname, url.search)).toEqual(route);
   expect(href({ view: "catalog", path: "" })).toBe("/catalog");
   expect(parse("/catalog", "")).toEqual({ view: "catalog", path: "" });
+});
+
+test("an object view round-trips, and the views of one object share a tab", () => {
+  const route = { view: "resource", key: "plumb:object/3738A2E9", part: "code" } as const;
+  const url = new URL(href(route), "http://x");
+  expect(parse(url.pathname, url.search)).toEqual(route);
+  expect(parse(url.pathname, url.search.replace("code", "nothing"))).toEqual({ view: "resource", key: route.key });
+  expect(sameTab(route, { view: "resource", key: route.key })).toBe(true);
+  expect(sameTab(route, { view: "resource", key: "plumb:object/0C1A39B4" })).toBe(false);
 });

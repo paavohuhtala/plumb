@@ -1,0 +1,15 @@
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  text-align: left;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.dim {
+  color: var(--muted);
+}

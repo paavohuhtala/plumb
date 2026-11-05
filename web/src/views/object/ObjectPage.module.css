@@ -1,0 +1,269 @@
+.view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.scroller {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  max-width: 980px;
+  padding: 18px 22px 34px;
+}
+
+.hero h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.sub {
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+.desc {
+  max-width: 66ch;
+  margin: 10px 0 0;
+  white-space: pre-line;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  font-size: 12.5px;
+}
+
+.notice svg {
+  flex: none;
+  color: var(--warn);
+}
+
+.sect {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sect > h3 {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 12px 20px;
+  margin: 0;
+}
+
+.facts div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.facts dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.code {
+  font-family: var(--code);
+  font-size: 11.5px;
+}
+
+.parts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+}
+
+.part {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: var(--bevel);
+  color: var(--text);
+  text-align: left;
+}
+
+.part:hover {
+  border-color: var(--accent);
+}
+
+.part svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--muted);
+}
+
+.part > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.part small {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.bhead b {
+  font-weight: 500;
+}
+
+.bhead small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--muted);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.table td {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: middle;
+}
+
+/* Full-width tables, such as the interactions, line up with the location bar; tables in a page with the page. */
+.scroller > .table th:first-child,
+.scroller > .table td:first-child {
+  padding-left: 18px;
+}
+
+.page .table th:first-child,
+.page .table td:first-child {
+  padding-left: 0;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th.num {
+  text-align: right;
+}
+
+.instance {
+  width: 60px;
+  color: var(--muted);
+}
+
+.row {
+  cursor: default;
+}
+
+.row:hover td {
+  background: var(--sel);
+}
+
+.row[aria-selected="true"] td {
+  background: var(--sel-strong);
+}
+
+.row[aria-selected="true"] td:first-child {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.table:focus-visible .row[aria-selected="true"] td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.link,
+.more {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  text-align: left;
+}
+
+.link:hover,
+.more:hover {
+  text-decoration: underline;
+}
+
+.more {
+  align-self: flex-start;
+  font-size: 12.5px;
+}
+
+.dim {
+  margin: 0;
+  color: var(--muted);
+}
+
+.note,
+.error {
+  margin: 0;
+  padding: 18px 22px;
+  color: var(--muted);
+}
+
+.error {
+  color: var(--err);
+}

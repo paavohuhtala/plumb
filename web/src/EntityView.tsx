@@ -1,4 +1,4 @@
-// Entity pages: an object, a tree, or the resource view for any other key.
+// Entity pages: a tree, or the resource view for any other key. Objects have their own page (views/object).
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { get } from "./client";
@@ -7,13 +7,8 @@ import { Overrides, ResourceView } from "./views";
 import type { CallTree } from "./api/CallTree";
 import type { Library } from "./api/Library";
 import type { Named } from "./api/Named";
-import type { Object as GameObject } from "./api/Object";
 import type { ResourceText } from "./api/ResourceText";
-import type { Table } from "./api/Table";
 import type { Tree } from "./api/Tree";
-import type { TreeLink } from "./api/TreeLink";
-
-const hex = (n: number, width = 4) => "0x" + n.toString(16).toUpperCase().padStart(width, "0");
 
 /** Names in parentheses after a count, or nothing. */
 const names = (n: string[]) => (n.length ? ` (${n.join(", ")})` : "");
@@ -27,14 +22,11 @@ export function entityKind(key: string): "object" | "tree" | "resource" {
 }
 
 export function EntityView({ resourceKey }: { resourceKey: string }) {
-  switch (entityKind(resourceKey)) {
-    case "object":
-      return <ObjectView uri={resourceKey} />;
-    case "tree":
-      return <TreeView uri={resourceKey} />;
-    case "resource":
-      return <ResourceView resourceKey={resourceKey} />;
-  }
+  return entityKind(resourceKey) === "tree" ? (
+    <TreeView uri={resourceKey} />
+  ) : (
+    <ResourceView resourceKey={resourceKey} />
+  );
 }
 
 function Failed({ error }: { error: Error | null }) {
@@ -49,12 +41,6 @@ function KeyLink({ named }: { named: Named }) {
   );
 }
 
-function TreeLinkView({ link }: { link: TreeLink | null }) {
-  if (!link) return <span className="muted">None</span>;
-  if (!link.tree) return <span className="muted">{hex(link.instance)}, not loaded</span>;
-  return <KeyLink named={link.tree} />;
-}
-
 function LibraryView({ library }: { library: Library }) {
   return (
     <>
@@ -63,141 +49,6 @@ function LibraryView({ library }: { library: Library }) {
         {library.trees} trees, used by {library.users} groups
       </span>
     </>
-  );
-}
-
-function Tables({ title, tables, one, many }: { title: string; tables: Table[]; one: string; many: string }) {
-  if (!tables.length) return null;
-  return (
-    <>
-      <h2>{title}</h2>
-      <table>
-        <tbody>
-          {tables.map((t) => (
-            <tr key={t.key}>
-              <td>
-                <KeyLink named={{ key: t.key, name: t.name ?? t.key.replace(/^plumb:/, "") }} />
-              </td>
-              <td className="num">
-                {t.count} {t.count === 1 ? one : many}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </>
-  );
-}
-
-function NamedList({ items }: { items: Named[] }) {
-  return (
-    <ul>
-      {items.map((n) => (
-        <li key={n.key}>
-          <KeyLink named={n} />
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-export function ObjectView({ uri }: { uri: string }) {
-  const object = useQuery({ queryKey: ["object", uri], queryFn: () => get<GameObject>("object", { key: uri }) });
-  const o = object.data;
-  return (
-    <section>
-      <Failed error={object.error} />
-      {o && (
-        <>
-          <h1>{o.name ?? o.definition}</h1>
-          <p className="muted">{o.definition}</p>
-          {o.description && <p>{o.description}</p>}
-          <dl>
-            <dt>Price</dt>
-            <dd>§{o.price}</dd>
-            <dt>GUID</dt>
-            <dd className="mono">{hex(o.guid, 8)}</dd>
-            <dt>Group</dt>
-            <dd className="mono">{o.group}</dd>
-            <dt>Library</dt>
-            <dd>{o.library ? <LibraryView library={o.library} /> : <span className="muted">None</span>}</dd>
-            <dt>Pack</dt>
-            <dd>{o.layer === "game" ? o.pack : "User content"}</dd>
-          </dl>
-          {o.interactions.length > 0 && (
-            <>
-              <h2>Interactions</h2>
-              <table>
-                <thead>
-                  <tr>
-                    <th className="num">#</th>
-                    <th>Menu</th>
-                    <th>Action</th>
-                    <th>Guard</th>
-                    <th className="num">Autonomy</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {o.interactions.map((it) => (
-                    <tr key={it.index}>
-                      <td className="num">{it.index}</td>
-                      <td>{it.menu ?? <span className="muted">No menu text</span>}</td>
-                      <td>
-                        <TreeLinkView link={it.action} />
-                      </td>
-                      <td>
-                        <TreeLinkView link={it.guard} />
-                      </td>
-                      <td className="num">{it.autonomy}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </>
-          )}
-          {o.events.length > 0 && (
-            <>
-              <h2>Events</h2>
-              <table>
-                <tbody>
-                  {o.events.map((e) => (
-                    <tr key={e.index}>
-                      <td>{e.event}</td>
-                      <td>
-                        <TreeLinkView link={e.action} />
-                      </td>
-                      <td>{e.guard && <TreeLinkView link={e.guard} />}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </>
-          )}
-          {o.trees.length > 0 && (
-            <>
-              <h2>Trees</h2>
-              <NamedList items={o.trees} />
-            </>
-          )}
-          <Tables title="Constants" tables={o.constants} one="value" many="values" />
-          <Tables title="Strings" tables={o.strings} one="string" many="strings" />
-          {o.tiles.length > 0 && (
-            <>
-              <h2>Tiles</h2>
-              <NamedList items={o.tiles} />
-            </>
-          )}
-          {o.others.length > 0 && (
-            <>
-              <h2>Other objects in the group</h2>
-              <NamedList items={o.others} />
-            </>
-          )}
-          <h2>Definition overrides</h2>
-          <Overrides resourceKey={o.key} fields />
-        </>
-      )}
-    </section>
   );
 }
 

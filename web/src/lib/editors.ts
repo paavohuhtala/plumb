@@ -9,8 +9,10 @@ import type {
   WorkspaceModel,
   WorkspaceNode,
 } from "react-resizable-panels";
-import { href, parse, setOpener, type OpenOptions, type Route } from "../route";
+import { OBJECT_PARTS, href, parse, sameTab, setOpener, type OpenOptions, type Route } from "../route";
 import type { Entry } from "../api/Entry";
+import type { Interaction } from "../api/Interaction";
+import type { Object as GameObject } from "../api/Object";
 import type { ObjectSummary } from "../api/ObjectSummary";
 
 /** A tab shows a route. The preview tab is replaced by the next route opened; any other tab stays. */
@@ -29,8 +31,11 @@ type Editors = {
   pick: (tabId: string, route: Route, item: Picked) => void;
 };
 
-/** A package entry or a catalog object, picked in a list. */
-export type Picked = { kind: "entry"; entry: Entry } | { kind: "object"; object: ObjectSummary };
+/** A package entry, a catalog object or an object's interaction, picked in a list. */
+export type Picked =
+  | { kind: "entry"; entry: Entry }
+  | { kind: "object"; object: ObjectSummary }
+  | { kind: "interaction"; object: GameObject; interaction: Interaction };
 
 export const useEditors = create<Editors>()((set) => ({
   focused: undefined,
@@ -62,7 +67,9 @@ function isRoute(value: unknown): value is Route {
   return (
     r.view === "home" ||
     ((r.view === "package" || r.view === "catalog") && typeof r.path === "string") ||
-    (r.view === "resource" && typeof r.key === "string")
+    (r.view === "resource" &&
+      typeof r.key === "string" &&
+      (r.part === undefined || OBJECT_PARTS.includes(r.part as (typeof OBJECT_PARTS)[number])))
   );
 }
 
@@ -138,9 +145,10 @@ function open(route: Route, options: OpenOptions = {}) {
     focusRequest = tab.id;
     return;
   }
-  const target = href(route);
-  const existing = options.newTab ? undefined : tabset.tabs.find((t) => href(t.data.route) === target);
+  // A tab showing the same thing, perhaps another view of it, switches to the route.
+  const existing = options.newTab ? undefined : tabset.tabs.find((t) => sameTab(t.data.route, route));
   if (existing) {
+    if (href(existing.data.route) !== href(route)) h.updateTab(existing.id, { data: { ...existing.data, route } });
     h.selectTab(existing.id);
     return;
   }
