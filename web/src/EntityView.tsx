@@ -63,7 +63,7 @@ function LibraryView({ library }: { library: Library }) {
   );
 }
 
-function Tables({ title, tables, unit }: { title: string; tables: Table[]; unit: string }) {
+function Tables({ title, tables, one, many }: { title: string; tables: Table[]; one: string; many: string }) {
   if (!tables.length) return null;
   return (
     <>
@@ -76,7 +76,7 @@ function Tables({ title, tables, unit }: { title: string; tables: Table[]; unit:
                 <KeyLink named={{ key: t.key, name: t.name ?? t.key.replace(/^plumb:/, "") }} />
               </td>
               <td className="num">
-                {t.count} {unit}
+                {t.count} {t.count === 1 ? one : many}
               </td>
             </tr>
           ))}
@@ -176,8 +176,8 @@ export function ObjectView({ uri }: { uri: string }) {
               <NamedList items={o.trees} />
             </>
           )}
-          <Tables title="Constants" tables={o.constants} unit="values" />
-          <Tables title="Strings" tables={o.strings} unit="strings" />
+          <Tables title="Constants" tables={o.constants} one="value" many="values" />
+          <Tables title="Strings" tables={o.strings} one="string" many="strings" />
           {o.tiles.length > 0 && (
             <>
               <h2>Tiles</h2>
