@@ -160,8 +160,8 @@ Related types the code touches but that the toolchain probably only passes throu
 | `0xB21BE28B` | WTHR | Weather info | |
 | `0xBA353CE1` | TSSG | TSSG system | |
 | `0xBC66BAEC` | — | unknown | |
-| `0xC9C81B9B` | LGHT | Directional light (RCOL) | ext |
-| `0xC9C81BA3` | LGHT | Ambient light (RCOL) | ext |
+| `0xC9C81B9B` | LGHT | Ambient light (RCOL); SimPE's `MetaData.cs` and `tgi.xml` call it directional, but every resource of this type holds a `cAmbientLight` block (**UC**) | ext |
+| `0xC9C81BA3` | LGHT | Directional light (RCOL); every resource holds a `cDirectionalLight` block (**UC**) | ext |
 | `0xC9C81BA9` | LGHT | Point light (RCOL) | ext |
 | `0xC9C81BAD` | LGHT | Spot light (RCOL) | ext |
 | `0xCAC4FC40` | SMAP | String map | |

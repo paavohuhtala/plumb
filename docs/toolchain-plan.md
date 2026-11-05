@@ -135,6 +135,11 @@ Each task produces Markdown findings under `docs/research/` and, where applicabl
 - FreeSO VM and Volcanic editor, OpenTS2, TS2 Extender, Sims2Tools' HCDU Plus and BHAV Finder, the BHAV → Mermaid tool.
 - Output: what to reuse, what to learn from, compatibility targets (e.g. reading Sims2Tools XML exports).
 
+### R5 — object, floor and wall previews
+
+- The scenegraph formats (CRES, SHPE, GMND, GMDC, TXMT, TXTR, LIFO, MMAT), the object → model → material chain, the game's material shader text and lighting, catalog thumbnails, and floor and wall coverings.
+- Output: [r5-previews.md](research/r5-previews.md).
+
 ## Milestones
 
 Ordered by dependency.

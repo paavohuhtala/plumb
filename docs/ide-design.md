@@ -248,9 +248,10 @@ Annotations of Maxis code belong to the language track ([sima-design.md](sima-de
 
 ## Previews
 
-- **3D**: the daemon resolves an object's model chain (CRES → SHPE → GMND → GMDC, materials TXMT → TXTR) and sends geometry as typed arrays and textures decoded to RGBA. The viewer shows the object on the tile grid with all its tiles, toggles mesh groups, and switches colour options (MMAT). Viewing only; mesh and texture editing are out of scope.
-- **2D**: catalog thumbnails where the game stores them; otherwise rendered once by the 3D viewer and cached.
-- Research needed first (R5): the scenegraph formats from SimPE's source, where the game keeps catalog thumbnails, and how MMATs select materials per subset.
+Findings and the proposed design are in [r5-previews.md](research/r5-previews.md).
+
+- **3D**: the daemon resolves an object's model chain (OBJD → STR# 0x85 → CRES → SHPE → GMND → GMDC, materials TXMT → TXTR, colour options MMAT) and serves it as `.glb` with each material's TXMT properties as extras; textures are separate, content-hashed URLs. The browser draws it with three.js (`WebGPURenderer`, falling back to WebGL2) and one TSL shader that implements the game's StandardMaterial, lit like a lot at noon. The viewer shows the object on the tile grid, toggles mesh groups and drop shadows, and switches colour options. Viewing only; mesh and texture editing are out of scope.
+- **2D**: object thumbnails are rendered by the same viewer with the game's thumbnail light rig and camera angle, and cached in the user index; the seed thumbnails in each pack's `TSData/Res/UserData/Thumbnails/` serve Maxis content at once and are the fidelity test. Floor and wall thumbnails are the texture itself, as in game.
 
 ## Crates and repository layout
 
