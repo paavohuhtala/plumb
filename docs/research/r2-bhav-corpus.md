@@ -89,15 +89,15 @@ From `plumb survey flow` (`crates/plumb-cli/src/survey/flow.rs`), over **unique*
 | Exits used | only true 54.7%, true and false 37.8%, only false 0.6%, neither 7.0% (main loops) |
 | `==` chains on one value | 5,696 of length ≥2, 2,610 of ≥3, max 94 |
 | Short-circuit shapes | 7,148 "and", 7,038 "or" over a shared node; 9,418 "and" into Error |
-| Temps | highest index used anywhere is 7; 27.8% of calls are followed by a result-temp read (mostly temp 0); 23.2% of trees may read a temp before writing it, counting the temps dynamic and unresolved calls take as arguments |
+| Temps | highest index used anywhere is 7; 18.2% of calls to trees without dynamic or unresolved calls are followed by a read of a temp the callee may write (mostly temp 0); 23.2% of trees may read a temp before writing it, counting the temps dynamic and unresolved calls take as arguments |
 | Temps-mode calls | 96% go to callees without parameters: all-`FF` is the "no arguments" default |
-| Stack object | 38.5% of trees write it; 58.5% read it before setting it (it is inherited from the caller) |
+| Stack object | 38.5% of trees write it; 58.8% may read it before setting it (it is inherited from the caller) |
 | Argument modes | values 51.9%, temps 36.2%, literals 11.8%, caller's params 0.1%; 1,043 trees take more than 4 parameters, 23 more than 8 |
 | Locals | p99 7, max 36 |
 | May yield | 29.6%; 8.2% reach a dynamic or unresolved call |
-| Engine subsystems reachable | none 28.5%, 1–2 45.7%, 3–5 13.2%, more 12.6%; only pure and data primitives 25.2% |
+| Engine kinds reachable | none 28.5%, 1–2 47.9%, 3–5 12.5%, more 11.0%; only pure and data primitives 25.2% |
 
-Goto counts are an upper bound for a smarter structurer: there's no node splitting, switch reconstruction or flag variables. Temp and stack-object counts use the primitive semantics table in `crates/simantics-ir`: Generic Sims Call temps come from Maxis' call descriptions, and Lua counts as reading and possibly writing every temp. Yields and testability use the catalogue's classifications, don't follow dynamic calls, and resolve calls against the calling tree's own group and GLOB.
+Goto counts are an upper bound for a smarter structurer: there's no node splitting, switch reconstruction or flag variables. Temp and stack-object counts use the primitive semantics table in `crates/simantics-ir`: Generic Sims Call temps come from Maxis' call descriptions, and Lua counts as reading and possibly writing every temp. Yields, engine kinds and testability come from the effect summaries in `simantics-ir`, which don't follow dynamic calls and assume the worst of them for temps and the stack object; calls resolve against the calling tree's own group and GLOB.
 
 ## Follow-ups
 

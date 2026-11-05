@@ -28,6 +28,7 @@ use simantics_ir::semantics::{Engine, FalseExit, Push, Slot, World, Write};
 use simantics_ir::cfg::{Exit, Graph, Succ, dominators, loops};
 use simantics_ir::dataflow::{self, CallSummary, Flow, SlotSet};
 use simantics_ir::semantics::Effects;
+use simantics_ir::summary::{self, EngineSet, Summary, Unit};
 
 use super::flow_cfg as cfg;
 use crate::config::Config;
@@ -512,36 +513,10 @@ impl Cat {
     }
 }
 
-/// Engine kinds: prim opcodes, and Generic Sims Call ids at 128 + id.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct Bits([u64; 6]);
-
-impl Bits {
-    fn set(&mut self, i: usize) {
-        self.0[i / 64] |= 1 << (i % 64);
-    }
-    fn or(&mut self, o: &Bits) -> bool {
-        let mut changed = false;
-        for k in 0..6 {
-            let n = self.0[k] | o.0[k];
-            changed |= n != self.0[k];
-            self.0[k] = n;
-        }
-        changed
-    }
-    fn count(&self) -> u32 {
-        self.0.iter().map(|w| w.count_ones()).sum()
-    }
-    fn iter(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..384).filter(|&i| self.0[i / 64] & (1 << (i % 64)) != 0)
-    }
-}
-
-fn kind_name(i: usize) -> String {
-    if i < 128 {
-        format!("0x{i:02X}")
-    } else {
-        format!("0x01/{:#04X}", i - 128)
+fn kind_name(k: Engine) -> String {
+    match k {
+        Engine::Generic(id) => format!("Generic Sims Call {id:#04X}"),
+        k => format!("{k:?}"),
     }
 }
 
@@ -589,9 +564,7 @@ struct NodeFacts {
     cat: Cat,
     acc: Acc,
     yields: Yield,
-    engine: Option<usize>,
-    data: bool,
-    dynamic: bool,
+    engine: Option<Engine>,
     /// Lua, or a Generic Sims Call the table doesn't describe: may touch every temp.
     opaque: bool,
     expr: Option<Expr>,
@@ -608,11 +581,6 @@ fn node_facts(node: &ir::Node, e: &Effects, res: Option<Res>) -> NodeFacts {
         },
         yields: Yield::No,
         engine: None,
-        data: e.world == World::Data,
-        dynamic: matches!(
-            e.push,
-            Push::Function | Push::Named | Push::NamedSync | Push::FoundAction | Push::Script
-        ),
         opaque: e.reads(Slot::AnyLocal),
         expr: None,
         call: None,
@@ -669,8 +637,7 @@ fn node_facts(node: &ir::Node, e: &Effects, res: Option<Res>) -> NodeFacts {
         }
     }
     f.engine = match e.world {
-        World::Engine(Engine::Generic(id)) => Some(128 + id as usize),
-        World::Engine(_) => Some(node.opcode as usize),
+        World::Engine(k) => Some(k),
         _ => None,
     };
     f.yields = if e.yields {
@@ -713,18 +680,12 @@ struct Local {
     call_at: Vec<u32>,
     calls: Vec<CallSite>,
     yields: bool,
-    dyn_yield: bool,
-    engine: Bits,
-    data: bool,
-    dynamic: bool,
-    unresolved: bool,
+    engine: EngineSet,
     opaque: bool,
     maywrite: u128,
     stack_out_direct: bool,
     stack_out_path: bool,
     stack_restore_only: bool,
-    can_false: bool,
-    can_true: bool,
 }
 
 impl Local {
@@ -741,18 +702,12 @@ impl Local {
             call_at: Vec::new(),
             calls: Vec::new(),
             yields: false,
-            dyn_yield: false,
-            engine: Bits::default(),
-            data: false,
-            dynamic: false,
-            unresolved: false,
+            engine: EngineSet::default(),
             opaque: false,
             maywrite: 0,
             stack_out_direct: false,
             stack_out_path: false,
             stack_restore_only: false,
-            can_false: false,
-            can_true: false,
         }
     }
 }
@@ -818,7 +773,10 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
     }
     if n == 0 {
         a.inc("zero-node trees");
-        return Local::empty();
+        return Local {
+            tree: Some(ir::Tree::from_bhav(b)),
+            ..Local::empty()
+        };
     }
     a.c("nodes", n as u64);
 
@@ -1175,16 +1133,10 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
         }
         l.maywrite |= nf.acc.e.maydef;
         l.opaque |= nf.opaque;
-        match nf.yields {
-            Yield::Yes => l.yields = true,
-            Yield::Dynamic => l.dyn_yield = true,
-            Yield::No => {}
-        }
+        l.yields |= nf.yields == Yield::Yes;
         if let Some(k) = nf.engine {
-            l.engine.set(k);
+            l.engine.insert(k);
         }
-        l.data |= nf.data;
-        l.dynamic |= nf.dynamic;
         if let Some((mode, res)) = nf.call {
             a.inc(&format!("call modes/{mode}"));
             let r = match res {
@@ -1212,10 +1164,7 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
             a.inc(&format!("calls by scope/{scope} call from {caller} ({r})"));
             let callee = match res {
                 Res::Found(id) => Some(id),
-                _ => {
-                    l.unresolved = true;
-                    None
-                }
+                _ => None,
             };
             if let Some(id) = callee {
                 let argc = trees[id].bhav.arg_count;
@@ -1378,36 +1327,31 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
     l.eff = eff;
     l.call_at = call_at;
     l.calls = calls;
-    l.can_false = can_false;
-    l.can_true = can_true;
     l
 }
 
-/// Backward liveness over live edges; call nodes use `extra(call)` in addition.
 fn mask(s: SlotSet) -> u128 {
     s.temp_mask() as u128 | if s.contains(Slot::StackObject) { STACK } else { 0 }
 }
 
 /// Live temps and stack object on entry to and after each node, with nothing live at the
-/// return. A call also reads the temps `extra` gives; other pushed frames read nothing.
-fn liveness(l: &Local, extra: impl Fn(&CallSite) -> u128) -> (Vec<u128>, Vec<u128>) {
+/// return. With summaries, a resolved call does what its callee's summary says and any other
+/// pushed frame may read every temp and the stack object; without, pushed frames neither read
+/// nor write.
+fn liveness(l: &Local, summaries: Option<&[Summary]>) -> (Vec<u128>, Vec<u128>) {
     let Some(tree) = &l.tree else {
         return (Vec::new(), Vec::new());
     };
-    let flow = Flow::new(tree, &l.fx, |i| {
-        let reads = match l.call_at[i] {
-            u32::MAX => 0,
-            k => extra(&l.calls[k as usize]),
-        };
-        let mut slots = SlotSet::temps(reads as u8);
-        if reads & STACK != 0 {
-            slots |= SlotSet::stack_object();
-        }
-        Some(CallSummary {
-            reads: slots,
-            writes: SlotSet::EMPTY,
-            may_write: SlotSet::EMPTY,
-        })
+    let none = CallSummary {
+        reads: SlotSet::EMPTY,
+        writes: SlotSet::EMPTY,
+        writes_on_true: SlotSet::EMPTY,
+        may_write: SlotSet::EMPTY,
+    };
+    let flow = Flow::new(tree, &l.fx, |i| match (summaries, l.call_at[i]) {
+        (None, _) => Some(none),
+        (Some(_), u32::MAX) => None,
+        (Some(s), k) => l.calls[k as usize].callee.map(|c| s[c].call()),
     });
     let live = dataflow::liveness(&flow, SlotSet::EMPTY);
     let live_in = live.live_in.iter().map(|&s| mask(s)).collect();
@@ -1418,95 +1362,39 @@ fn liveness(l: &Local, extra: impl Fn(&CallSite) -> u128) -> (Vec<u128>, Vec<u12
 // ---------------------------------------------------------------------------------------------
 // Interprocedural summaries
 
-struct Summary {
-    yields: Vec<bool>,
-    dyn_yield: Vec<bool>,
-    engine: Vec<Bits>,
-    data: Vec<bool>,
-    dynamic: Vec<bool>,
-    unresolved: Vec<bool>,
-    maywrite: Vec<u128>,
-    entry_live: Vec<u128>,
-    can_false: Vec<bool>,
-}
-
-fn summarize(locals: &[Local]) -> (Summary, usize) {
-    let m = locals.len();
-    let mut s = Summary {
-        yields: locals.iter().map(|l| l.yields).collect(),
-        dyn_yield: locals.iter().map(|l| l.dyn_yield).collect(),
-        engine: locals.iter().map(|l| l.engine).collect(),
-        data: locals.iter().map(|l| l.data).collect(),
-        dynamic: locals.iter().map(|l| l.dynamic).collect(),
-        unresolved: locals.iter().map(|l| l.unresolved).collect(),
-        maywrite: locals.iter().map(|l| l.maywrite).collect(),
-        entry_live: vec![0; m],
-        can_false: locals.iter().map(|l| l.can_false).collect(),
-    };
-    // Monotone OR propagation, Gauss-Seidel.
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for (t, local) in locals.iter().enumerate().take(m) {
-            for c in &local.calls {
-                let Some(callee) = c.callee else { continue };
-                if callee == t {
-                    continue;
-                }
-                macro_rules! or_bool {
-                    ($f:ident) => {
-                        if s.$f[callee] && !s.$f[t] {
-                            s.$f[t] = true;
-                            changed = true;
-                        }
-                    };
-                }
-                or_bool!(yields);
-                or_bool!(dyn_yield);
-                or_bool!(data);
-                or_bool!(dynamic);
-                or_bool!(unresolved);
-                let e = s.engine[callee];
-                changed |= s.engine[t].or(&e);
-                let w = s.maywrite[t] | s.maywrite[callee];
-                if w != s.maywrite[t] {
-                    s.maywrite[t] = w;
-                    changed = true;
-                }
+fn summarize(locals: &[Local]) -> Vec<Summary> {
+    let callees: Vec<Vec<Option<usize>>> = locals
+        .iter()
+        .map(|l| {
+            let mut v = vec![None; l.n];
+            for c in &l.calls {
+                v[c.node as usize] = c.callee;
             }
-        }
-    }
-    // Entry liveness, Jacobi iterations in parallel.
-    let mut rounds = 0;
-    loop {
-        rounds += 1;
-        let next: Vec<u128> = locals
-            .par_iter()
-            .map(|l| {
-                if l.n == 0 {
-                    return 0;
-                }
-                let (live_in, _) = liveness(l, |c| c.callee.map_or(0, |id| s.entry_live[id]));
-                live_in[0]
+            v
+        })
+        .collect();
+    let units: Vec<Option<Unit>> = locals
+        .iter()
+        .zip(&callees)
+        .map(|(l, callees)| {
+            l.tree.as_ref().map(|tree| Unit {
+                tree,
+                effects: &l.fx,
+                callees,
             })
-            .collect();
-        let done = next == s.entry_live;
-        s.entry_live = next;
-        if done || rounds > 200 {
-            break;
-        }
-    }
-    (s, rounds)
+        })
+        .collect();
+    summary::summarize(&units)
 }
 
-fn final_pass(t: &Tree, trees: &[Tree], l: &Local, s: &Summary, id: usize, a: &mut Agg, locals: &[Local]) {
+fn final_pass(t: &Tree, trees: &[Tree], l: &Local, s: &[Summary], id: usize, a: &mut Agg, locals: &[Local]) {
     if l.n == 0 {
         return;
     }
     // Item 7: yields.
-    let y = if s.yields[id] {
+    let y = if s[id].yields {
         "may yield"
-    } else if s.dyn_yield[id] || s.unresolved[id] {
+    } else if s[id].dynamic_yield || s[id].unresolved {
         "no known yield, but reaches a dynamic or unresolved call"
     } else {
         "never yields"
@@ -1517,7 +1405,7 @@ fn final_pass(t: &Tree, trees: &[Tree], l: &Local, s: &Summary, id: usize, a: &m
     }
 
     // Item 8: testability.
-    let k = s.engine[id].count();
+    let k = s[id].engine.len();
     let bucket = match k {
         0 => "0",
         1..=2 => "1-2",
@@ -1527,7 +1415,7 @@ fn final_pass(t: &Tree, trees: &[Tree], l: &Local, s: &Summary, id: usize, a: &m
     };
     a.inc(&format!("engine kinds reachable/{bucket}"));
     a.h("engine kinds reachable per tree", k as i64);
-    for kk in s.engine[id].iter() {
+    for kk in s[id].engine.iter() {
         a.inc(&format!("engine kind in closure/{}", kind_name(kk)));
         if k == 1 {
             a.inc(&format!("engine kind of single-kind trees/{}", kind_name(kk)));
@@ -1536,8 +1424,8 @@ fn final_pass(t: &Tree, trees: &[Tree], l: &Local, s: &Summary, id: usize, a: &m
     for kk in l.engine.iter() {
         a.inc(&format!("engine kind used directly/{}", kind_name(kk)));
     }
-    let unknown = s.dynamic[id] || s.unresolved[id];
-    let class = match (k, s.data[id], unknown) {
+    let unknown = !s[id].is_complete();
+    let class = match (k, s[id].data, unknown) {
         (0, false, false) => "pure only",
         (0, true, false) => "pure + data only",
         (0, _, true) => "no known engine prim, but dynamic/unresolved calls",
@@ -1550,8 +1438,9 @@ fn final_pass(t: &Tree, trees: &[Tree], l: &Local, s: &Summary, id: usize, a: &m
     }
 
     // Item 4/5 with summaries.
-    let (live_in, live_out) = liveness(l, |c| c.callee.map_or(0, |cid| s.entry_live[cid]));
-    let (local_in, _) = liveness(l, |_| 0);
+    let (live_in, live_out) = liveness(l, Some(s));
+    let (local_in, _) = liveness(l, None);
+    let complete = s[id].is_complete();
     let inputs = live_in[0] & TEMPS;
     let local_inputs = local_in[0] & TEMPS;
     a.h(
@@ -1569,19 +1458,28 @@ fn final_pass(t: &Tree, trees: &[Tree], l: &Local, s: &Summary, id: usize, a: &m
     }
     if inputs != 0 {
         a.inc("trees taking inputs via temps (interprocedural)");
+        if complete {
+            a.inc("trees taking inputs via temps (interprocedural, no dynamic or unresolved calls)");
+        }
     }
     if local_inputs != 0 {
         a.inc("trees taking inputs via temps (own nodes)");
     }
     if live_in[0] & STACK != 0 {
         a.inc("trees reading the stack object before setting it (interprocedural)");
+        if complete {
+            a.inc("trees reading the stack object before setting it (interprocedural, no dynamic or unresolved calls)");
+        }
+    }
+    if complete {
+        a.inc("trees with no dynamic or unresolved calls");
     }
     for c in &l.calls {
         let out = live_out[c.node as usize];
         let after = out & TEMPS;
         a.h("calls: temps read after call before rewrite", after.count_ones() as i64);
         if let Some(cid) = c.callee {
-            let results = after & s.maywrite[cid] & TEMPS;
+            let results = after & mask(s[cid].may_write) & TEMPS;
             a.h(
                 "calls: result temps (read after, callee may write)",
                 results.count_ones() as i64,
@@ -1591,17 +1489,24 @@ fn final_pass(t: &Tree, trees: &[Tree], l: &Local, s: &Summary, id: usize, a: &m
                     a.h("result temp indices", i as i64);
                 }
             }
+            if s[cid].is_complete() {
+                a.h(
+                    "calls: result temps, callee with no dynamic or unresolved calls",
+                    results.count_ones() as i64,
+                );
+                for i in (0..8).filter(|i| results & (1u128 << i) != 0) {
+                    a.h("result temp indices, callee with no dynamic or unresolved calls", i);
+                }
+            }
             let callee = &locals[cid];
-            let kind = if s.maywrite[cid] & STACK == 0 {
-                "callee never writes stack.id (transitively)"
+            let kind = if callee.maywrite & STACK == 0 {
+                "callee never writes stack.id itself"
             } else if callee.stack_out_direct {
                 "callee: non-restore stack write directly before return true"
             } else if callee.stack_out_path {
                 "callee: non-restore stack write, then return true with no stack use"
             } else if callee.stack_restore_only {
                 "callee: own stack writes all restore a saved value"
-            } else if callee.maywrite & STACK == 0 {
-                "callee: only its callees write stack.id"
             } else {
                 "callee writes stack.id otherwise"
             };
@@ -1615,7 +1520,7 @@ fn final_pass(t: &Tree, trees: &[Tree], l: &Local, s: &Summary, id: usize, a: &m
             } else {
                 a.inc(&format!("stack not read after call/{kind}"));
             }
-            if !s.can_false[cid] {
+            if !s[cid].can_false {
                 a.inc("calls whose callee never returns false (own edges)");
                 let fk = match l.live_edges[c.node as usize].1 {
                     Some(Succ::Exit(Exit::Error)) => "Error",
@@ -1660,7 +1565,7 @@ pub fn run(config: &Config, out_dir: &Path) -> Result<()> {
             })
             .unzip()
     });
-    let (summary, rounds) = summarize(&locals);
+    let summary = summarize(&locals);
     let finals: Vec<(bool, Agg)> = (0..trees.len())
         .into_par_iter()
         .map(|id| {
@@ -1697,10 +1602,9 @@ pub fn run(config: &Config, out_dir: &Path) -> Result<()> {
         "load": corpus.load,
         "install": install,
         "downloads": downloads,
-        "liveness_rounds": rounds,
     });
     std::fs::write(out_dir.join("flow.json"), serde_json::to_string_pretty(&json)?)?;
-    let md = report(&corpus.load, &install, &downloads, loaded, elapsed, rounds);
+    let md = report(&corpus.load, &install, &downloads, loaded, elapsed);
     std::fs::write(out_dir.join("flow.md"), &md)?;
     println!("{md}");
     Ok(())
@@ -1771,15 +1675,11 @@ fn bucketed(h: Option<&BTreeMap<i64, u64>>, edges: &[i64]) -> String {
     out.join(", ")
 }
 
-fn report(load: &Agg, i: &Agg, d: &Agg, loaded: f64, elapsed: f64, rounds: usize) -> String {
+fn report(load: &Agg, i: &Agg, d: &Agg, loaded: f64, elapsed: f64) -> String {
     let mut md = String::new();
     let w = &mut md;
     writeln!(w, "# BHAV flow survey (generated)\n").unwrap();
-    writeln!(
-        w,
-        "Loaded in {loaded:.1} s, total {elapsed:.1} s; entry liveness converged in {rounds} rounds.\n"
-    )
-    .unwrap();
+    writeln!(w, "Loaded in {loaded:.1} s, total {elapsed:.1} s.\n").unwrap();
     writeln!(w, "## Corpus\n").unwrap();
     for (k, v) in &load.counts {
         writeln!(w, "- {k}: {v}").unwrap();

@@ -24,7 +24,7 @@ core crates → analysis database → CLI / daemon (HTTP API, MCP, LSP) → web 
 | `plumb-core` | RefPack, DBPF read/write, install locator, load-order emulation, resource keys |
 | `plumb-resources` | Typed parse/serialize for coding resources (BHAV, OBJD, TTAB, STR#, …); unknown types pass through raw |
 | `simantics-asm` | `.sasm` assembler/disassembler, TOML text forms for supporting resources, refs |
-| `simantics-ir` | Node IR, primitive semantics table, CFG, dataflow |
+| `simantics-ir` | Node IR, primitive semantics table, CFG, dataflow, effect summaries |
 | `plumb-source` | Source trees: layout, per-resource files, diagnostics, field edits |
 | `plumb-db` | SQLite game and user indexes: override stacks, content hashes, history, field diffs, xrefs, search |
 | `plumb-server`, `plumb-api` | Daemon (axum HTTP + WebSocket + MCP); API types exported to TypeScript via ts-rs (`cargo test -p plumb-api`) |

@@ -7,7 +7,7 @@
 //! for calls without one.
 
 use std::fmt;
-use std::ops::{BitOr, BitOrAssign, Sub};
+use std::ops::{BitAnd, BitOr, BitOrAssign, Sub};
 
 use crate::cfg::{Exit, Succ};
 use crate::ir::Tree;
@@ -37,6 +37,13 @@ impl SlotSet {
 
     pub fn all_temps() -> Self {
         Self::temps(0xFF)
+    }
+
+    /// Every slot: the top of must-analyses.
+    pub fn all() -> Self {
+        let mut s = Self([!0; WORDS]);
+        s.0[WORDS - 1] &= (1 << (BITS % 64)) - 1;
+        s
     }
 
     pub fn stack_object() -> Self {
@@ -118,6 +125,16 @@ impl BitOrAssign for SlotSet {
     }
 }
 
+impl BitAnd for SlotSet {
+    type Output = Self;
+    fn bitand(mut self, o: Self) -> Self {
+        for (a, b) in self.0.iter_mut().zip(o.0) {
+            *a &= b;
+        }
+        self
+    }
+}
+
 impl Sub for SlotSet {
     type Output = Self;
     fn sub(mut self, o: Self) -> Self {
@@ -142,6 +159,8 @@ pub struct CallSummary {
     pub reads: SlotSet,
     /// Temps written on every path that returns.
     pub writes: SlotSet,
+    /// Temps written on every path that returns true, besides `writes`.
+    pub writes_on_true: SlotSet,
     /// Temps written on some paths.
     pub may_write: SlotSet,
 }
@@ -153,6 +172,7 @@ impl CallSummary {
         Self {
             reads: SlotSet::all_temps() | SlotSet::stack_object(),
             writes: SlotSet::EMPTY,
+            writes_on_true: SlotSet::EMPTY,
             may_write: SlotSet::all_temps(),
         }
     }
@@ -213,6 +233,7 @@ impl Flow {
                     let stack = SlotSet::stack_object();
                     f.uses |= c.reads;
                     f.defs |= c.writes - stack;
+                    f.defs_on_true |= c.writes_on_true - stack;
                     f.may_defs |= c.may_write - stack;
                 }
                 if e.error.is_some() {
@@ -228,6 +249,27 @@ impl Flow {
             })
             .collect();
         Self { nodes }
+    }
+
+    /// The nodes reachable from node 0.
+    pub fn reachable(&self) -> Vec<bool> {
+        let n = self.nodes.len();
+        let mut seen = vec![false; n];
+        let mut work = if n > 0 { vec![0] } else { Vec::new() };
+        while let Some(i) = work.pop() {
+            if std::mem::replace(&mut seen[i], true) {
+                continue;
+            }
+            let f = &self.nodes[i];
+            for t in [f.on_true, f.on_false] {
+                if let Some(Succ::Node(m)) = t
+                    && (m as usize) < n
+                {
+                    work.push(m as usize);
+                }
+            }
+        }
+        seen
     }
 }
 
@@ -281,6 +323,61 @@ pub fn liveness(flow: &Flow, at_exit: SlotSet) -> Liveness {
         }
     }
     l
+}
+
+/// Slots written on every path from entry: to each node, and to each exit.
+pub struct Assigned {
+    /// [`SlotSet::all`] for unreachable nodes.
+    pub assigned_in: Vec<SlotSet>,
+    /// [`SlotSet::all`] when the tree never returns true.
+    pub at_true: SlotSet,
+    pub at_false: SlotSet,
+}
+
+/// Forward definite assignment: the slots every path from entry has written. Entry values
+/// don't count, so a tree's results are what it assigns on every path to an exit.
+pub fn assigned(flow: &Flow) -> Assigned {
+    let n = flow.nodes.len();
+    let mut a = Assigned {
+        assigned_in: vec![SlotSet::all(); n],
+        at_true: SlotSet::all(),
+        at_false: SlotSet::all(),
+    };
+    if n == 0 {
+        return a;
+    }
+    a.assigned_in[0] = SlotSet::EMPTY;
+    let mut changed = true;
+    while changed {
+        changed = false;
+        a.at_true = SlotSet::all();
+        a.at_false = SlotSet::all();
+        for i in 0..n {
+            let f = &flow.nodes[i];
+            let before = a.assigned_in[i];
+            let after_false = before | f.defs;
+            let after_true = after_false | f.defs_on_true;
+            for (target, out) in [(f.on_true, after_true), (f.on_false, after_false)] {
+                let slot = match target {
+                    Some(Succ::Node(m)) if (m as usize) < n => &mut a.assigned_in[m as usize],
+                    Some(Succ::Exit(Exit::True)) => &mut a.at_true,
+                    Some(Succ::Exit(Exit::False)) => &mut a.at_false,
+                    _ => continue,
+                };
+                let met = *slot & out;
+                if let Some(Succ::Node(m)) = target
+                    && met != *slot
+                    && m != 0
+                {
+                    changed = true;
+                }
+                if !matches!(target, Some(Succ::Node(0))) {
+                    *slot = met;
+                }
+            }
+        }
+    }
+    a
 }
 
 /// Where a definition happens: on entry, as the caller's temps, params and stack object and
@@ -515,6 +612,7 @@ bhav 0x1000 "t" {
         let summary = CallSummary {
             reads: SlotSet::EMPTY,
             writes: SlotSet::temps(1),
+            writes_on_true: SlotSet::EMPTY,
             may_write: SlotSet::EMPTY,
         };
         let f = Flow::new(&tree, &fx, |_| Some(summary));
