@@ -187,6 +187,9 @@ pub fn to_toml(data: &[u8], notes: &Notes) -> Option<String> {
     for field in filename_fields(&ttab.filename) {
         writeln!(o, "{field}").unwrap();
     }
+    if t.legacy {
+        o.push_str("legacy = true\n");
+    }
     writeln!(o, "format = 0x{:X}", t.format).unwrap();
     if t.unknown != 0 {
         writeln!(o, "unknown = {}", t.unknown).unwrap();
@@ -339,6 +342,11 @@ pub fn from_toml(text: &str) -> Result<Vec<u8>> {
 /// Like [`from_toml`], from parsed TOML.
 pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
     let filename = take_filename(&mut t)?;
+    let legacy = match t.remove("legacy") {
+        Some(Value::Boolean(b)) => b,
+        Some(_) => return Err(FormError::new("legacy must be true or false")),
+        None => false,
+    };
     let format = match t.remove("format") {
         Some(v) => integer(&v, "format", 0, u32::MAX as i64)? as u32,
         None => return Err(FormError::new("needs `format`")),
@@ -385,9 +393,15 @@ pub fn from_table(mut t: Table) -> Result<Vec<u8>> {
     if interactions.len() > 0xFFFF {
         return Err(FormError::new("a TTAB holds at most 65535 interactions"));
     }
+    if legacy && (interactions.len() > 0x7FFF || !(8..0x8000).contains(&format)) {
+        return Err(FormError::new(
+            "a legacy TTAB has a format from 8 to 0x7FFF and at most 32767 interactions",
+        ));
+    }
     Ok(Ttab {
         filename,
         body: TtabBody::Table(plumb_resources::ttab::Table {
+            legacy,
             format,
             unknown,
             interactions,
@@ -651,6 +665,7 @@ mod tests {
         Ttab {
             filename: [0; 64],
             body: TtabBody::Table(plumb_resources::ttab::Table {
+                legacy: false,
                 format,
                 unknown: 0,
                 interactions,

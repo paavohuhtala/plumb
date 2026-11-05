@@ -38,7 +38,7 @@ Fields are added at these thresholds:
 | ≥ `0x54` | Fixed per-item counts disappear; motive data becomes a variable-size human table plus a separate animal table |
 | `0x55` | No layout change found; parses exactly like `0x54` |
 
-With this spec, every UC copy except the 68 headerless stubs and the 17-copy anomaly below parses to exactly its resource length.
+With this spec, every UC copy except the 17-copy anomaly below parses to exactly its resource length, the 68 legacy ones included.
 
 The same version numbers (`0x3F`–`0x56`) show up as TPRP and TRCN versions ([small-resources.md](small-resources.md#tprp)), so the "format" is most likely the version of Maxis' editor (Edith) that saved the file. A version bump doesn't always mean a TTAB layout change (e.g. `0x47`–`0x49`, `0x4D`–`0x52`, `0x55`).
 

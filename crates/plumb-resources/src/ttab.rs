@@ -13,12 +13,15 @@ pub struct Ttab {
 #[derive(Debug, Clone, PartialEq)]
 pub enum TtabBody {
     Table(Table),
-    /// A body that doesn't start with [`MAGIC`], such as the 4-byte stubs Maxis ships.
+    /// A body that is neither layout.
     Opaque(Vec<u8>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Table {
+    /// Stored in the game's older layout without [`MAGIC`]: an i16 item count, an i16 format,
+    /// and `unknown` only from format 9.
+    pub legacy: bool,
     /// Version of the editor that saved the table; selects the item layout.
     pub format: u32,
     /// Always zero in Maxis data.
@@ -121,10 +124,15 @@ impl Ttab {
     pub fn parse(data: &[u8]) -> Result<Self> {
         let mut r = Reader::new(data);
         let filename = r.filename()?;
-        if r.peek_rest().first_chunk() != Some(&MAGIC.to_le_bytes()) {
+        let legacy = r.peek_rest().first_chunk() != Some(&MAGIC.to_le_bytes());
+        if legacy {
+            let body = r.peek_rest().to_vec();
             return Ok(Self {
                 filename,
-                body: TtabBody::Opaque(r.rest()),
+                body: match Self::legacy(&mut r) {
+                    Ok(table) => TtabBody::Table(table),
+                    Err(_) => TtabBody::Opaque(body),
+                },
             });
         }
         r.u32()?;
@@ -138,6 +146,7 @@ impl Ttab {
         Ok(Self {
             filename,
             body: TtabBody::Table(Table {
+                legacy: false,
                 format,
                 unknown,
                 interactions,
@@ -147,30 +156,67 @@ impl Ttab {
         })
     }
 
+    /// A table in the legacy layout, which the game still reads: formats below 8 it refuses.
+    fn legacy(r: &mut Reader) -> Result<Table> {
+        let count = r.u16()?;
+        let format = u32::from(r.u16()?);
+        if count > i16::MAX as u16 || !(8..0x8000).contains(&format) {
+            return Err(crate::bin::Error::Invalid("not a legacy TTAB header"));
+        }
+        let unknown = if format >= 9 { r.u32()? } else { 0 };
+        let interactions = (0..count)
+            .map(|_| Interaction::parse(r, format))
+            .collect::<Result<_>>()?;
+        let (name, trailing) = parse_name(r.peek_rest());
+        Ok(Table {
+            legacy: true,
+            format,
+            unknown,
+            interactions,
+            name,
+            trailing,
+        })
+    }
+
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = self.filename.to_vec();
         match &self.body {
             TtabBody::Opaque(bytes) => out.extend_from_slice(bytes),
+            TtabBody::Table(t) if t.legacy => {
+                out.put_u16(u16::try_from(t.interactions.len()).expect("a legacy TTAB holds at most 32767 items"));
+                out.put_u16(t.format as u16);
+                if t.format >= 9 {
+                    out.put_u32(t.unknown);
+                }
+                t.write_items(&mut out);
+            }
             TtabBody::Table(t) => {
                 out.put_u32(MAGIC);
                 out.put_u32(t.format);
                 out.put_u32(t.unknown);
                 out.put_u16(u16::try_from(t.interactions.len()).expect("TTAB holds at most 65535 items"));
-                for item in &t.interactions {
-                    item.write(&mut out, t.format);
-                }
-                match &t.name {
-                    Some(TableName::Short(s)) => out.put_pstring(s),
-                    Some(TableName::Long(s)) => {
-                        out.put_u32(s.len() as u32);
-                        out.extend_from_slice(s);
-                    }
-                    None => {}
-                }
-                out.extend_from_slice(&t.trailing);
+                t.write_items(&mut out);
             }
         }
         out
+    }
+}
+
+impl Table {
+    /// The items, the table name and the trailing bytes.
+    fn write_items(&self, out: &mut Vec<u8>) {
+        for item in &self.interactions {
+            item.write(out, self.format);
+        }
+        match &self.name {
+            Some(TableName::Short(s)) => out.put_pstring(s),
+            Some(TableName::Long(s)) => {
+                out.put_u32(s.len() as u32);
+                out.extend_from_slice(s);
+            }
+            None => {}
+        }
+        out.extend_from_slice(&self.trailing);
     }
 }
 
@@ -353,6 +399,7 @@ mod tests {
         Ttab {
             filename: [0; 64],
             body: TtabBody::Table(Table {
+                legacy: false,
                 format,
                 unknown: 0,
                 interactions: vec![Interaction {
@@ -412,10 +459,24 @@ mod tests {
     }
 
     #[test]
-    fn keeps_stub_and_unexplained_tail() {
+    fn reads_legacy_tables_and_keeps_unexplained_tails() {
         let mut stub = vec![0; 64];
         stub.extend_from_slice(&[0, 0, 8, 0]);
-        assert_eq!(Ttab::parse(&stub).unwrap().to_bytes(), stub);
+        let t = Ttab::parse(&stub).unwrap();
+        let TtabBody::Table(tab) = &t.body else { panic!("a legacy table") };
+        assert_eq!((tab.legacy, tab.format, tab.interactions.len()), (true, 8, 0));
+        assert_eq!(t.to_bytes(), stub);
+
+        let mut nine = vec![0; 64];
+        nine.extend_from_slice(&[0, 0, 9, 0, 5, 0, 0, 0]);
+        let t = Ttab::parse(&nine).unwrap();
+        let TtabBody::Table(tab) = &t.body else { panic!("a legacy table") };
+        assert_eq!((tab.format, tab.unknown), (9, 5));
+        assert_eq!(t.to_bytes(), nine);
+
+        let mut short = vec![0; 64];
+        short.extend_from_slice(&[1, 0, 4, 0]);
+        assert!(matches!(Ttab::parse(&short).unwrap().body, TtabBody::Opaque(_)));
 
         let mut bytes = table(0x48, None).to_bytes();
         bytes.extend_from_slice(&[0; 96]);

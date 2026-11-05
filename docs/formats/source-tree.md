@@ -187,12 +187,12 @@ human.child = {}
 animal.animal_0 = { count = 16, scratch_chew = [{}, { min = 20, delta = 50, type = 35 }] }
 ```
 
-- Header: `format` (the TTAB layout version, required), `table_name` (the trailer; `table_name_length = "u8"` for the one-byte length prefix of formats `0x46`–`0x4B`), `unknown` when non-zero, `trailing` (hex).
+- Header: `format` (the TTAB layout version, required), `legacy`, `table_name` (the trailer; `table_name_length = "u8"` for the one-byte length prefix of formats `0x46`–`0x4B`), `unknown` when non-zero, `trailing` (hex).
 - `action` and `guard` are BHAV instances, or [tree names](#allocated-instances); `guard` is left out when 0 (none). `string` indexes the TTAs strings. The comments, menu text and tree names, are written by unpack and ignored by build.
 - `flags` and `flags2` are lists of bit names ([ttab.md](ttab.md#flags)). Formats `0x44`–`0x51` store bits 4 and 6 inverted, so there they are `not_children` and `not_adults`; elsewhere `children` and `adults`. Bits without a name are `bit_N`.
 - `attenuation` is `custom`, `none`, `low`, `moderate` or `high`; `attenuation_value`, `autonomy`, `join` (left out when none), `ui_display_type`, `facial_anim_type`, `mem_iterative_mult`, `icon_guid` and `icon_table_index` are left out when zero. Build rejects fields the format doesn't have.
 - Motive advertisements: one line per group. Formats below `0x54` have `motives.<group>` (one group `all` below `0x44`; `adult`, `child`, `toddler`, `teen`, `elder`, `cat`, `dog`, plus `group_7`–`group_10` in `0x53`). Later formats have `human.<group>` (`adult` … `elder`, then `group_N`) and `animal.animal_N`. A group names its non-zero entries by motive (`shopping`, `scratch_chew`, `mood`, `mood_memory`, `energy`, `comfort`, `hunger`, `hygiene`, `bladder`, `sleep_state`, `environment`, `social`, `fun`, others `motive_N`), each `{ min, delta, type }` with zeros left out; animal groups give a list of entries per motive. `count` is written when the group declares more entries than its last non-zero one needs.
-- The 68 Maxis TTABs that are 4-byte stubs without a table stay raw.
+- `legacy = true` marks a table in the game's legacy layout without the magic ([ttab.md](ttab.md#overall-layout)), such as Maxis' 68 empty controller tables; its `format` is 8 or more.
 
 ## Constant tables
 
