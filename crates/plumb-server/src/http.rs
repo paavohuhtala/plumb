@@ -37,6 +37,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/history", get(history))
         .route("/api/references", get(references))
         .route("/api/read", get(read))
+        .route("/api/source", get(source))
         .route("/api/search", get(search))
         .route("/api/catalog", get(catalog_tree))
         .route("/api/languages", get(languages))
@@ -244,6 +245,27 @@ async fn read(
 ) -> Result<Json<api::ResourceText>, Failure> {
     let text = blocking(&state, move |ws| ws.with_index(|index| workspace::read(index, &q.key))).await?;
     Ok(Json(text))
+}
+
+#[derive(Deserialize)]
+struct SourceQuery {
+    key: String,
+    syntax: Option<String>,
+    owner: Option<String>,
+}
+
+async fn source(State(state): State<Shared>, Query(q): Query<SourceQuery>) -> Result<Json<api::Source>, Failure> {
+    let syntax: crate::source::Syntax = q
+        .syntax
+        .as_deref()
+        .unwrap_or("sima")
+        .parse()
+        .map_err(|e: BadRequest| Failure(e.into()))?;
+    let source = blocking(&state, move |ws| {
+        ws.with_index(|index| crate::source::source(index, &q.key, syntax, q.owner.as_deref()))
+    })
+    .await?;
+    Ok(Json(source))
 }
 
 #[derive(Deserialize)]

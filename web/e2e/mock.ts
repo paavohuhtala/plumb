@@ -10,6 +10,7 @@ import type { OverrideStack } from "../src/api/OverrideStack";
 import type { Page as ApiPage } from "../src/api/Page";
 import type { ResourceText } from "../src/api/ResourceText";
 import type { SearchHit } from "../src/api/SearchHit";
+import type { Source } from "../src/api/Source";
 import type { Status } from "../src/api/Status";
 import type { Tree } from "../src/api/Tree";
 
@@ -164,6 +165,22 @@ const text: ResourceText = {
   size: 64,
   layer: "game",
   package: PACKAGE,
+};
+
+/** The tree decompiled for all users of its library. Tokens and the node map are empty, as the daemon serves them
+ *  until the printers emit them. */
+const source: Source = {
+  key: tree.key,
+  syntax: "sima",
+  origin: "decompiled",
+  path: null,
+  owner: null,
+  partial: null,
+  text: '#[bhav(0x2010, name = "Interaction - Watch", locals = 2)]\nfn interaction_watch() -> bool {\n    idle()\n}\n',
+  tokens: [],
+  map: [],
+  diagnostics: [],
+  version: "0000000000000001",
 };
 
 const stack = (key: string): OverrideStack => ({
@@ -330,6 +347,7 @@ export async function mockDaemon(page: Page) {
       callers,
       callees,
       read: text,
+      source,
       overrides: stack(key),
       history: { key, files: [] },
       catalog,

@@ -9,8 +9,8 @@ use plumb_resources::str::DEFAULT_LANGUAGE;
 
 use crate::catalog;
 use crate::entity::{self, CallLimits, Direction};
-use crate::text;
 use crate::workspace::{self, Workspace};
+use crate::{source, text};
 
 /// Protocol versions this server speaks, newest first.
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -74,10 +74,14 @@ fn tools() -> Value {
         },
         {
             "name": "read",
-            "description": "The text form of a loaded resource, as plumb unpack writes it: BHAVs as SimAntics assembly (.sasm) with names from context, other coding resources as TOML. Same as `plumb resource read`.",
+            "description": "The text form of a loaded resource, as plumb unpack writes it: BHAVs as SimAntics assembly (.sasm) with names from context, other coding resources as TOML. For a tree, syntax sima decompiles it. Same as `plumb resource read`.",
             "inputSchema": {
                 "type": "object",
-                "properties": {"key": key},
+                "properties": {
+                    "key": key,
+                    "syntax": {"type": "string", "enum": ["sima", "sasm", "sasm_exact"], "description": "For a tree: sima (decompiled), sasm (only what the game reads) or sasm_exact (byte for byte, the default)"},
+                    "owner": {"type": "string", "description": "For a semi-global or global tree: the group of the object running it, in hex; without it, the tree is read for all its users"}
+                },
                 "required": ["key"]
             }
         },
@@ -186,7 +190,13 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
     let answer = match name {
         "overrides" => ws.with_index(|index| Ok(text::overrides(&workspace::overrides(index, key, fields)?))),
         "history" => ws.with_index(|index| Ok(text::history(&workspace::pack_history(index, key, fields)?))),
-        "read" => ws.with_index(|index| Ok(text::resource_text(&workspace::read(index, key)?))),
+        "read" => match args.get("syntax").and_then(Value::as_str) {
+            None => ws.with_index(|index| Ok(text::resource_text(&workspace::read(index, key)?))),
+            Some(syntax) => {
+                let owner = args.get("owner").and_then(Value::as_str);
+                ws.with_index(|index| Ok(text::source(&source::source(index, key, syntax.parse()?, owner)?)))
+            }
+        },
         "references" => {
             let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(200) as usize;
             ws.with_index(|index| Ok(text::references(&workspace::references(index, key, limit)?)))

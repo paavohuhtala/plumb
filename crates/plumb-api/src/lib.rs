@@ -343,6 +343,82 @@ pub struct ResourceText {
     pub package: String,
 }
 
+/// A tree's code in one syntax, with what code views, the debugger and diffs need around it.
+/// Design: `docs/tree-source-design.md`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Source {
+    pub key: String,
+    /// The syntax produced: the one asked for (`sima`, `sasm` or `sasm_exact`), or `sasm_exact`
+    /// when decompiling failed.
+    pub syntax: String,
+    /// `project` (with `path`), `decompiled` or `disassembled`.
+    pub origin: String,
+    pub path: Option<String>,
+    /// The owner group the tree was read for, in hex; `None` for all users of a shared tree.
+    pub owner: Option<String>,
+    /// What the output couldn't use yet, when it is less than the full result.
+    pub partial: Option<String>,
+    pub text: String,
+    /// Syntax tokens in text order. Empty until the printers emit them.
+    pub tokens: Vec<Token>,
+    /// The ranges each node's code occupies. Empty until the printers emit them.
+    pub map: Vec<NodeSpans>,
+    pub diagnostics: Vec<SourceDiagnostic>,
+    /// Changes whenever any input changes; the ETag.
+    pub version: String,
+}
+
+/// A range of a source's text with a syntax kind, and what it names.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Token {
+    pub range: TextRange,
+    /// `keyword`, `name`, `call`, `primitive`, `operator`, `number`, `string`, `comment`,
+    /// `constant`, `label` or `anchor`.
+    pub kind: String,
+    /// A key URI or annotation address the token refers to.
+    pub target: Option<String>,
+}
+
+/// The ranges a node's code occupies: one, or several for a copied tail.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct NodeSpans {
+    pub node: u16,
+    pub ranges: Vec<TextRange>,
+}
+
+/// Something worth knowing about a source: how the decompiler shaped it, or why it failed.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SourceDiagnostic {
+    /// `info`, `warning` or `error`.
+    pub severity: String,
+    /// `goto`, `labelled_jump`, `copied_tail`, `unreachable`, `divergent_call`,
+    /// `unresolved_call`, `stale_annotations` or `decompile_failed`.
+    pub code: String,
+    pub message: String,
+    pub range: Option<TextRange>,
+    pub nodes: Vec<u16>,
+}
+
+/// A range of text, end exclusive.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TextRange {
+    pub start: Position,
+    pub end: Position,
+}
+
+/// A place in text: 0-based line, and column in UTF-16 code units as LSP and JavaScript count.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Position {
+    pub line: u32,
+    pub column: u32,
+}
+
 /// A tree an object or interaction runs, by the instance it names; `tree` is `None` when no
 /// loaded tree has it.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

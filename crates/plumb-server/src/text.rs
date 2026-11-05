@@ -208,6 +208,28 @@ pub fn resource_text(r: &api::ResourceText) -> String {
     out
 }
 
+/// A tree's source, with its diagnostics as a trailer.
+pub fn source(s: &api::Source) -> String {
+    let owner = match &s.owner {
+        Some(o) => format!("owner {o}"),
+        None => "all users".to_owned(),
+    };
+    let mut out = format!("{} ({}, {} {owner})\n\n{}", s.key, s.origin, s.syntax, s.text);
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    if let Some(partial) = &s.partial {
+        let _ = writeln!(out, "\npartial: {partial}");
+    }
+    if !s.diagnostics.is_empty() {
+        out.push('\n');
+        for d in &s.diagnostics {
+            let _ = writeln!(out, "{} {}: {}", d.severity, d.code, d.message);
+        }
+    }
+    out
+}
+
 fn place(layer: api::Layer, pack: &str, package: &str) -> String {
     let file = package.rsplit('/').next().unwrap_or(package);
     match layer {

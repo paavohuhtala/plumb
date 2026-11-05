@@ -11,7 +11,7 @@ use plumb_db::{GroupQuery, KeyQuery};
 use plumb_resources::str::DEFAULT_LANGUAGE;
 use plumb_server::catalog::{self, Catalog, Sort};
 use plumb_server::entity::{self, CallLimits, Direction};
-use plumb_server::{text, workspace};
+use plumb_server::{source, text, workspace};
 use plumb_source::{Form, LOCAL_GROUP, Layout, PackageSymbols};
 
 use crate::context::Context;
@@ -26,6 +26,13 @@ pub enum Command {
         /// Read the resource from this package file instead, with names from the package alone.
         #[arg(long)]
         package: Option<PathBuf>,
+        /// For a tree: `sima`, `sasm` or `sasm_exact`. Without it, the text form `unpack` writes.
+        #[arg(long)]
+        syntax: Option<String>,
+        /// For a shared tree: the group of the object running it, in hex. Without it, the tree is
+        /// read for all its users.
+        #[arg(long)]
+        owner: Option<String>,
     },
     /// A BHAV decompiled to Sima, with names from context.
     Decompile {
@@ -120,6 +127,7 @@ impl Command {
         if let Self::Read {
             key,
             package: Some(package),
+            ..
         } = &self
         {
             return read_package(package, key);
@@ -130,7 +138,13 @@ impl Command {
         let index = cx.setup()?.paths.open()?;
         let out = match self {
             Self::Decompile { .. } => unreachable!(),
-            Self::Read { key, .. } => text::resource_text(&workspace::read(&index, &key)?),
+            Self::Read { key, syntax: None, .. } => text::resource_text(&workspace::read(&index, &key)?),
+            Self::Read {
+                key,
+                syntax: Some(syntax),
+                owner,
+                ..
+            } => text::source(&source::source(&index, &key, syntax.parse()?, owner.as_deref())?),
             Self::References { key, limit } => text::references(&workspace::references(&index, &key, limit)?),
             Self::Overrides { key, fields } => text::overrides(&workspace::overrides(&index, &key, fields)?),
             Self::History { key, fields } => text::history(&workspace::pack_history(&index, &key, fields)?),
