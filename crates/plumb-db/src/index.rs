@@ -74,7 +74,7 @@ CREATE INDEX field_change_field ON field_change (field);
 
 /// Indexes added since the schema's version: created on open where missing.
 const LATER_INDEXES: &str = "CREATE INDEX IF NOT EXISTS entry_scope ON entry (scope);
-CREATE INDEX IF NOT EXISTS entry_hash_scope ON entry (hash, scope);";
+DROP INDEX IF EXISTS entry_hash_scope;";
 
 pub struct Index {
     pub(crate) conn: Connection,
@@ -147,10 +147,12 @@ impl Index {
             )?;
             conn.execute_batch(LATER_INDEXES)?;
             crate::derive::ensure_schema(&conn)?;
+            crate::live::ensure(&conn, "main")?;
             return Ok(Self { conn, game: false });
         }
         conn.execute_batch(LATER_INDEXES)?;
         crate::derive::ensure_schema(&conn)?;
+        crate::live::ensure(&conn, "main")?;
         Ok(Self { conn, game: false })
     }
 
@@ -162,6 +164,7 @@ impl Index {
         self.conn.execute("ATTACH DATABASE ?1 AS game", [path.as_ref()])?;
         self.conn
             .execute_batch(&LATER_INDEXES.replace("EXISTS entry_", "EXISTS game.entry_"))?;
+        crate::live::ensure(&self.conn, "game")?;
         self.game = true;
         Ok(())
     }

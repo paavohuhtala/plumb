@@ -633,7 +633,9 @@ struct Child {
 }
 
 impl Calls<'_> {
-    fn children(&mut self, key: &KeyQuery) -> Result<Vec<Child>> {
+    /// The children of `key`; without `labels` only to count them, so interactions get no menu
+    /// text.
+    fn children(&mut self, key: &KeyQuery, labels: bool) -> Result<Vec<Child>> {
         let mut out = Vec::new();
         let mut seen = HashSet::new();
         match self.direction {
@@ -646,7 +648,7 @@ impl Calls<'_> {
                     if !seen.insert((r.key.to_string(), r.via.clone(), if tree { 0 } else { r.site })) {
                         continue;
                     }
-                    let label = if tree {
+                    let label = if tree || !labels {
                         None
                     } else {
                         self.labels.label(self.index, &r.key, &r.via, r.site)?
@@ -695,7 +697,7 @@ impl Calls<'_> {
     /// Lists the children of `key` at `depth`, recursing into trees; children left out are
     /// counted on `parent` (the root's on `self.more`).
     fn walk(&mut self, key: &KeyQuery, depth: u32, parent: Option<usize>) -> Result<()> {
-        let children = self.children(key)?;
+        let children = self.children(key, true)?;
         let total = children.len();
         let mut listed = 0;
         for child in children {
@@ -727,7 +729,7 @@ impl Calls<'_> {
                 if depth < self.limits.depth {
                     self.walk(&key, depth + 1, Some(at))?;
                 } else {
-                    self.nodes[at].more = self.children(&key)?.len() as u32;
+                    self.nodes[at].more = self.children(&key, false)?.len() as u32;
                 }
             }
         }

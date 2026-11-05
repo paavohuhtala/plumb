@@ -5,6 +5,7 @@ mod catalog;
 mod derive;
 mod diff;
 mod index;
+mod live;
 mod paths;
 mod query;
 pub mod scan;

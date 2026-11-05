@@ -385,6 +385,7 @@ impl Index {
             Ok(())
         })?;
         tx.commit()?;
+        crate::live::ensure(&self.conn, "main")?;
         out.seconds = start.elapsed().as_secs_f64();
         Ok(out)
     }

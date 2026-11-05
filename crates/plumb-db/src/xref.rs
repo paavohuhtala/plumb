@@ -386,22 +386,30 @@ impl Index {
         let mut seen = HashSet::new();
         for &(schema, layer) in self.schemas() {
             for (scope, instance, from) in &wanted {
-                // Private and semi-global references count only from some groups; filtering them
-                // through the (hash, scope) index skips every other copy of each referring
-                // content. Without statistics SQLite would scan entries by group instead.
+                // Private and semi-global references count only from some groups.
                 let groups = match from {
                     Some(f) => format!(
-                        " AND e.scope IN ({})",
+                        " AND l.from_scope IN ({})",
                         f.iter().map(i64::to_string).collect::<Vec<_>>().join(", ")
                     ),
                     None => String::new(),
                 };
+                // `live_ref` holds the winners of this layer; a copy in an upper layer shadows one.
+                let upper = match (schema, self.game) {
+                    ("game", true) => {
+                        " AND NOT EXISTS (SELECT 1 FROM main.entry e2 JOIN main.package p2 ON p2.id = e2.package
+                           WHERE e2.type = e.type AND e2.scope = e.scope AND e2.instance = e.instance
+                             AND e2.resource = e.resource AND p2.role = 'live' AND e2.hash IS NOT NULL)"
+                    }
+                    _ => "",
+                };
                 let mut stmt = self.conn.prepare(&format!(
-                    "SELECT e.type, e.scope, e.instance, e.resource, e.hash, r.site, r.via, r.sub, p.path, p.pack, p.rel
-                     FROM {schema}.ref r JOIN {schema}.entry e INDEXED BY entry_hash_scope ON e.hash = r.hash
-                     JOIN {schema}.package p ON p.id = e.package
-                     WHERE r.type = ?1 AND r.instance = ?2 AND r.scope = ?3 AND p.role = 'live'{groups}
-                     ORDER BY e.scope, e.instance, r.site"
+                    "SELECT e.type, e.scope, e.instance, e.resource, e.hash, l.site, l.via, l.sub, p.path, p.pack, p.rel,
+                            (SELECT n.name FROM {schema}.name n WHERE n.hash = e.hash ORDER BY n.id LIMIT 1)
+                     FROM {schema}.live_ref l JOIN {schema}.entry e ON e.package = l.package AND e.idx = l.idx
+                     JOIN {schema}.package p ON p.id = l.package
+                     WHERE l.type = ?1 AND l.instance = ?2 AND l.scope = ?3{groups}{upper}
+                     ORDER BY e.scope, e.instance, l.site"
                 ))?;
                 type Row = (
                     u32,
@@ -415,6 +423,7 @@ impl Index {
                     String,
                     String,
                     String,
+                    Option<String>,
                 );
                 let rows: Vec<Row> = stmt
                     .query_map(params![key.type_id.0, instance, scope], |r| {
@@ -430,27 +439,15 @@ impl Index {
                             r.get(8)?,
                             r.get(9)?,
                             r.get(10)?,
+                            r.get(11)?,
                         ))
                     })?
                     .collect::<rusqlite::Result<_>>()?;
-                let mut winners: HashMap<(u32, i64, u32, u32), Option<[u8; 16]>> = HashMap::new();
-                for (type_id, scope, instance, resource, hash, site, via, sub, path, pack, rel) in rows {
-                    if from.as_ref().is_some_and(|f| !f.contains(&scope)) {
-                        continue;
-                    }
+                for (type_id, scope, instance, resource, _hash, site, via, sub, path, pack, rel, name) in rows {
                     let k = (type_id, scope, instance, resource);
-                    let winner = match winners.get(&k) {
-                        Some(w) => *w,
-                        None => {
-                            let w = self.winner(TypeId(type_id), scope, instance, resource)?.map(|w| w.hash);
-                            winners.insert(k, w);
-                            w
-                        }
-                    };
-                    if winner != Some(hash) || !seen.insert((k, site, via.clone())) {
+                    if !seen.insert((k, site, via.clone())) {
                         continue;
                     }
-                    let name = self.names_of(schema, &hash)?.into_iter().next().map(|(_, n)| n);
                     out.push(Incoming {
                         key: self.key_of(TypeId(type_id), scope, instance, resource)?,
                         layer,
