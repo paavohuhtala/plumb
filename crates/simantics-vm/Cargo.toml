@@ -1,0 +1,11 @@
+[package]
+name = "simantics-vm"
+description = "A SimAntics interpreter over a data-only world, with engine primitives behind stubs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+plumb-resources.workspace = true
+simantics-asm.workspace = true
+simantics-ir.workspace = true
