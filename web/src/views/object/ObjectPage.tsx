@@ -1,19 +1,20 @@
 // An object's page, as in mockup 03: an overview that reads like the catalog, then views of its interactions,
-// code, tuning and strings. The view is part of the route, so back and forward step through them.
+// code, tuning, strings and files. The view is part of the route, so back and forward step through them.
 import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { Named } from "../../api/Named";
 import type { Object as GameObject } from "../../api/Object";
 import type { Table } from "../../api/Table";
-import { ALL_OBJECTS } from "../../lib/catalog";
+import { catalogCrumbs, categoryName } from "../../lib/catalog";
 import { useEditors } from "../../lib/editors";
-import { useLibrary, useObject } from "../../lib/queries";
+import { useCatalog, useLibrary, useObject } from "../../lib/queries";
 import { href, navigate, type ObjectPart, type Route } from "../../route";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Label } from "../../ui/Label";
 import { LocationBar } from "../../ui/LocationBar";
 import { Segmented } from "../../ui/Segmented";
-import { money } from "../catalog/objects";
+import { money, needName } from "../catalog/objects";
 import { Overrides } from "../overrides/Overrides";
+import { advertShort, who } from "./interactions";
 import { KeyLink, TreeLinkView, hex, instanceOf } from "./links";
 import styles from "./ObjectPage.module.css";
 
@@ -25,6 +26,7 @@ const VIEWS = [
   ["code", "Code"],
   ["tuning", "Tuning"],
   ["strings", "Strings"],
+  ["files", "Files"],
 ] as const;
 
 /** How many library trees the Code view lists before a button shows the rest. */
@@ -38,6 +40,10 @@ export const packName = (o: GameObject) => (o.layer === "game" ? o.pack : "Downl
 const TABLE_KINDS: Record<string, string> = { CTSS: "Catalog", TTAs: "Pie menu", "STR#": "Strings", BCON: "Constants" };
 const typeOf = (key: string) => key.replace(/^plumb:/, "").split("/")[0];
 const tableName = (t: Table) => t.name ?? TABLE_KINDS[typeOf(t.key)] ?? typeOf(t.key);
+
+/** Names in a short list: the first two, then how many more. */
+const firstNames = (names: string[]) =>
+  names.length > 2 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(" and ");
 
 /** Another copy of the same GUID, by its key: it usually has the same name. */
 const copyName = (n: Named): Named => ({ key: n.key, name: n.key.replace(/^plumb:/, "") });
@@ -79,11 +85,13 @@ function NamedList({ items }: { items: Named[] }) {
 }
 
 function Overview({ o, show }: { o: GameObject; show: (view: View) => void }) {
+  const catalog = useCatalog();
   const parts: [ObjectPart, IconName, string, string][] = [
     ["interactions", "menu", "Interactions", `${o.interactions.length} in the pie menu`],
     ["code", "code", "Code", [count(o.trees.length, "private tree"), o.library?.name].filter(Boolean).join(", ")],
     ["tuning", "tune", "Tuning", count(o.constants.length, "constant table")],
-    ["strings", "text", "Strings", count(o.strings.length, "string table")],
+    ["strings", "text", "Strings", firstNames(o.strings.map(tableName)) || "None"],
+    ["files", "folder", "Files", count(o.files.length, "file")],
   ];
   return (
     <div className={styles.page}>
@@ -103,6 +111,12 @@ function Overview({ o, show }: { o: GameObject; show: (view: View) => void }) {
       <Sect label="Catalog">
         <dl className={styles.facts}>
           <Fact term="Price">{money(o.price)}</Fact>
+          <Fact term="Category">{categoryName(catalog.data, o.category)}</Fact>
+          {o.ratings.map((r) => (
+            <Fact key={r.need} term={needName(r.need)}>
+              {r.value}
+            </Fact>
+          ))}
         </dl>
       </Sect>
       <Sect label="Identity">
@@ -217,6 +231,8 @@ function Interactions({ o, tabId, route }: { o: GameObject; tabId: string; route
       <thead>
         <tr>
           <th>Menu</th>
+          <th>Who</th>
+          <th>Advertises</th>
           <th className={styles.num}>Autonomy</th>
           <th>Action</th>
           <th>Guard</th>
@@ -226,6 +242,10 @@ function Interactions({ o, tabId, route }: { o: GameObject; tabId: string; route
         {rows.map((it, i) => (
           <tr key={it.index} id={rowId(i)} data-index={i} aria-selected={it.index === selected} className={styles.row}>
             <td>{it.menu ?? <span className={styles.dim}>No menu text</span>}</td>
+            <td>{who(it.flags) || <span className={styles.dim}>No one</span>}</td>
+            <td>
+              {it.adverts.length ? it.adverts.map(advertShort).join(", ") : <span className={styles.dim}>None</span>}
+            </td>
             <td className={styles.num}>{it.autonomy}</td>
             <td>
               <TreeLinkView link={it.action} />
@@ -340,8 +360,37 @@ function Tables({ tables, unit, none }: { tables: Table[]; unit: string; none: s
   );
 }
 
+function Files({ files }: { files: Named[] }) {
+  if (!files.length) return <p className={styles.note}>No files.</p>;
+  return (
+    <div className={styles.page}>
+      <table className={styles.table}>
+        <thead>
+          <tr>
+            <th>Type</th>
+            <th>Instance</th>
+            <th>Name</th>
+          </tr>
+        </thead>
+        <tbody>
+          {files.map((f) => (
+            <tr key={f.key}>
+              <td>
+                <KeyLink named={{ key: f.key, name: typeOf(f.key) }} />
+              </td>
+              <td className={styles.code}>{instanceOf(f.key)}</td>
+              <td>{f.name ?? <span className={styles.dim}>Unnamed</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function ObjectPage({ tabId, uri, part }: { tabId: string; uri: string; part?: ObjectPart }) {
   const object = useObject(uri);
+  const catalog = useCatalog();
   const o = object.data;
   const view: View = part ?? "overview";
   const route: Route = part ? { view: "resource", key: uri, part } : { view: "resource", key: uri };
@@ -351,10 +400,7 @@ export function ObjectPage({ tabId, uri, part }: { tabId: string; uri: string; p
   return (
     <div className={styles.view}>
       <LocationBar
-        crumbs={[
-          { name: ALL_OBJECTS, onClick: () => navigate({ view: "catalog", path: "" }) },
-          { name: o?.name ?? o?.definition ?? "" },
-        ]}
+        crumbs={[...catalogCrumbs(catalog.data, o?.category ?? ""), { name: o?.name ?? o?.definition ?? "" }]}
       >
         <Segmented label="View" options={VIEWS} value={view} onChange={show} />
       </LocationBar>
@@ -366,6 +412,7 @@ export function ObjectPage({ tabId, uri, part }: { tabId: string; uri: string; p
         {o && view === "code" && <Code o={o} />}
         {o && view === "tuning" && <Tables tables={o.constants} unit="Values" none="No constant tables." />}
         {o && view === "strings" && <Tables tables={o.strings} unit="Strings" none="No string tables." />}
+        {o && view === "files" && <Files files={o.files} />}
       </div>
     </div>
   );

@@ -10,7 +10,7 @@ export type Route =
   | { view: "resource"; key: string; part?: ObjectPart };
 
 /** The views of an object page besides its overview. */
-export const OBJECT_PARTS = ["interactions", "code", "tuning", "strings"] as const;
+export const OBJECT_PARTS = ["interactions", "code", "tuning", "strings", "files"] as const;
 export type ObjectPart = (typeof OBJECT_PARTS)[number];
 
 const isPart = (value: string | null): value is ObjectPart => OBJECT_PARTS.includes(value as ObjectPart);

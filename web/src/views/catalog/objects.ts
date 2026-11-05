@@ -14,6 +14,8 @@ export const NEEDS: [string, string][] = [
   ["chew", "Chew"],
 ];
 
+export const needName = (need: string) => NEEDS.find(([n]) => n === need)?.[1] ?? need;
+
 export const money = (price: number) => `§${price.toLocaleString("en-US")}`;
 
 export const rating = (o: ObjectSummary, need: string) => o.ratings.find((r) => r.need === need)?.value ?? 0;

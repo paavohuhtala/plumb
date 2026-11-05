@@ -4,6 +4,7 @@ import type { Object as GameObject } from "../../api/Object";
 import { useObject } from "../../lib/queries";
 import type { ObjectPart } from "../../route";
 import { money } from "../catalog/objects";
+import { advertLong, otherFlags, who } from "./interactions";
 import { TreeLinkView, hex } from "./links";
 import { packName } from "./ObjectPage";
 import styles from "../../ui/Inspector.module.css";
@@ -58,8 +59,16 @@ export function InteractionInspector({ object: o, interaction: it }: { object: G
         </dd>
         <dt>Autonomy</dt>
         <dd>{it.autonomy}</dd>
+        <dt>Who</dt>
+        <dd>{who(it.flags) || "No one"}</dd>
+        <dt>Advertises</dt>
+        <dd>
+          {it.adverts.length
+            ? it.adverts.map((a) => <div key={a.motive + a.groups.join()}>{advertLong(a)}</div>)
+            : "None"}
+        </dd>
         <dt>Flags</dt>
-        <dd className={styles.code}>{hex(it.flags)}</dd>
+        <dd>{otherFlags(it.flags).join(", ") || "None"}</dd>
       </dl>
     </div>
   );

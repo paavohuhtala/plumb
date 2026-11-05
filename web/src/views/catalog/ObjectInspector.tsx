@@ -5,10 +5,8 @@ import { categoryName } from "../../lib/catalog";
 import { useCatalog } from "../../lib/queries";
 import { navigate } from "../../route";
 import { Button } from "../../ui/Button";
-import { NEEDS, guidOf, money, packOf } from "./objects";
+import { guidOf, money, needName, packOf } from "./objects";
 import styles from "../../ui/Inspector.module.css";
-
-const needName = (need: string) => NEEDS.find(([n]) => n === need)?.[1] ?? need;
 
 export function ObjectInspector({ object: o }: { object: ObjectSummary }) {
   const catalog = useCatalog();

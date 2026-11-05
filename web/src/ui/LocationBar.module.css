@@ -19,9 +19,21 @@
 
 .crumb {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 4px;
+  min-width: 0;
   margin-right: 4px;
+}
+
+/* The tab's own crumb gives way first, cut short with an ellipsis. */
+.crumb:last-child {
+  flex: 0 1 auto;
+}
+
+.crumb:last-child button {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .crumb svg {

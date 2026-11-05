@@ -13,6 +13,11 @@ test("an object page reads like the catalog, and its parts open their views", as
   await expect(editors.getByRole("heading", { name: object.name! })).toBeVisible();
   await expect(editors.getByText("§500")).toBeVisible();
   await expect(editors.getByText("0x3738A2E9")).toBeVisible();
+  await expect(editors.getByRole("region", { name: "Catalog" })).toContainText("TVs and computers");
+  await expect(editors.getByRole("region", { name: "Catalog" })).toContainText("Fun4");
+  await editors.getByRole("navigation", { name: "Location" }).getByRole("button", { name: "Electronics" }).click();
+  await expect(page).toHaveURL(/catalog\?path=buy%2Felectronics$/);
+  await page.getByRole("button", { name: "Back (Alt+Left)" }).click();
   await editors.getByRole("button", { name: /^Interactions 1 in the pie menu/ }).click();
   await expect(page).toHaveURL(/part=interactions/);
   await expect(editors.getByRole("button", { name: "Interactions", exact: true })).toHaveAttribute(
@@ -29,10 +34,13 @@ test("an object page reads like the catalog, and its parts open their views", as
 test("an interaction shows in the inspector, and its trees open", async ({ page }) => {
   await page.goto(`/resource?key=${encodeURIComponent(object.uri)}&part=interactions#token=test`);
   const grid = page.getByRole("grid", { name: "Interactions" });
-  await grid.getByRole("row", { name: /Watch/ }).getByText("50").click();
+  const row = grid.getByRole("row", { name: /Watch/ });
+  await expect(row).toContainText("Children to elders, visitors");
+  await expect(row).toContainText("Fun +30");
+  await row.getByText("50").click();
   const inspector = page.getByRole("complementary", { name: "Inspector" });
   await expect(inspector.getByRole("heading", { name: "Watch" })).toBeVisible();
-  await expect(inspector.getByText("0x0000")).toBeVisible();
+  await expect(inspector).toContainText("Fun +30, min 0");
   await grid.getByRole("button", { name: "Interaction - Watch", exact: true }).click();
   await expect(page).toHaveURL(/BHAV%2F7F92832C%2F2010/);
   await expect(page.getByRole("heading", { name: tree.name! })).toBeVisible();
@@ -46,6 +54,14 @@ test("Code lists entry points, private trees and the library", async ({ page }) 
   await expect(library.getByRole("row")).toHaveCount(12);
   await library.getByRole("button", { name: "2 more" }).click();
   await expect(library.getByRole("row")).toHaveCount(14);
+});
+
+test("Files lists the resources of the object's group", async ({ page }) => {
+  await page.goto(`/resource?key=${encodeURIComponent(object.uri)}&part=files#token=test`);
+  const files = page.getByRole("region", { name: "Editors" }).getByRole("row");
+  await expect(files).toHaveCount(object.files.length + 1);
+  await files.nth(1).getByRole("button").click();
+  await expect(page).toHaveURL(new RegExp(encodeURIComponent(object.files[0].key)));
 });
 
 test("a copy the game doesn't use names the one it does", async ({ page }) => {
