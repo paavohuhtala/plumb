@@ -178,15 +178,15 @@ fn constants_read_bcons_through_the_tree_table() {
     let (mut vm, me) = setup(
         r#"
 bhav 0x1000 "t" {
-    temp[0] = const(private 0x1000, 2)
+    temp[0] = bcon(private 0x1000, 2)
     temp[1] = 1
-    temp[2] = const(semiglobal 0x2001, temp[1]) -> true
+    temp[2] = bcon(semiglobal 0x2001, temp[1]) -> true
 }
 bhav 0x1001 "missing" {
-    temp[0] = const(private 0x1000, 3) -> true
+    temp[0] = bcon(private 0x1000, 3) -> true
 }
 bhav 0x1002 "write" {
-    const(private 0x1000, 0) = 1 -> true
+    bcon(private 0x1000, 0) = 1 -> true
 }
 "#,
         false,

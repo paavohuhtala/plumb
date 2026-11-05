@@ -483,7 +483,7 @@ bhav 0x1003 "Juggle - Can Juggle" {
     tree_version 0xFFFF8009
 
     stack.id = param[0]
-    stack.person[58] >= const(global 0x0105, 2)     else false
+    stack.person[58] >= bcon(global 0x0105, 2)     else false
     call global 0x0123 (param[0], 5)
     local[0] = temp[0]
     local[0] > 20                                   -> true else false

@@ -161,7 +161,7 @@ Operand bits that are set in most Maxis nodes but that no description covers poi
 | `advert.min[i]` | 0x1D | `owner(0xNN, v)` | any |
 
 - `stack` is the thread's stack-object register; `me` is the object running the thread.
-- Constants: `const(<scope> <instance>, <entry>)` (owner 0x1A) and `const(<scope> <instance>, temp[t])` (owner 0x2F, entry index in temp *t*). The scope is `private`, `semiglobal`, `global` or `unscoped` (scope code 3, no instance offset); the instance is the BCON instance the reference reads. Owner 0x1A reaches 128 instances per scope with entries 0–127, owner 0x2F 2048 instances with temps 0–7 ([primitives.md](../research/primitives.md#constant-references-owners-0x1a-and-0x2f)).
+- Constants: `bcon(<scope> <instance>, <entry>)` (owner 0x1A) and `bcon(<scope> <instance>, temp[t])` (owner 0x2F, entry index in temp *t*). The scope is `private`, `semiglobal`, `global` or `unscoped` (scope code 3, no instance offset); the instance is the BCON instance the reference reads. Owner 0x1A reaches 128 instances per scope with entries 0–127, owner 0x2F 2048 instances with temps 0–7 ([primitives.md](../research/primitives.md#constant-references-owners-0x1a-and-0x2f)).
 - `owner(0xNN, v)` writes any owner byte and value; the disassembler uses it for owners without a spelling (0x1B, 0x34 and up) and for `stack.id` with a non-zero value.
 - Indices print as unsigned decimal, literals as signed decimal.
 
@@ -189,8 +189,8 @@ Flag fields name their bits in the flag methods: `me.data.flags.has_flag(in_use)
 | `me.attr.power` | `me.attr[0]` | the object's attribute labels (STR# 0x100 in its group) |
 | `me.semi_attr.min_break_chance` | `me.semi_attr[1]` | the semi-global's attribute labels |
 | `param.sim`, `local.count` | `param[0]`, `local[2]` | the tree's TPRP, declared in the header: `args sim, target` |
-| `tuning.max_balls`, `tuning[2]`, `tuning[temp[1]]` | `const(private 0x1000, 2)` | BCON name, entry labels from its TRCN |
-| `semiglobal.tuning[0]` | `const(semiglobal 0x2008, 0)` | a table name that more than one scope uses |
+| `tuning.max_balls`, `tuning[2]`, `tuning[temp[1]]` | `bcon(private 0x1000, 2)` | BCON name, entry labels from its TRCN |
+| `semiglobal.tuning[0]` | `bcon(semiglobal 0x2008, 0)` | a table name that more than one scope uses |
 | `call semiglobal "TV - Is TV on?" temps` | `call semiglobal 0x202A temps` | BHAV names |
 
 - Labels become identifiers: lower case, words joined by `_`, notes in brackets or after `--` dropped (`Power (Off/On)` → `power`), at most six words. A label that gives no identifier, repeats another one in the same table, or would read as a keyword, mnemonic or owner stays numbered.

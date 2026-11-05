@@ -49,6 +49,7 @@ const RESERVED: &[&str] = &[
     "advert",
     "args",
     "call",
+    "bcon",
     "const",
     "else",
     "error",

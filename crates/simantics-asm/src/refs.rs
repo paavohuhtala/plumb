@@ -164,8 +164,8 @@ mod tests {
         let b = bhav(
             r#"bhav 0x1001 "Test" {
     call global 0x0105 ()
-    temp[0] = const(private 0x1005, 3)
-    temp[1] = const(semiglobal 0x2001, temp[2]) -> true
+    temp[0] = bcon(private 0x1005, 3)
+    temp[1] = bcon(semiglobal 0x2001, temp[2]) -> true
 }"#,
         );
         let refs = references(&b);

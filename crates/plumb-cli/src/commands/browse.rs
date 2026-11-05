@@ -685,15 +685,15 @@ impl Page {
         Some((at, c.name.clone(), *c.values.get(entry as usize)?))
     }
 
-    /// Follows each `const(scope 0xNNNN, i)` with its value, and its label as a tooltip.
+    /// Follows each `bcon(scope 0xNNNN, i)` with its value, and its label as a tooltip.
     fn annotate_constants(&self, html: &str) -> String {
         let mut out = String::new();
         let mut rest = html;
-        while let Some(i) = rest.find("const(") {
+        while let Some(i) = rest.find("bcon(") {
             let Some(len) = rest[i..].find(')') else { break };
             out.push_str(&rest[..i]);
             let whole = &rest[i..=i + len];
-            let inner = &rest[i + 6..i + len];
+            let inner = &rest[i + 5..i + len];
             rest = &rest[i + len + 1..];
             let found = inner.split_once(", ").and_then(|(table, index)| {
                 let (scope, id) = table.split_once(' ')?;

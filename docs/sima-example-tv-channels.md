@@ -362,7 +362,7 @@ impl ChildrensChannel: Channel {
 - **`for channel in objects(category: Category::TvChannel)`** lowers to `stack.id = 0`, the category into a parameter slot the compiler reserves, and a `set_to_next` head. The loop variable's type comes from the `#[objects(Channel)]` annotation on the category. That is a claim the compiler can't check, since any mod can put an object in category 29. The dynamic call's `else` is where a wrong claim shows up.
 - **`Option<(Like, Channel)>` takes two locals.** No tag word is needed, because object ID 0 is never a valid object: `None` is a channel of 0, like Maxis' `local[3] > 0`. Returning it gives the true exit with temps 0 and 1, or the false exit, which is the original ABI.
 - **`chance(60%)`** lowers to `random(below: 100)` into a temp and a compare.
-- **`Like::Love` is a constant reference, not a literal.** It reads `const(semiglobal 0x2002, 4)`, so enum comparisons are as tunable as the Maxis code. The aliasing (Neutral and Enjoy share a value in UC) is why `match` tests arms in order.
+- **`Like::Love` is a constant reference, not a literal.** It reads `bcon(semiglobal 0x2002, 4)`, so enum comparisons are as tunable as the Maxis code. The aliasing (Neutral and Enjoy share a value in UC) is why `match` tests arms in order.
 - **`ChannelTuning.fun_max[level]`, where `level` is bound by an or-pattern of variants,** expands the arm once per variant with a static entry index. That's what Maxis wrote by hand in `0x2016`, and the general answer to operands that only take constant entry numbers.
 
 ### Where this is not identical to Maxis

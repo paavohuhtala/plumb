@@ -239,7 +239,7 @@ impl DataRef {
             return Err(c.error("expected a value"));
         };
         match head {
-            "const" => return parse_const(c),
+            "bcon" => return parse_const(c),
             "owner" => {
                 c.expect("(")?;
                 let owner = c.u8()?;
@@ -443,7 +443,7 @@ impl DataRef {
                     },
                     (Some((_, name)), _) => write!(f, "{name}[temp[{}]]", r.entry),
                     (None, _) => {
-                        write!(f, "const({} 0x{:04X}, ", CONST_SCOPES[r.scope].0, r.instance).unwrap();
+                        write!(f, "bcon({} 0x{:04X}, ", CONST_SCOPES[r.scope].0, r.instance).unwrap();
                         if owner == CONST {
                             write!(f, "{})", r.entry)
                         } else {
@@ -516,11 +516,11 @@ mod tests {
         assert_eq!(DataRef::new(0x40, 9).to_string(), "owner(0x40, 9)");
         // Scope 2 (global), instance bits 5, entry 2.
         let r = DataRef::new(CONST, (2 << 13) | (5 << 7) | 2);
-        assert_eq!(r.to_string(), "const(global 0x0105, 2)");
+        assert_eq!(r.to_string(), "bcon(global 0x0105, 2)");
         assert_eq!(r.const_instance(), Some(0x0105));
         assert_eq!(
-            parse("const(private 0x17FF, temp[7])").to_string(),
-            "const(private 0x17FF, temp[7])"
+            parse("bcon(private 0x17FF, temp[7])").to_string(),
+            "bcon(private 0x17FF, temp[7])"
         );
         assert_eq!(parse("0x10"), DataRef::new(LITERAL, 16));
     }
@@ -533,8 +533,8 @@ mod tests {
             "me.attr.x",
             "local",
             "me.array[1]",
-            "const(private 0x0100, 1)",
-            "const(global 0x0105, 128)",
+            "bcon(private 0x0100, 1)",
+            "bcon(global 0x0105, 128)",
             "local[-1]",
             "me .attr[1]",
         ] {
