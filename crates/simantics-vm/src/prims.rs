@@ -1,0 +1,273 @@
+//! Primitives the interpreter runs over its data-only world, from their handlers in the UC
+//! executable. Operand bytes are read the way the handlers read them.
+
+use simantics_asm::owner::{DataRef, LITERAL, LOCAL, PARAM};
+use simantics_ir::Node;
+
+use crate::data::Cx;
+use crate::engine::Outcome;
+use crate::error::Error;
+
+/// Runs `node` if the interpreter implements its primitive: `Some(Ok(None))` when it pushed a
+/// frame, `None` when the primitive goes to the engine.
+pub(crate) fn run(cx: &mut Cx, node: &Node) -> Option<Result<Option<Outcome>, Error>> {
+    let ops = &node.operands;
+    Some(match node.opcode {
+        0x14 => run_functional_tree(cx, ops),
+        0x19 => alter_budget(cx, ops, node.version).map(|b| Some(b.into())),
+        0x20 => test_object_type(cx, ops).map(|b| Some(b.into())),
+        0x76 => array_operation(cx, ops).map(|b| Some(b.into())),
+        _ => return None,
+    })
+}
+
+fn word(ops: &[u8; 16], i: usize) -> u16 {
+    u16::from_le_bytes([ops[i], ops[i + 1]])
+}
+
+fn owner(ops: &[u8; 16], owner: usize, value: usize) -> DataRef {
+    DataRef::new(ops[owner], word(ops, value))
+}
+
+/// 0x20: whether object `DO(b6, w4)` has GUID `d0`.
+fn test_object_type(cx: &mut Cx, ops: &[u8; 16]) -> Result<bool, Error> {
+    let guid = u32::from_le_bytes([ops[0], ops[1], ops[2], ops[3]]);
+    let id = cx.read(owner(ops, 6, 4))?;
+    let flags = ops[7];
+    if guid == 0x4C7C_AB2B {
+        return Err(Error::unmodelled("Test Object Type's special GUID 0x4C7CAB2B"));
+    }
+    // Return GUID in temps: whether any definition has the GUID, which goes to temps 0
+    // (low word) and 1 (high word).
+    if flags & 0x04 != 0 {
+        if cx.program.def_by_guid(guid).is_none() {
+            return Ok(false);
+        }
+        cx.thread.temps[1] = (guid >> 16) as i16;
+        cx.thread.temps[0] = guid as i16;
+        return Ok(true);
+    }
+    if flags & 0x02 != 0 {
+        return Err(Error::unmodelled("Test Object Type on a neighbour ID"));
+    }
+    let Some(obj) = cx.world.objects.get(&id) else {
+        return Ok(false);
+    };
+    if flags & 0x01 != 0 {
+        return Err(Error::unmodelled("Test Object Type's original GUID"));
+    }
+    let def = cx.program.def(obj.def);
+    if def.guid == guid {
+        return Ok(true);
+    }
+    let master = def.master.map_or(def, |m| cx.program.def(m));
+    Ok(master.guid == guid)
+}
+
+/// 0x76: an operation `b1` on array `w3` of Me (`b2` = 0) or the stack object, with value
+/// `V = DO(b5, w6)` and index `I = DO(b8, w9)`.
+fn array_operation(cx: &mut Cx, ops: &[u8; 16]) -> Result<bool, Error> {
+    let obj = if ops[2] != 0 {
+        let id = cx.stack_object();
+        if !cx.world.objects.contains_key(&id) {
+            return Err(Error::Vm(8));
+        }
+        id
+    } else {
+        cx.me
+    };
+    let array = word(ops, 3) as i16;
+    let count = cx.world.object(obj).arrays.len();
+    if array < 0 || array as usize >= count {
+        return Err(Error::Vm(108));
+    }
+    let (value_ref, index_ref) = (owner(ops, 5, 6), owner(ops, 8, 9));
+    // The value is read whatever the operation.
+    let value = cx.read(value_ref)?;
+    let op = ops[1];
+    let index = match op {
+        6 | 9 | 10 | 11 => Some(cx.read(index_ref)?),
+        _ => None,
+    };
+    let a = &mut cx.world.object_mut(obj).arrays[array as usize];
+    let len = a.len();
+    let at = |i: i16| (i >= 0 && (i as usize) < len).then_some(i as usize);
+    let bad = Error::Vm(109);
+    match op {
+        0 => a.clear(),
+        1 => {
+            let n = len as i16;
+            cx.write(value_ref, n)?;
+        }
+        2 => {
+            if value < 0 {
+                return Err(Error::unmodelled("Array Operation setting a negative size"));
+            }
+            a.resize(value as usize, 0);
+        }
+        3 => a.fill(value),
+        4 => a.insert(0, value),
+        5 => a.push(value),
+        6 => {
+            let i = at(index.expect("read")).ok_or(bad)?;
+            a.insert(i, value);
+        }
+        7 if len == 0 => return Err(bad),
+        7 => {
+            a.remove(0);
+        }
+        8 if len == 0 => return Err(bad),
+        8 => {
+            a.pop();
+        }
+        9 => {
+            let i = at(index.expect("read")).ok_or(bad)?;
+            a.remove(i);
+        }
+        // Find the value from the index on, and move the index to it.
+        10 => {
+            let Some(from) = at(index.expect("read")) else {
+                return Ok(false);
+            };
+            let Some(found) = a[from..].iter().position(|&x| x == value) else {
+                return Ok(false);
+            };
+            cx.write(index_ref, (from + found) as i16)?;
+        }
+        11 => {
+            let i = at(value).ok_or(bad.clone())?;
+            let j = at(index.expect("read")).ok_or(bad)?;
+            a.swap(i, j);
+        }
+        12 => a.sort_unstable_by(|x, y| y.cmp(x)),
+        13 => a.sort_unstable(),
+        _ => return Err(Error::Vm(1)),
+    }
+    Ok(true)
+}
+
+/// 0x19: spends or earns an amount of the household's funds. Amount `DO(b0/b1, w2)` times
+/// multiplier `w7` (or temp 2 with `b4 & 0x04`, 0 counting as 1), or temp 2 × 10,000 + temp 3
+/// (`b4 & 0x08`, node version 1); `b4 & 0x02` negates it; `b4 & 0x01` only tests. Expense type
+/// `b6` above 10 raises 56. A positive amount the funds don't cover takes the false branch;
+/// that the engine then subtracts the amount (so positive is spending) is **inferred** from
+/// that check.
+fn alter_budget(cx: &mut Cx, ops: &[u8; 16], version: u8) -> Result<bool, Error> {
+    let amount_owner = match ops[0] {
+        0 => LITERAL,
+        1 => PARAM,
+        2 => LOCAL,
+        _ => ops[1],
+    };
+    if ops[6] > 10 {
+        return Err(Error::Vm(56));
+    }
+    let flags = ops[4];
+    let mut amount = if version >= 1 && flags & 0x08 != 0 {
+        cx.thread.temps[3] as i32 + cx.thread.temps[2] as i32 * 10_000
+    } else {
+        let value = cx.read(DataRef::new(amount_owner, word(ops, 2)))?;
+        let mut multiplier = if flags & 0x04 != 0 {
+            cx.thread.temps[2]
+        } else {
+            word(ops, 7) as i16
+        };
+        if multiplier == 0 {
+            multiplier = 1;
+        }
+        multiplier as i32 * value as i32
+    };
+    if flags & 0x02 != 0 {
+        amount = -amount;
+    }
+    if amount >= 0 && cx.world.funds < amount {
+        return Ok(false);
+    }
+    if flags & 0x01 == 0 {
+        cx.world.funds -= amount;
+    }
+    Ok(true)
+}
+
+/// OBJD field holding each object function's tree, by function number (STR# `0xC9`).
+/// Function 24 has none, so it takes the false branch.
+const FUNCTION_FIELDS: [Option<u16>; 28] = [
+    Some(0x12),
+    Some(0x13),
+    Some(0x14),
+    Some(0x15),
+    Some(0x16),
+    Some(0x17),
+    Some(0x18),
+    Some(0x19),
+    Some(0x1A),
+    Some(0x1B),
+    Some(0x0E),
+    Some(0x1C),
+    Some(0x10),
+    Some(0x11),
+    Some(0x1D),
+    Some(0x1F),
+    Some(0x20),
+    Some(0x24),
+    Some(0x25),
+    Some(0x26),
+    Some(0x27),
+    Some(0x28),
+    Some(0x29),
+    Some(0x2A),
+    None,
+    Some(0x2C),
+    Some(0x2E),
+    Some(0x35),
+];
+
+/// 0x14: pushes the stack object's tree for function `w0` (its check tree with `b2 & 0x04`),
+/// with the stack object's tree table and the stack object as the callee's, passing the
+/// caller's params with `b2 & 0x02`. No function or no tree takes the false branch; the caller
+/// takes the callee's exit when it returns.
+fn run_functional_tree(cx: &mut Cx, ops: &[u8; 16]) -> Result<Option<Outcome>, Error> {
+    let target = cx.stack_object();
+    let Some(obj) = cx.world.objects.get(&target) else {
+        return Err(Error::Vm(21));
+    };
+    let table = obj.def;
+    let Some(Some(field)) = FUNCTION_FIELDS.get(word(ops, 0) as usize) else {
+        return Ok(Some(Outcome::False));
+    };
+    let ep = cx
+        .program
+        .def(table)
+        .entry_points
+        .get(field)
+        .copied()
+        .unwrap_or_default();
+    let tree = if ops[2] & 0x04 != 0 { ep.check } else { ep.action };
+    if tree == 0 {
+        return Ok(Some(Outcome::False));
+    }
+    let callee = cx
+        .program
+        .resolve(table, tree)
+        .map_err(|_| Error::unmodelled("Run Functional Tree of a tree that doesn't resolve"))?;
+    let argc = callee.args as usize;
+    let args = if ops[2] & 0x02 != 0 {
+        let params = &cx.frame().params;
+        if argc > params.len() {
+            return Err(Error::unmodelled(
+                "Run Functional Tree passing more params than the caller has",
+            ));
+        }
+        params[..argc].to_vec()
+    } else if argc == 0 {
+        Vec::new()
+    } else {
+        // The handler passes no parameter array; what the push then gives the callee isn't
+        // traced.
+        return Err(Error::unmodelled(
+            "Run Functional Tree of a tree with params, without passing params",
+        ));
+    };
+    crate::vm::push_frame(cx, table, tree, args, target)?;
+    Ok(None)
+}

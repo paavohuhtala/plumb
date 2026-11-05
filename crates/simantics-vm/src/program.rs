@@ -23,6 +23,33 @@ pub struct Def {
     pub guid: u32,
     pub group: u32,
     pub semi: Option<u32>,
+    /// The trees the definition runs for its entry points, by OBJD field index (the function
+    /// table Run Functional Tree reads).
+    pub entry_points: HashMap<u16, EntryPoint>,
+    /// The definition Test Object Type compares second, when the object's own GUID doesn't
+    /// match; presumably a multi-tile object's master (**inferred**). `None` is the
+    /// definition itself.
+    pub master: Option<DefId>,
+}
+
+impl Def {
+    /// A definition with no entry points.
+    pub fn new(guid: u32, group: u32, semi: Option<u32>) -> Self {
+        Self {
+            guid,
+            group,
+            semi,
+            entry_points: HashMap::new(),
+            master: None,
+        }
+    }
+}
+
+/// An entry point's action and check trees; 0 is none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EntryPoint {
+    pub action: u16,
+    pub check: u16,
 }
 
 /// An object definition's index in its [`Program`]; also names its tree table.
@@ -47,6 +74,15 @@ impl Program {
 
     pub fn def(&self, id: DefId) -> &Def {
         &self.defs[id]
+    }
+
+    pub fn def_mut(&mut self, id: DefId) -> &mut Def {
+        &mut self.defs[id]
+    }
+
+    /// The first definition with this GUID.
+    pub fn def_by_guid(&self, guid: u32) -> Option<DefId> {
+        self.defs.iter().position(|d| d.guid == guid)
     }
 
     pub fn add_tree(&mut self, group: u32, id: u16, tree: Tree) {

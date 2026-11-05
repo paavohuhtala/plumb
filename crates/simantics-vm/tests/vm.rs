@@ -8,11 +8,7 @@ const SEMI: u32 = 0x7F00_5678;
 /// instance range selects; returns the VM and the object.
 fn setup(src: &str, person: bool) -> (Vm<Stubs>, ObjectId) {
     let mut program = Program::new();
-    let def = program.add_def(Def {
-        guid: 0x1234_5678,
-        group: GROUP,
-        semi: Some(SEMI),
-    });
+    let def = program.add_def(Def::new(0x1234_5678, GROUP, Some(SEMI)));
     for block in simantics_asm::assemble(src).unwrap_or_else(|e| panic!("{e}")) {
         let id = block.instance as u16;
         let group = match id {

@@ -26,6 +26,8 @@ pub struct Object {
     pub attrs: Vec<i16>,
     /// Object data fields (STR# `0x8D`); field `0x0B` is the ID.
     pub data: Vec<i16>,
+    /// Object arrays by ID (names in STR# `0x118`).
+    pub arrays: Vec<Vec<i16>>,
     pub person: Option<Person>,
     pub thread: Thread,
 }
@@ -34,6 +36,8 @@ pub struct Object {
 pub struct World {
     pub objects: BTreeMap<ObjectId, Object>,
     pub globals: Vec<i16>,
+    /// The current household's funds.
+    pub funds: i32,
 }
 
 /// Default sizes; the game's are not known, so indices past them are unmodelled.
@@ -47,6 +51,7 @@ impl Default for World {
         Self {
             objects: BTreeMap::new(),
             globals: vec![0; GLOBALS],
+            funds: 0,
         }
     }
 }
@@ -67,6 +72,7 @@ impl World {
                 def,
                 attrs: vec![0; attrs],
                 data,
+                arrays: Vec::new(),
                 person: None,
                 thread: Thread::default(),
             },

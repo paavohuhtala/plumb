@@ -173,7 +173,13 @@ impl<E: Engine> Vm<E> {
 }
 
 /// Pushes a frame for tree `id` through `table`, with `args` as its parameters.
-fn push_frame(cx: &mut Cx, table: DefId, id: u16, mut args: Vec<i16>, stack_object: ObjectId) -> Result<(), Error> {
+pub(crate) fn push_frame(
+    cx: &mut Cx,
+    table: DefId,
+    id: u16,
+    mut args: Vec<i16>,
+    stack_object: ObjectId,
+) -> Result<(), Error> {
     let tree = cx.program.resolve(table, id)?;
     if tree.nodes.is_empty() {
         return Err(Error::Vm(1000));
@@ -243,7 +249,10 @@ impl<E: Engine> Exec<'_, E> {
                 return Ok(Step::Continue);
             }
             Op::Other(TUTORIAL) => Outcome::True,
-            _ => self.primitive(node)?,
+            _ => match self.primitive(node)? {
+                Some(o) => o,
+                None => return Ok(Step::Continue),
+            },
         };
         match outcome {
             Outcome::Yield => Ok(Step::Yield),
@@ -252,16 +261,21 @@ impl<E: Engine> Exec<'_, E> {
         }
     }
 
-    fn primitive(&mut self, node: &Node) -> Result<Outcome, Error> {
+    /// Runs a primitive; `None` when it pushed a frame.
+    fn primitive(&mut self, node: &Node) -> Result<Option<Outcome>, Error> {
         let fx = effects(node, None);
         if let Some(code) = fx.error {
             return Err(Error::Vm(code));
         }
-        let outcome = self.engine.primitive(&mut self.cx, node)?;
-        Ok(match outcome {
+        let outcome = match crate::prims::run(&mut self.cx, node) {
+            Some(r) => r?,
+            None => Some(self.engine.primitive(&mut self.cx, node)?),
+        };
+        let Some(outcome) = outcome else { return Ok(None) };
+        Ok(Some(match outcome {
             Outcome::False if DISCARDS_RESULT.contains(&(node.opcode as u8)) => Outcome::True,
             o => o,
-        })
+        }))
     }
 
     /// Pushes the callee of a call node, with the arguments its mode selects.

@@ -95,6 +95,7 @@ impl Cx<'_> {
             TEMP_TEMP => Place::Temp(self.temp_index(self.temp_value(v)?)?),
             PARAM => Place::Param(v as usize),
             LOCAL => Place::Local(v as usize),
+            STACK_ID if v != 0 => return Err(Error::Vm(15)),
             STACK_ID => Place::StackId,
             MY_ATTR => Place::Attr(self.me, v as usize),
             STACK_ATTR => Place::Attr(self.stack(10)?, v as usize),
