@@ -39,6 +39,8 @@ export const object: GameObject = {
   library,
   tiles: [],
   others: [],
+  shadowed_by: null,
+  shadows: [],
   interactions: [
     {
       index: 0,

@@ -264,7 +264,14 @@ pub fn object(o: &api::Object) -> String {
     if let Some(l) = &o.library {
         let _ = writeln!(out, "Library: {}", library(l));
     }
-    for (title, list) in [("Tiles", &o.tiles), ("Other objects in the group", &o.others)] {
+    if let Some(by) = &o.shadowed_by {
+        let _ = writeln!(out, "Not used: {} has the same GUID and loads later", named(by));
+    }
+    for (title, list) in [
+        ("Tiles", &o.tiles),
+        ("Other objects in the group", &o.others),
+        ("Hides, with the same GUID", &o.shadows),
+    ] {
         if !list.is_empty() {
             let _ = writeln!(
                 out,

@@ -51,6 +51,10 @@ The word count does not change with the version: in all three versions the lengt
 
 The object GUID is the global identity of the object type: primitives refer to objects by GUID, save files store it, and two objects with the same GUID conflict. The original GUID records what the object was cloned from. The proxy GUID is a template link ("Proxy GUID" in the labels, `ProxyGuid`/"template" in SimPE).
 
+### Objects sharing a GUID
+
+The game finds objects by GUID, so of the OBJDs sharing one it uses the copy loaded last, as it does for copies of one key; the others are not in the catalog. The shipped game has a few dozen such objects, mostly a pack's object repeated, in another group, in the final pack's `Res/Overrides/Overrides.package`. Confirmed in game with the Big and Brown Dishwasher: §1100 in SP7, §1000 in the overrides copy, and §1000 in Buy mode.
+
 ## Fields that matter for code
 
 | Field | Name | Use |

@@ -256,7 +256,8 @@ impl Index {
         })
     }
 
-    /// The loaded OBJDs defining `guid`, the winning copy of each key.
+    /// The loaded OBJDs defining `guid`, the winning copy of each key, in load order from the
+    /// last: the game uses the first.
     pub fn objects_with_guid(&self, guid: u32) -> Result<Vec<KeyQuery>> {
         let mut out = Vec::new();
         let mut seen = HashSet::new();
@@ -265,7 +266,8 @@ impl Index {
                 "SELECT DISTINCT e.type, e.scope, e.instance, e.resource, e.hash
                  FROM {schema}.guid g JOIN {schema}.entry e ON e.hash = g.hash
                  JOIN {schema}.package p ON p.id = e.package
-                 WHERE g.guid = ?1 AND p.role = 'live'"
+                 WHERE g.guid = ?1 AND p.role = 'live'
+                 ORDER BY p.position DESC, e.idx"
             ))?;
             let rows: Vec<(u32, i64, u32, u32, [u8; 16])> = stmt
                 .query_map([guid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?

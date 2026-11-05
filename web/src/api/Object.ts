@@ -37,7 +37,15 @@ tiles: Array<Named>,
 /**
  * Other OBJDs in the group.
  */
-others: Array<Named>, interactions: Array<Interaction>, 
+others: Array<Named>, 
+/**
+ * The OBJD with the same GUID the game uses instead of this one: the copy loaded last.
+ */
+shadowed_by: Named | null, 
+/**
+ * The OBJDs with the same GUID this one hides.
+ */
+shadows: Array<Named>, interactions: Array<Interaction>, 
 /**
  * The OBJf hooks, in event order.
  */

@@ -356,6 +356,21 @@ pub fn object(index: &Index, groups: &Groups, address: ObjectAddress) -> Result<
         Some(lib) => Some(library(index, groups, lib)?),
         None => None,
     };
+    // The OBJDs sharing the GUID, the one the game uses first.
+    let mut same_guid = Vec::new();
+    if objd.guid() != 0 {
+        for other in index.objects_with_guid(objd.guid())? {
+            same_guid.push(api::Named {
+                name: index.name_of(&other)?,
+                key: other.to_string(),
+            });
+        }
+    }
+    let (shadowed_by, shadows) = match same_guid.first() {
+        Some(first) if first.key != key.to_string() => (Some(first.clone()), Vec::new()),
+        Some(_) => (None, same_guid.split_off(1)),
+        None => (None, Vec::new()),
+    };
     Ok(api::Object {
         uri: format!("plumb:object/{:08X}", objd.guid()),
         key: key.to_string(),
@@ -371,6 +386,8 @@ pub fn object(index: &Index, groups: &Groups, address: ObjectAddress) -> Result<
         library,
         tiles,
         others,
+        shadowed_by,
+        shadows,
         interactions,
         events,
         trees: group.trees()?,

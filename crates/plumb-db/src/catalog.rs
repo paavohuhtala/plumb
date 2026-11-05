@@ -22,6 +22,9 @@ pub struct ObjectRow {
     pub layer: Layer,
     pub pack: String,
     pub path: String,
+    /// The package's position in its layer's load order and the entry's index in the package.
+    pub position: i64,
+    pub idx: i64,
     /// The first pack whose copy of the game's files has the key; `None` for user content
     /// overriding nothing.
     pub origin: Option<String>,
@@ -48,7 +51,7 @@ impl Index {
         let mut origins: HashMap<(i64, u32), String> = HashMap::new();
         for &(schema, layer) in self.schemas() {
             let mut stmt = self.conn.prepare(&format!(
-                "SELECT e.scope, e.instance, p.pack, p.path, o.fields,
+                "SELECT e.scope, e.instance, p.pack, p.path, p.position, e.idx, o.fields,
                         (SELECT n.name FROM {schema}.name n WHERE n.hash = e.hash AND n.kind = 'object')
                  FROM {schema}.entry e JOIN {schema}.package p ON p.id = e.package
                  JOIN {schema}.objd o ON o.hash = e.hash
@@ -61,12 +64,14 @@ impl Index {
                     r.get::<_, u32>(1)?,
                     r.get::<_, String>(2)?,
                     r.get::<_, String>(3)?,
-                    r.get::<_, Vec<u8>>(4)?,
-                    r.get::<_, Option<String>>(5)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, i64>(5)?,
+                    r.get::<_, Vec<u8>>(6)?,
+                    r.get::<_, Option<String>>(7)?,
                 ))
             })?;
             for row in rows {
-                let (scope, instance, pack, path, fields, name) = row?;
+                let (scope, instance, pack, path, position, idx, fields, name) = row?;
                 if let Entry::Vacant(slot) = objects.entry((scope, instance)) {
                     slot.insert(ObjectRow {
                         key: self.key_of(TypeId::OBJD, scope, instance, 0)?,
@@ -74,6 +79,8 @@ impl Index {
                         layer,
                         pack,
                         path,
+                        position,
+                        idx,
                         origin: None,
                         name: name.filter(|n| !n.is_empty()),
                         catalog_name: None,

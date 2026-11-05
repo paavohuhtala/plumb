@@ -346,6 +346,10 @@ pub struct Object {
     pub tiles: Vec<Named>,
     /// Other OBJDs in the group.
     pub others: Vec<Named>,
+    /// The OBJD with the same GUID the game uses instead of this one: the copy loaded last.
+    pub shadowed_by: Option<Named>,
+    /// The OBJDs with the same GUID this one hides.
+    pub shadows: Vec<Named>,
     pub interactions: Vec<Interaction>,
     /// The OBJf hooks, in event order.
     pub events: Vec<EventHook>,

@@ -1,14 +1,14 @@
 //! The catalog: loaded objects by Buy and Build mode category, as the OBJD sort fields place
 //! them ([format notes](../../../docs/formats/objd.md#catalog-categories)). Multi-tile objects
-//! are listed once, by their master OBJD.
+//! are listed once, by their master OBJD, and objects sharing a GUID once, by the copy loaded
+//! last.
 
-use std::cmp::Ordering;
-
-use std::collections::HashMap;
+use std::cmp::{Ordering, Reverse};
+use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
 use plumb_api as api;
-use plumb_db::{Groups, Index, ObjectRow};
+use plumb_db::{Groups, Index, Layer, ObjectRow};
 
 use crate::workspace::layer;
 
@@ -223,11 +223,25 @@ pub struct Catalog {
 impl Catalog {
     pub fn read(index: &Index) -> Result<Self> {
         Ok(Self {
-            objects: index.objects()?.into_iter().filter(|r| !is_tile(r)).collect(),
+            objects: one_per_guid(index.objects()?.into_iter().filter(|r| !is_tile(r)).collect()),
             groups: index.groups()?,
             libraries: index.semiglobal_names()?,
         })
     }
+}
+
+fn guid(row: &ObjectRow) -> u32 {
+    u32::from(row.field(GUID)) | u32::from(row.field(GUID + 1)) << 16
+}
+
+/// The game finds objects by GUID, so of the OBJDs sharing one only the copy loaded last is
+/// used ([format notes](../../../docs/formats/objd.md#objects-sharing-a-guid)).
+fn one_per_guid(mut rows: Vec<ObjectRow>) -> Vec<ObjectRow> {
+    rows.sort_by_key(|r| (r.layer != Layer::User, Reverse(r.position), r.idx));
+    let mut seen = HashSet::new();
+    rows.retain(|r| guid(r) == 0 || seen.insert(guid(r)));
+    rows.sort_by_key(|r| (r.scope, r.key.instance));
+    rows
 }
 
 fn is_tile(row: &ObjectRow) -> bool {
@@ -402,7 +416,7 @@ pub fn objects(
 }
 
 fn summary(row: &ObjectRow, category: String, groups: &Groups, libraries: &HashMap<i64, String>) -> api::ObjectSummary {
-    let guid = u32::from(row.field(GUID)) | u32::from(row.field(GUID + 1)) << 16;
+    let guid = guid(row);
     let ratings = RATINGS
         .iter()
         .filter_map(|&(field, need)| {
@@ -451,6 +465,8 @@ mod tests {
             layer: Layer::Game,
             pack: "Base".to_owned(),
             path: "objects.package".to_owned(),
+            position: 0,
+            idx: 0,
             origin: Some("Base".to_owned()),
             name: Some(name.to_owned()),
             catalog_name: None,
@@ -491,5 +507,17 @@ mod tests {
         let page = objects(&catalog, "buy", Sort::Price, true, 0, 10);
         let names: Vec<&str> = page.items.iter().map(|o| o.name.as_str()).collect();
         assert_eq!(names, ["TV", "Odd"]);
+
+        let early = row(0x41AC, "Arch", &[(GUID, 0x1234)]);
+        let mut late = row(0x41AD, "Arch", &[(GUID, 0x1234)]);
+        late.position = 5;
+        let kept = one_per_guid(vec![
+            early,
+            late,
+            row(0x41AE, "No GUID", &[]),
+            row(0x41AF, "No GUID", &[]),
+        ]);
+        let kept: Vec<u32> = kept.iter().map(|r| r.key.instance).collect();
+        assert_eq!(kept, [0x41AD, 0x41AE, 0x41AF]);
     }
 }
