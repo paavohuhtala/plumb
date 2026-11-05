@@ -11,7 +11,8 @@ use plumb_core::{ResourceKey, TypeId};
 use plumb_db::Index;
 use plumb_resources::Bhav;
 use plumb_source::{PackageSymbols, Resources};
-use sima_decompile::{Env, function_name};
+use sima::print::Ref;
+use sima_decompile::{Env, Unresolved, function_name};
 use simantics_asm::Context;
 use simantics_asm::symbols::{Frame, Scope, Symbols};
 use simantics_ir::semantics::Push;
@@ -122,8 +123,14 @@ pub fn source(index: &Index, key: &str, syntax: Syntax, owner: Option<&str>) -> 
         Some(Scope::Semiglobal) => Some(tree_group),
         _ => owner.and_then(|o| groups.semiglobal_of(o)),
     };
+    // A semi-global tree read for all users resolves private calls against each of them.
+    let users: Vec<i64> = match (scope, owner) {
+        (Some(Scope::Semiglobal), None) => groups.users(tree_group).to_vec(),
+        _ => Vec::new(),
+    };
     scopes.extend(owner);
     scopes.extend(semiglobal);
+    scopes.extend(&users);
     scopes.push(i64::from(plumb_db::GLOBAL_GROUP));
     scopes.sort_unstable();
     scopes.dedup();
@@ -141,6 +148,11 @@ pub fn source(index: &Index, key: &str, syntax: Syntax, owner: Option<&str>) -> 
         object: object.map(group),
         semiglobal: semiglobal.map(group),
         yields: RefCell::new(HashMap::new()),
+        users: users
+            .iter()
+            .map(|&u| OwnerEnv::new(&view, Some(group(u)), semiglobal.map(group)))
+            .collect(),
+        agreed: RefCell::new(HashMap::new()),
     };
     let bhav_key = ResourceKey {
         type_id: TypeId::BHAV,
@@ -160,9 +172,51 @@ pub fn source(index: &Index, key: &str, syntax: Syntax, owner: Option<&str>) -> 
         );
         return disassembled(None, vec![failed]);
     }
-    let text = sima::print::function(&d.function, env.context());
+    let printed = sima::print::printed(&d.function, env.context());
+    let lines = Lines::new(&printed.text);
+    let targets = Targets {
+        tree: format!("plumb:tree/{:X}/{instance:X}", group(tree_group)),
+        own: group(tree_group),
+        scope,
+        object: object.map(group),
+        semiglobal: semiglobal.map(group),
+        owner: owner_hex.clone(),
+    };
+    let tokens = printed
+        .tokens
+        .iter()
+        .map(|t| api::Token {
+            range: lines.range(t.start, t.end),
+            kind: t.kind.name().to_owned(),
+            target: t.refers.as_ref().and_then(|r| targets.of(r)),
+        })
+        .collect();
+    let mut map: Vec<api::NodeSpans> = Vec::new();
+    for span in &printed.spans {
+        let range = lines.range(span.start, span.end);
+        match map.iter_mut().find(|m| m.node == span.node) {
+            Some(m) => m.ranges.push(range),
+            None => map.push(api::NodeSpans {
+                node: span.node,
+                ranges: vec![range],
+            }),
+        }
+    }
+    let text = printed.text;
     let s = &d.stats;
-    let mut diagnostics = Vec::new();
+    let mut diagnostics = env.call_diagnostics(&d.unresolved);
+    if !d.dropped.is_empty() {
+        let n = d.dropped.len();
+        let message = if n == 1 {
+            "One node can't be reached and is left out.".to_owned()
+        } else {
+            format!("{n} nodes can't be reached and are left out.")
+        };
+        diagnostics.push(api::SourceDiagnostic {
+            nodes: d.dropped.clone(),
+            ..diagnostic("info", "unreachable", message)
+        });
+    }
     let mut note = |n: usize, code: &str, one: &str, many: &str| {
         if n > 0 {
             let what = if n == 1 {
@@ -191,12 +245,6 @@ pub fn source(index: &Index, key: &str, syntax: Syntax, owner: Option<&str>) -> 
         "One node is printed in more than one place.",
         "# nodes are printed in more than one place.",
     );
-    note(
-        s.unreachable,
-        "unreachable",
-        "One node can't be reached and is left out.",
-        "# nodes can't be reached and are left out.",
-    );
     Ok(api::Source {
         key: query.to_string(),
         syntax: Syntax::Sima.name().to_owned(),
@@ -205,11 +253,95 @@ pub fn source(index: &Index, key: &str, syntax: Syntax, owner: Option<&str>) -> 
         owner: owner_hex,
         partial: None,
         text,
-        tokens: Vec::new(),
-        map: Vec::new(),
+        tokens,
+        map,
         diagnostics,
         version,
     })
+}
+
+/// Line starts of a text, to turn byte offsets into LSP positions.
+struct Lines<'t> {
+    text: &'t str,
+    starts: Vec<usize>,
+}
+
+impl<'t> Lines<'t> {
+    fn new(text: &'t str) -> Self {
+        let starts = std::iter::once(0)
+            .chain(text.match_indices('\n').map(|(i, _)| i + 1))
+            .collect();
+        Self { text, starts }
+    }
+
+    fn position(&self, offset: u32) -> api::Position {
+        let offset = (offset as usize).min(self.text.len());
+        let line = self.starts.partition_point(|&s| s <= offset) - 1;
+        let start = self.starts[line];
+        let column = self.text.get(start..offset).map_or(0, |s| s.encode_utf16().count());
+        api::Position {
+            line: line as u32,
+            column: column as u32,
+        }
+    }
+
+    fn range(&self, start: u32, end: u32) -> api::TextRange {
+        api::TextRange {
+            start: self.position(start),
+            end: self.position(end),
+        }
+    }
+}
+
+/// Turns what a token refers to into a key URI or an annotation address.
+struct Targets {
+    /// `plumb:tree/<group>/<instance>` of the tree shown.
+    tree: String,
+    own: u32,
+    scope: Option<Scope>,
+    object: Option<u32>,
+    semiglobal: Option<u32>,
+    owner: Option<String>,
+}
+
+impl Targets {
+    /// The group a reference in `scope` reaches from the tree shown.
+    fn group(&self, scope: Option<Scope>) -> Option<u32> {
+        match scope {
+            Some(Scope::Global) => Some(plumb_db::GLOBAL_GROUP),
+            Some(Scope::Semiglobal) => self.semiglobal,
+            Some(Scope::Private) | None => match self.scope {
+                Some(Scope::Private) | None => Some(self.own),
+                _ => self.object,
+            },
+        }
+    }
+
+    fn of(&self, r: &Ref) -> Option<String> {
+        Some(match r {
+            Ref::Tree { instance, scope } => {
+                let scope = scope.or(Scope::of_tree(u32::from(*instance)));
+                let group = self.group(scope)?;
+                let shared = scope != Some(Scope::Private);
+                match (&self.owner, shared) {
+                    (Some(owner), true) => format!("plumb:tree/{group:X}/{instance:X}?owner={owner}"),
+                    _ => format!("plumb:tree/{group:X}/{instance:X}"),
+                }
+            }
+            Ref::Bcon { scope, instance, entry } => {
+                let group = self.group(*scope)?;
+                match entry {
+                    Some(e) => format!("plumb:BCON/{group:X}/{instance:X}#{e}"),
+                    None => format!("plumb:BCON/{group:X}/{instance:X}"),
+                }
+            }
+            Ref::Slot { kind, index } => format!("{}#{}[{index}]", self.tree, kind.name()),
+            Ref::Field { owner, value } => format!("plumb:field/{owner:X}/{value:X}"),
+            Ref::Primitive { opcode } => format!("plumb:primitive/{opcode:X}"),
+            Ref::Label(label) => format!("{}#'{label}", self.tree),
+            Ref::Node(node) => format!("{}#n{node}", self.tree),
+        })
+    }
 }
 
 fn diagnostic(severity: &str, code: &str, message: String) -> api::SourceDiagnostic {
@@ -224,7 +356,7 @@ fn diagnostic(severity: &str, code: &str, message: String) -> api::SourceDiagnos
 
 /// What a tree's calls reach when the object in `object` runs it: global trees from the global
 /// group, semi-global ones from `semiglobal`, private ones from `object`. Without an object,
-/// private calls stay unresolved.
+/// private calls resolve to what every one of `users` agrees on, or stay unresolved.
 struct OwnerEnv<'a> {
     resources: &'a dyn Resources,
     names: Symbols,
@@ -232,9 +364,143 @@ struct OwnerEnv<'a> {
     object: Option<u32>,
     semiglobal: Option<u32>,
     yields: RefCell<HashMap<u16, Option<bool>>>,
+    /// The objects running a shared tree read with no owner, each as its own owner.
+    users: Vec<OwnerEnv<'a>>,
+    agreed: RefCell<HashMap<u16, Agreement>>,
 }
 
-impl OwnerEnv<'_> {
+/// What the users of a shared tree have at a private instance.
+#[derive(Debug, Clone)]
+enum Agreement {
+    /// None of them has a tree there.
+    Missing,
+    /// All of them have a tree with this name and parameter count.
+    Agreed {
+        name: String,
+        args: u8,
+        yields: Option<bool>,
+    },
+    /// They differ: each (name, parameter count) with how many users have it, users without a
+    /// tree there counted under `None`. A call yields if any variant can.
+    Divergent {
+        variants: Vec<(Option<(String, u8)>, usize)>,
+        yields: Option<bool>,
+    },
+}
+
+impl<'a> OwnerEnv<'a> {
+    fn new(resources: &'a dyn Resources, object: Option<u32>, semiglobal: Option<u32>) -> Self {
+        Self {
+            resources,
+            names: Symbols::default(),
+            frame: Frame::new(),
+            object,
+            semiglobal,
+            yields: RefCell::new(HashMap::new()),
+            users: Vec::new(),
+            agreed: RefCell::new(HashMap::new()),
+        }
+    }
+
+    /// Whether a call is read for all users rather than for one owner.
+    fn for_users(&self, tree: u16) -> bool {
+        self.object.is_none() && !self.users.is_empty() && Scope::of_tree(tree as u32) == Some(Scope::Private)
+    }
+
+    fn agreement(&self, tree: u16) -> Agreement {
+        if let Some(a) = self.agreed.borrow().get(&tree) {
+            return a.clone();
+        }
+        let mut variants: Vec<(Option<(String, u8)>, usize)> = Vec::new();
+        let mut yields = Some(false);
+        for user in &self.users {
+            let found = user.callee(tree).map(|b| (tree_name(&b), b.arg_count));
+            if found.is_some() {
+                yields = match (yields, user.tree_yields(tree)) {
+                    (Some(true), _) | (_, Some(true)) => Some(true),
+                    (Some(false), Some(false)) => Some(false),
+                    _ => None,
+                };
+            }
+            match variants.iter_mut().find(|(v, _)| *v == found) {
+                Some((_, n)) => *n += 1,
+                None => variants.push((found, 1)),
+            }
+        }
+        variants.sort_by_key(|v| std::cmp::Reverse(v.1));
+        let a = match &variants[..] {
+            [] | [(None, _)] => Agreement::Missing,
+            [(Some((name, args)), _)] => Agreement::Agreed {
+                name: name.clone(),
+                args: *args,
+                yields,
+            },
+            _ => Agreement::Divergent { variants, yields },
+        };
+        self.agreed.borrow_mut().insert(tree, a.clone());
+        a
+    }
+
+    /// `divergent_call` and `unresolved_call` for the calls the decompiler couldn't resolve,
+    /// one per callee with the nodes calling it.
+    fn call_diagnostics(&self, unresolved: &[Unresolved]) -> Vec<api::SourceDiagnostic> {
+        let mut calls: Vec<(u16, Vec<u16>)> = Vec::new();
+        for u in unresolved {
+            match calls.iter_mut().find(|(t, _)| *t == u.tree) {
+                Some((_, nodes)) => nodes.push(u.node),
+                None => calls.push((u.tree, vec![u.node])),
+            }
+        }
+        let users = self.users.len();
+        let mut out = Vec::new();
+        for (tree, nodes) in calls {
+            let agreement = if self.for_users(tree) {
+                self.agreement(tree)
+            } else {
+                Agreement::Missing
+            };
+            let (code, message) = match agreement {
+                Agreement::Agreed { .. } => continue,
+                Agreement::Missing if self.for_users(tree) => (
+                    "unresolved_call",
+                    format!("No object using this library has a private tree 0x{tree:04X}."),
+                ),
+                Agreement::Missing
+                    if self.object.is_some() || Scope::of_tree(u32::from(tree)) == Some(Scope::Global) =>
+                {
+                    (
+                        "unresolved_call",
+                        format!("No tree 0x{tree:04X} is loaded for this owner."),
+                    )
+                }
+                Agreement::Missing => (
+                    "unresolved_call",
+                    format!("Tree 0x{tree:04X} is the running object's; choose an owner to resolve it."),
+                ),
+                Agreement::Divergent { variants, .. } => {
+                    let list: Vec<String> = variants
+                        .iter()
+                        .map(|(v, n)| match v {
+                            Some((name, 1)) => format!("\"{name}\" with 1 parameter in {n}"),
+                            Some((name, args)) => format!("\"{name}\" with {args} parameters in {n}"),
+                            None => format!("none in {n}"),
+                        })
+                        .collect();
+                    let message = format!(
+                        "Private tree 0x{tree:04X} differs between the {users} objects using this library: {}.",
+                        list.join(", ")
+                    );
+                    ("divergent_call", message)
+                }
+            };
+            out.push(api::SourceDiagnostic {
+                nodes,
+                ..diagnostic("info", code, message)
+            });
+        }
+        out
+    }
+
     fn callee(&self, tree: u16) -> Option<Bhav> {
         let group = match Scope::of_tree(tree as u32)? {
             Scope::Global => plumb_db::GLOBAL_GROUP,
@@ -252,6 +518,12 @@ impl OwnerEnv<'_> {
 
     /// Whether a tree can yield: one of its nodes yields, or a call or push that may.
     fn tree_yields(&self, tree: u16) -> Option<bool> {
+        if self.for_users(tree) {
+            return match self.agreement(tree) {
+                Agreement::Missing => None,
+                Agreement::Agreed { yields, .. } | Agreement::Divergent { yields, .. } => yields,
+            };
+        }
         if let Some(&known) = self.yields.borrow().get(&tree) {
             return known;
         }
@@ -273,6 +545,16 @@ impl OwnerEnv<'_> {
     }
 }
 
+/// A tree's name: its filename up to the first NUL.
+fn tree_name(bhav: &Bhav) -> String {
+    let len = bhav
+        .filename
+        .iter()
+        .position(|&b| b == 0)
+        .unwrap_or(bhav.filename.len());
+    String::from_utf8_lossy(&bhav.filename[..len]).into_owned()
+}
+
 impl Env for OwnerEnv<'_> {
     fn context(&self) -> Context<'_> {
         Context {
@@ -282,10 +564,22 @@ impl Env for OwnerEnv<'_> {
     }
 
     fn callee_args(&self, tree: u16) -> Option<u8> {
+        if self.for_users(tree) {
+            return match self.agreement(tree) {
+                Agreement::Agreed { args, .. } => Some(args),
+                _ => None,
+            };
+        }
         self.callee(tree).map(|b| b.arg_count)
     }
 
     fn callee_name(&self, tree: u16) -> Option<String> {
+        if self.for_users(tree) {
+            return match self.agreement(tree) {
+                Agreement::Agreed { name, .. } => function_name(&name),
+                _ => None,
+            };
+        }
         self.callee(tree)?;
         self.names
             .tree_identifier(tree)
