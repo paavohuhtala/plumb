@@ -93,16 +93,16 @@ Autonomy adds one condition before evaluating: the Sim's person data `0x24` (aut
 | 1 | `0x0002` | Can Join | When a Sim's active interaction has it, other Sims get a join entry (pie menu and autonomy) running the item at that interaction's join index. In group autonomy it also multiplies the score by the leader or member joinable tuning | **Verified** |
 | 2 | `0x0004` | Run Immediate | Push Interaction skips its queue-limit checks for it | **Verified**; other effects open |
 | 3 | `0x0008` | — | No getter, not in Edith's export, no test found | open; likely unused |
-| 5 | `0x0020` | — | Has a getter; not in Edith's export; no caller found. UC sets it on receiving or joining halves of socials ("Be Called Over", "Answer", "Join …", "Watch …") | open |
+| 5 | `0x0020` | — | Has a getter; not in Edith's export. No virtual call through its slot on a TTAB item and no inlined test of the bit was found. UC sets it on receiving or joining halves of socials ("Be Called Over", "Answer", "Join …", "Watch …") | open; possibly unused by the engine |
 | 7 | `0x0080` | Debug Only | See step 5 | **Verified** |
 | 8 | `0x0100` | Auto First Select | Copied onto the queue entry; use not traced | partly |
 | 14 | `0x4000` | Allow SubQueue | Copied onto the queue entry. Nested interactions are offered only while the Sim's active interaction has it | **Verified** |
 | 15 | `0x8000` | Type SubQueue | The interaction goes to the sub-queue: offered only when the active interaction allows it and the sub-queue holds fewer than 5. Other interactions need a main queue under 7 entries, unless a queued entry has priority below 50 | **Verified** |
 | 17 | `flags2` `0x0002` | Parental Control | See step 4 | **Verified** |
 | 18 | `flags2` `0x0004` | Affects Ownership | When the interaction runs on a non-Sim object whose OBJD field `0x19` (ownership flags) has bit 0, the Sim's ownership of the object goes up by 1, to at most 100 | **Verified** |
-| 19 | `flags2` `0x0008` | Reset Motive Decay | Getter exists; caller not traced | open |
-| 20 | `flags2` `0x0010` | Allow On Self | Getter exists; caller not traced | open |
-| 21 | `flags2` `0x0020` | Override Disable | Getter exists; caller not traced | open |
+| 19 | `flags2` `0x0008` | Reset Motive Decay | When the interaction becomes the Sim's active interaction, the engine empties the Sim's list of motive changes, the per-hour deltas that Set Motive Change (`0x1D`) adds (`person_SetActiveInteraction`) | **Verified** |
+| 20 | `flags2` `0x0010` | Allow On Self | Autonomy skips a candidate whose target object is the Sim itself unless the item has it (`autonomy_EvaluateCandidates`). Whether the pie menu checks it too was not traced | **Verified** for autonomy |
+| 21 | `flags2` `0x0020` | Override Disable | Getter exists; no virtual call through its slot on a TTAB item and no inlined test of the bit was found | open |
 | 22 | `flags2` `0x0040` | — | The icon GUID and icon table index apply only when it is set | **Verified** |
 | 23 | `flags2` `0x0080` | Preferred by Furious | If the Sim is furious, autonomy multiplies the score by "autonomy preferred furious interaction tuning" (default 2) | **Verified** |
 | 30–31 | `flags2` `0x4000`, `0x8000` | — | No getter, outside the who mask | open; likely unused |
@@ -116,8 +116,16 @@ Autonomy adds one condition before evaluating: the Sim's person data `0x24` (aut
 - **Facial anim type** and **mem iterative mult:** read and exported; their users are not traced.
 - **Human motive groups:** groups are indexed by age class (0 adult, 1 child, 2 toddler, 3 teen, 4 elder). Babies and young adults use group 0. **Verified** for the lookup; the animal table index is presumably class − 5 (open).
 
+## Legacy layout
+
+A TTAB without the `0xFFFF 0xFFFF` magic is read in an older layout: i16 item count, i16 format, then a u32 if the format is 9 or more, then the items, read with that format (so through the `≤ 0x43` item layout). Formats below 8 make the read fail. **Verified** (`ttab_Read`).
+
+UC has 68 such resources, four per pack: the tree tables of `Controller - Light`, `Controller - NPC`, `Controller - Scenarios` and `Job Finder` (instance `0x81`). Each is the 64-byte filename followed by `00 00 08 00`, an empty table of format 8. These are the only TTABs the source-tree form can't express, which is why they stay raw.
+
 ## Next steps
 
-- Callers of the getters for bit 5 and `flags2` bits 3, 4 and 5, and the queue-entry use of Auto First Select and UI display type.
+- Bit 5 and `flags2` bit 5 (Override Disable): no user found through the item's virtual getters or inlined bit tests. A runtime check (breakpoint on the getters `ttabItem_GetFlagBit5`, `ttabItem_GetOverrideDisable`) would settle whether anything reads them.
+- Whether the pie menu checks Allow On Self.
+- The queue-entry use of Auto First Select and UI display type.
 - What the target-object checks in the evaluator test, and whether the debug switch is the testing-cheats mode.
 - In-game test: a `0x51` item with neither bit 4 nor 6 is offered to adults and children; the same item saved as `0x53` is offered to neither.
