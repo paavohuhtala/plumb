@@ -1,0 +1,9 @@
+[package]
+name = "sima"
+description = "The Sima language: syntax tree and formatter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+simantics-asm.workspace = true

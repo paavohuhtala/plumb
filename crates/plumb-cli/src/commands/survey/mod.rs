@@ -11,6 +11,7 @@ use clap::{Args, Subcommand};
 use crate::context::Context;
 
 pub mod bhav;
+pub mod decompile;
 pub mod flow;
 mod flow_cfg;
 pub mod inventory;
@@ -46,6 +47,8 @@ enum Kind {
     Sasm,
     /// Control flow, data flow and call-graph measurements over unique trees.
     Flow,
+    /// Decompile every BHAV to Sima; count gotos, anchors and unsupported trees.
+    Decompile,
     /// Repack every package with the DBPF writer and check that every resource survives.
     Packages,
     /// Unpack every package with BHAVs into a source tree in memory, build it again and compare.
@@ -66,6 +69,7 @@ impl Survey {
             Kind::Resources => resources::run(config, &out),
             Kind::Sasm => sasm::run(config, &out),
             Kind::Flow => flow::run(config, &out),
+            Kind::Decompile => decompile::run(config, &out),
             Kind::Packages => packages::run(config, &out),
             Kind::Unpack { all } => unpack::run(config, &out, all),
         }

@@ -27,6 +27,14 @@ pub enum Command {
         #[arg(long)]
         package: Option<PathBuf>,
     },
+    /// A BHAV decompiled to Sima, with names from context.
+    Decompile {
+        /// `BHAV/GROUP/INSTANCE` in hex, e.g. `BHAV/7FD46CD0/119`.
+        key: String,
+        /// Read the tree from this package file instead, with names from the package alone.
+        #[arg(long)]
+        package: Option<PathBuf>,
+    },
     /// What a resource refers to and the loaded resources referring to it.
     #[command(visible_alias = "refs")]
     References {
@@ -116,8 +124,12 @@ impl Command {
         {
             return read_package(package, key);
         }
+        if let Self::Decompile { key, package } = &self {
+            return decompile(cx, key, package.as_deref());
+        }
         let index = cx.setup()?.paths.open()?;
         let out = match self {
+            Self::Decompile { .. } => unreachable!(),
             Self::Read { key, .. } => text::resource_text(&workspace::read(&index, &key)?),
             Self::References { key, limit } => text::references(&workspace::references(&index, &key, limit)?),
             Self::Overrides { key, fields } => text::overrides(&workspace::overrides(&index, &key, fields)?),
@@ -207,4 +219,39 @@ fn read_package(path: &Path, key: &str) -> Result<()> {
     }
     print!("{out}");
     Ok(())
+}
+
+/// Decompiles the BHAV `key`, from the indexes or from the package at `package`.
+fn decompile(cx: &Context, key: &str, package: Option<&Path>) -> Result<()> {
+    let query: KeyQuery = key.parse()?;
+    let print = |resources: &dyn plumb_source::Resources, group: u32| -> Result<()> {
+        let key = plumb_core::ResourceKey {
+            type_id: query.type_id,
+            group,
+            instance: query.instance,
+            resource: query.resource.unwrap_or(0),
+        };
+        let data = resources.get(&key).with_context(|| format!("{query} is not loaded"))?;
+        let bhav = plumb_resources::Bhav::parse(&data).with_context(|| format!("{query} isn't a readable BHAV"))?;
+        let symbols = PackageSymbols::new(resources);
+        let (text, _) = super::sima::decompile(resources, &symbols, key, &bhav);
+        print!("{text}");
+        Ok(())
+    };
+    if let Some(path) = package {
+        let group = match query.group {
+            GroupQuery::Group(g) => g,
+            GroupQuery::Local(_) => LOCAL_GROUP,
+        };
+        return print(&Package::open(path)?, group);
+    }
+    let index = cx.setup()?.paths.open()?;
+    let scope = query.scope();
+    let groups = index.groups()?;
+    let mut scopes = vec![scope];
+    scopes.extend(groups.semiglobal_of(scope));
+    scopes.push(i64::from(plumb_db::GLOBAL_GROUP));
+    scopes.dedup();
+    let view = index.group_view(&scopes)?;
+    print(&view, u32::try_from(scope).unwrap_or(u32::MAX))
 }

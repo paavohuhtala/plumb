@@ -7,6 +7,7 @@ pub mod index;
 pub mod package;
 pub mod project;
 pub mod resource;
+pub mod sima;
 pub mod survey;
 pub mod workshop;
 

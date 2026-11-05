@@ -1,0 +1,204 @@
+//! One node as Sima: an assignment, a comparison, a call or an intrinsic.
+
+use plumb_resources::bhav::Bhav;
+use sima::ast::*;
+use simantics_asm::disasm::prim_notes;
+use simantics_asm::mnemonic;
+use simantics_asm::operands::CallArgs as IrArgs;
+use simantics_asm::owner::{DataRef, LITERAL};
+use simantics_asm::prim::{Field, Kind, Prim, Value};
+use simantics_asm::symbols::Scope;
+use simantics_ir::{Node, Op};
+
+use crate::Env;
+
+/// A node's Sima form.
+pub enum Form {
+    Assign(Assign),
+    Expr(NodeExpr),
+}
+
+pub struct Nodes<'a> {
+    pub bhav: &'a Bhav,
+    pub env: &'a dyn Env,
+    pub own_scope: Option<Scope>,
+}
+
+impl Nodes<'_> {
+    pub fn form(&self, node: &Node, marks: Marks) -> Form {
+        match &node.op {
+            Op::Expr(e) => {
+                let a = Assign {
+                    lhs: e.lhs,
+                    op: e.op,
+                    rhs: e.rhs,
+                };
+                match e.op {
+                    op if CmpOp::from_code(op).is_some() => Form::Expr(NodeExpr::Compare(Compare {
+                        lhs: e.lhs,
+                        op: CmpOp::from_code(op).unwrap(),
+                        rhs: e.rhs,
+                    })),
+                    0x08 | 0x0B | 0x11 => Form::Expr(NodeExpr::Method(a)),
+                    _ => Form::Assign(a),
+                }
+            }
+            Op::Call { tree, args } => Form::Expr(NodeExpr::Call(self.call(node, *tree, args, marks))),
+            Op::Prim(p) => Form::Expr(NodeExpr::Intrinsic(self.intrinsic(node, p, marks))),
+            Op::Other(0x0A) => Form::Expr(NodeExpr::Intrinsic(Intrinsic {
+                marks,
+                name: "tutorial".to_owned(),
+                args: Vec::new(),
+                note: None,
+            })),
+            Op::Other(op) => {
+                let len = self.bhav.layout().operand_len;
+                let ops = &node.operands[..len];
+                let used = ops.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
+                Form::Expr(NodeExpr::Intrinsic(Intrinsic {
+                    marks,
+                    name: "prim".to_owned(),
+                    args: vec![
+                        Arg::Positional(ArgValue::Hex(*op as u32, 2)),
+                        Arg::Bytes(ops[..used].to_vec()),
+                    ],
+                    note: None,
+                }))
+            }
+        }
+    }
+
+    fn call(&self, node: &Node, tree: u16, args: &IrArgs, marks: Marks) -> Call {
+        let callee_args = self.env.callee_args(tree);
+        let args = match args {
+            IrArgs::Temps => CallArgs::Temps,
+            IrArgs::Params => CallArgs::Params,
+            IrArgs::Values(_) => {
+                // Every triple: a zero triple reads `me.attr[0]`, which the callee may read.
+                let ops = &node.operands;
+                let mut v: Vec<DataRef> = (0..4)
+                    .map(|i| DataRef::new(ops[3 * i], u16::from_le_bytes([ops[3 * i + 1], ops[3 * i + 2]])))
+                    .collect();
+                while let Some(last) = v.last() {
+                    let unread = callee_args.is_some_and(|n| v.len() > n as usize);
+                    if (last.owner == LITERAL && last.value == 0) || (unread && *last == DataRef::default()) {
+                        v.pop();
+                    } else {
+                        break;
+                    }
+                }
+                CallArgs::List(v)
+            }
+            IrArgs::Literals(words) => CallArgs::List(words.iter().map(|&w| DataRef::new(LITERAL, w)).collect()),
+        };
+        let (callee, note) = match self.env.callee_name(tree) {
+            Some(name) => (Callee::Name(name), None),
+            None => (
+                Callee::Id(tree),
+                self.env.context().symbols.tree(tree).map(str::to_owned),
+            ),
+        };
+        Call {
+            marks,
+            callee,
+            args,
+            note,
+        }
+    }
+
+    fn intrinsic(&self, node: &Node, p: &Prim, marks: Marks) -> Intrinsic {
+        let mut args = Vec::new();
+        for (f, v) in p.fields.iter().zip(&p.values) {
+            if f.ignored {
+                continue;
+            }
+            let Some(v) = v else {
+                if f.implied.is_some() {
+                    args.push(Arg::Named(f.name.to_owned(), ArgValue::Ident("none".to_owned())));
+                }
+                continue;
+            };
+            match v {
+                Value::Flag(false) => {}
+                Value::Ref(r) if f.implied == Some(*r) => {}
+                Value::Num(n) if f.default == Some(*n) => {}
+                Value::Flag(true) => args.push(Arg::Flag(f.name.to_owned())),
+                v if f.optional && is_zero(v) => {}
+                v => args.push(Arg::Named(f.name.to_owned(), arg_value(f, v))),
+            }
+        }
+        let unknown = p.unknown_mask(node.version, &node.operands);
+        let bits: Vec<(u8, u8)> = (0..16)
+            .filter_map(|i| {
+                let b = node.operands[i] & unknown[i];
+                (b != 0).then_some((i as u8, b))
+            })
+            .collect();
+        if !bits.is_empty() {
+            args.push(Arg::Unknown(bits));
+        }
+        let notes = prim_notes(p, self.env.context().symbols, self.own_scope);
+        Intrinsic {
+            marks,
+            name: mnemonic::name(p.opcode).unwrap_or("prim").to_owned(),
+            args,
+            note: (!notes.is_empty()).then(|| notes.join("; ")),
+        }
+    }
+}
+
+fn is_zero(v: &Value) -> bool {
+    match v {
+        Value::Num(n) => *n == 0,
+        Value::Flag(f) => !f,
+        Value::Ref(r) => *r == DataRef::default(),
+        Value::Refs(r) => r.is_empty(),
+    }
+}
+
+fn arg_value(f: &Field, v: &Value) -> ArgValue {
+    match (f.kind, v) {
+        (_, Value::Ref(r)) => ArgValue::Place(*r),
+        (_, Value::Refs(r)) => ArgValue::List(r.clone()),
+        (Kind::Signed(l), Value::Num(n)) => ArgValue::Int(signed(l.width(), *n)),
+        (Kind::Scaled(l, den), Value::Num(n)) => ArgValue::Decimal(decimal(signed(l.width(), *n), den)),
+        (Kind::Hex(l), Value::Num(n)) => ArgValue::Hex(*n, (l.width() as usize).div_ceil(4)),
+        (Kind::Enum(_, names), Value::Num(n)) => match names.iter().find(|(v, _)| v == n) {
+            Some((_, name)) => ArgValue::Ident((*name).to_owned()),
+            None => ArgValue::Int(*n as i64),
+        },
+        (Kind::Fixed(owner, _), Value::Num(n)) => ArgValue::Place(DataRef::new(owner, *n as u16)),
+        (Kind::Index1(_), Value::Num(0)) => ArgValue::Ident("none".to_owned()),
+        (Kind::Index1(_), Value::Num(n)) => ArgValue::Int(*n as i64 - 1),
+        (_, Value::Num(n)) => ArgValue::Int(*n as i64),
+        (_, Value::Flag(b)) => ArgValue::Ident(b.to_string()),
+    }
+}
+
+fn signed(width: u32, n: u32) -> i64 {
+    let shift = 64 - width;
+    ((n as i64) << shift) >> shift
+}
+
+fn decimal(v: i64, den: u32) -> String {
+    let den = den as u64;
+    let mut s = format!("{}{}", if v < 0 { "-" } else { "" }, v.unsigned_abs() / den);
+    let mut frac = v.unsigned_abs() % den;
+    if frac != 0 {
+        s.push('.');
+        while frac != 0 {
+            frac *= 10;
+            s.push(char::from(b'0' + (frac / den) as u8));
+            frac %= den;
+        }
+    }
+    s
+}
+
+/// Owners that are Me's data.
+pub fn is_me(r: &DataRef) -> bool {
+    matches!(
+        r.owner,
+        0x00 | 0x02 | 0x03 | 0x0E | 0x12 | 0x14 | 0x1E | 0x24 | 0x27 | 0x29 | 0x2B | 0x2D | 0x30
+    )
+}

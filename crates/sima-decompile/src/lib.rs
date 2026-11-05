@@ -1,0 +1,413 @@
+//! SimAntics trees to Sima, level 1 (`docs/sima-design.md`, "Decompiler"): structured control
+//! flow over the core language of `docs/sima-reference.md`, with operands as intrinsics and raw
+//! slots.
+//!
+//! The steps: the node IR with each node's live edges; a graph whose vertices are statements
+//! or branches, with short-circuit conditions joined and short exit tails copied; code placed
+//! by the dominator tree ([`structure`]); jumps resolved to fall-through, `break`, `continue`
+//! or `goto` ([`render`]); and rewrites to early exits and `while` ([`simplify`]).
+
+mod check;
+mod graph;
+mod node;
+mod render;
+mod simplify;
+mod structure;
+
+use plumb_resources::bhav::Bhav;
+use sima::ast::{self, Block, Function, Header, Marks, NodeExpr, Stmt, StmtKind};
+use simantics_asm::Context;
+use simantics_asm::owner::DataRef;
+use simantics_asm::symbols::{Scope, identifier};
+use simantics_ir::semantics::Push;
+use simantics_ir::{Effects, Op, Tree, effects};
+
+use graph::{Graph, Kind};
+use node::{Form, Nodes};
+use structure::PLACEMENTS;
+
+/// What the decompiler knows of the program around a tree.
+pub trait Env {
+    /// Names for data, trees, constants and strings.
+    fn context(&self) -> Context<'_>;
+    /// The parameter count of the tree a call reaches, when known.
+    fn callee_args(&self, _tree: u16) -> Option<u8> {
+        None
+    }
+    /// The function name a call uses, when the callee has one.
+    fn callee_name(&self, _tree: u16) -> Option<String> {
+        None
+    }
+    /// Whether the tree a call reaches can yield, when known.
+    fn callee_yields(&self, _tree: u16) -> Option<bool> {
+        None
+    }
+}
+
+/// Measurements of one decompiled tree.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Stats {
+    pub nodes: usize,
+    pub unreachable: usize,
+    /// Node copies made for duplicated tails.
+    pub copies: usize,
+    pub gotos: usize,
+    /// Labelled `break`s and `continue`s.
+    pub labelled: usize,
+    pub anchors: usize,
+    pub switch: bool,
+    /// A tree without nodes, which the core has no form for.
+    pub empty: bool,
+}
+
+pub struct Decompiled {
+    pub function: Function,
+    pub stats: Stats,
+    /// Whether the function, lowered again, runs the tree's nodes edge for edge; the error says
+    /// where it doesn't.
+    pub check: Result<(), String>,
+}
+
+/// A tree with what the decompiler needs to know of each node.
+struct Prepared {
+    tree: Tree,
+    fx: Vec<Effects>,
+    /// Nodes that can yield: `await`.
+    yields: Vec<bool>,
+    /// Nodes that keep their index: `@n`.
+    anchors: Vec<bool>,
+}
+
+impl Prepared {
+    fn new(bhav: &Bhav, env: &dyn Env) -> Self {
+        let tree = Tree::from_bhav(bhav);
+        let fx: Vec<Effects> = tree
+            .nodes
+            .iter()
+            .map(|n| {
+                let args = match n.op {
+                    Op::Call { tree, .. } => env.callee_args(tree),
+                    _ => None,
+                };
+                effects(n, args)
+            })
+            .collect();
+        let callable: Vec<bool> = tree.nodes.iter().map(|n| !matches!(n.op, Op::Expr(_))).collect();
+        let yields: Vec<bool> = fx
+            .iter()
+            .zip(&callable)
+            .map(|(e, &c)| {
+                c && match e.push {
+                    Push::None => e.yields,
+                    Push::Tree(id) => env.callee_yields(id).unwrap_or(true),
+                    Push::NamedSync => false,
+                    _ => true,
+                }
+            })
+            .collect();
+        // Stop points keep their indices; so does every node a switch tree can start at.
+        let switch = bhav.tree_type == 4;
+        let anchors = yields.iter().zip(&callable).map(|(&y, &c)| y || switch && c).collect();
+        Self {
+            tree,
+            fx,
+            yields,
+            anchors,
+        }
+    }
+
+    fn marks(&self, n: u32) -> Marks {
+        Marks {
+            anchor: self.anchors[n as usize].then_some(n),
+            awaits: self.yields[n as usize],
+        }
+    }
+}
+
+/// Decompiles the tree `instance`.
+pub fn decompile(instance: u16, bhav: &Bhav, env: &dyn Env) -> Decompiled {
+    let prepared = Prepared::new(bhav, env);
+    let Prepared { tree, fx, anchors, .. } = &prepared;
+    let switch = bhav.tree_type == 4;
+    let mut stats = Stats {
+        nodes: tree.nodes.len(),
+        anchors: anchors.iter().filter(|&&a| a).count(),
+        switch,
+        ..Stats::default()
+    };
+    let nodes = Nodes {
+        bhav,
+        env,
+        own_scope: Scope::of_tree(instance as u32),
+    };
+    let marks = |n: u32| prepared.marks(n);
+    let expr = |n: u32| match nodes.form(&tree.nodes[n as usize], marks(n)) {
+        Form::Expr(e) => e,
+        Form::Assign(_) => unreachable!("assignments are statements"),
+    };
+    let body = if tree.nodes.is_empty() {
+        stats.empty = true;
+        Block::new(vec![Stmt::new(StmtKind::Error)])
+    } else {
+        let stmt = |g: &Graph, v: u32| {
+            let Kind::Stmt(kind, n) = g.v[v as usize].kind else {
+                unreachable!("a statement vertex")
+            };
+            match (kind, nodes.form(&tree.nodes[n as usize], marks(n))) {
+                (_, Form::Assign(a)) => StmtKind::Assign(a),
+                (graph::Stmt::Assert { negated }, Form::Expr(e)) => {
+                    let c = ast::Cond::Node(e);
+                    StmtKind::Assert(if negated { c.negate() } else { c })
+                }
+                (k, Form::Expr(e)) => StmtKind::Eval(
+                    e,
+                    match k {
+                        graph::Stmt::Try => ast::OnFalse::Return,
+                        graph::Stmt::Ignore => ast::OnFalse::Ignore,
+                        _ => ast::OnFalse::Error,
+                    },
+                ),
+            }
+        };
+        let cond = |g: &Graph, v: u32| {
+            let Kind::Branch(c) = &g.v[v as usize].kind else {
+                unreachable!("a branch vertex")
+            };
+            to_cond(c, &expr)
+        };
+        let shape = |g: &Graph| {
+            let stmt = |v| stmt(g, v);
+            let cond = |v| cond(g, v);
+            let mut best: Option<Shape> = None;
+            for p in PLACEMENTS {
+                let code = structure::structure(g, p);
+                let mut r = render::Render::new(g, &stmt, &cond);
+                let stmts = r.render(&code);
+                if best.as_ref().is_none_or(|b| r.gotos + r.labelled < b.jumps()) {
+                    best = Some(Shape {
+                        stmts,
+                        gotos: r.gotos,
+                        labelled: r.labelled,
+                    });
+                }
+            }
+            best.unwrap()
+        };
+        let mut g = Graph::new(tree, fx, anchors);
+        stats.unreachable = g.unreachable;
+        let mut best = shape(&g);
+        // Copying a small merge into its predecessors can save jumps around it.
+        if best.jumps() > 0 {
+            for y in g.small_merges(anchors) {
+                let mut h = g.clone();
+                h.split(y);
+                let s = shape(&h);
+                if s.jumps() < best.jumps() {
+                    (g, best) = (h, s);
+                    if best.jumps() == 0 {
+                        break;
+                    }
+                }
+            }
+        }
+        stats.copies = g.copies;
+        let Shape { stmts, gotos, labelled } = best;
+        stats.gotos = gotos;
+        stats.labelled = labelled;
+        simplify::body(stmts)
+    };
+    let name_len = bhav
+        .filename
+        .iter()
+        .position(|&b| b == 0)
+        .unwrap_or(bhav.filename.len());
+    let name_bytes = &bhav.filename[..name_len];
+    let fn_name = function_name(&String::from_utf8_lossy(name_bytes)).unwrap_or_else(|| format!("bhav_{instance:04x}"));
+    let mut me = false;
+    visit_refs(&body, &mut |r| me |= node::is_me(r));
+    let function = Function {
+        header: Header {
+            id: Some(instance),
+            name: (name_bytes != fn_name.as_bytes()).then(|| name_bytes.to_vec()),
+            locals: bhav.local_count,
+            tree_type: bhav.tree_type,
+            tree_version: bhav.tree_version,
+            header_flag: bhav.header_flag,
+            cache_flags: bhav.cache_flags.unwrap_or(0),
+        },
+        name: fn_name,
+        me,
+        params: vec![None; bhav.arg_count as usize],
+        body,
+    };
+    let check = check_prepared(&function, &prepared, &nodes);
+    Decompiled { function, stats, check }
+}
+
+/// Checks that `function`, lowered by the reference's rules, runs the nodes of the tree
+/// `instance` edge for edge, as its decompilation does. The error says where they differ.
+pub fn check(function: &Function, instance: u16, bhav: &Bhav, env: &dyn Env) -> Result<(), String> {
+    let nodes = Nodes {
+        bhav,
+        env,
+        own_scope: Scope::of_tree(instance as u32),
+    };
+    check_prepared(function, &Prepared::new(bhav, env), &nodes)
+}
+
+fn check_prepared(function: &Function, p: &Prepared, nodes: &Nodes) -> Result<(), String> {
+    let check_nodes: Vec<check::Node> = p
+        .tree
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| {
+            let (t, f) = graph::live(&p.fx[i]);
+            check::Node {
+                form: match nodes.form(n, p.marks(i as u32)) {
+                    Form::Assign(a) => check::Form::Assign(a),
+                    Form::Expr(e) => check::Form::Expr(e),
+                },
+                on_true: t.then(|| graph::To::of(n.on_true)),
+                on_false: f.then(|| graph::To::of(n.on_false)),
+            }
+        })
+        .collect();
+    check::check(function, &check_nodes)
+}
+
+/// Structured statements and the jumps they need.
+struct Shape {
+    stmts: Vec<Stmt>,
+    gotos: usize,
+    labelled: usize,
+}
+
+impl Shape {
+    fn jumps(&self) -> usize {
+        self.gotos + self.labelled
+    }
+}
+
+/// Sima's keywords, which a generated name must avoid.
+const KEYWORDS: &[&str] = &[
+    "as",
+    "assert",
+    "await",
+    "break",
+    "const",
+    "continue",
+    "defer",
+    "else",
+    "enum",
+    "extern",
+    "false",
+    "fn",
+    "for",
+    "goto",
+    "if",
+    "impl",
+    "in",
+    "interaction",
+    "interface",
+    "let",
+    "loop",
+    "match",
+    "me",
+    "mod",
+    "mut",
+    "object",
+    "pub",
+    "return",
+    "self",
+    "semiglobal",
+    "static",
+    "struct",
+    "table",
+    "test",
+    "true",
+    "type",
+    "use",
+    "where",
+    "while",
+    "wrap",
+];
+
+/// A function name for a tree name, if it makes one.
+pub fn function_name(name: &str) -> Option<String> {
+    identifier(name).filter(|n| !KEYWORDS.contains(&n.as_str()))
+}
+
+fn to_cond(c: &graph::Cond, expr: &dyn Fn(u32) -> NodeExpr) -> ast::Cond {
+    match c {
+        graph::Cond::Leaf(n) => ast::Cond::Node(expr(*n)),
+        graph::Cond::Not(c) => to_cond(c, expr).negate(),
+        graph::Cond::And(a, b) => ast::Cond::and(vec![to_cond(a, expr), to_cond(b, expr)]),
+        graph::Cond::Or(a, b) => ast::Cond::or(vec![to_cond(a, expr), to_cond(b, expr)]),
+    }
+}
+
+fn visit_refs(b: &Block, f: &mut dyn FnMut(&DataRef)) {
+    for s in &b.stmts {
+        match &s.kind {
+            StmtKind::Assign(a) => {
+                f(&a.lhs);
+                f(&a.rhs);
+            }
+            StmtKind::Eval(e, _) => expr_refs(e, f),
+            StmtKind::Assert(c) | StmtKind::Return(c) => cond_refs(c, f),
+            StmtKind::If(c, a, b) => {
+                cond_refs(c, f);
+                visit_refs(a, f);
+                if let Some(b) = b {
+                    visit_refs(b, f);
+                }
+            }
+            StmtKind::While(c, b) => {
+                cond_refs(c, f);
+                visit_refs(b, f);
+            }
+            StmtKind::Loop(b) => visit_refs(b, f),
+            _ => {}
+        }
+    }
+    if let Some(c) = &b.tail {
+        cond_refs(c, f);
+    }
+}
+
+fn cond_refs(c: &ast::Cond, f: &mut dyn FnMut(&DataRef)) {
+    match c {
+        ast::Cond::Node(e) => expr_refs(e, f),
+        ast::Cond::Not(c) => cond_refs(c, f),
+        ast::Cond::And(v) | ast::Cond::Or(v) => v.iter().for_each(|c| cond_refs(c, f)),
+        _ => {}
+    }
+}
+
+fn expr_refs(e: &NodeExpr, f: &mut dyn FnMut(&DataRef)) {
+    match e {
+        NodeExpr::Compare(c) => {
+            f(&c.lhs);
+            f(&c.rhs);
+        }
+        NodeExpr::Method(m) => {
+            f(&m.lhs);
+            f(&m.rhs);
+        }
+        NodeExpr::Call(c) => {
+            if let ast::CallArgs::List(v) = &c.args {
+                v.iter().for_each(&mut *f);
+            }
+        }
+        NodeExpr::Intrinsic(i) => {
+            for a in &i.args {
+                match a {
+                    ast::Arg::Named(_, ast::ArgValue::Place(r)) | ast::Arg::Positional(ast::ArgValue::Place(r)) => f(r),
+                    ast::Arg::Named(_, ast::ArgValue::List(v)) => v.iter().for_each(&mut *f),
+                    _ => {}
+                }
+            }
+        }
+    }
+}

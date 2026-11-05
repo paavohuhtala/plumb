@@ -14,6 +14,8 @@ plumb-db = { path = "crates/plumb-db" }
 plumb-resources = { path = "crates/plumb-resources" }
 plumb-server = { path = "crates/plumb-server" }
 plumb-source = { path = "crates/plumb-source" }
+sima = { path = "crates/sima" }
+sima-decompile = { path = "crates/sima-decompile" }
 simantics-asm = { path = "crates/simantics-asm" }
 simantics-ir = { path = "crates/simantics-ir" }
 simantics-vm = { path = "crates/simantics-vm" }

@@ -185,8 +185,9 @@ fn instruction(bhav: &Bhav, node: &Node, cx: Context, own_scope: Option<Scope>) 
     Line { text, unused, notes }
 }
 
-/// Strings and object names a primitive's numbers refer to.
-fn prim_notes(p: &Prim, symbols: &Symbols, own_scope: Option<Scope>) -> Vec<String> {
+/// Strings and object names a primitive's numbers refer to, for notes beside it; `own_scope` is
+/// the scope of the tree it is in.
+pub fn prim_notes(p: &Prim, symbols: &Symbols, own_scope: Option<Scope>) -> Vec<String> {
     let num = |name| match p.value(name) {
         Some(Value::Num(n)) => Some(*n),
         Some(Value::Ref(r)) if r.owner == LITERAL => Some(r.value as u32),

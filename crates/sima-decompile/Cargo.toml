@@ -1,0 +1,12 @@
+[package]
+name = "sima-decompile"
+description = "SimAntics trees to Sima"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+plumb-resources.workspace = true
+sima.workspace = true
+simantics-asm.workspace = true
+simantics-ir.workspace = true

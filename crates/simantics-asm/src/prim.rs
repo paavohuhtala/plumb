@@ -38,7 +38,8 @@ impl Loc {
         }
     }
 
-    fn width(self) -> u32 {
+    /// The number of bits.
+    pub fn width(self) -> u32 {
         self.pieces().iter().map(|(_, m)| m.count_ones()).sum()
     }
 

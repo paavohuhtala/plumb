@@ -1,0 +1,228 @@
+//! `plumb survey decompile`: decompiles every BHAV in the corpus to Sima and measures the
+//! output: jumps structured code can't express, anchors, copied tails, unsupported trees.
+
+use std::fmt::Write as _;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
+use std::time::Instant;
+
+use anyhow::Result;
+use plumb_core::{Package, TypeId};
+use plumb_resources::Bhav;
+use plumb_source::PackageSymbols;
+use rayon::prelude::*;
+
+use super::{Histogram, merge_hist};
+use crate::commands::sima;
+use crate::config::Config;
+use crate::corpus::{self, PackageFile};
+
+const MAX_EXAMPLES: usize = 20;
+
+#[derive(Debug, Default, serde::Serialize)]
+pub struct Stats {
+    pub trees: usize,
+    pub nodes: usize,
+    pub panics: usize,
+    /// Trees whose Sima, lowered again, doesn't run the same nodes.
+    pub mismatches: usize,
+    pub empty: usize,
+    pub switch: usize,
+    pub unreachable_nodes: usize,
+    pub copied_nodes: usize,
+    pub anchored_trees: usize,
+    pub anchors: usize,
+    pub trees_with_gotos: usize,
+    pub gotos: usize,
+    pub trees_with_labelled: usize,
+    pub labelled: usize,
+    pub text_bytes: usize,
+    /// Gotos per tree → trees.
+    pub goto_hist: Histogram,
+    pub examples: Vec<String>,
+    /// The trees with the most gotos.
+    pub most_gotos: Vec<(usize, String)>,
+}
+
+impl Stats {
+    fn merge(&mut self, o: Self) {
+        self.trees += o.trees;
+        self.nodes += o.nodes;
+        self.panics += o.panics;
+        self.mismatches += o.mismatches;
+        self.empty += o.empty;
+        self.switch += o.switch;
+        self.unreachable_nodes += o.unreachable_nodes;
+        self.copied_nodes += o.copied_nodes;
+        self.anchored_trees += o.anchored_trees;
+        self.anchors += o.anchors;
+        self.trees_with_gotos += o.trees_with_gotos;
+        self.gotos += o.gotos;
+        self.trees_with_labelled += o.trees_with_labelled;
+        self.labelled += o.labelled;
+        self.text_bytes += o.text_bytes;
+        merge_hist(&mut self.goto_hist, o.goto_hist);
+        for e in o.examples {
+            if self.examples.len() < MAX_EXAMPLES {
+                self.examples.push(e);
+            }
+        }
+        self.most_gotos.extend(o.most_gotos);
+        self.most_gotos.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
+        self.most_gotos.truncate(MAX_EXAMPLES);
+    }
+}
+
+pub fn run(config: &Config, out_dir: &Path) -> Result<()> {
+    let started = Instant::now();
+    let files = corpus::collect(config);
+    // Panics are counted; keep their messages out of the report's way.
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let per_source: Vec<(String, Stats)> = files
+        .par_iter()
+        .map(|f| (f.source.clone(), survey_package(f)))
+        .collect();
+    std::panic::set_hook(hook);
+    let mut install = Stats::default();
+    let mut downloads = Stats::default();
+    for (source, stats) in per_source {
+        if source == "Downloads" {
+            &mut downloads
+        } else {
+            &mut install
+        }
+        .merge(stats);
+    }
+    std::fs::create_dir_all(out_dir)?;
+    let json = serde_json::json!({ "install": install, "downloads": downloads });
+    std::fs::write(out_dir.join("decompile.json"), serde_json::to_string_pretty(&json)?)?;
+    let md = report(&install, &downloads, started.elapsed().as_secs_f64());
+    std::fs::write(out_dir.join("decompile.md"), &md)?;
+    println!("{md}");
+    Ok(())
+}
+
+fn survey_package(file: &PackageFile) -> Stats {
+    let mut stats = Stats::default();
+    let Ok(package) = Package::open(&file.path) else {
+        return stats;
+    };
+    let symbols = PackageSymbols::new(&package);
+    for entry in package.entries_of_type(TypeId::BHAV) {
+        let Ok(data) = package.read(entry) else { continue };
+        let Ok(bhav) = Bhav::parse(&data) else { continue };
+        let at = || format!("{} {} {}", file.source, file.relative_path(), entry.key);
+        stats.trees += 1;
+        stats.nodes += bhav.nodes.len();
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            sima::decompile(&package, &symbols, entry.key, &bhav)
+        }));
+        let Ok((text, d)) = result else {
+            stats.panics += 1;
+            stats.examples.push(format!("panic: {}", at()));
+            continue;
+        };
+        if let Err(e) = &d.check {
+            stats.mismatches += 1;
+            stats.examples.push(format!("mismatch: {}: {e}", at()));
+        }
+        let s = d.stats;
+        stats.text_bytes += text.len();
+        stats.empty += s.empty as usize;
+        stats.switch += s.switch as usize;
+        stats.unreachable_nodes += s.unreachable;
+        stats.copied_nodes += s.copies;
+        stats.anchors += s.anchors;
+        stats.anchored_trees += (s.anchors > 0) as usize;
+        stats.gotos += s.gotos;
+        stats.trees_with_gotos += (s.gotos > 0) as usize;
+        stats.labelled += s.labelled;
+        stats.trees_with_labelled += (s.labelled > 0) as usize;
+        *stats.goto_hist.entry(s.gotos as u32).or_default() += 1;
+        if s.gotos > 0 {
+            stats.most_gotos.push((s.gotos, at()));
+        }
+    }
+    stats.most_gotos.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
+    stats.most_gotos.truncate(MAX_EXAMPLES);
+    stats
+}
+
+fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
+    let mut md = String::new();
+    let w = &mut md;
+    writeln!(w, "# Decompile survey\n").unwrap();
+    writeln!(w, "Every BHAV decompiled to Sima (level 1), lowered again and checked against the tree's live edges. Took {seconds:.1} s.\n").unwrap();
+    writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
+    let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
+    let rows: [(&str, String, String); 14] = [
+        ("Trees", install.trees.to_string(), downloads.trees.to_string()),
+        ("Nodes", install.nodes.to_string(), downloads.nodes.to_string()),
+        ("Panics", install.panics.to_string(), downloads.panics.to_string()),
+        (
+            "Control-flow mismatches",
+            install.mismatches.to_string(),
+            downloads.mismatches.to_string(),
+        ),
+        (
+            "Trees without nodes",
+            install.empty.to_string(),
+            downloads.empty.to_string(),
+        ),
+        ("Switch trees", install.switch.to_string(), downloads.switch.to_string()),
+        (
+            "Trees with gotos",
+            share(install.trees_with_gotos, install.trees),
+            share(downloads.trees_with_gotos, downloads.trees),
+        ),
+        ("Gotos", install.gotos.to_string(), downloads.gotos.to_string()),
+        (
+            "Trees with labelled break/continue",
+            share(install.trees_with_labelled, install.trees),
+            share(downloads.trees_with_labelled, downloads.trees),
+        ),
+        (
+            "Labelled break/continue",
+            install.labelled.to_string(),
+            downloads.labelled.to_string(),
+        ),
+        (
+            "Trees with anchors",
+            share(install.anchored_trees, install.trees),
+            share(downloads.anchored_trees, downloads.trees),
+        ),
+        ("Anchors", install.anchors.to_string(), downloads.anchors.to_string()),
+        (
+            "Unreachable nodes",
+            share(install.unreachable_nodes, install.nodes),
+            share(downloads.unreachable_nodes, downloads.nodes),
+        ),
+        (
+            "Copied tail nodes",
+            install.copied_nodes.to_string(),
+            downloads.copied_nodes.to_string(),
+        ),
+    ];
+    for (label, a, b) in rows {
+        writeln!(w, "| {label} | {a} | {b} |").unwrap();
+    }
+    for (title, s) in [("Install", install), ("Downloads", downloads)] {
+        writeln!(w, "\n## {title}\n").unwrap();
+        let hist: Vec<_> = s.goto_hist.iter().map(|(k, v)| format!("{k}: {v}")).collect();
+        writeln!(w, "Gotos per tree: {}\n", hist.join(", ")).unwrap();
+        if !s.most_gotos.is_empty() {
+            writeln!(w, "Most gotos:\n").unwrap();
+            for (n, at) in &s.most_gotos {
+                writeln!(w, "- {n}: {at}").unwrap();
+            }
+        }
+        if !s.examples.is_empty() {
+            writeln!(w, "\nProblems:\n").unwrap();
+            for e in &s.examples {
+                writeln!(w, "- {e}").unwrap();
+            }
+        }
+    }
+    md
+}
