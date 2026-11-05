@@ -67,7 +67,7 @@ fn status(cx: &Context) -> Result<()> {
 /// Open the web UI, starting the daemon if none is running.
 #[derive(Args)]
 pub struct Ide {
-    /// Open the Vite dev server (`npm run dev` in web/) instead of the daemon's built UI.
+    /// Open the Vite dev server (`pnpm dev` in web/) instead of the daemon's built UI.
     #[arg(long)]
     dev: bool,
     /// Print the address without opening a browser.

@@ -36,7 +36,9 @@ export function Home() {
             {s.game_index.packages} packages, {s.game_index.entries} resources
           </dd>
           <dt>User content</dt>
-          <dd>{s.user_index ? `${s.user_index.packages} packages, ${s.user_index.entries} resources` : "not indexed"}</dd>
+          <dd>
+            {s.user_index ? `${s.user_index.packages} packages, ${s.user_index.entries} resources` : "not indexed"}
+          </dd>
         </dl>
       )}
       <table>

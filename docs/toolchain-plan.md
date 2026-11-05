@@ -78,8 +78,8 @@ core crates  →  analysis database  →  CLI · backend server (HTTP API · MCP
     - Views: resource browser with override stack, tree graph view (layered layout with back-edges), decompiled code view with clickable xrefs, xref panel, hex view, annotation editor, conflict report.
     - Creation tools: object cloning, catalog/string editing, packaging.
     - Merged-mod builder: pick, per conflicting tree, which mod's version to keep (merge-tool style), chain wraps automatically, and emit one merged package for a player's set of tweak mods.
-    - Building blocks: Monaco for code (with the LSP server behind it), React Flow with ELK layout for tree graphs, virtualised tables for large lists, three.js for models.
-    - Code editing in the IDE comes from Monaco plus the LSP server; VS Code and other LSP-capable editors keep working on the same sources.
+    - Building blocks: read-only code views with tokens and links from the backend, ELK layout drawn as SVG for tree graphs, virtualised tables for large lists, three.js for models ([ide-design.md](ide-design.md#web-ui)).
+    - Code is edited in VS Code or another LSP-capable editor, over the LSP server; the web IDE edits data through forms.
 
 ## Key design decisions
 
@@ -146,7 +146,7 @@ Ordered by dependency.
 5. **Language round trip.** Spec v0, the structuring decompiler, and a compiler for the subset it emits; decompile → compile → validate over the whole corpus as a gate ([sima-design.md](sima-design.md#round-trip)). Then the analysed and annotated decompiler levels with effect inference.
 6. **Language write path.** Idiomatic authoring: interactions, interfaces, BCON-backed enums and tables, string tables, `wrap`, the standard library, formatter, linter, source maps, `test` blocks.
 7. **Editor integration.** LSP server, VS Code extension.
-8. **IDE.** The web IDE: first the read-only views (object overview, tree view, xrefs, growing out of `plumb browse`), then editing with Monaco and the LSP server, then mod-creation tools.
+8. **IDE.** The web IDE: first the read-only views (object overview, tree view, xrefs, growing out of `plumb browse`), then data forms and annotations, then mod-creation tools.
 
 ## Testing strategy
 

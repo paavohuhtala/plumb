@@ -34,7 +34,10 @@ export class ApiFailure extends Error {
   }
 }
 
-export async function get<T>(path: string, params: Record<string, string | number | boolean | undefined> = {}): Promise<T> {
+export async function get<T>(
+  path: string,
+  params: Record<string, string | number | boolean | undefined> = {},
+): Promise<T> {
   const query = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== undefined) query.set(k, String(v));
   const response = await fetch(`/api/${path}?${query}`, { headers: { Authorization: `Bearer ${token}` } });
@@ -55,12 +58,12 @@ export function useEvents(onEvent: (event: Event) => void): boolean {
     const connect = () => {
       const scheme = location.protocol === "https:" ? "wss" : "ws";
       socket = new WebSocket(`${scheme}://${location.host}/api/events?token=${token}`);
-      socket.onopen = () => setConnected(true);
-      socket.onmessage = (m) => onEvent(JSON.parse(m.data as string) as Event);
-      socket.onclose = () => {
+      socket.addEventListener("open", () => setConnected(true));
+      socket.addEventListener("message", (m) => onEvent(JSON.parse(m.data as string) as Event));
+      socket.addEventListener("close", () => {
         setConnected(false);
         if (!stopped) retry = window.setTimeout(connect, 2000);
-      };
+      });
     };
     connect();
     return () => {

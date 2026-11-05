@@ -394,7 +394,7 @@ async fn frontend(uri: axum::http::Uri) -> Response {
             None => {
                 return error(
                     StatusCode::NOT_FOUND,
-                    "this build has no web UI (npm run build in web/)",
+                    "this build has no web UI (pnpm build in web/)",
                 );
             }
         },

@@ -27,7 +27,7 @@ export const object: GameObject = {
   key: `plumb:OBJD/${TV}/41A9`,
   definition: "Television - Floor - Moderate",
   name: 'Trottco 27" MultiVid IV Television',
-  description: "Keep yourself entertained with this 27\" television from Trottco.",
+  description: 'Keep yourself entertained with this 27" television from Trottco.',
   guid: 0x3738a2e9,
   price: 500,
   group: TV,
@@ -48,7 +48,12 @@ export const object: GameObject = {
     },
   ],
   events: [
-    { index: 1, event: "main", action: { instance: 0x1000, tree: { key: `plumb:BHAV/${TV}/1000`, name: "Function - Main" } }, guard: null },
+    {
+      index: 1,
+      event: "main",
+      action: { instance: 0x1000, tree: { key: `plumb:BHAV/${TV}/1000`, name: "Function - Main" } },
+      guard: null,
+    },
   ],
   trees: [{ key: `plumb:BHAV/${TV}/1000`, name: "Function - Main" }],
   constants: [{ key: `plumb:BCON/${TV}/1001`, name: "Tuning", count: 8 }],
@@ -75,7 +80,14 @@ export const tree: Tree = {
   callers: [],
   runs: [{ key: `plumb:TTAB/${TV}/80`, via: "action", site: 0, label: "Watch" }],
   more: 0,
-  callees: [{ scope: "global", instance: 0x118, tree: { key: "plumb:BHAV/7FD46CD0/118", name: "Idle" }, depends_on_object: false }],
+  callees: [
+    {
+      scope: "global",
+      instance: 0x118,
+      tree: { key: "plumb:BHAV/7FD46CD0/118", name: "Idle" },
+      depends_on_object: false,
+    },
+  ],
 };
 
 const callers: CallTree = {
@@ -93,7 +105,15 @@ const callees: CallTree = {
   direction: "callees",
   nodes: [
     { depth: 1, key: "plumb:BHAV/7FD46CD0/118", name: "Idle", via: "call", label: null, repeat: false, more: 0 },
-    { depth: 1, key: null, name: null, via: "call", label: "private 0x1001 of the running object", repeat: false, more: 0 },
+    {
+      depth: 1,
+      key: null,
+      name: null,
+      via: "call",
+      label: "private 0x1001 of the running object",
+      repeat: false,
+      more: 0,
+    },
   ],
   more: 0,
   truncated: false,
@@ -112,7 +132,18 @@ const text: ResourceText = {
 
 const stack = (key: string): OverrideStack => ({
   key,
-  copies: [{ layer: "game", package: PACKAGE, pack: "SP9", rel: "Res/Objects/objects.package", resource: 0, hash: "0".repeat(32), same_as_beneath: false, changes: null }],
+  copies: [
+    {
+      layer: "game",
+      package: PACKAGE,
+      pack: "SP9",
+      rel: "Res/Objects/objects.package",
+      resource: 0,
+      hash: "0".repeat(32),
+      same_as_beneath: false,
+      changes: null,
+    },
+  ],
   others: 0,
 });
 

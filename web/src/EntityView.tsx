@@ -15,6 +15,9 @@ import type { TreeLink } from "./api/TreeLink";
 
 const hex = (n: number, width = 4) => "0x" + n.toString(16).toUpperCase().padStart(width, "0");
 
+/** Names in parentheses after a count, or nothing. */
+const names = (n: string[]) => (n.length ? ` (${n.join(", ")})` : "");
+
 /** What a key or entity URI opens as. */
 export function entityKind(key: string): "object" | "tree" | "resource" {
   const rest = key.replace(/^plumb:/, "");
@@ -237,12 +240,16 @@ function Calls({ treeKey }: { treeKey: string }) {
       {calls.data && calls.data.nodes.length === 0 && <p className="muted">None</p>}
       <ul className="calls">
         {calls.data?.nodes.map((n, i) => (
+          // A flattened tree, where the same callee can repeat: its position is its identity.
+          // oxlint-disable-next-line react/no-array-index-key
           <li key={i} style={{ paddingLeft: `${(n.depth - 1) * 1.25}rem` }}>
             {n.key ? <KeyLink named={{ key: n.key, name: n.name }} /> : <span className="muted">{n.label}</span>}
             {n.via !== "call" && (
               <span className="muted">
                 {" "}
-                {n.label && n.via.startsWith("hook") ? `${n.label} ${n.via}` : `${n.label ? `"${n.label}" ` : ""}${n.via}`}
+                {n.label && n.via.startsWith("hook")
+                  ? `${n.label} ${n.via}`
+                  : `${n.label ? `"${n.label}" ` : ""}${n.via}`}
               </span>
             )}
             {n.repeat && <span className="muted"> (above)</span>}
@@ -259,7 +266,6 @@ function Calls({ treeKey }: { treeKey: string }) {
 export function TreeView({ uri }: { uri: string }) {
   const tree = useQuery({ queryKey: ["tree", uri], queryFn: () => get<Tree>("tree", { key: uri }) });
   const t = tree.data;
-  const names = (n: string[]) => (n.length ? ` (${n.join(", ")})` : "");
   return (
     <section>
       <Failed error={tree.error} />
@@ -321,7 +327,9 @@ export function TreeView({ uri }: { uri: string }) {
                   <li key={r.key + r.via + r.site}>
                     <KeyLink named={{ key: r.key, name: r.key.replace(/^plumb:/, "") }} />{" "}
                     <span className="muted">
-                      {r.via.startsWith("hook") ? `${r.label ?? ""} ${r.via}` : `interaction ${r.site} "${r.label ?? ""}" ${r.via}`}
+                      {r.via.startsWith("hook")
+                        ? `${r.label ?? ""} ${r.via}`
+                        : `interaction ${r.site} "${r.label ?? ""}" ${r.via}`}
                     </span>
                   </li>
                 ))}

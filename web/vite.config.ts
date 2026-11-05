@@ -3,7 +3,8 @@
 // needs no restart here (`plumb ide --dev` prints the URL with the session token).
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { defineConfig, type ProxyOptions } from "vite";
+import type { ProxyOptions } from "vite";
+import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 
 /** The daemon file: $PLUMB_DAEMON_FILE, or the most recently written one in the user cache. */
@@ -14,7 +15,7 @@ function daemonFile(): string | undefined {
     return readdirSync(dir)
       .filter((f) => f.endsWith(".daemon.json"))
       .map((f) => join(dir, f))
-      .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
+      .toSorted((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
   } catch {
     return undefined;
   }
@@ -55,5 +56,10 @@ export default defineConfig({
       "/api": forward(true),
       "/mcp": forward(false),
     },
+  },
+  // Unit tests sit next to the code they test; e2e/ is Playwright's.
+  test: {
+    include: ["src/**/*.test.{ts,tsx}"],
+    environment: "happy-dom",
   },
 });

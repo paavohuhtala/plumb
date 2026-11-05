@@ -10,7 +10,7 @@ export default defineConfig({
     channel: "msedge",
   },
   webServer: {
-    command: `npx vite --port ${port} --strictPort --host 127.0.0.1`,
+    command: `pnpm exec vite --port ${port} --strictPort --host 127.0.0.1`,
     url: `http://127.0.0.1:${port}`,
     // No daemon: every request is answered by the page's mocks.
     env: { PLUMB_DAEMON_FILE: "none" },
