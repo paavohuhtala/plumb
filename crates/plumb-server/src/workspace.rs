@@ -1,6 +1,7 @@
 //! The query layer every client shares: the daemon's routes, its MCP tools and the CLI without
 //! a daemon all answer through these functions.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -589,7 +590,37 @@ pub fn search(index: &Index, text: &str, limit: usize, lang: u8) -> Result<Vec<a
             exact(&key, "guid")?;
         }
     }
-    for hit in index.search(text, limit, lang)? {
+    let hits = index.search(text, limit, lang)?;
+    // Objects whose catalog name matched, before the strings.
+    let catalog_names: Vec<_> = hits
+        .iter()
+        .filter(|h| h.kind == "string" && h.key.type_id == TypeId::CTSS && h.index == Some(0))
+        .collect();
+    if !catalog_names.is_empty() {
+        let groups = index.groups()?;
+        let mut seen = HashSet::new();
+        for hit in catalog_names {
+            for r in index.references_to_in(&hit.key, &groups)? {
+                if r.via == "catalog"
+                    && r.key.type_id == TypeId::OBJD
+                    && !is_tile(index, &r.key)?
+                    && seen.insert(r.key.to_string())
+                {
+                    out.push(api::SearchHit {
+                        key: r.key.to_string(),
+                        kind: "catalog".to_owned(),
+                        text: hit.text.clone(),
+                        index: None,
+                        language: hit.language.map(crate::language::code),
+                        layer: layer(r.layer),
+                        pack: r.pack,
+                        rel: r.rel,
+                    });
+                }
+            }
+        }
+    }
+    for hit in hits {
         out.push(api::SearchHit {
             key: hit.key.to_string(),
             kind: hit.kind,
@@ -602,6 +633,19 @@ pub fn search(index: &Index, text: &str, limit: usize, lang: u8) -> Result<Vec<a
         });
     }
     Ok(out)
+}
+
+/// Whether the OBJD at `key` is a tile of a multi-tile object other than its lead.
+fn is_tile(index: &Index, key: &KeyQuery) -> Result<bool> {
+    let Some(winner) = index.winner_of(key)? else {
+        return Ok(false);
+    };
+    let Ok(objd) = plumb_resources::Objd::parse(&index.contents(&winner)?) else {
+        return Ok(false);
+    };
+    let field = |f: usize| objd.fields.get(f).copied().unwrap_or(0);
+    Ok(field(plumb_resources::objd::field::MULTI_TILE_MASTER_ID) != 0
+        && field(plumb_resources::objd::field::MULTI_TILE_SUB_INDEX) != 0xFFFF)
 }
 
 /// The text form of the winning copy of `key`, written with names from its group, its

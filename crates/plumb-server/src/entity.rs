@@ -1144,6 +1144,13 @@ fi = [\"Käytä\"]",
         let hits = index.search("juttu", 10, 11).unwrap();
         assert_eq!((hits.len(), hits[0].language), (1, Some(11)));
         assert!(index.search("juttu", 10, 1).unwrap().is_empty());
+        let found = crate::workspace::search(&index, "juttu", 10, 11).unwrap();
+        let catalog_hits: Vec<(&str, &str, Option<&str>)> = found
+            .iter()
+            .filter(|h| h.kind == "catalog")
+            .map(|h| (h.key.as_str(), h.text.as_str(), h.language.as_deref()))
+            .collect();
+        assert_eq!(catalog_hits, [("plumb:OBJD/7F000001/41A7", "Juttu", Some("fi"))]);
 
         let o = object(&index, &groups, ObjectAddress::Guid(0xAABB_CCDD), 1).unwrap();
         assert_eq!(o.name_en, None);

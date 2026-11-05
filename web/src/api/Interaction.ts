@@ -15,7 +15,7 @@ menu: string | null, action: TreeLink,
  */
 guard: TreeLink | null, 
 /**
- * The names of the set bits of both flag words, e.g. `adults`, `teens`, `visitor`, `joinable`;
+ * The names of the set bits of both flag words, e.g. `adults`, `teens`, `visitor`, `can_join`;
  * unlabelled bits as `bit_<n>`.
  */
 flags: Array<string>, 

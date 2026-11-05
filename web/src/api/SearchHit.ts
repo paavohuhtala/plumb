@@ -6,7 +6,8 @@ import type { Layer } from "./Layer";
  */
 export type SearchHit = { key: string, 
 /**
- * `key`, `tree`, `object`, `constants`, `semiglobal` or `string`.
+ * `key`, `guid`, `tree`, `object`, `constants`, `semiglobal`, `catalog` (an object whose
+ * catalog name matched, in `language`) or `string`.
  */
 kind: string, 
 /**

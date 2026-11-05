@@ -283,7 +283,8 @@ pub struct IncomingRef {
 #[ts(export)]
 pub struct SearchHit {
     pub key: String,
-    /// `key`, `tree`, `object`, `constants`, `semiglobal` or `string`.
+    /// `key`, `guid`, `tree`, `object`, `constants`, `semiglobal`, `catalog` (an object whose
+    /// catalog name matched, in `language`) or `string`.
     pub kind: String,
     /// The name or string found.
     pub text: String,
@@ -436,7 +437,7 @@ pub struct Interaction {
     pub action: TreeLink,
     /// `None` without a guard.
     pub guard: Option<TreeLink>,
-    /// The names of the set bits of both flag words, e.g. `adults`, `teens`, `visitor`, `joinable`;
+    /// The names of the set bits of both flag words, e.g. `adults`, `teens`, `visitor`, `can_join`;
     /// unlabelled bits as `bit_<n>`.
     pub flags: Vec<String>,
     /// The US English menu text, where it differs from `menu`.
