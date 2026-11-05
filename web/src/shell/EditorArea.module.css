@@ -5,9 +5,11 @@
   min-height: 0;
 }
 
+/* Fills its panel, so tab content scrolls inside it rather than the tabset growing with it. */
 .tabset {
   display: flex;
   flex-direction: column;
+  height: 100%;
   min-width: 0;
   min-height: 0;
   background: var(--bg);
@@ -107,23 +109,32 @@
   overflow: auto;
 }
 
+/* As in the shell, a 1px line in a grab area over the tabsets' edges; it is 11px because the Workspace keeps the
+   library's 10px hit area, which must not reach past the element. */
 .separator {
+  --line-color: var(--line);
+  position: relative;
+  z-index: 5;
   flex: none;
-  background: var(--line);
   outline: none;
 }
 
 .separator[data-orientation="horizontal"] {
-  width: 1px;
+  width: 11px;
+  margin: 0 -5px;
+  background: linear-gradient(to right, transparent 5px, var(--line-color) 5px 6px, transparent 6px);
 }
 
 .separator[data-orientation="vertical"] {
-  height: 1px;
+  height: 11px;
+  margin: -5px 0;
+  background: linear-gradient(to bottom, transparent 5px, var(--line-color) 5px 6px, transparent 6px);
 }
 
 .separator:hover,
+.separator[data-separator="active"],
 .separator:focus-visible {
-  background: var(--accent);
+  --line-color: var(--accent);
 }
 
 .drop {

@@ -75,6 +75,9 @@ function useShellEffects() {
   useEffect(() => useDaemonEvents.getState().setConnected(connected), [connected]);
 }
 
+/** The separators' own size for a mouse (see Shell.module.css); touch keeps the library's larger area. */
+const HIT_AREA = { fine: 7, coarse: 20 };
+
 export function Shell() {
   useShellEffects();
   const left = useRegion("left");
@@ -94,6 +97,7 @@ export function Shell() {
           className={styles.regions}
           defaultLayout={outer.defaultLayout}
           onLayoutChanged={outer.onLayoutChanged}
+          resizeTargetMinimumSize={HIT_AREA}
         >
           <Panel
             id="left"
@@ -114,6 +118,7 @@ export function Shell() {
               orientation="vertical"
               defaultLayout={inner.defaultLayout}
               onLayoutChanged={inner.onLayoutChanged}
+              resizeTargetMinimumSize={HIT_AREA}
             >
               <Panel id="editors" className={styles.region} minSize={120}>
                 <EditorArea />

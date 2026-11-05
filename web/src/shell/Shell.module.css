@@ -25,25 +25,32 @@
   overflow: hidden;
 }
 
+/* A 1px line in a 7px grab area that overlaps the panels' edges, so a press beside the line moves it instead of
+   also grabbing a scroll bar beneath; the groups' hit area is set to the same 7px. */
 .separator {
+  --line-color: var(--line);
+  position: relative;
+  z-index: 5;
   flex: none;
-  background: var(--line);
   outline: none;
-  transition: background-color 0.1s;
 }
 
 .separator[aria-orientation="vertical"] {
-  width: 1px;
+  width: 7px;
+  margin: 0 -3px;
+  background: linear-gradient(to right, transparent 3px, var(--line-color) 3px 4px, transparent 4px);
 }
 
 .separator[aria-orientation="horizontal"] {
-  height: 1px;
+  height: 7px;
+  margin: -3px 0;
+  background: linear-gradient(to bottom, transparent 3px, var(--line-color) 3px 4px, transparent 4px);
 }
 
 .separator:hover,
 .separator[data-separator="active"],
 .separator:focus-visible {
-  background: var(--accent);
+  --line-color: var(--accent);
 }
 
 .noToken {
