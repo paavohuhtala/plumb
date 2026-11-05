@@ -29,6 +29,13 @@ impl Config {
         Ok(config)
     }
 
+    /// `docs/local/<name>` next to the config file: the default output folder of reports, so
+    /// they land in the same place from any working directory.
+    pub fn local_dir(&self, name: &str) -> PathBuf {
+        let base = self.path.parent().unwrap_or(Path::new("."));
+        base.join("docs/local").join(name)
+    }
+
     pub fn downloads_dir(&self) -> Option<PathBuf> {
         self.user_dir.as_ref().map(|d| d.join("Downloads"))
     }

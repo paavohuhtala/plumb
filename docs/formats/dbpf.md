@@ -1,6 +1,6 @@
 # DBPF package format (The Sims 2)
 
-All integers are little-endian unsigned 32-bit unless stated. Sources: SimPE `fullsimpe/SimPe Packages/` (`HeaderData.cs`, `File.cs`, `PackedFileDescription.cs`), `fullsimpe/SimPe Clst/` (compression directory), verified by reading every package of an Ultimate Collection install with `plumb inventory`.
+All integers are little-endian unsigned 32-bit unless stated. Sources: SimPE `fullsimpe/SimPe Packages/` (`HeaderData.cs`, `File.cs`, `PackedFileDescription.cs`), `fullsimpe/SimPe Clst/` (compression directory), verified by reading every package of an Ultimate Collection install with `plumb survey inventory`.
 
 Implementation: `crates/plumb-core/src/dbpf.rs`.
 

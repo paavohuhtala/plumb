@@ -1,4 +1,4 @@
-//! `plumb serve`: one daemon per workspace holding the install's indexes, answering the web UI
+//! `plumb daemon run`: one daemon per workspace holding the install's indexes, answering the web UI
 //! over HTTP and a websocket, agents over MCP, and the stdio proxies that start it. Design:
 //! `docs/ide-design.md#the-daemon`.
 
@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 pub use daemon::{DaemonFile, daemon_path, log_path};
+pub use mcp::tool_names as mcp_tool_names;
 pub use workspace::{Setup, Workspace};
 
 /// Serves `setup` on 127.0.0.1 at `port` (any free one if 0) until interrupted or asked to stop,
@@ -41,7 +42,7 @@ pub fn serve(setup: Setup, port: u16) -> Result<()> {
         };
         std::fs::write(&daemon, serde_json::to_string_pretty(&file)?)
             .with_context(|| format!("writing {}", daemon.display()))?;
-        eprintln!("plumb serve: http://127.0.0.1:{port} ({})", daemon.display());
+        eprintln!("plumb daemon: http://127.0.0.1:{port} ({})", daemon.display());
 
         let refresher = ws.clone();
         tokio::task::spawn_blocking(move || refresher.refresh());
@@ -63,7 +64,7 @@ pub fn serve(setup: Setup, port: u16) -> Result<()> {
         if DaemonFile::read(&daemon).is_some_and(|d| d.pid == std::process::id()) {
             let _ = std::fs::remove_file(&daemon);
         }
-        eprintln!("plumb serve: stopped");
+        eprintln!("plumb daemon: stopped");
         Ok(served?)
     })
 }
@@ -128,7 +129,11 @@ pub fn proxy_mcp(daemon: &Path, start: &dyn Fn() -> Result<()>) -> Result<()> {
         }
         if let Some(d) = &found {
             if build.as_ref().is_some_and(|b| *b != d.build) {
-                writeln!(out, "{}", json!({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}))?;
+                writeln!(
+                    out,
+                    "{}",
+                    json!({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+                )?;
             }
             build = Some(d.build.clone());
         }

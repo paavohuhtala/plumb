@@ -3,7 +3,7 @@
 //! `docs/formats/source-tree.md#extract-and-clone`.
 
 use std::collections::{BTreeMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use plumb_core::dbpf::IndexFormat;
@@ -13,8 +13,72 @@ use plumb_resources::objd::field;
 use plumb_resources::{Cpf, Objd, StrTable};
 use simantics_asm::forms;
 
+use clap::Args;
+
+use crate::commands::parse_hex;
 use crate::config::Config;
+use crate::context::Context;
 use plumb_source::{self as source, GROUP_FILE, LOCAL_GROUP, MANIFEST, PackageSymbols, SourceTree};
+
+/// Extract a game object's group from objects.package into a source tree that overrides it.
+#[derive(Args)]
+pub struct Extract {
+    /// Text to find in object names (OBJD filename or catalog name).
+    query: String,
+    /// Folder to create (must not exist or be empty).
+    #[arg(short, long)]
+    out: PathBuf,
+    /// The object's group (hex), when several objects match.
+    #[arg(long, value_parser = parse_hex)]
+    group: Option<u32>,
+    /// Also extract the object's semi-global group. Building it overrides that semi-global for
+    /// every object that uses it.
+    #[arg(long)]
+    semiglobal: bool,
+}
+
+impl Extract {
+    pub fn run(self, cx: &Context) -> Result<()> {
+        extract(cx.config()?, &self.query, self.group, self.semiglobal, &self.out)
+    }
+}
+
+/// Clone the object in a source tree into a standalone object: new GUIDs, the package's own
+/// group, the new name in its OBJDs and catalog strings.
+#[derive(Args)]
+pub struct CloneObject {
+    /// Source tree holding the object, e.g. from `plumb extract`.
+    source: PathBuf,
+    /// Folder to create (must not exist or be empty).
+    #[arg(short, long)]
+    out: PathBuf,
+    /// The clone's name: OBJD filename and catalog name.
+    #[arg(long)]
+    name: String,
+    /// Catalog description.
+    #[arg(long)]
+    description: Option<String>,
+    /// GUID of the first tile (hex); by default derived from the name.
+    #[arg(long, value_parser = parse_hex)]
+    guid: Option<u32>,
+    /// Don't copy the game's colour options (MMAT material overrides) to the clone.
+    #[arg(long)]
+    no_recolors: bool,
+}
+
+impl CloneObject {
+    pub fn run(self, cx: &Context) -> Result<()> {
+        clone(
+            cx.config()?,
+            &self.source,
+            &self.out,
+            &self.name,
+            self.description.as_deref(),
+            self.guid,
+            !self.no_recolors,
+        )
+    }
+}
 
 /// OBJD fields that hold another object's GUID; a clone points the ones naming its own tiles at
 /// the new GUIDs.

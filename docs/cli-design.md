@@ -30,7 +30,7 @@ plumb [--config <file>] [--db <file>] <command>
 
   index
     update                           build or update the game and user-content indexes
-    status                           index files, last update, packages out of date
+    status                           index files, size, last update, counts
     sql <query>                      to come: read-only SQL over the index
 
   daemon
@@ -59,13 +59,14 @@ plumb [--config <file>] [--db <file>] <command>
 - **The stdio proxies stay at the top level** (`mcp`, `lsp`, `dap`). Editors and agents store these command lines in their own configuration, so they never move.
 - **`survey` is for toolchain developers.** It holds every corpus pass, `inventory` included. `browse` is hidden from help and retired once the IDE's object view replaces it.
 - **Help lists commands in declaration order**, and that order is the grouping, since clap puts all subcommands under one heading.
+- **`serve` and `stop` are hidden aliases** of `daemon run` and `daemon stop`: an MCP proxy still running from an older build restarts the daemon with `serve`.
 
 ## Conventions
 
-- **One way to name a resource**: a key, `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex (`STR#/7F03B3AF/0x81`, `BHAV/7FD46CD0/105`). A key reads from the effective view (game, user content, and the project when there is one); `--package <file>` reads that file instead. `resource read --package` covers string tables, so there is no separate `str` command.
-- **Names match MCP tools and HTTP routes.** `plumb resource <tool>` exists for every read tool and prints the same text from the same renderer (`plumb_server::text`). Short forms are aliases (`refs`). A test walks the MCP tool list and checks that each tool has its subcommand.
+- **One way to name a resource**: a key, `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex (`STR#/7F03B3AF/81`, `BHAV/7FD46CD0/105`), optionally with the `plumb:` prefix the MCP tools use. A key reads from the effective view (game, user content, and the project when there is one); `--package <file>` reads that file instead, with names from the package alone. `resource read --package` covers string tables, so there is no separate `str` command. `package disasm` filters by `--group` and `--instance` because it writes many trees at once.
+- **Names match MCP tools and HTTP routes.** `plumb resource <tool>` exists for every read tool and prints the same text from the same renderer (`plumb_server::text`). Short forms are aliases (`refs`). A test in `main.rs` walks `plumb_server::mcp_tool_names()` and checks that each tool has its subcommand, so a new MCP read tool needs its command in the same change.
 - **Global options are declared once** (`--config`, `--db`, and `-C <project>` when projects arrive) with `global = true`, not per command.
-- **No repository paths as defaults** in commands a modder runs. Survey output defaults to `docs/local/survey` next to the config file, so it works from any working directory.
+- **No paths relative to the working directory as defaults.** Report output (`survey`, `browse`) defaults to `docs/local/<name>` next to the config file (`Config::local_dir`), so it lands in the same place from any working directory.
 - **Machine-readable output** comes as `--json` on query commands, writing the `plumb-api` types the web UI reads, when scripts need it.
 
 ## Code layout
@@ -87,11 +88,10 @@ crates/plumb-cli/src/
 
 - Each module owns its clap types (`#[derive(Args)]` or `#[derive(Subcommand)]`) and a `run(self, cx: &Context)`. `main.rs` holds one variant per top-level command, such as `Resource(resource::Command)`, so a new subcommand touches only its own module and parallel work on different groups doesn't conflict.
 - `Context` loads `Config` and the index `Setup` once, on first use, so commands that work on files alone (`package *`, `set`) never need a config file.
-- `start_daemon` spawns `plumb daemon run`. `serve` and `stop` stay as hidden top-level aliases: an MCP proxy still running from an older build restarts the daemon with `serve`, and `tools/install-plumb.ps1` runs `stop`.
+- `start_daemon` spawns `plumb --config <file> daemon run [--db <file>]`.
 
-## Rollout
+### Adding a command
 
-1. Move commands into `commands/` with `Context` and a global `--db`, keeping every command's name and behaviour.
-2. Regroup into `resource`, `package`, `index` and `daemon`; fold `inventory` into `survey`; hide `browse`; rename `refs` to `references` with the alias; add the MCP parity test; update the command names in `docs/` and `web/vite.config.ts` in the same change.
-3. Replace `str` with `resource read --package`; add `index status` and `daemon status`.
-4. Add the later groups (`mods`, `live`, `stdlib`, `lsp`, `dap`) and project verbs as their features land.
+- A new subcommand of an existing group is a variant of that group's `Command` enum, in its module. Nothing else changes.
+- A new group or top-level command is a module under `commands/` and one variant in `main.rs`'s `Command`, placed where it belongs in the help order above.
+- Commands take paths and keys as arguments, read the config and index only through `Context`, and print text from the shared renderers where an MCP tool or HTTP route answers the same question.

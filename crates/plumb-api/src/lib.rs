@@ -1,4 +1,4 @@
-//! The types of Plumb's backend API: what `plumb serve` answers over HTTP and pushes over its
+//! The types of Plumb's backend API: what `plumb daemon run` answers over HTTP and pushes over its
 //! event websocket. The web UI's TypeScript types are generated from them by `cargo test -p
 //! plumb-api` into `web/src/api/`. Design: `docs/ide-design.md#the-daemon`.
 //!

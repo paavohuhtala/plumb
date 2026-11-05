@@ -1,0 +1,123 @@
+//! `plumb resource`: one resource in the effective view of the game and installed mods, read from
+//! the indexes. Each command prints what the MCP tool of the same name answers, from the same
+//! renderer.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, Result};
+use clap::Subcommand;
+use plumb_core::Package;
+use plumb_db::{GroupQuery, KeyQuery};
+use plumb_server::{text, workspace};
+use plumb_source::{Form, LOCAL_GROUP, Layout, PackageSymbols};
+
+use crate::context::Context;
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// The text form of a resource, with names from context: BHAVs as `.sasm`, other coding
+    /// resources as TOML.
+    Read {
+        /// `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex, e.g. `BHAV/7FD46CD0/105`.
+        key: String,
+        /// Read the resource from this package file instead, with names from the package alone.
+        #[arg(long)]
+        package: Option<PathBuf>,
+    },
+    /// What a resource refers to and the loaded resources referring to it.
+    #[command(visible_alias = "refs")]
+    References {
+        /// `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex, e.g. `BHAV/7FD46CD0/105`.
+        key: String,
+        /// Most referrers to list.
+        #[arg(long, default_value_t = 200)]
+        limit: usize,
+    },
+    /// The live copies of a resource in the game and user content, the winning one first.
+    Overrides {
+        /// `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex, e.g. `BHAV/7FD46CD0/2042`.
+        key: String,
+        /// Also the fields each copy changes in the one beneath it.
+        #[arg(long)]
+        fields: bool,
+    },
+    /// A resource's versions across the packs' copies of the folders the game reads from the
+    /// newest pack only.
+    History {
+        /// `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex, e.g. `OBJD/7F03B3AF/41A7`.
+        key: String,
+        /// Also the fields that changed from version to version.
+        #[arg(long)]
+        fields: bool,
+    },
+    /// Find loaded resources by key, GUID, name or string text.
+    Search {
+        text: String,
+        /// Most names and most strings to list.
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+    },
+}
+
+impl Command {
+    pub fn run(self, cx: &Context) -> Result<()> {
+        if let Self::Read {
+            key,
+            package: Some(package),
+        } = &self
+        {
+            return read_package(package, key);
+        }
+        let index = cx.setup()?.paths.open()?;
+        let out = match self {
+            Self::Read { key, .. } => text::resource_text(&workspace::read(&index, &key)?),
+            Self::References { key, limit } => text::references(&workspace::references(&index, &key, limit)?),
+            Self::Overrides { key, fields } => text::overrides(&workspace::overrides(&index, &key, fields)?),
+            Self::History { key, fields } => text::history(&workspace::pack_history(&index, &key, fields)?),
+            Self::Search { text, limit } => text::search(&workspace::search(&index, &text, limit)?),
+        };
+        print!("{out}");
+        Ok(())
+    }
+}
+
+/// The text form of `key` in the package at `path`, as `plumb unpack` writes it, in the layout
+/// `resource read` prints from the indexes.
+fn read_package(path: &Path, key: &str) -> Result<()> {
+    let query: KeyQuery = key.parse()?;
+    let package = Package::open(path)?;
+    let group = match query.group {
+        GroupQuery::Group(g) => g,
+        GroupQuery::Local(_) => LOCAL_GROUP,
+    };
+    let entry = package
+        .entries
+        .iter()
+        .find(|e| {
+            e.key.type_id == query.type_id
+                && e.key.group == group
+                && e.key.instance == query.instance
+                && query.resource.is_none_or(|r| r == e.key.resource)
+        })
+        .with_context(|| format!("{query} is not in {}", path.display()))?;
+    let symbols = PackageSymbols::new(&package);
+    let layout = Layout::new(&package, &symbols, Some(&[group]));
+    let file = layout
+        .resource_file(&package, &symbols, entry.key)
+        .with_context(|| format!("{query} can't be read"))?;
+    let mut out = format!("{query} ({})\n{}\n\n", path.display(), file.path);
+    match &file.form {
+        Form::Raw(note) => {
+            out.push_str(&format!("raw, {} bytes\n", file.data.len()));
+            if let Some(note) = note {
+                out.push_str(&format!("{note}\n"));
+            }
+        }
+        _ => out.push_str(&String::from_utf8_lossy(&file.data)),
+    }
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    print!("{out}");
+    Ok(())
+}

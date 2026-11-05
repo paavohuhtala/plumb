@@ -1,6 +1,6 @@
 # `.sasm` — SimAntics assembly
 
-A lossless text form of BHAV resources ([bhav.md](bhav.md)). `plumb disasm` writes it and `plumb asm` reads it; assembling the disassembly of any BHAV gives back the identical bytes. Implementation: `crates/simantics-asm`.
+A lossless text form of BHAV resources ([bhav.md](bhav.md)). `plumb package disasm` writes it and `plumb package asm` reads it; assembling the disassembly of any BHAV gives back the identical bytes. Implementation: `crates/simantics-asm`.
 
 The syntax is a conventional one-instruction-per-line assembly, written to look like the Sima language where the two overlap (`me`, `.field[…]` access, `=`/`+=`/`==` operators, `//` comments, `true`/`false` exits). It is specific to BHAVs: other coding resources get TOML text forms.
 
@@ -48,7 +48,7 @@ With the object's resources at hand, attributes, constants and calls read by nam
 
 ## Blocks and header
 
-A file is a sequence of `bhav <instance> "<name>" { … }` blocks. The instance is the resource instance (u32); the group is not part of the block and comes from the context (the `--group` of `plumb asm`, or the source tree). In a [source tree](source-tree.md#allocated-instances) a block can leave out the instance, `bhav "<name>" { … }`, and `plumb build` allocates one; `plumb asm` needs it. The name is the 64-byte filename field up to its first NUL.
+A file is a sequence of `bhav <instance> "<name>" { … }` blocks. The instance is the resource instance (u32); the group is not part of the block and comes from the context (the `--group` of `plumb package asm`, or the source tree). In a [source tree](source-tree.md#allocated-instances) a block can leave out the instance, `bhav "<name>" { … }`, and `plumb build` allocates one; `plumb asm` needs it. The name is the 64-byte filename field up to its first NUL.
 
 Header fields come first, each at most once:
 
@@ -182,7 +182,7 @@ Indexed values can be written by name, and the disassembler uses a name wherever
 
 Flag fields name their bits in the flag methods: `me.data.flags.has_flag(in_use)` for flag 6 of object data field 8. Names come from PJSE's tables, snake_cased; entries without a usable name (`unused`, duplicates) stay numbered.
 
-**Names from the object's resources** need those resources, so the disassembler and assembler take them from a context: the package being disassembled, `plumb asm --context <package>`, or the object a `plumb browse` page shows.
+**Names from the object's resources** need those resources, so the disassembler and assembler take them from a context: the package being disassembled, `plumb package asm --context <package>`, or the object a `plumb browse` page shows.
 
 | Spelling | Instead of | Source |
 |---|---|---|

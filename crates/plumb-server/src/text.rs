@@ -62,7 +62,7 @@ pub fn overrides(stack: &api::OverrideStack) -> String {
     if stack.others > 0 {
         let _ = writeln!(
             out,
-            "{} more copies outside the load order (pack history, locale, save data): plumb history",
+            "{} more copies outside the load order (pack history, locale, save data): plumb resource history",
             stack.others
         );
     }

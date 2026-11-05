@@ -198,10 +198,10 @@ wrap semiglobal "PersonGlobals"::0x2xyz "Social - Dance - Test" (actor: Person, 
 A wrapped mod is an ordinary package and works on its own. Packages are static and a resource override replaces the whole resource, so when two installed mods wrap the same tree, the last one loaded wins, exactly as with hand-made overrides today. The toolchain keeps that surface small and visible:
 
 - The compiler overrides only the trees a mod actually wraps.
-- `plumb conflicts` and the linter report other known mods that override the same trees.
+- `plumb mods conflicts` and the linter report other known mods that override the same trees.
 - Wrap metadata travels in the mod's package, so tools can reason about installed mods without their sources.
 
-Merging is an optional extra for players who want it. `plumb merge` reads a Downloads folder, finds every tree wrapped by more than one mod, and generates a package, loaded last, that chains the wrappers in load order and calls the original once. Where mods replace a tree outright rather than wrapping it, the merge needs a choice of which version to keep; the IDE offers that choice per conflict, merge-tool style, so a player with many tweak mods can build one merged mod with exactly the tweaks they want.
+Merging is an optional extra for players who want it. `plumb mods merge` reads a Downloads folder, finds every tree wrapped by more than one mod, and generates a package, loaded last, that chains the wrappers in load order and calls the original once. Where mods replace a tree outright rather than wrapping it, the merge needs a choice of which version to keep; the IDE offers that choice per conflict, merge-tool style, so a player with many tweak mods can build one merged mod with exactly the tweaks they want.
 
 ### Lua
 
@@ -318,7 +318,7 @@ Overridden by:
   Downloads/SomeHack.package         (replaces)
   Downloads/juggling-balls.package   (wraps)
 
-$ plumb merge ~/Documents/EA\ Games/The\ Sims\ 2\ Ultimate\ Collection/Downloads
+$ plumb mods merge ~/Documents/EA\ Games/The\ Sims\ 2\ Ultimate\ Collection/Downloads
 1 tree wrapped by more than one mod:
   PersonGlobals 0x2xyz "Social - Dance - Test"
     juggling-balls.package → no-dancing.package → original
@@ -326,7 +326,7 @@ $ plumb merge ~/Documents/EA\ Games/The\ Sims\ 2\ Ultimate\ Collection/Downloads
   PersonGlobals 0x2042  ModA.package, ModB.package          default: ModB (loads last)
 wrote Downloads/zzz-plumb-merged.package
 
-$ plumb conflicts ~/Documents/EA\ Games/The\ Sims\ 2\ Ultimate\ Collection/Downloads
+$ plumb mods conflicts ~/Documents/EA\ Games/The\ Sims\ 2\ Ultimate\ Collection/Downloads
 3 resources replaced by more than one package:
   BHAV PersonGlobals 0x2042  ModA.package, ModB.package     both replace — ModB wins
   ...

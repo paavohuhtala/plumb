@@ -1,9 +1,9 @@
-//! `plumb browse`: an HTML page per object with its interactions, its entry points and every BHAV
+//! `plumb browse` (hidden until the web UI's object view replaces it): an HTML page per object with its interactions, its entry points and every BHAV
 //! they reach, disassembled as `.sasm` with calls and jumps linked.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use plumb_core::dbpf::Entry;
@@ -15,7 +15,10 @@ use plumb_resources::ttab::TtabBody;
 use plumb_resources::{Bcon, Bhav, Glob, Objd, Objf, StrTable, Trcn, Ttab};
 use simantics_asm::{Context as NameContext, Frame, Symbols, disassemble, mnemonic, names::ENTRY_POINTS};
 
+use clap::Args;
+
 use crate::config::Config;
+use crate::context;
 use plumb_source::PackageSymbols;
 
 /// Group of the global BHAVs in `objects.package`.
@@ -120,7 +123,45 @@ impl ObjectInfo {
     }
 }
 
-pub fn run(
+/// Write an HTML page per matching object: its interactions, entry points and every BHAV they
+/// reach, disassembled with calls linked.
+#[derive(Args)]
+pub struct Browse {
+    /// Text to find in object names (catalog name or OBJD filename).
+    query: String,
+    /// Package to read (default: the newest pack's objects.package).
+    #[arg(long)]
+    package: Option<PathBuf>,
+    /// Only interactions whose menu text contains this, and the trees they reach.
+    #[arg(long)]
+    interaction: Option<String>,
+    /// Output folder (default: docs/local/browse next to the config file).
+    #[arg(short, long)]
+    out: Option<PathBuf>,
+}
+
+impl Browse {
+    pub fn run(self, cx: &context::Context) -> Result<()> {
+        let config = match &self.package {
+            Some(_) => cx.config().ok(),
+            None => Some(cx.config()?),
+        };
+        let out = match (self.out, config) {
+            (Some(out), _) => out,
+            (None, Some(config)) => config.local_dir("browse"),
+            (None, None) => PathBuf::from("docs/local/browse"),
+        };
+        run(
+            config,
+            &self.query,
+            self.package.as_deref(),
+            self.interaction.as_deref(),
+            &out,
+        )
+    }
+}
+
+fn run(
     config: Option<&Config>,
     query: &str,
     package: Option<&Path>,

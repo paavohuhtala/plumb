@@ -238,7 +238,7 @@ What the decompiler must not do: fold through calls (a mod may override "Satelli
 - **Uses:**
   - Sima `test` blocks (`mock`, `stub`, `run interaction`, `assert_called`, `snapshot`);
   - differential testing of the compiler and decompiler;
-  - mod debugging through `plumb serve`: breakpoints, step in/over/out, forced returns, a live view of the stack object, params, locals, temps and object data (Volcanic's feature set), with source maps back to Sima or `.sasm`.
+  - mod debugging through the daemon: breakpoints, step in/over/out, forced returns, a live view of the stack object, params, locals, temps and object data (Volcanic's feature set), with source maps back to Sima or `.sasm`.
 - **Seeding from the game** (later): load an `ObjectError` log's stack and values, or a lot save's objects and stacks, into the mock world to reproduce a failure.
 
 ## Order of work
@@ -248,7 +248,7 @@ What the decompiler must not do: fold through calls (a mod may override "Satelli
 3. **Decompiler level 1, parser and formatter for the subset it emits, and a compiler for that subset.** The corpus's decompiled trees are the compiler's first test suite; `plumb survey decompile` becomes a gate.
 4. **Decompiler levels 2–3 and effect inference**, growing the language with each recognised idiom: signatures, `Option`, loops over objects, `match`, names.
 5. **Idiomatic authoring**: interactions, interfaces, enums and tables over BCONs, string tables, `wrap`, the standard library, `test` blocks.
-6. **Debugging** through `plumb serve`.
+6. **Debugging** through the daemon.
 
 ## Open questions
 

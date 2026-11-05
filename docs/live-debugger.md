@@ -1,6 +1,6 @@
 # Live debugging in the game
 
-Source-level debugging of SimAntics running in the real game: breakpoints, stepping, the stack and values, and a break on VM errors, shown in the same debugger views as the [interpreter](sima-design.md#interpreter). A plugin DLL loaded into the game talks to `plumb serve`; the IDE and VS Code see a live game as one more kind of debug session.
+Source-level debugging of SimAntics running in the real game: breakpoints, stepping, the stack and values, and a break on VM errors, shown in the same debugger views as the [interpreter](sima-design.md#interpreter). A plugin DLL loaded into the game talks to the daemon; the IDE and VS Code see a live game as one more kind of debug session.
 
 Companion documents: [r3-vm-runtime.md](research/r3-vm-runtime.md) (VM behaviour the hooks rely on), [r3-error-reports.md](research/r3-error-reports.md) (what an error does today), [ide-design.md](ide-design.md) (daemon, DAP, web UI). Addresses and the decompiled detail behind this plan are in the local reverse-engineering notes, not here.
 
@@ -22,7 +22,7 @@ The interpreter stays useful next to this: it runs without the game, on a mocked
 ## Architecture
 
 ```
-  game process (Sims2EP9RPC.exe)                     plumb serve
+  game process (Sims2EP9RPC.exe)                     the daemon
  ┌──────────────────────────────────────┐          ┌──────────────────────────┐
  │ plumb-live.asi                       │          │ live session             │
  │  hooks ─► sim-thread agent ◄─ queue ─┼── TCP ──►│  breakpoints, source maps│──► DAP (VS Code)

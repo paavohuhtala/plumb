@@ -18,7 +18,7 @@ Companion documents: [toolchain-plan.md](toolchain-plan.md) (components and mile
             web UI (React)    VS Code extension    agents
                  │  HTTP+ws        │ LSP · DAP       │ MCP · CLI
                  └───────────┬─────┴─────────────────┘
-                     plumb serve (one daemon per workspace)
+                 plumb daemon run (one daemon per workspace)
                  ┌───────────┴───────────────────────────┐
                  │ query + edit layer                    │
                  │ workspace: layers → effective view    │
@@ -31,11 +31,11 @@ Companion documents: [toolchain-plan.md](toolchain-plan.md) (components and mile
 
 ### The daemon
 
-- `plumb serve [<project>]` is one process per workspace. It writes `.plumb/daemon.json` (port, token, pid) in the project folder; without a project it serves the game alone and keeps that file next to the game index (`game-<id>.daemon.json`). A lock file next to it keeps a second daemon for the workspace from starting. On start it brings both indexes up to date in the background, announcing each layer's update as events; queries meanwhile read the indexes as they were. `plumb stop` stops it.
+- `plumb daemon run [<project>]` is one process per workspace. It writes `.plumb/daemon.json` (port, token, pid) in the project folder; without a project it serves the game alone and keeps that file next to the game index (`game-<id>.daemon.json`). A lock file next to it keeps a second daemon for the workspace from starting. On start it brings both indexes up to date in the background, announcing each layer's update as events; queries meanwhile read the indexes as they were. `plumb daemon status` shows it and `plumb daemon stop` stops it.
 - `plumb lsp`, `plumb mcp` and `plumb dap` are stdio proxies for the Language Server Protocol, the Model Context Protocol and the Debug Adapter Protocol (VS Code's protocol between the editor and a debugger): they find the workspace's daemon, start it in the background if none is running (its output goes to a log next to the daemon file), and forward the protocol, starting it again if it goes away. VS Code and agents configure a plain command (`plumb mcp`), and every client shares one loaded game index and one live session.
 - Updating an installed `plumb` while sessions run it: `tools/install-plumb.ps1` builds a release, renames the running `~/.cargo/bin/plumb.exe` aside (Windows can rename a running executable but not replace it), copies the new one in and stops the daemon. The next MCP request starts the new build from `plumb.exe`, and each proxy that finds another build than before sends `notifications/tools/list_changed`, so clients pick up new tools without restarting.
 - The API: JSON over HTTP under `/api/` (`status`, `packs`, `packages`, `entries`, `overrides`, `history`, with `offset` and `limit` on lists), keys and package paths as query parameters, and `/api/events`, a websocket of tagged JSON events (`hello`, `indexing`, `indexed`). Its types are Rust structs in `plumb-api`, from which `cargo test -p plumb-api` generates the TypeScript types in `web/src/api/`.
-- MCP is served at `/mcp` over HTTP: each JSON-RPC request is a POST answered with one JSON response, and the daemon opens no stream of its own. Every MCP tool returns the same text as its `plumb` subcommand, from the same renderer.
+- MCP is served at `/mcp` over HTTP: each JSON-RPC request is a POST answered with one JSON response, and the daemon opens no stream of its own. Every MCP tool returns the same text as its `plumb resource` subcommand, from the same renderer.
 - The web UI is opened with `plumb ide`, which starts the daemon if needed and opens `http://127.0.0.1:<port>/#token=…`; the page keeps the token for the tab and drops it from the address. Release builds embed the built frontend (`web/dist`) in the binary and serve it from the daemon; debug builds read it from disk. In development the Vite dev server (`npm run dev` in `web/`, opened with `plumb ide --dev`) serves the frontend with hot reload and proxies API and websocket requests to the daemon, finding its port in the daemon file on every request.
 - Local only: binds to 127.0.0.1, checks the `Host` header, requires the session token as a bearer token, or as `?token=` on the websocket, which browsers open without headers. Writes are limited to the project folder and the annotations folder; the game's user folder is written only by an explicit deploy.
 - The CLI keeps working without a daemon by calling the same library directly.
@@ -188,7 +188,7 @@ Views, in the order they are built:
 - **Shared session**: `reveal` opens a view in the person's web UI; `selection` returns what the person is looking at. An agent can say "look at this tree" and show it.
 - Results are text forms and key URIs, paged, with size limits per call.
 - A read-only SQL tool over the index for open-ended bug hunting, with the schema documented.
-- Every MCP tool has a `plumb` subcommand with the same output, for agents without MCP.
+- Every MCP read tool has a `plumb resource` subcommand of the same name with the same output, for agents without MCP ([cli-design.md](cli-design.md)).
 
 ## Mod projects
 
@@ -265,7 +265,7 @@ Annotations of Maxis code belong to the language track ([sima-design.md](sima-de
 
 The IDE track runs alongside the source-tree and language work and takes over milestones 3, 7 and 8 of the toolchain plan.
 
-1. **Shell.** `plumb serve` with discovery, token and websocket events; the stdio proxies; the frontend (Vite in development, embedded in release builds) with the docked shell, go to anything, URI routing and generated API types. Shows the install's packs and a package's resource list.
+1. **Shell.** The daemon with discovery, token and websocket events; the stdio proxies; the frontend (Vite in development, embedded in release builds) with the docked shell, go to anything, URI routing and generated API types. Shows the install's packs and a package's resource list.
 2. **Game index and read-only browser.** Load order, override stacks, names, virtual game paths with text forms; game browser, object view, resource inspector, tree view with `.sasm` and links. `plumb browse` is retired.
 3. **Cross-references, search and MCP.** Call, constant, string and GUID edges; search; call graph and graph view; MCP read tools and `reveal`. Agents can hunt bugs from here on.
 4. **Project layer.** `mod.toml`, watcher and VFS, project workspaces and dependencies, diff against the game, data forms writing TOML, extract and clone in the UI, build and deploy, MCP write tools.

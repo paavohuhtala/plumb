@@ -19,5 +19,5 @@ if (Test-Path $installed) {
 }
 Copy-Item 'target\release\plumb.exe' $installed
 
-& $installed stop
+& $installed daemon stop
 Write-Host "Installed $installed"
