@@ -27,7 +27,7 @@ const SCOPES: [Scope, string][] = [
 /** Result groups in the order shown, by the kinds of hit they hold. */
 const GROUPS: { name: string; icon: IconName; scope: Scope; kinds: string[] }[] = [
   { name: "Keys", icon: "file", scope: "all", kinds: ["key"] },
-  { name: "Objects", icon: "obj", scope: "objects", kinds: ["guid", "object"] },
+  { name: "Objects", icon: "obj", scope: "objects", kinds: ["guid", "catalog", "object"] },
   { name: "Trees", icon: "code", scope: "trees", kinds: ["tree"] },
   { name: "Libraries", icon: "layers", scope: "all", kinds: ["semiglobal"] },
   { name: "Constants", icon: "list", scope: "all", kinds: ["constants"] },
