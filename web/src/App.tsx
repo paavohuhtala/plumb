@@ -4,7 +4,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { get, token, useEvents } from "./client";
 import { navigate, useRoute } from "./route";
 import { Browser } from "./Browser";
-import { Home, Inspector, PackageView, ResourceView } from "./views";
+import { EntityView } from "./EntityView";
+import { Home, Inspector, PackageView } from "./views";
 import type { Entry } from "./api/Entry";
 import type { Event } from "./api/Event";
 import type { Status } from "./api/Status";
@@ -82,7 +83,7 @@ export function App() {
       <main>
         {route.view === "home" && <Home />}
         {route.view === "package" && <PackageView key={route.path} path={route.path} onSelect={setEntry} />}
-        {route.view === "resource" && <ResourceView resourceKey={route.key} />}
+        {route.view === "resource" && <EntityView key={route.key} resourceKey={route.key} />}
       </main>
       <Inspector entry={entry} />
       <section className="output">

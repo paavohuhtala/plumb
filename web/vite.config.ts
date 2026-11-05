@@ -20,11 +20,15 @@ function daemonFile(): string | undefined {
   }
 }
 
+/** The running daemon's address; one nothing listens on when there is no daemon file. */
 function daemon(): string {
   const file = daemonFile();
-  if (!file) return "http://127.0.0.1:1";
-  const { port } = JSON.parse(readFileSync(file, "utf8")) as { port: number };
-  return `http://127.0.0.1:${port}`;
+  try {
+    const { port } = JSON.parse(readFileSync(file ?? "", "utf8")) as { port: number };
+    return `http://127.0.0.1:${port}`;
+  } catch {
+    return "http://127.0.0.1:1";
+  }
 }
 
 /** Proxy options that follow the daemon to its current port: the proxy reads `target` from the

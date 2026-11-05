@@ -1,0 +1,143 @@
+// A mocked daemon: every /api route answers from fixtures, and the event websocket says hello.
+import type { Page } from "@playwright/test";
+import type { CallTree } from "../src/api/CallTree";
+import type { Object as GameObject } from "../src/api/Object";
+import type { OverrideStack } from "../src/api/OverrideStack";
+import type { ResourceText } from "../src/api/ResourceText";
+import type { Status } from "../src/api/Status";
+import type { Tree } from "../src/api/Tree";
+
+const GLOBALS = "7F92832C";
+const TV = "7F2785FB";
+const PACKAGE = "G:/TS2/SP9/TSData/Res/Objects/objects.package";
+
+export const status: Status = {
+  version: "0.1.0",
+  game_dir: "G:/TS2",
+  user_dir: null,
+  game_index: { path: "game.db", packages: 1, entries: 26, contents: 26 },
+  user_index: null,
+  indexing: false,
+};
+
+const library = { group: GLOBALS, name: "TelevisionGlobals", trees: 127, users: 20 };
+
+export const object: GameObject = {
+  uri: "plumb:object/3738A2E9",
+  key: `plumb:OBJD/${TV}/41A9`,
+  definition: "Television - Floor - Moderate",
+  name: 'Trottco 27" MultiVid IV Television',
+  description: "Keep yourself entertained with this 27\" television from Trottco.",
+  guid: 0x3738a2e9,
+  price: 500,
+  group: TV,
+  layer: "game",
+  pack: "SP9",
+  package: PACKAGE,
+  library,
+  tiles: [],
+  others: [],
+  interactions: [
+    {
+      index: 0,
+      menu: "Watch",
+      action: { instance: 0x2010, tree: { key: `plumb:BHAV/${GLOBALS}/2010`, name: "Interaction - Watch" } },
+      guard: { instance: 0x2011, tree: { key: `plumb:BHAV/${GLOBALS}/2011`, name: "Interaction - Watch - TEST" } },
+      flags: 0,
+      autonomy: 50,
+    },
+  ],
+  events: [
+    { index: 1, event: "main", action: { instance: 0x1000, tree: { key: `plumb:BHAV/${TV}/1000`, name: "Function - Main" } }, guard: null },
+  ],
+  trees: [{ key: `plumb:BHAV/${TV}/1000`, name: "Function - Main" }],
+  constants: [{ key: `plumb:BCON/${TV}/1001`, name: "Tuning", count: 8 }],
+  strings: [{ key: `plumb:CTSS/${TV}/7D0`, name: null, count: 2 }],
+  files: 26,
+};
+
+export const tree: Tree = {
+  uri: `plumb:tree/${GLOBALS}/2010`,
+  key: `plumb:BHAV/${GLOBALS}/2010`,
+  name: "Interaction - Watch",
+  scope: "semiglobal",
+  objects: [],
+  library,
+  args: 0,
+  locals: 2,
+  nodes: 12,
+  param_names: [],
+  local_names: ["channel", "timer"],
+  layer: "game",
+  pack: "SP9",
+  package: PACKAGE,
+  copies: 1,
+  callers: [],
+  runs: [{ key: `plumb:TTAB/${TV}/80`, via: "action", site: 0, label: "Watch" }],
+  more: 0,
+  callees: [{ scope: "global", instance: 0x118, tree: { key: "plumb:BHAV/7FD46CD0/118", name: "Idle" }, depends_on_object: false }],
+};
+
+const callers: CallTree = {
+  key: tree.key,
+  name: tree.name,
+  direction: "callers",
+  nodes: [{ depth: 1, key: `plumb:TTAB/${TV}/80`, name: null, via: "action", label: "Watch", repeat: false, more: 0 }],
+  more: 0,
+  truncated: false,
+};
+
+const callees: CallTree = {
+  key: tree.key,
+  name: tree.name,
+  direction: "callees",
+  nodes: [
+    { depth: 1, key: "plumb:BHAV/7FD46CD0/118", name: "Idle", via: "call", label: null, repeat: false, more: 0 },
+    { depth: 1, key: null, name: null, via: "call", label: "private 0x1001 of the running object", repeat: false, more: 0 },
+  ],
+  more: 0,
+  truncated: false,
+};
+
+const text: ResourceText = {
+  key: tree.key,
+  path: "semiglobals/televisionglobals/bhav/2010 interaction-watch.sasm",
+  form: "sasm",
+  text: 'bhav 0x2010 "Interaction - Watch" {\n    call global 0x0118 () -> true\n}\n',
+  note: null,
+  size: 64,
+  layer: "game",
+  package: PACKAGE,
+};
+
+const stack = (key: string): OverrideStack => ({
+  key,
+  copies: [{ layer: "game", package: PACKAGE, pack: "SP9", rel: "Res/Objects/objects.package", resource: 0, hash: "0".repeat(32), same_as_beneath: false, changes: null }],
+  others: 0,
+});
+
+/** Serves the fixtures in place of the daemon. */
+export async function mockDaemon(page: Page) {
+  await page.routeWebSocket(/\/api\/events/, (ws) => {
+    ws.send(JSON.stringify({ type: "hello", version: "0.1.0" }));
+  });
+  await page.route("**/api/**", (route) => {
+    const url = new URL(route.request().url());
+    const key = url.searchParams.get("key") ?? "";
+    const answers: Record<string, unknown> = {
+      status,
+      packs: [],
+      packages: { total: 0, offset: 0, items: [] },
+      object,
+      tree,
+      callers,
+      callees,
+      read: text,
+      overrides: stack(key),
+      history: { key, files: [] },
+    };
+    const name = url.pathname.replace(/^\/api\//, "");
+    if (!(name in answers)) return route.fulfill({ status: 404, json: { message: `no mock for ${name}` } });
+    return route.fulfill({ json: answers[name] });
+  });
+}
