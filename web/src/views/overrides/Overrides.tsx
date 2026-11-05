@@ -2,6 +2,7 @@
 // hides beneath it, dashed.
 import { useQuery } from "@tanstack/react-query";
 import { get } from "../../client";
+import { place } from "../../lib/place";
 import { navigate } from "../../route";
 import { Icon } from "../../ui/Icon";
 import type { LiveCopy } from "../../api/LiveCopy";
@@ -10,13 +11,6 @@ import { ChangeList } from "./ChangeList";
 import styles from "./Overrides.module.css";
 
 const hex = (n: number) => n.toString(16).toUpperCase().padStart(8, "0");
-
-/** Where a copy lives: its pack and folder in the game, or its folder in the user's Downloads. */
-function place(c: LiveCopy): string {
-  const folder = c.rel.split("/").slice(0, -1).join("/");
-  if (c.layer === "game") return folder ? `${c.pack}, ${folder}` : c.pack;
-  return folder || "Downloads";
-}
 
 function Copy({ copy, used }: { copy: LiveCopy; used: boolean }) {
   const file = copy.rel.split("/").pop() ?? copy.rel;

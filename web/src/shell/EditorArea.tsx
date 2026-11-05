@@ -55,6 +55,7 @@ function Tab({ tab, props }: { tab: EditorTab; props: TabRenderProps }) {
     <div
       {...props}
       className={[props.className, styles.tab].join(" ")}
+      data-tab-id={tab.id}
       data-preview={tab.data.preview || undefined}
       data-focused={focused || undefined}
       title={title}
@@ -106,7 +107,7 @@ function Empty() {
   return (
     <div className={styles.empty}>
       <p>
-        Open something from the browser, or go to a key with <kbd>Ctrl P</kbd>
+        Open something from the browser, or find it with <kbd>Ctrl P</kbd>
       </p>
     </div>
   );

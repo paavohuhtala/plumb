@@ -1,45 +1,18 @@
-import { useEffect, useRef, useState } from "react";
 import { goBack, goForward, useEditors } from "../lib/editors";
 import { effectiveTheme, useLayout } from "../lib/layout";
+import { setPaletteOpen } from "../lib/palette";
 import { navigate } from "../route";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import styles from "./TitleBar.module.css";
 
-/** Opens a key URI typed or pasted into the title bar; Ctrl+P focuses it. */
 function GoTo() {
-  const [text, setText] = useState("");
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") {
-        e.preventDefault();
-        input.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
   return (
-    <form
-      className={styles.command}
-      onSubmit={(e) => {
-        e.preventDefault();
-        const key = text.trim();
-        if (key) navigate({ view: "resource", key: key.startsWith("plumb:") ? key : `plumb:${key}` });
-      }}
-    >
+    <button type="button" className={styles.command} onClick={() => setPaletteOpen(true)}>
       <Icon name="search" />
-      <input
-        ref={input}
-        aria-label="Go to key"
-        placeholder="Go to key, e.g. OBJD/7F03B3AF/41A7"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        spellCheck={false}
-      />
+      <span className={styles.commandText}>Go to object, tree, string or GUID</span>
       <kbd>Ctrl P</kbd>
-    </form>
+    </button>
   );
 }
 

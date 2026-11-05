@@ -56,19 +56,15 @@
   box-shadow: var(--raised);
 }
 
-.command:focus-within {
-  border-color: var(--accent);
-}
-
-.command input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  outline: none;
+.command:hover {
   color: var(--text);
 }
 
-.command input::placeholder {
-  color: var(--muted);
+.commandText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
 }

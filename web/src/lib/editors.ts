@@ -40,6 +40,7 @@ const STORAGE_KEY = "plumbed-editors";
 
 let handle: Handle | null = null;
 let pending: { route: Route; options?: OpenOptions } | undefined;
+let focusRequest: string | undefined;
 let serial = 0;
 // Position in the browser's history among this session's entries, kept in `history.state`.
 let navIndex = 0;
@@ -121,6 +122,18 @@ function open(route: Route, options: OpenOptions = {}) {
   const all = tabsets(h.getModel().root);
   const tabset = all.find((s) => s.id === h.getActiveTabsetId()) ?? all[0];
   if (!tabset) return;
+  if (options.side) {
+    const tab = { id: newTabId(), data: { route, preview: false } };
+    const beside = all[all.indexOf(tabset) + 1] ?? all.find((s) => s !== tabset);
+    if (beside) {
+      h.addTab(tab, { tabsetId: beside.id });
+    } else {
+      h.addTab(tab, { tabsetId: tabset.id });
+      h.moveTab(tab.id, { region: "right", tabsetId: tabset.id });
+    }
+    focusRequest = tab.id;
+    return;
+  }
   const target = href(route);
   const existing = options.newTab ? undefined : tabset.tabs.find((t) => href(t.data.route) === target);
   if (existing) {
@@ -137,6 +150,14 @@ function open(route: Route, options: OpenOptions = {}) {
 }
 
 setOpener(open);
+
+/** The tab element to focus next, when opening a route moved to another editor group (the Workspace makes the
+ *  group a tab is focused in the active one). */
+export function takeFocusRequest(): HTMLElement | null {
+  const id = focusRequest;
+  focusRequest = undefined;
+  return id ? document.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"]`) : null;
+}
 
 /** Keeps a tab open: it stops being the preview tab. */
 export function pinTab(tab: EditorTab) {

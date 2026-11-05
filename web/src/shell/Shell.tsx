@@ -7,11 +7,13 @@ import { token, useEvents } from "../client";
 import { goBack, goForward } from "../lib/editors";
 import { useDaemonEvents } from "../lib/events";
 import { useLayout, type Region } from "../lib/layout";
+import { setPaletteOpen } from "../lib/palette";
 import type { Event } from "../api/Event";
 import { ActivityBar } from "./ActivityBar";
 import { BottomPanel } from "./BottomPanel";
 import { EditorArea } from "./EditorArea";
 import { InspectorPanel } from "./InspectorPanel";
+import { Palette } from "./Palette";
 import { Sidebar } from "./Sidebar";
 import { StatusBar } from "./StatusBar";
 import { TitleBar } from "./TitleBar";
@@ -53,6 +55,7 @@ function useShellEffects() {
       else if (e.altKey && e.key === "ArrowRight") goForward();
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") layout.toggle("left");
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "j") layout.toggle("bottom");
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") setPaletteOpen(true);
       else return;
       e.preventDefault();
     };
@@ -82,6 +85,7 @@ export function Shell() {
 
   return (
     <div className={styles.app}>
+      <Palette />
       <TitleBar />
       <div className={styles.main}>
         <ActivityBar />

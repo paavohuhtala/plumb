@@ -7,6 +7,7 @@ import type { Object as GameObject } from "../src/api/Object";
 import type { ObjectSummary } from "../src/api/ObjectSummary";
 import type { OverrideStack } from "../src/api/OverrideStack";
 import type { ResourceText } from "../src/api/ResourceText";
+import type { SearchHit } from "../src/api/SearchHit";
 import type { Status } from "../src/api/Status";
 import type { Tree } from "../src/api/Tree";
 
@@ -213,6 +214,26 @@ export const languages: Languages = {
   ],
 };
 
+const hit = (kind: string, key: string, found: string, index: number | null = null): SearchHit => ({
+  key,
+  kind,
+  text: found,
+  index,
+  language: null,
+  layer: "game",
+  pack: "SP9",
+  rel: "TSData/Res/Objects/objects.package",
+});
+
+export const searchHits: SearchHit[] = [
+  hit("object", object.key, object.name!),
+  hit("tree", `plumb:BHAV/${GLOBALS}/2010`, "Interaction - Watch"),
+  hit("string", `plumb:STR#/${TV}/012D`, "Watch Movie", 0),
+];
+
+/** The search hits whose text contains `query`, ignoring case. */
+const search = (query: string) => searchHits.filter((h) => h.text.toLowerCase().includes(query.toLowerCase()));
+
 /** Serves the fixtures in place of the daemon. */
 export async function mockDaemon(page: Page) {
   await page.routeWebSocket(/\/api\/events/, (ws) => {
@@ -235,6 +256,7 @@ export async function mockDaemon(page: Page) {
       catalog,
       languages,
       objects: { total: objectList.length, offset: 0, items: objectList },
+      search: search(url.searchParams.get("text") ?? ""),
     };
     const name = url.pathname.replace(/^\/api\//, "");
     if (!(name in answers)) return route.fulfill({ status: 404, json: { message: `no mock for ${name}` } });

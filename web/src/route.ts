@@ -26,6 +26,8 @@ export function href(route: Route): string {
 export type OpenOptions = {
   /** Open in a new tab rather than the preview tab. */
   newTab?: boolean;
+  /** Open in a new tab in the editor group beside the focused one, splitting it if there is none. */
+  side?: boolean;
 };
 
 let opener: ((route: Route, options?: OpenOptions) => void) | undefined;
