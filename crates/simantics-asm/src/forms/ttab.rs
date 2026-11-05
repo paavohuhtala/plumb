@@ -27,55 +27,57 @@ use super::{
     text_field,
 };
 
+/// The game's labels for the flag bits (Edith's TTAB export; [research](../../../../docs/research/r3-ttab-flags.md)).
+/// Bits 3 and 5 have no label: PJSE's "consecutive" has no reader, and the game's use of bit 5,
+/// set on the receiving halves of socials, is not found.
 const FLAGS: [&str; 16] = [
     "visitor",
-    "joinable",
+    "can_join",
     "run_immediately",
-    "consecutive",
+    "bit_3",
     "children",
     "two_way",
     "adults",
-    "debug_menu",
-    "auto_first",
+    "debug_only",
+    "auto_first_select",
     "toddlers",
     "elders",
     "teens",
     "adult_big_dogs",
     "adult_cats",
-    "allow_nested",
-    "nest",
+    "allow_subqueue",
+    "subqueue",
 ];
 
-/// Below format 0x54 bits 4–6 mean the opposite and bits 12–13 cover all ages of the species.
+/// Formats 0x44 to 0x51 store bits 4 and 6 inverted; the game flips them on load.
 const OLD_FLAGS: [&str; 16] = [
     "visitor",
-    "joinable",
+    "can_join",
     "run_immediately",
-    "consecutive",
+    "bit_3",
     "not_children",
-    "not_demo_child",
+    "two_way",
     "not_adults",
-    "debug_menu",
-    "auto_first",
+    "debug_only",
+    "auto_first_select",
     "toddlers",
     "elders",
     "teens",
-    "dogs",
-    "cats",
-    "allow_nested",
-    "nest",
+    "adult_big_dogs",
+    "adult_cats",
+    "allow_subqueue",
+    "subqueue",
 ];
 
-/// Labelled only from format 0x54; older formats name bit 0 only.
 const FLAGS2: [&str; 16] = [
     "babies",
-    "bit_1",
-    "bit_2",
-    "bit_3",
-    "bit_4",
-    "bit_5",
-    "bit_6",
-    "bit_7",
+    "parental_control",
+    "affects_ownership",
+    "reset_motive_decay",
+    "allow_on_self",
+    "override_disable",
+    "custom_icon",
+    "preferred_by_furious",
     "puppies",
     "kittens",
     "elder_big_dogs",
@@ -84,11 +86,6 @@ const FLAGS2: [&str; 16] = [
     "elder_small_dogs",
     "bit_14",
     "bit_15",
-];
-
-const OLD_FLAGS2: [&str; 16] = [
-    "babies", "bit_1", "bit_2", "bit_3", "bit_4", "bit_5", "bit_6", "bit_7", "bit_8", "bit_9", "bit_10", "bit_11",
-    "bit_12", "bit_13", "bit_14", "bit_15",
 ];
 
 const ATTENUATIONS: [&str; 5] = ["custom", "none", "low", "moderate", "high"];
@@ -120,13 +117,17 @@ fn has_tables(format: u32) -> bool {
     format >= 0x54
 }
 
+/// Whether a format stores the children and adults bits inverted.
+pub fn inverts_ages(format: u32) -> bool {
+    (0x44..0x52).contains(&format)
+}
+
 /// The names of the bits of `flags` (or of `flags2` if `second`) in a format.
 pub fn flag_names(format: u32, second: bool) -> [&'static str; 16] {
-    match (second, has_tables(format)) {
-        (false, true) => FLAGS,
-        (false, false) => OLD_FLAGS,
-        (true, true) => FLAGS2,
-        (true, false) => OLD_FLAGS2,
+    match (second, inverts_ages(format)) {
+        (true, _) => FLAGS2,
+        (false, true) => OLD_FLAGS,
+        (false, false) => FLAGS,
     }
 }
 
@@ -248,21 +249,16 @@ fn interaction(o: &mut String, format: u32, index: usize, it: &Interaction, note
     }
     for (key, value) in [
         ("ui_display_type", it.ui_display_type as u32),
-        ("facial_animation_id", it.facial_animation_id),
-        ("object_type", it.object_type),
-        ("model_table_id", it.model_table_id),
+        ("facial_anim_type", it.facial_anim_type),
+        ("icon_guid", it.icon_guid),
+        ("icon_table_index", it.icon_table_index),
     ] {
         if value != 0 {
             writeln!(o, "{key} = {value}").unwrap();
         }
     }
-    if it.memory_iterative_multiplier.to_bits() != 0 {
-        writeln!(
-            o,
-            "memory_iterative_multiplier = {}",
-            float(it.memory_iterative_multiplier)
-        )
-        .unwrap();
+    if it.mem_iterative_mult.to_bits() != 0 {
+        writeln!(o, "mem_iterative_mult = {}", float(it.mem_iterative_mult)).unwrap();
     }
     match &it.motives {
         Motives::Groups(groups) => {
@@ -423,9 +419,9 @@ fn parse_interaction(mut t: Table, format: u32, at: &str) -> Result<Interaction>
         autonomy: num("autonomy", u32::MAX as i64, 0)? as u32,
         join_index: num("join", u32::MAX as i64, u32::MAX as i64)? as u32,
         ui_display_type: num("ui_display_type", 0xFFFF, 0)? as u16,
-        facial_animation_id: num("facial_animation_id", u32::MAX as i64, 0)? as u32,
-        object_type: num("object_type", u32::MAX as i64, 0)? as u32,
-        model_table_id: num("model_table_id", u32::MAX as i64, 0)? as u32,
+        facial_anim_type: num("facial_anim_type", u32::MAX as i64, 0)? as u32,
+        icon_guid: num("icon_guid", u32::MAX as i64, 0)? as u32,
+        icon_table_index: num("icon_table_index", u32::MAX as i64, 0)? as u32,
         ..Interaction::default()
     };
     for (key, second) in [("flags", false), ("flags2", true)] {
@@ -472,17 +468,13 @@ fn parse_interaction(mut t: Table, format: u32, at: &str) -> Result<Interaction>
         }
     };
     it.attenuation_value = float("attenuation_value")?;
-    it.memory_iterative_multiplier = float("memory_iterative_multiplier")?;
+    it.mem_iterative_mult = float("mem_iterative_mult")?;
     for (key, value, since) in [
         ("ui_display_type", it.ui_display_type as u32, 0x45),
-        ("model_table_id", it.model_table_id, 0x46),
-        ("facial_animation_id", it.facial_animation_id, 0x4A),
-        ("object_type", it.object_type, 0x4C),
-        (
-            "memory_iterative_multiplier",
-            it.memory_iterative_multiplier.to_bits(),
-            0x4C,
-        ),
+        ("facial_anim_type", it.facial_anim_type, 0x46),
+        ("mem_iterative_mult", it.mem_iterative_mult.to_bits(), 0x4A),
+        ("icon_guid", it.icon_guid, 0x4C),
+        ("icon_table_index", it.icon_table_index, 0x4C),
     ] {
         if value != 0 && format < since {
             return Err(err(format!("{key} needs format 0x{since:X} or later")));
@@ -718,14 +710,14 @@ mod tests {
             attenuation_value: 0.5,
             join_index: 2,
             ui_display_type: 1,
-            model_table_id: 3,
+            facial_anim_type: 3,
             motives: Motives::Groups(groups),
             ..Interaction::default()
         };
         let data = ttab(0x48, vec![it], Some(TableName::Short(b"untitled tree table".to_vec())));
         let text = to_toml(&data, &notes()).unwrap();
         assert!(
-            text.contains("flags = [\"not_children\", \"not_demo_child\", \"not_adults\"]"),
+            text.contains("flags = [\"not_children\", \"two_way\", \"not_adults\"]"),
             "{text}"
         );
         assert!(
@@ -744,7 +736,7 @@ mod tests {
     fn rejects_fields_the_format_lacks() {
         let base = "format = 0x44\n[[interaction]]\naction = 1\n";
         assert!(from_toml(base).is_ok());
-        assert!(from_toml(&format!("{base}model_table_id = 3\n")).is_err());
+        assert!(from_toml(&format!("{base}facial_anim_type = 3\n")).is_err());
         assert!(from_toml(&format!("{base}human.adult = {{}}\n")).is_err());
         assert!(from_toml(&format!("{base}flags = [\"adults\"]\n")).is_err());
     }

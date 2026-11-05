@@ -179,9 +179,9 @@ string = 36
 flags = ["visitor", "run_immediately", "children", "two_way", "adults", "toddlers", "elders", "teens"]
 attenuation = "moderate"
 autonomy = 100
-facial_animation_id = 2
-memory_iterative_multiplier = 0.5
-model_table_id = 1
+facial_anim_type = 2
+mem_iterative_mult = 0.5
+icon_table_index = 1
 human.adult = { fun = { min = 45, delta = 25, type = 35 }, social = { min = 10, delta = 20 } }
 human.child = {}
 animal.animal_0 = { count = 16, scratch_chew = [{}, { min = 20, delta = 50, type = 35 }] }
@@ -189,8 +189,8 @@ animal.animal_0 = { count = 16, scratch_chew = [{}, { min = 20, delta = 50, type
 
 - Header: `format` (the TTAB layout version, required), `table_name` (the trailer; `table_name_length = "u8"` for the one-byte length prefix of formats `0x46`–`0x4B`), `unknown` when non-zero, `trailing` (hex).
 - `action` and `guard` are BHAV instances, or [tree names](#allocated-instances); `guard` is left out when 0 (none). `string` indexes the TTAs strings. The comments, menu text and tree names, are written by unpack and ignored by build.
-- `flags` and `flags2` are lists of bit names ([ttab.md](ttab.md#flags)). The names depend on the format: from `0x54` bits 4–6 are `children`, `two_way`, `adults`; below it they are `not_children`, `not_demo_child`, `not_adults`, because the bits mean the opposite there. Bits without a name are `bit_N`.
-- `attenuation` is `custom`, `none`, `low`, `moderate` or `high`; `attenuation_value`, `autonomy`, `join` (left out when none), `ui_display_type`, `facial_animation_id`, `memory_iterative_multiplier`, `object_type` and `model_table_id` are left out when zero. Build rejects fields the format doesn't have.
+- `flags` and `flags2` are lists of bit names ([ttab.md](ttab.md#flags)). Formats `0x44`–`0x51` store bits 4 and 6 inverted, so there they are `not_children` and `not_adults`; elsewhere `children` and `adults`. Bits without a name are `bit_N`.
+- `attenuation` is `custom`, `none`, `low`, `moderate` or `high`; `attenuation_value`, `autonomy`, `join` (left out when none), `ui_display_type`, `facial_anim_type`, `mem_iterative_mult`, `icon_guid` and `icon_table_index` are left out when zero. Build rejects fields the format doesn't have.
 - Motive advertisements: one line per group. Formats below `0x54` have `motives.<group>` (one group `all` below `0x44`; `adult`, `child`, `toddler`, `teen`, `elder`, `cat`, `dog`, plus `group_7`–`group_10` in `0x53`). Later formats have `human.<group>` (`adult` … `elder`, then `group_N`) and `animal.animal_N`. A group names its non-zero entries by motive (`shopping`, `scratch_chew`, `mood`, `mood_memory`, `energy`, `comfort`, `hunger`, `hygiene`, `bladder`, `sleep_state`, `environment`, `social`, `fun`, others `motive_N`), each `{ min, delta, type }` with zeros left out; animal groups give a list of entries per motive. `count` is written when the group declares more entries than its last non-zero one needs.
 - The 68 Maxis TTABs that are 4-byte stubs without a table stay raw.
 

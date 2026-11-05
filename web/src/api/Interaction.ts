@@ -24,9 +24,10 @@ flags: Array<string>,
  */
 menu_en: string | null, 
 /**
- * Who may use it, from the flags with the inverted bits of formats before 0x54 applied:
- * `adults`, `children`, `teens`, `elders`, `toddlers`, `babies`, then animals (`adult_cats`,
- * `puppies`, …; `dogs` and `cats` for every age before 0x54). Empty when no bit allows anyone.
+ * Who may use it, as the game reads the flags: `adults` (young adults included),
+ * `children`, `teens`, `elders`, `toddlers`, `babies`, then `adult_big_dogs`,
+ * `elder_big_dogs`, `adult_small_dogs`, `elder_small_dogs`, `puppies`, `adult_cats`,
+ * `elder_cats`, `kittens`. Empty when no bit allows anyone.
  */
 who: Array<string>, autonomy: number, 
 /**

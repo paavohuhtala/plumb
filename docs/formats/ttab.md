@@ -29,10 +29,11 @@ Fields are added at these thresholds:
 | < `0x44` | One motive group per item, with its entry count stored in the item header |
 | ≥ `0x44` | Seven motive groups (human ages plus cat and dog), counts in the item header |
 | ≥ `0x45` | Adds `ui display type` (u16) |
-| ≥ `0x46` | Adds `model table id` (u32). The tree-table name trailer appears (u8 length, optional) |
-| ≥ `0x4A` | Adds `facial animation id` (u32) |
+| `0x44`–`0x51` | Flag bits 4 and 6 are stored inverted; the game flips them on load ([Flags](#flags)) |
+| ≥ `0x46` | Adds `facial anim type` (u32). The tree-table name trailer appears (u8 length, optional) |
+| ≥ `0x4A` | Adds `mem iterative mult` (f32) |
 | ≥ `0x4B` | Tree-table name prefix switches from u8 to u32 length (both occur at `0x4B`) |
-| ≥ `0x4C` | Adds `memory iterative multiplier` (f32) and `object type` (u32). Name trailer always has a u32 length |
+| ≥ `0x4C` | Adds `icon GUID` (u32) and `icon table index` (u32). Name trailer always has a u32 length |
 | `0x53` | **Eleven** motive groups in the header (UC; PJSE assumes seven and misparses these) |
 | ≥ `0x54` | Fixed per-item counts disappear; motive data becomes a variable-size human table plus a separate animal table |
 | `0x55` | No layout change found; parses exactly like `0x54` |
@@ -48,25 +49,25 @@ The same version numbers (`0x3F`–`0x56`) show up as TPRP and TRCN versions ([s
 | action | u16 | all | BHAV instance of the action tree. Scope by instance range ([resource-types.md](resource-types.md#scope-by-instance-range-bhav-bcon-tprp-trcn)) |
 | guard | u16 | all | BHAV instance of the guard ("check") tree; 0 = none |
 | motive counts | i32 × N | < `0x54` | N = 1 (< `0x44`), 7 (`0x44`–`0x52`), 11 (`0x53`). Entry count of each motive group, see below |
-| flags | u16 | all | See [Flags](#flags) |
+| flags | u16 | all | See [Flags](#flags). The game reads `flags` and `flags2` as one u32, `flags` in the low half |
 | flags2 | u16 | all | See [Flags](#flags) |
 | string index | u32 | all | Index into the TTAs strings (per language) for the menu text |
 | attenuation code | u32 | all | 0 custom, 1 none, 2 low, 3 moderate, 4 high (labels from PJSE; Maxis' STR# `0xE9` "attenuations" has the same five). UC items mostly use 3 |
 | attenuation value | f32 | all | Used when the code is 0 (custom) |
-| autonomy | u32 | all | Autonomy threshold. UC items commonly 100 (`0x64`); exact semantics unknown |
+| autonomy | u32 | all | Autonomy threshold: chosen autonomously only by Sims whose autonomy level is at least this. UC items commonly 100 (`0x64`) |
 | join index | u32 | all | Index of the interaction this one can join; `0xFFFFFFFF` = none (UC) |
-| ui display type | u16 | ≥ `0x45` | Meaning unknown |
-| facial animation id | u32 | ≥ `0x4A` | Meaning unknown (UC sample: 2) |
-| memory iterative multiplier | f32 | ≥ `0x4C` | Meaning unknown (UC sample: 0.5) |
-| object type | u32 | ≥ `0x4C` | Meaning unknown |
-| model table id | u32 | ≥ `0x46` | Written **after** the fields above even though it was introduced earlier |
+| ui display type | u16 | ≥ `0x45` | "UI Display type"; meaning unknown |
+| facial anim type | u32 | ≥ `0x46` | "Facial Anim Type"; the game takes 3 when absent (UC sample: 2) |
+| mem iterative mult | f32 | ≥ `0x4A` | "Mem Iterative Mult"; the game takes 0.5 when absent (UC: 0.5) |
+| icon GUID | u32 | ≥ `0x4C` | The pie menu icon, used only with the `custom icon` flag |
+| icon table index | u32 | ≥ `0x4C` | "Icon table Index"; the game takes 1 when absent |
 | motive data | … | all | Fixed groups (< `0x54`) or human + animal tables (≥ `0x54`) |
 
 Byte sizes of the fixed part (everything before motive data): 32 (< `0x44`), 56 (`0x44`), 58 (`0x45`), 62 (`0x46`–`0x49`), 66 (`0x4A`, `0x4B`), 74 (`0x4C`–`0x52`), 90 (`0x53`), 46 (≥ `0x54`). Checked against UC items, e.g. a `0x48` item is 62 + 7 × 16 × 6 = 734 bytes.
 
 ### Motive entries
 
-Every motive advertisement is three i16 values: **min**, **delta**, **type** (PJSE's names; 6 bytes). An entry whose three values are all zero is "unused". The position of an entry inside its group is the motive index. PJSE labels the 16 indices from STR# `0x86` ("Motive Data"): 0 shopping (?), 1 scratch/chew (Pets), 2 unused, 3 mood, 4 mood + memory, 5 energy, 6 comfort, 7 hunger, 8 hygiene, 9 bladder, 10 unused, 11 sleep state, 12 unused, 13 environment, 14 social, 15 fun. These labels are PJSE's and should be checked against the executable (R3). What "type" means is not explained anywhere in SimPE.
+Every motive advertisement is three i16 values: **min**, **delta**, **type** (PJSE's names; 6 bytes). An entry whose three values are all zero is "unused"; the game keeps an entry only if min or delta is non-zero. Babies and young adults use the adult group. The position of an entry inside its group is the motive index. PJSE labels the 16 indices from STR# `0x86` ("Motive Data"): 0 shopping (?), 1 scratch/chew (Pets), 2 unused, 3 mood, 4 mood + memory, 5 energy, 6 comfort, 7 hunger, 8 hygiene, 9 bladder, 10 unused, 11 sleep state, 12 unused, 13 environment, 14 social, 15 fun. These labels are PJSE's and should be checked against the executable (R3). What "type" means is not explained anywhere in SimPE.
 
 ### Motive data before `0x54`
 
@@ -112,7 +113,7 @@ PJSE creates 8 groups for new items and does not label them. UC group counts: 0 
 
 ## Tree-table name (trailer)
 
-After the last item, formats ≥ `0x46` usually carry a name for the whole table. PJSE knows nothing about it and preserves it as raw "footer" bytes. UC findings:
+After the last item, formats ≥ `0x46` usually carry a name for the whole table; the game reads it only from `0x47`. PJSE knows nothing about it and preserves it as raw "footer" bytes. UC findings:
 
 | Format | Trailer |
 |---|---|
@@ -124,48 +125,56 @@ After the last item, formats ≥ `0x46` usually carry a name for the whole table
 
 Typical values: `untitled tree table`, `Interactions`, `semiglobal methods`, the object name. No NUL terminator. Since the prefix width is not fully determined by the format, read it like this: nothing left → no name; first u32 equals remaining − 4 → u32 form; first byte equals remaining − 1 → u8 form; otherwise keep the bytes opaque. Keep the original form for round-tripping.
 
-Open question: the order of the fields after `ui display type`. The table above is PJSE's order. In formats `0x46`–`0x49` the u32 read as `model table id` is 2 or 3, but in every `0x4A` and `0x4B` copy (UC and Downloads) it is `0x3F000000`, the f32 0.5 that later formats store as `memory iterative multiplier`; 81 format-`0x54` items in Downloads (mod-written) show the same pattern. So either the `0x4A`/`0x4B` layout differs from PJSE's or those fields are mislabelled. Byte round-trips are unaffected; the names need the game's TTAB reader (R3).
+The fields after `ui display type` follow the game's reader ([r3-ttab-flags.md](../research/r3-ttab-flags.md#item-layout)). PJSE reads the same bytes under other names: its "model table id" is the facial anim type at `0x46`–`0x49` and the mem iterative mult at `0x4A`/`0x4B`, and from `0x4C` its "object type" and "model table id" are the icon GUID and icon table index.
 
 Anomaly: 17 copies of one format-`0x48` TTAB ("Reaction Interaction Table") have counts `[16,0,0,0,0,0,0]` but 96 extra zero bytes before the u8 name, as if a second group of 16 entries were present. Treat unparsed bytes as opaque until R3 shows how the game reads this format.
 
 ## Flags
 
-`flags` (u16). Labels from PJSE's editor; PJSE uses one label set for formats below `0x54` and another for `0x54` and up. A trailing "?" is PJSE's own doubt.
+The game reads `flags` and `flags2` as one 32-bit word and names its bits in Edith's TTAB export; behaviour is from the game's interaction code ([r3-ttab-flags.md](../research/r3-ttab-flags.md)). One label set covers every format.
 
-| Bit | Mask | < `0x54` | ≥ `0x54` |
+| Bit | Mask | Name | What the game does |
 |---|---|---|---|
-| 0 | `0x0001` | visitor | visitor |
-| 1 | `0x0002` | joinable | joinable? |
-| 2 | `0x0004` | run immediately | run immediately |
-| 3 | `0x0008` | consecutive | consecutive? |
-| 4 | `0x0010` | children (**inverted**) | children |
-| 5 | `0x0020` | demo child (**inverted**) | 2-way? |
-| 6 | `0x0040` | adults (**inverted**) | adults |
-| 7 | `0x0080` | debug menu | debug menu? |
-| 8 | `0x0100` | auto first | auto first? |
-| 9 | `0x0200` | toddlers | toddlers |
-| 10 | `0x0400` | elders | elders |
-| 11 | `0x0800` | teens | teens |
-| 12 | `0x1000` | dogs | adult big dogs |
-| 13 | `0x2000` | cats | adult cats |
-| 14 | `0x4000` | allow nested | allow nested |
-| 15 | `0x8000` | nest | nest |
+| 0 | `0x0001` | visitor | Required when the Sim is a visitor |
+| 1 | `0x0002` | can join | Other Sims get a join entry running the active item's join index |
+| 2 | `0x0004` | run immediately | Push Interaction skips its queue limits |
+| 3 | `0x0008` | | No reader found (PJSE: "consecutive?") |
+| 4 | `0x0010` | children | Who may use it (below) |
+| 5 | `0x0020` | | Set on the receiving halves of socials in UC; its use is not found (PJSE: "2-way?") |
+| 6 | `0x0040` | adults | Adults and young adults |
+| 7 | `0x0080` | debug only | Never offered autonomously; in the pie menu only in a debug mode |
+| 8 | `0x0100` | auto first select | Copied onto the queue entry |
+| 9 | `0x0200` | toddlers | |
+| 10 | `0x0400` | elders | |
+| 11 | `0x0800` | teens | |
+| 12 | `0x1000` | adult big dogs | |
+| 13 | `0x2000` | adult cats | |
+| 14 | `0x4000` | allow subqueue | Nested interactions may run while this one is active |
+| 15 | `0x8000` | subqueue | Offered only while the active interaction allows a subqueue with fewer than 5 entries; others need a main queue under 7 |
 
-**Inversion:** for formats below `0x54`, PJSE shows bits 4, 5 and 6 inverted, so a set bit means "not available to children / demo child / adults". Its "no flags" button writes `0x0070` for old formats and `0x0000` for new ones, and changing the format across the `0x54` boundary flips those three bits on every item. So the meaning of bits 4–6 changed polarity at `0x54`. An old-format item with none of them set is therefore available to adults and children, and one from `0x54` with no age or species bit to nobody (**inferred** from PJSE; the game's reader is unchecked).
+`flags2` (bits 16–31 of the word):
 
-`flags2` (u16). Labelled only for formats ≥ `0x54`, plus bit 0:
+| Bit | Mask | Name | What the game does |
+|---|---|---|---|
+| 0 | `0x0001` | babies | |
+| 1 | `0x0002` | parental control | Unavailable while parental control is on |
+| 2 | `0x0004` | affects ownership | Raises the Sim's ownership of the target object |
+| 3 | `0x0008` | reset motive decay | Use not traced |
+| 4 | `0x0010` | allow on self | Use not traced |
+| 5 | `0x0020` | override disable | Use not traced |
+| 6 | `0x0040` | custom icon | The icon GUID and icon table index apply |
+| 7 | `0x0080` | preferred by furious | Scores higher for a furious Sim |
+| 8 | `0x0100` | puppies | |
+| 9 | `0x0200` | kittens | |
+| 10 | `0x0400` | elder big dogs | |
+| 11 | `0x0800` | elder cats | |
+| 12 | `0x1000` | adult small dogs | |
+| 13 | `0x2000` | elder small dogs | |
+| 14–15 | | | Unused |
 
-| Bit | Mask | Label |
-|---|---|---|
-| 0 | `0x0001` | babies |
-| 1–7 | | unknown |
-| 8 | `0x0100` | puppies |
-| 9 | `0x0200` | kittens |
-| 10 | `0x0400` | elder big dogs |
-| 11 | `0x0800` | elder cats |
-| 12 | `0x1000` | adult small dogs |
-| 13 | `0x2000` | elder small dogs |
-| 14–15 | | unknown |
+**Who may use it:** the Sim's age and species pick exactly one of the age and species bits above (bits 4, 6, 9–13 and `flags2` bits 0, 8–13), and the interaction is available only if that bit is set.
+
+**Inversion:** formats `0x44`–`0x51` store bits 4 and 6 inverted, and the game flips them on load; formats `0x3F`–`0x43`, `0x53` and later are read as stored. Bit 5 is never inverted, and bits 12 and 13 mean adult big dogs and adult cats in every format. Source forms of the inverting formats name the bits `not_children` and `not_adults`.
 
 ## Relationship to TTAs, OBJD and BHAV
 

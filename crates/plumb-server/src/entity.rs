@@ -17,7 +17,7 @@ use plumb_source::Resources as _;
 use simantics_asm::Scope;
 use simantics_asm::forms::objf::event_name;
 use simantics_asm::forms::str::decode;
-use simantics_asm::forms::ttab::{flag_names, group_name, motive_name};
+use simantics_asm::forms::ttab::{flag_names, group_name, inverts_ages, motive_name};
 
 use crate::catalog;
 use crate::workspace::{BadRequest, layer, parse_key};
@@ -332,44 +332,32 @@ fn flags(format: u32, flags: u16, flags2: u16) -> Vec<String> {
     out
 }
 
-/// Who may use an interaction. Before format 0x54 the children and adults bits forbid rather
-/// than allow ([format notes](../../../docs/formats/ttab.md#flags)).
+/// Who may use an interaction: the game picks the bit of the Sim's age and species
+/// ([research](../../../docs/research/r3-ttab-flags.md#who-may-use-an-interaction)). Formats
+/// 0x44 to 0x51 store the children and adults bits inverted.
 fn who(format: u32, flags: u16, flags2: u16) -> Vec<String> {
-    let old = format < 0x54;
-    let set = |bits: u16, b: u16| bits & 1 << b != 0;
-    let mut out = Vec::new();
-    for (name, allowed) in [
-        ("adults", set(flags, 6) != old),
-        ("children", set(flags, 4) != old),
-        ("teens", set(flags, 11)),
-        ("elders", set(flags, 10)),
-        ("toddlers", set(flags, 9)),
-        ("babies", set(flags2, 0)),
-    ] {
-        if allowed {
-            out.push(name.to_owned());
-        }
-    }
-    let animals: &[(u16, u16, &str)] = if old {
-        &[(0, 12, "dogs"), (0, 13, "cats")]
-    } else {
-        &[
-            (0, 12, "adult_big_dogs"),
-            (1, 10, "elder_big_dogs"),
-            (1, 12, "adult_small_dogs"),
-            (1, 13, "elder_small_dogs"),
-            (1, 8, "puppies"),
-            (0, 13, "adult_cats"),
-            (1, 11, "elder_cats"),
-            (1, 9, "kittens"),
-        ]
-    };
-    for &(word, bit, name) in animals {
-        if set(if word == 0 { flags } else { flags2 }, bit) {
-            out.push(name.to_owned());
-        }
-    }
-    out
+    let word = u32::from(flags) | u32::from(flags2) << 16;
+    let word = if inverts_ages(format) { word ^ 0x50 } else { word };
+    [
+        (6, "adults"),
+        (4, "children"),
+        (11, "teens"),
+        (10, "elders"),
+        (9, "toddlers"),
+        (16, "babies"),
+        (12, "adult_big_dogs"),
+        (26, "elder_big_dogs"),
+        (28, "adult_small_dogs"),
+        (29, "elder_small_dogs"),
+        (24, "puppies"),
+        (13, "adult_cats"),
+        (27, "elder_cats"),
+        (25, "kittens"),
+    ]
+    .into_iter()
+    .filter(|&(bit, _)| word & 1 << bit != 0)
+    .map(|(_, name)| name.to_owned())
+    .collect()
 }
 
 /// The nonzero human motive advertisements of an interaction, the groups with the same values
@@ -1013,10 +1001,12 @@ mod tests {
 
     #[test]
     fn reads_who_may_use_an_interaction() {
-        // Before 0x54 a clear children or adults bit allows them.
+        // 0x44 to 0x51 store the children and adults bits inverted; 0x53 doesn't.
         assert_eq!(who(0x4F, 0x0000, 0), ["adults", "children"]);
         assert_eq!(who(0x4F, 0x0870, 0), ["teens"]);
-        assert_eq!(who(0x4F, 0x2010, 0), ["adults", "cats"]);
+        assert_eq!(who(0x4F, 0x2010, 0), ["adults", "adult_cats"]);
+        assert_eq!(who(0x53, 0x2000, 0), ["adult_cats"]);
+        assert_eq!(who(0x3F, 0x0000, 0), Vec::<String>::new());
         assert_eq!(who(0x54, 0x0000, 0), Vec::<String>::new());
         assert_eq!(
             who(0x54, 0x0C50, 0x0001),

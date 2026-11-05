@@ -64,14 +64,14 @@ pub struct Interaction {
     pub join_index: u32,
     /// Format 0x45 and later.
     pub ui_display_type: u16,
-    /// Format 0x4A and later.
-    pub facial_animation_id: u32,
-    /// Format 0x4C and later.
-    pub memory_iterative_multiplier: f32,
-    /// Format 0x4C and later.
-    pub object_type: u32,
-    /// Format 0x46 and later.
-    pub model_table_id: u32,
+    /// Format 0x46 and later; the game takes 3 without it.
+    pub facial_anim_type: u32,
+    /// Format 0x4A and later; the game takes 0.5 without it.
+    pub mem_iterative_mult: f32,
+    /// The pie menu icon's GUID, format 0x4C and later.
+    pub icon_guid: u32,
+    /// Format 0x4C and later; the game takes 1 without it.
+    pub icon_table_index: u32,
     pub motives: Motives,
 }
 
@@ -216,15 +216,15 @@ impl Interaction {
         if format >= 0x45 {
             item.ui_display_type = r.u16()?;
         }
+        if format >= 0x46 {
+            item.facial_anim_type = r.u32()?;
+        }
         if format >= 0x4A {
-            item.facial_animation_id = r.u32()?;
+            item.mem_iterative_mult = r.f32()?;
         }
         if format >= 0x4C {
-            item.memory_iterative_multiplier = r.f32()?;
-            item.object_type = r.u32()?;
-        }
-        if format >= 0x46 {
-            item.model_table_id = r.u32()?;
+            item.icon_guid = r.u32()?;
+            item.icon_table_index = r.u32()?;
         }
         item.motives = if has_tables(format) {
             let human = list(r, |r| list(r, MotiveEntry::parse))?;
@@ -268,15 +268,15 @@ impl Interaction {
         if format >= 0x45 {
             out.put_u16(self.ui_display_type);
         }
+        if format >= 0x46 {
+            out.put_u32(self.facial_anim_type);
+        }
         if format >= 0x4A {
-            out.put_u32(self.facial_animation_id);
+            out.put_f32(self.mem_iterative_mult);
         }
         if format >= 0x4C {
-            out.put_f32(self.memory_iterative_multiplier);
-            out.put_u32(self.object_type);
-        }
-        if format >= 0x46 {
-            out.put_u32(self.model_table_id);
+            out.put_u32(self.icon_guid);
+            out.put_u32(self.icon_table_index);
         }
         let entries = |out: &mut Vec<u8>, group: &[MotiveEntry]| group.iter().for_each(|e| e.write(out));
         match &self.motives {
@@ -361,7 +361,7 @@ mod tests {
                     attenuation_value: 0.5,
                     join_index: u32::MAX,
                     ui_display_type: (format >= 0x45) as u16,
-                    model_table_id: (format >= 0x46) as u32 * 7,
+                    facial_anim_type: (format >= 0x46) as u32 * 7,
                     motives,
                     ..Interaction::default()
                 }],

@@ -441,9 +441,10 @@ pub struct Interaction {
     pub flags: Vec<String>,
     /// The US English menu text, where it differs from `menu`.
     pub menu_en: Option<String>,
-    /// Who may use it, from the flags with the inverted bits of formats before 0x54 applied:
-    /// `adults`, `children`, `teens`, `elders`, `toddlers`, `babies`, then animals (`adult_cats`,
-    /// `puppies`, …; `dogs` and `cats` for every age before 0x54). Empty when no bit allows anyone.
+    /// Who may use it, as the game reads the flags: `adults` (young adults included),
+    /// `children`, `teens`, `elders`, `toddlers`, `babies`, then `adult_big_dogs`,
+    /// `elder_big_dogs`, `adult_small_dogs`, `elder_small_dogs`, `puppies`, `adult_cats`,
+    /// `elder_cats`, `kittens`. Empty when no bit allows anyone.
     pub who: Vec<String>,
     pub autonomy: u32,
     /// What the interaction advertises to the Sims' autonomy, for humans.
