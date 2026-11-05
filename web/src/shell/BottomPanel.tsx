@@ -1,10 +1,14 @@
 import { describe, useDaemonEvents } from "../lib/events";
 import { useLayout, type BottomTab } from "../lib/layout";
 import { IconButton } from "../ui/IconButton";
+import { Problems } from "../views/tree/Problems";
 import styles from "./BottomPanel.module.css";
 
 // References joins when the cross-reference panel is built.
-const tabs: { tab: BottomTab; title: string }[] = [{ tab: "output", title: "Output" }];
+const tabs: { tab: BottomTab; title: string }[] = [
+  { tab: "problems", title: "Problems" },
+  { tab: "output", title: "Output" },
+];
 
 function Output() {
   const log = useDaemonEvents((s) => s.log);
@@ -40,6 +44,7 @@ export function BottomPanel() {
         <IconButton icon="x" label="Close panel" onClick={() => useLayout.getState().setOpen("bottom", false)} />
       </div>
       <div className={styles.body} role="tabpanel">
+        {current === "problems" && <Problems />}
         {current === "output" && <Output />}
       </div>
     </section>

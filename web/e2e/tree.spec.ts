@@ -12,7 +12,9 @@ test("a tree page shows its Sima for all users, its assembly and its calls", asy
   await page.goto(open(tree.uri));
   const editors = page.getByRole("region", { name: "Editors" });
   await expect(editors.getByRole("region", { name: "Sima" })).toContainText("bhav(0x1001)()");
-  await expect(editors.getByRole("list", { name: "Notes" })).toContainText("The users' trees at 0x1001 differ.");
+  await expect(page.getByRole("contentinfo")).toContainText("1 hint");
+  await editors.getByRole("button", { name: "1 hint" }).click();
+  await expect(page.getByRole("list", { name: "Problems" })).toContainText("The users' trees at 0x1001 differ.");
   await expect(editors.getByRole("button", { name: "Read for: All users" })).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Inspector" })).toContainText("2 (channel, timer)");
 
@@ -41,6 +43,16 @@ test("a shared tree opened from an object is read for it, and can be read for al
   const sima = editors.getByRole("region", { name: "Sima" });
   await expect(sima).toContainText("find_channel()");
   await expect(editors.getByRole("button", { name: `Read for: ${object.name}` })).toBeVisible();
+
+  await sima.getByRole("button", { name: "idle" }).hover();
+  await expect(page.getByText("Semi-global 2010, TelevisionGlobals")).toBeVisible();
+  await page.mouse.move(0, 0);
+  await page.getByRole("contentinfo").getByRole("button", { name: "1 hint" }).click();
+  await page
+    .getByRole("list", { name: "Problems" })
+    .getByRole("button", { name: /printed in more than one place/ })
+    .click();
+  await expect(sima.locator("[data-selected]")).toHaveText("    idle()");
 
   await sima.getByRole("button", { name: "idle" }).dblclick();
   await expect(page).toHaveURL(/tree%2F7FD46CD0%2F118/);
@@ -77,5 +89,5 @@ test("a tree the decompiler can't structure shows as assembly, and says so", asy
     editors.getByText("The decompiler couldn't structure this tree, so it shows as assembly."),
   ).toBeVisible();
   await expect(editors.getByRole("region", { name: "Assembly" })).toContainText('bhav 0x2010 "Interaction - Watch"');
-  await expect(editors.getByRole("list", { name: "Notes" })).toHaveCount(0);
+  await expect(editors.getByRole("button", { name: /hint/ })).toHaveCount(0);
 });

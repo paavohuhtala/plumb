@@ -2,6 +2,7 @@ import { useDaemonEvents } from "../lib/events";
 import { useLayout } from "../lib/layout";
 import { useStatus } from "../lib/queries";
 import { Icon } from "../ui/Icon";
+import { countText, useFocusedProblems } from "../views/tree/Problems";
 import { LanguageMenu } from "./LanguageMenu";
 import styles from "./StatusBar.module.css";
 
@@ -11,6 +12,7 @@ export function StatusBar() {
   const connected = useDaemonEvents((s) => s.connected);
   const status = useStatus();
   const s = status.data;
+  const problems = useFocusedProblems();
   return (
     <footer className={styles.status}>
       <span className={connected ? styles.live : undefined}>
@@ -20,6 +22,12 @@ export function StatusBar() {
       <button type="button" onClick={() => useLayout.getState().setBottomTab("output")}>
         {s?.indexing ? "Indexing" : "Index up to date"}
       </button>
+      {problems && (
+        <button type="button" onClick={() => useLayout.getState().setBottomTab("problems")}>
+          <Icon name={problems.length ? "info" : "check"} size={13} />
+          {countText(problems)}
+        </button>
+      )}
       <span className={styles.grow} />
       <LanguageMenu />
       {s && (

@@ -47,5 +47,22 @@ export function lineNodes(map: NodeSpans[]): Map<number, number[]> {
   return out;
 }
 
-/** Whether a token's target opens something (a key URI) rather than naming a place in this tree. */
-export const opens = (target: string) => target.startsWith("plumb:") && !target.includes("#");
+/** The key a token's target opens: a tree (with its owner, if any), or the constant table of a `BCON/…#entry`.
+ *  Slots, labels and anchors name places in this tree, and fields and primitives have no page yet. */
+export function opens(target: string): string | null {
+  if (/^plumb:tree\/[^#]+$/.test(target)) return target;
+  const bcon = /^(plumb:BCON\/[^#]+)#/.exec(target);
+  return bcon ? bcon[1] : null;
+}
+
+/** The node a label (`#'n13`) or anchor (`#n13`) target names. */
+export function nodeOf(target: string): number | null {
+  const m = /#'?n(\d+)$/.exec(target);
+  return m ? Number(m[1]) : null;
+}
+
+/** What a target is highlighted as: a label and its anchor are the same place. */
+export const highlightKey = (target: string) => target.replace("#'n", "#n");
+
+/** Whether a target is a tree, for a peek at it on hover. */
+export const isTree = (target: string) => /^plumb:tree\/[^#]+$/.test(target);

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Token } from "../../api/Token";
-import { codeLines, lineNodes, opens } from "./code";
+import { codeLines, highlightKey, isTree, lineNodes, nodeOf, opens } from "./code";
 
 const range = (l1: number, c1: number, l2: number, c2: number) => ({
   start: { line: l1, column: c1 },
@@ -53,7 +53,21 @@ test("each line lists the nodes on it once, and a copied node is on each of its 
   ]);
 });
 
-test("key URIs open; addresses in a tree name a place", () => {
-  expect(opens("plumb:tree/7FD46CD0/118")).toBe(true);
-  expect(opens("plumb:tree/7F92832C/200A#local[0]@n4")).toBe(false);
+test("trees and constant tables open; places in a tree, fields and primitives don't", () => {
+  expect(opens("plumb:tree/7FD46CD0/118")).toBe("plumb:tree/7FD46CD0/118");
+  expect(opens("plumb:tree/7F61CD20/1004?owner=7F2785FB")).toBe("plumb:tree/7F61CD20/1004?owner=7F2785FB");
+  expect(opens("plumb:BCON/7FD46CD0/13C#5")).toBe("plumb:BCON/7FD46CD0/13C");
+  expect(opens("plumb:tree/7F61CD20/2005#local[0]")).toBeNull();
+  expect(opens("plumb:tree/7F61CD20/2005#'n13")).toBeNull();
+  expect(opens("plumb:field/12/21")).toBeNull();
+  expect(opens("plumb:primitive/7C")).toBeNull();
+});
+
+test("a label and its anchor name the same node", () => {
+  expect(nodeOf("plumb:tree/7F61CD20/2005#'n13")).toBe(13);
+  expect(nodeOf("plumb:tree/7F61CD20/2005#n13")).toBe(13);
+  expect(nodeOf("plumb:tree/7F61CD20/2005#local[1]")).toBeNull();
+  expect(highlightKey("plumb:tree/7F61CD20/2005#'n13")).toBe(highlightKey("plumb:tree/7F61CD20/2005#n13"));
+  expect(isTree("plumb:tree/7F61CD20/1004?owner=7F2785FB")).toBe(true);
+  expect(isTree("plumb:tree/7F61CD20/2005#n13")).toBe(false);
 });
