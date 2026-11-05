@@ -57,7 +57,7 @@ fn every_global_tree_runs_or_stops_on_something_named() {
         vm.world.objects.remove(&me);
     }
     let mut sorted: Vec<_> = outcomes.into_iter().collect();
-    sorted.sort_by(|a, b| b.1.cmp(&a.1));
+    sorted.sort_by_key(|o| std::cmp::Reverse(o.1));
     for (outcome, n) in sorted.iter().take(25) {
         println!("{n:6}  {outcome}");
     }
