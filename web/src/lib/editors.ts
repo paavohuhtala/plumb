@@ -143,6 +143,10 @@ export function pinTab(tab: EditorTab) {
   if (tab.data.preview) handle?.updateTab(tab.id, { data: { ...tab.data, preview: false } });
 }
 
+export function closeTab(tab: EditorTab) {
+  handle?.closeTab(tab.id);
+}
+
 export function goBack() {
   if (navIndex > 0) history.back();
 }

@@ -51,3 +51,13 @@ test("the status bar shows the connection and the index", async ({ page }) => {
   await expect(status).toContainText("Connected");
   await expect(status).toContainText("1 package, 26 resources");
 });
+
+test("a middle click closes a tab", async ({ page }) => {
+  await page.goto(open(object.uri));
+  await tabs(page).first().dblclick();
+  await page.getByRole("button", { name: "Interaction - Watch", exact: true }).click();
+  await expect(tabs(page)).toHaveCount(2);
+  await tabs(page).filter({ hasText: tree.name! }).click({ button: "middle" });
+  await expect(tabs(page)).toHaveCount(1);
+  await expect(page).toHaveURL(/object%2F3738A2E9/);
+});

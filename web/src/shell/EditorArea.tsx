@@ -4,6 +4,7 @@ import { Separator, TabCloseButton, Workspace, type Orientation, type TabRenderP
 import { EntityView, entityKind } from "../EntityView";
 import {
   attachWorkspace,
+  closeTab,
   initialModel,
   modelChanged,
   pinTab,
@@ -49,6 +50,8 @@ function Tab({ tab, props }: { tab: EditorTab; props: TabRenderProps }) {
   const { title, icon } = useTitle(tab.data.route);
   const focused = useEditors((s) => s.focused?.tabId === tab.id);
   return (
+    // The Workspace's props give the element its tab role and roving tabIndex, which the rule can't see.
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions
     <div
       {...props}
       className={[props.className, styles.tab].join(" ")}
@@ -56,6 +59,13 @@ function Tab({ tab, props }: { tab: EditorTab; props: TabRenderProps }) {
       data-focused={focused || undefined}
       title={title}
       onDoubleClick={() => pinTab(tab)}
+      // Middle click closes, as in VS Code; stopping the press keeps the browser from starting to autoscroll.
+      onMouseDown={(e) => {
+        if (e.button === 1) e.preventDefault();
+      }}
+      onAuxClick={(e) => {
+        if (e.button === 1) closeTab(tab);
+      }}
     >
       <Icon name={icon} size={14} />
       <span className={styles.title}>{title}</span>
