@@ -4,6 +4,7 @@ import type { Interaction } from "./Interaction";
 import type { Layer } from "./Layer";
 import type { Library } from "./Library";
 import type { Named } from "./Named";
+import type { Rating } from "./Rating";
 import type { Table } from "./Table";
 
 /**
@@ -26,6 +27,14 @@ definition: string,
  * The catalog name and description, in US English.
  */
 name: string | null, description: string | null, guid: number, price: number, 
+/**
+ * The catalog category path, as in [`ObjectSummary`]; `none` outside the catalog.
+ */
+category: string, 
+/**
+ * The nonzero needs ratings, in the catalog's order.
+ */
+ratings: Array<Rating>, 
 /**
  * The group as key URIs write it: hex, or `local:<stem>`.
  */
@@ -63,6 +72,6 @@ constants: Array<Table>,
  */
 strings: Array<Table>, 
 /**
- * Resources in the group.
+ * Every resource in the group, by type and instance.
  */
-files: number, };
+files: Array<Named>, };

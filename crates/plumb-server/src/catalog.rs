@@ -248,16 +248,16 @@ fn is_tile(row: &ObjectRow) -> bool {
     row.field(MULTI_TILE_MASTER_ID) != 0 && row.field(MULTI_TILE_SUB_INDEX) != 0xFFFF
 }
 
-/// The path segments and names of the category `row` is listed under, outermost first; empty
+/// The path segments and names of the category an OBJD with `fields` is listed under, outermost first; empty
 /// outside the catalog.
-fn category(row: &ObjectRow) -> Vec<(String, String)> {
+fn category(fields: &[u16]) -> Vec<(String, String)> {
     for (mode, mode_name, tables, sort, sub_sort) in MODES {
-        let bits = row.field(sort);
+        let bits = field(fields, sort);
         if bits == 0 || bits == 0xFFFF {
             continue;
         }
         let mut out = vec![(mode.to_owned(), mode_name.to_owned())];
-        let sub_bits = row.field(sub_sort);
+        let sub_bits = field(fields, sub_sort);
         match tables.iter().find(|t| t.0 == bits) {
             Some((_, slug, name, subs)) => {
                 out.push(((*slug).to_owned(), (*name).to_owned()));
@@ -273,6 +273,29 @@ fn category(row: &ObjectRow) -> Vec<(String, String)> {
         return out;
     }
     Vec::new()
+}
+
+fn field(fields: &[u16], index: usize) -> u16 {
+    fields.get(index).copied().unwrap_or(0)
+}
+
+/// The category path of an OBJD with `fields`; `none` outside the catalog.
+pub fn category_path(fields: &[u16]) -> String {
+    path(&category(fields))
+}
+
+/// The nonzero needs ratings of an OBJD with `fields`, in the catalog's order.
+pub fn ratings(fields: &[u16]) -> Vec<api::Rating> {
+    RATINGS
+        .iter()
+        .filter_map(|&(index, need)| {
+            let value = field(fields, index) as i16;
+            (value != 0).then(|| api::Rating {
+                need: need.to_owned(),
+                value: i32::from(value),
+            })
+        })
+        .collect()
 }
 
 fn path(segments: &[(String, String)]) -> String {
@@ -309,7 +332,7 @@ pub fn categories(catalog: &Catalog) -> Vec<api::Category> {
         children: Vec::new(),
     });
     for row in &catalog.objects {
-        let segments = category(row);
+        let segments = category(&row.fields);
         let mut level = &mut roots;
         let mut at = String::new();
         let segments = if segments.is_empty() {
@@ -390,7 +413,7 @@ pub fn objects(
         .objects
         .iter()
         .filter_map(|r| {
-            let category = path(&category(r));
+            let category = path(&category(&r.fields));
             let inside = under.is_empty()
                 || category == under
                 || category.strip_prefix(under).is_some_and(|rest| rest.starts_with('/'));
@@ -417,16 +440,7 @@ pub fn objects(
 
 fn summary(row: &ObjectRow, category: String, groups: &Groups, libraries: &HashMap<i64, String>) -> api::ObjectSummary {
     let guid = guid(row);
-    let ratings = RATINGS
-        .iter()
-        .filter_map(|&(field, need)| {
-            let value = row.field(field) as i16;
-            (value != 0).then(|| api::Rating {
-                need: need.to_owned(),
-                value: i32::from(value),
-            })
-        })
-        .collect();
+    let ratings = ratings(&row.fields);
     let price = u32::from(row.field(PRICE));
     api::ObjectSummary {
         key: row.key.to_string(),
@@ -486,10 +500,10 @@ mod tests {
         let door = row(0x41A9, "Door", &[(BUILD_MODE_TYPE, 0x8), (BUILD_MODE_SUBSORT, 0x1)]);
         let token = row(0x41AA, "Token", &[]);
         let tile = row(0x41AB, "TV tile", &[(FUNCTION_SORT, 0x8), (MULTI_TILE_MASTER_ID, 1)]);
-        assert_eq!(path(&category(&tv)), "buy/electronics/tvs-and-computers");
-        assert_eq!(path(&category(&odd)), "buy/electronics/bit-40");
-        assert_eq!(path(&category(&door)), "build/doors-and-windows/doors");
-        assert_eq!(path(&category(&token)), "none");
+        assert_eq!(path(&category(&tv.fields)), "buy/electronics/tvs-and-computers");
+        assert_eq!(path(&category(&odd.fields)), "buy/electronics/bit-40");
+        assert_eq!(path(&category(&door.fields)), "build/doors-and-windows/doors");
+        assert_eq!(path(&category(&token.fields)), "none");
         assert!(is_tile(&tile));
 
         let catalog = Catalog {

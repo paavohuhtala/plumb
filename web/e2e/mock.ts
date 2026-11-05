@@ -32,6 +32,11 @@ export const object: GameObject = {
   description: 'Keep yourself entertained with this 27" television from Trottco.',
   guid: 0x3738a2e9,
   price: 500,
+  category: "buy/electronics/tvs-and-computers",
+  ratings: [
+    { need: "fun", value: 4 },
+    { need: "environment", value: 1 },
+  ],
   group: TV,
   layer: "game",
   pack: "SP9",
@@ -47,8 +52,9 @@ export const object: GameObject = {
       menu: "Watch",
       action: { instance: 0x2010, tree: { key: `plumb:BHAV/${GLOBALS}/2010`, name: "Interaction - Watch" } },
       guard: { instance: 0x2011, tree: { key: `plumb:BHAV/${GLOBALS}/2011`, name: "Interaction - Watch - TEST" } },
-      flags: 0,
+      flags: ["visitor", "children", "adults", "elders", "teens"],
       autonomy: 50,
+      adverts: [{ motive: "fun", delta: 30, min: 0, groups: ["adult", "child", "teen", "elder"] }],
     },
   ],
   events: [
@@ -62,7 +68,12 @@ export const object: GameObject = {
   trees: [{ key: `plumb:BHAV/${TV}/1000`, name: "Function - Main" }],
   constants: [{ key: `plumb:BCON/${TV}/1001`, name: "Tuning", count: 8 }],
   strings: [{ key: `plumb:CTSS/${TV}/7D0`, name: null, count: 2 }],
-  files: 26,
+  files: [
+    { key: `plumb:BCON/${TV}/1001`, name: "Tuning" },
+    { key: `plumb:BHAV/${TV}/1000`, name: "Function - Main" },
+    { key: `plumb:CTSS/${TV}/7D0`, name: null },
+    { key: `plumb:OBJD/${TV}/41A9`, name: "Television - Floor - Moderate" },
+  ],
 };
 
 export const tree: Tree = {

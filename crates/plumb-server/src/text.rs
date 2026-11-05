@@ -257,7 +257,15 @@ pub fn object(o: &api::Object) -> String {
         o.definition,
         place(o.layer, &o.pack, &o.package)
     );
-    let _ = writeln!(out, "§{}, GUID 0x{:08X}, group {}", o.price, o.guid, o.group);
+    let _ = writeln!(
+        out,
+        "§{}, {}, GUID 0x{:08X}, group {}",
+        o.price, o.category, o.guid, o.group
+    );
+    if !o.ratings.is_empty() {
+        let ratings: Vec<String> = o.ratings.iter().map(|r| format!("{} {:+}", r.need, r.value)).collect();
+        let _ = writeln!(out, "Ratings: {}", ratings.join(", "));
+    }
     if let Some(d) = &o.description {
         let _ = writeln!(out, "{}", d.split_whitespace().collect::<Vec<_>>().join(" "));
     }
@@ -290,6 +298,21 @@ pub fn object(o: &api::Object) -> String {
                 .map(|g| format!(", guard {}", link(g)))
                 .unwrap_or_default();
             let _ = writeln!(out, "  {:>2} {menu}: {}{guard}", it.index, link(&it.action));
+            let mut notes = Vec::new();
+            if !it.flags.is_empty() {
+                notes.push(it.flags.join(" "));
+            }
+            for a in &it.adverts {
+                let min = if a.min == 0 {
+                    String::new()
+                } else {
+                    format!(" min {}", a.min)
+                };
+                notes.push(format!("{} {:+}{min} ({})", a.motive, a.delta, a.groups.join(" ")));
+            }
+            if !notes.is_empty() {
+                let _ = writeln!(out, "     {}", notes.join("; "));
+            }
         }
     }
     if !o.events.is_empty() {
@@ -312,7 +335,7 @@ pub fn object(o: &api::Object) -> String {
     }
     tables(&mut out, "Constants", &o.constants, "value", "values");
     tables(&mut out, "Strings", &o.strings, "string", "strings");
-    let _ = writeln!(out, "{} resources in the group", o.files);
+    let _ = writeln!(out, "{} resources in the group", o.files.len());
     out
 }
 

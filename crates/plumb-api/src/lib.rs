@@ -336,6 +336,10 @@ pub struct Object {
     pub description: Option<String>,
     pub guid: u32,
     pub price: u32,
+    /// The catalog category path, as in [`ObjectSummary`]; `none` outside the catalog.
+    pub category: String,
+    /// The nonzero needs ratings, in the catalog's order.
+    pub ratings: Vec<Rating>,
     /// The group as key URIs write it: hex, or `local:<stem>`.
     pub group: String,
     pub layer: Layer,
@@ -359,8 +363,8 @@ pub struct Object {
     pub constants: Vec<Table>,
     /// String tables (STR#, CTSS, TTAs), with their number of US English strings.
     pub strings: Vec<Table>,
-    /// Resources in the group.
-    pub files: u32,
+    /// Every resource in the group, by type and instance.
+    pub files: Vec<Named>,
 }
 
 /// A semi-global library.
@@ -398,8 +402,24 @@ pub struct Interaction {
     pub action: TreeLink,
     /// `None` without a guard.
     pub guard: Option<TreeLink>,
-    pub flags: u16,
+    /// The names of the set bits of both flag words, e.g. `adults`, `teens`, `visitor`, `joinable`;
+    /// unlabelled bits as `bit_<n>`.
+    pub flags: Vec<String>,
     pub autonomy: u32,
+    /// What the interaction advertises to the Sims' autonomy, for humans.
+    pub adverts: Vec<Advert>,
+}
+
+/// A motive advertisement, with the age groups giving it the same values.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Advert {
+    /// `fun`, `comfort`, `hunger`, … (`motive_<n>` without a name).
+    pub motive: String,
+    pub delta: i32,
+    pub min: i32,
+    /// `adult`, `child`, `toddler`, `teen`, `elder` (other names in old formats).
+    pub groups: Vec<String>,
 }
 
 /// An OBJf hook.

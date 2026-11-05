@@ -120,7 +120,8 @@ fn has_tables(format: u32) -> bool {
     format >= 0x54
 }
 
-fn flag_names(format: u32, second: bool) -> [&'static str; 16] {
+/// The names of the bits of `flags` (or of `flags2` if `second`) in a format.
+pub fn flag_names(format: u32, second: bool) -> [&'static str; 16] {
     match (second, has_tables(format)) {
         (false, true) => FLAGS,
         (false, false) => OLD_FLAGS,
@@ -129,7 +130,8 @@ fn flag_names(format: u32, second: bool) -> [&'static str; 16] {
     }
 }
 
-fn motive_name(i: usize) -> String {
+/// A motive's name by index.
+pub fn motive_name(i: usize) -> String {
     MOTIVES
         .get(i)
         .map_or_else(|| format!("motive_{i}"), |m| (*m).to_owned())
@@ -143,7 +145,7 @@ fn motive_index(name: &str) -> Option<usize> {
 }
 
 /// Motive group names of a format: human groups for 0x54 and later, fixed groups before.
-fn group_name(format: u32, i: usize) -> String {
+pub fn group_name(format: u32, i: usize) -> String {
     let names: &[&str] = match (has_tables(format), fixed_group_count(format)) {
         (true, _) => &HUMAN_GROUPS,
         (false, 1) => &["all"],

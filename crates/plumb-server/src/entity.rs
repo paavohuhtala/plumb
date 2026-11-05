@@ -11,12 +11,14 @@ use plumb_core::{Package, ResourceKey, TypeId};
 use plumb_db::{GLOBAL_GROUP, GroupQuery, GroupView, Groups, Index, KeyQuery, Role, Winner};
 use plumb_resources::str::DEFAULT_LANGUAGE;
 use plumb_resources::tprp::TprpBody;
-use plumb_resources::ttab::TtabBody;
+use plumb_resources::ttab::{Motives, TtabBody};
 use plumb_resources::{Bcon, Bhav, Objd, Objf, StrTable, Tprp, Ttab, objd};
 use plumb_source::Resources as _;
 use simantics_asm::Scope;
 use simantics_asm::forms::objf::event_name;
+use simantics_asm::forms::ttab::{flag_names, group_name, motive_name};
 
+use crate::catalog;
 use crate::workspace::{BadRequest, layer, parse_key};
 
 const GLOBAL: i64 = GLOBAL_GROUP as i64;
@@ -164,6 +166,22 @@ impl<'a> Group<'a> {
         Ok(out)
     }
 
+    /// Every resource in the group, by type name and instance.
+    fn files(&self) -> Result<Vec<api::Named>> {
+        let mut keys = self.view.keys();
+        keys.sort_by_key(|k| (k.type_id.name(), k.instance, k.resource));
+        keys.dedup();
+        keys.into_iter()
+            .map(|k| {
+                let key = self.index.key_of(k.type_id, self.scope, k.instance, k.resource)?;
+                Ok(api::Named {
+                    name: self.index.name_of(&key)?,
+                    key: key.to_string(),
+                })
+            })
+            .collect()
+    }
+
     /// The CTSS, TTAs and STR# tables, with their number of US English strings.
     fn string_tables(&self) -> Result<Vec<api::Table>> {
         let mut out = Vec::new();
@@ -272,6 +290,54 @@ fn objd_key(index: &Index, address: ObjectAddress) -> Result<KeyQuery> {
     }
 }
 
+/// The names of the set bits of a TTAB interaction's two flag words.
+fn flags(format: u32, flags: u16, flags2: u16) -> Vec<String> {
+    let mut out = Vec::new();
+    for (bits, second) in [(flags, false), (flags2, true)] {
+        let names = flag_names(format, second);
+        out.extend((0..16).filter(|b| bits & 1 << b != 0).map(|b| names[b].to_owned()));
+    }
+    out
+}
+
+/// The nonzero human motive advertisements of an interaction, the groups with the same values
+/// merged, in motive order.
+fn adverts(format: u32, motives: &Motives) -> Vec<api::Advert> {
+    let groups = match motives {
+        Motives::Groups(groups) => groups,
+        Motives::Tables { human, .. } => human,
+    };
+    let mut out: Vec<api::Advert> = Vec::new();
+    let mut order = Vec::new();
+    for (g, group) in groups.iter().enumerate() {
+        for (m, e) in group.iter().enumerate() {
+            if e.delta == 0 && e.min == 0 {
+                continue;
+            }
+            let motive = motive_name(m);
+            let (delta, min) = (i32::from(e.delta), i32::from(e.min));
+            match out
+                .iter_mut()
+                .find(|a| a.motive == motive && a.delta == delta && a.min == min)
+            {
+                Some(a) => a.groups.push(group_name(format, g)),
+                None => {
+                    order.push(m);
+                    out.push(api::Advert {
+                        motive,
+                        delta,
+                        min,
+                        groups: vec![group_name(format, g)],
+                    });
+                }
+            }
+        }
+    }
+    let mut ranked: Vec<(usize, api::Advert)> = order.into_iter().zip(out).collect();
+    ranked.sort_by_key(|(m, _)| *m);
+    ranked.into_iter().map(|(_, a)| a).collect()
+}
+
 /// The object an address names: an OBJD and the parts of its group.
 pub fn object(index: &Index, groups: &Groups, address: ObjectAddress) -> Result<api::Object> {
     let key = objd_key(index, address)?;
@@ -325,8 +391,9 @@ pub fn object(index: &Index, groups: &Groups, address: ObjectAddress) -> Result<
                     .and_then(|m| text(&m.get_or_default(DEFAULT_LANGUAGE, it.string_index as usize)?.value)),
                 action: link(it.action)?,
                 guard: if it.guard == 0 { None } else { Some(link(it.guard)?) },
-                flags: it.flags,
+                flags: flags(table.format, it.flags, it.flags2),
                 autonomy: it.autonomy,
+                adverts: adverts(table.format, &it.motives),
             });
         }
     }
@@ -379,6 +446,8 @@ pub fn object(index: &Index, groups: &Groups, address: ObjectAddress) -> Result<
         description: catalog_text(1),
         guid: objd.guid(),
         price: field(objd::field::PRICE),
+        category: catalog::category_path(&objd.fields),
+        ratings: catalog::ratings(&objd.fields),
         group: group_text(&key.group),
         layer: layer(winner.layer),
         pack: winner.pack,
@@ -393,7 +462,7 @@ pub fn object(index: &Index, groups: &Groups, address: ObjectAddress) -> Result<
         trees: group.trees()?,
         constants: group.constants()?,
         strings: group.string_tables()?,
-        files: group.keys.len() as u32,
+        files: group.files()?,
     })
 }
 
