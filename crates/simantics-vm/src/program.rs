@@ -23,9 +23,9 @@ pub struct Def {
     pub guid: u32,
     pub group: u32,
     pub semi: Option<u32>,
-    /// The trees the definition runs for its entry points, by OBJD field index (the function
-    /// table Run Functional Tree reads).
-    pub entry_points: HashMap<u16, EntryPoint>,
+    /// The definition's OBJf: an action and a check tree per entry point, by entry number.
+    /// Shared by every instance; a definition without one has none.
+    pub functions: Vec<EntryPoint>,
     /// The definition Test Object Type compares second, when the object's own GUID doesn't
     /// match; presumably a multi-tile object's master (**inferred**). `None` is the
     /// definition itself.
@@ -43,7 +43,7 @@ impl Def {
             guid,
             group,
             semi,
-            entry_points: HashMap::new(),
+            functions: Vec::new(),
             master: None,
             attributes: 0,
             arrays: 0,
@@ -51,7 +51,7 @@ impl Def {
     }
 }
 
-/// An entry point's action and check trees; 0 is none.
+/// An OBJf entry: its action tree and its check (guard) tree; 0 is none.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct EntryPoint {
     pub action: u16,

@@ -344,9 +344,9 @@ fn alter_budget(cx: &mut Cx, ops: &[u8; 16], version: u8) -> Result<bool, Error>
     Ok(true)
 }
 
-/// OBJD field holding each object function's tree, by function number (STR# `0xC9`).
-/// Function 24 has none, so it takes the false branch.
-const FUNCTION_FIELDS: [Option<u16>; 28] = [
+/// The OBJf entry of each object function, by function number (STR# `0xC9`). Function 24
+/// has none, so it takes the false branch.
+const FUNCTION_ENTRIES: [Option<u16>; 28] = [
     Some(0x12),
     Some(0x13),
     Some(0x14),
@@ -377,7 +377,7 @@ const FUNCTION_FIELDS: [Option<u16>; 28] = [
     Some(0x35),
 ];
 
-/// 0x14: pushes the stack object's tree for function `w0` (its check tree with `b2 & 0x04`),
+/// 0x14: pushes the stack object's OBJf tree for function `w0` (its check tree with `b2 & 0x04`),
 /// with the stack object's tree table and the stack object as the callee's, passing the
 /// caller's params with `b2 & 0x02`. No function or no tree takes the false branch; the caller
 /// takes the callee's exit when it returns.
@@ -387,14 +387,15 @@ fn run_functional_tree(cx: &mut Cx, ops: &[u8; 16]) -> Result<Option<Outcome>, E
         return Err(Error::Vm(21));
     };
     let table = obj.def;
-    let Some(Some(field)) = FUNCTION_FIELDS.get(word(ops, 0) as usize) else {
+    let Some(Some(entry)) = FUNCTION_ENTRIES.get(word(ops, 0) as usize) else {
         return Ok(Some(Outcome::False));
     };
+    // An entry past the OBJf's end has no trees.
     let ep = cx
         .program
         .def(table)
-        .entry_points
-        .get(field)
+        .functions
+        .get(*entry as usize)
         .copied()
         .unwrap_or_default();
     let tree = if ops[2] & 0x04 != 0 { ep.check } else { ep.action };

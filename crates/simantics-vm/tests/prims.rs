@@ -160,13 +160,10 @@ bhav 0x1000 "prepare food" {
 }
 "#,
     );
-    vm.program.def_mut(1).entry_points.insert(
-        0x12,
-        EntryPoint {
-            action: 0x1000,
-            check: 0,
-        },
-    );
+    // prepare_food is OBJf entry 0x12.
+    let functions = &mut vm.program.def_mut(1).functions;
+    functions.resize(0x13, EntryPoint::default());
+    functions[0x12].action = 0x1000;
     let food = vm.world.add_object(1, 1);
     assert_eq!(vm.run(me, 0x1000, &[42], food, 1), Ok(Some(true)));
     let t = vm.world.object(me).thread.temps;
