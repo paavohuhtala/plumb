@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::program::DefId;
+use crate::program::{DefId, Program};
 use crate::thread::Thread;
 
 /// An object's ID, as the stack-object register and object data field `0x0B` hold it; 0 is
@@ -77,6 +77,14 @@ impl World {
                 thread: Thread::default(),
             },
         );
+        id
+    }
+
+    /// Adds an object of `def`, with the attributes and arrays its definition declares.
+    pub fn instantiate(&mut self, program: &Program, def: DefId) -> ObjectId {
+        let d = program.def(def);
+        let id = self.add_object(def, d.attributes);
+        self.object_mut(id).arrays = vec![Vec::new(); d.arrays];
         id
     }
 

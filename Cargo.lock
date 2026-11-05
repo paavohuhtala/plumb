@@ -1254,6 +1254,7 @@ dependencies = [
 name = "simantics-vm"
 version = "0.1.0"
 dependencies = [
+ "plumb-core",
  "plumb-resources",
  "simantics-asm",
  "simantics-ir",

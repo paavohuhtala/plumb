@@ -30,6 +30,10 @@ pub struct Def {
     /// match; presumably a multi-tile object's master (**inferred**). `None` is the
     /// definition itself.
     pub master: Option<DefId>,
+    /// Attribute and object array counts (OBJD fields `0x3A` and `0x3B`), which size a new
+    /// object's arrays (**inferred**).
+    pub attributes: usize,
+    pub arrays: usize,
 }
 
 impl Def {
@@ -41,6 +45,8 @@ impl Def {
             semi,
             entry_points: HashMap::new(),
             master: None,
+            attributes: 0,
+            arrays: 0,
         }
     }
 }

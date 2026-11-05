@@ -14,6 +14,7 @@ use crate::world::{Object, ObjectId};
 pub(crate) fn run(cx: &mut Cx, node: &Node) -> Option<Result<Option<Outcome>, Error>> {
     let ops = &node.operands;
     Some(match node.opcode {
+        0x0F => break_point(cx, ops).map(|_| Some(Outcome::True)),
         0x14 => run_functional_tree(cx, ops),
         0x19 => alter_budget(cx, ops, node.version).map(|b| Some(b.into())),
         0x1F => set_to_next(cx, ops).map(|b| Some(b.into())),
@@ -29,6 +30,24 @@ fn word(ops: &[u8; 16], i: usize) -> u16 {
 
 fn owner(ops: &[u8; 16], owner: usize, value: usize) -> DataRef {
     DataRef::new(ops[owner], word(ops, value))
+}
+
+/// 0x0F: reads `DO(w2, w0)`, whose owner is a whole word, and raises 62 when the value is
+/// non-zero unless `b4 & 0x01` disables the break point. Owner word `0xFFFF` raises 91
+/// even when disabled.
+fn break_point(cx: &mut Cx, ops: &[u8; 16]) -> Result<(), Error> {
+    let owner = word(ops, 2);
+    if owner == 0xFFFF {
+        return Err(Error::Vm(91));
+    }
+    if owner > 0xFF {
+        return Err(Error::unmodelled("Break Point with an owner word above 0xFF"));
+    }
+    let value = cx.read(DataRef::new(owner as u8, word(ops, 0)))?;
+    if value != 0 && ops[4] & 0x01 == 0 {
+        return Err(Error::Vm(62));
+    }
+    Ok(())
 }
 
 /// Object data fields Set to Next filters on.
