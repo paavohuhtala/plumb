@@ -8,6 +8,7 @@ use anyhow::{Context as _, Result};
 use clap::Subcommand;
 use plumb_core::Package;
 use plumb_db::{GroupQuery, KeyQuery};
+use plumb_server::entity::{self, CallLimits, Direction};
 use plumb_server::{text, workspace};
 use plumb_source::{Form, LOCAL_GROUP, Layout, PackageSymbols};
 
@@ -50,6 +51,30 @@ pub enum Command {
         #[arg(long)]
         fields: bool,
     },
+    /// A summary of an object, a tree or any other resource.
+    Resolve {
+        /// `plumb:object/<GUID>`, `plumb:tree/<GROUP>/<INSTANCE>` or a key, e.g. `OBJD/7F03B3AF/41A7`.
+        uri: String,
+        /// Most callers and runs of a tree to list.
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+    },
+    /// The trees calling a tree, and theirs, with the interactions and hooks running each.
+    Callers {
+        /// A BHAV key or `plumb:tree/<GROUP>/<INSTANCE>`.
+        key: String,
+        /// Levels to follow.
+        #[arg(long, default_value_t = 3)]
+        depth: u32,
+    },
+    /// The trees a tree calls, and theirs.
+    Callees {
+        /// A BHAV key or `plumb:tree/<GROUP>/<INSTANCE>`.
+        key: String,
+        /// Levels to follow.
+        #[arg(long, default_value_t = 3)]
+        depth: u32,
+    },
     /// Find loaded resources by key, GUID, name or string text.
     Search {
         text: String,
@@ -75,10 +100,21 @@ impl Command {
             Self::Overrides { key, fields } => text::overrides(&workspace::overrides(&index, &key, fields)?),
             Self::History { key, fields } => text::history(&workspace::pack_history(&index, &key, fields)?),
             Self::Search { text, limit } => text::search(&workspace::search(&index, &text, limit)?),
+            Self::Resolve { uri, limit } => entity::resolve(&index, &uri, limit)?.text(),
+            Self::Callers { key, depth } => calls(&index, &key, Direction::Callers, depth)?,
+            Self::Callees { key, depth } => calls(&index, &key, Direction::Callees, depth)?,
         };
         print!("{out}");
         Ok(())
     }
+}
+
+fn calls(index: &plumb_db::Index, key: &str, direction: Direction, depth: u32) -> Result<String> {
+    let limits = CallLimits {
+        depth,
+        ..CallLimits::default()
+    };
+    Ok(text::call_tree(&entity::calls(index, key, direction, limits)?))
 }
 
 /// The text form of `key` in the package at `path`, as `plumb unpack` writes it, in the layout

@@ -1,0 +1,878 @@
+//! Entities: typed views over the resources of the effective view ([design](../../../docs/ide-design.md#entities)).
+//! An object is an OBJD with the parts of its group; a tree is a BHAV with its names, owners,
+//! callers and callees. Every client gets them from here: the web UI as JSON, MCP and the CLI
+//! through `text`.
+
+use std::collections::{HashMap, HashSet};
+
+use anyhow::{Result, bail};
+use plumb_api as api;
+use plumb_core::{ResourceKey, TypeId};
+use plumb_db::{GLOBAL_GROUP, GroupQuery, GroupView, Groups, Index, KeyQuery, Role};
+use plumb_resources::str::DEFAULT_LANGUAGE;
+use plumb_resources::tprp::TprpBody;
+use plumb_resources::ttab::TtabBody;
+use plumb_resources::{Bcon, Bhav, Objd, Objf, StrTable, Tprp, Ttab, objd};
+use plumb_source::Resources as _;
+use simantics_asm::Scope;
+use simantics_asm::forms::objf::event_name;
+
+use crate::workspace::{BadRequest, layer, parse_key};
+
+const GLOBAL: i64 = GLOBAL_GROUP as i64;
+
+/// What a URI names: an entity, or any other resource by key.
+pub enum Address {
+    /// `plumb:object/<guid>`, or an OBJD key.
+    Object(ObjectAddress),
+    /// `plumb:tree/<group>/<instance>`, or a BHAV key.
+    Tree(KeyQuery),
+    Resource(KeyQuery),
+}
+
+pub enum ObjectAddress {
+    Guid(u32),
+    Key(KeyQuery),
+}
+
+impl Address {
+    pub fn parse(uri: &str) -> Result<Self> {
+        let rest = uri.strip_prefix("plumb:").unwrap_or(uri);
+        if let Some(guid) = rest.strip_prefix("object/") {
+            return match u32::from_str_radix(guid.trim_start_matches("0x"), 16) {
+                Ok(guid) => Ok(Self::Object(ObjectAddress::Guid(guid))),
+                Err(_) => bail!(BadRequest(format!("{uri}: expected object/<GUID in hex>"))),
+            };
+        }
+        if let Some(tree) = rest.strip_prefix("tree/") {
+            return Ok(Self::Tree(parse_key(&format!("BHAV/{tree}"))?));
+        }
+        let key = parse_key(uri)?;
+        Ok(match key.type_id {
+            TypeId::OBJD => Self::Object(ObjectAddress::Key(key)),
+            TypeId::BHAV => Self::Tree(key),
+            _ => Self::Resource(key),
+        })
+    }
+}
+
+fn group_text(group: &GroupQuery) -> String {
+    match group {
+        GroupQuery::Group(g) => format!("{g:08X}"),
+        GroupQuery::Local(stem) => format!("local:{stem}"),
+    }
+}
+
+fn tree_uri(key: &KeyQuery) -> String {
+    format!("plumb:tree/{}/{:X}", group_text(&key.group), key.instance)
+}
+
+/// The text up to the first NUL, trimmed; `None` if that leaves nothing.
+fn text(bytes: &[u8]) -> Option<String> {
+    let bytes = &bytes[..bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())];
+    let text = String::from_utf8_lossy(bytes).trim().to_owned();
+    (!text.is_empty()).then_some(text)
+}
+
+/// The resources of one group, read from the effective view.
+struct Group<'a> {
+    index: &'a Index,
+    scope: i64,
+    view: GroupView,
+    /// (type, instance) → key, resource word 0 preferred.
+    keys: HashMap<(TypeId, u32), ResourceKey>,
+}
+
+impl<'a> Group<'a> {
+    fn new(index: &'a Index, scope: i64) -> Result<Self> {
+        let view = index.group_view(&[scope])?;
+        let mut keys = HashMap::new();
+        for key in view.keys() {
+            let slot = keys.entry((key.type_id, key.instance)).or_insert(key);
+            if key.resource == 0 {
+                *slot = key;
+            }
+        }
+        Ok(Self {
+            index,
+            scope,
+            view,
+            keys,
+        })
+    }
+
+    fn get(&self, type_id: TypeId, instance: u32) -> Option<Vec<u8>> {
+        let key = self.keys.get(&(type_id, instance))?;
+        Some(self.view.get(key)?.into_owned())
+    }
+
+    /// The instances of `type_id`, in order.
+    fn instances(&self, type_id: TypeId) -> Vec<u32> {
+        let mut out: Vec<u32> = self
+            .keys
+            .keys()
+            .filter(|(t, _)| *t == type_id)
+            .map(|(_, i)| *i)
+            .collect();
+        out.sort();
+        out
+    }
+
+    fn key(&self, type_id: TypeId, instance: u32) -> Result<KeyQuery> {
+        self.index.key_of(type_id, self.scope, instance, 0)
+    }
+
+    fn strings(&self, type_id: TypeId, instance: u32) -> Option<StrTable> {
+        StrTable::parse(&self.get(type_id, instance)?).ok()
+    }
+
+    fn tree_name(&self, instance: u32) -> Option<String> {
+        self.view.tree_name(self.keys.get(&(TypeId::BHAV, instance))?)
+    }
+
+    fn trees(&self) -> Result<Vec<api::Named>> {
+        self.instances(TypeId::BHAV)
+            .into_iter()
+            .map(|i| {
+                Ok(api::Named {
+                    key: self.key(TypeId::BHAV, i)?.to_string(),
+                    name: self.tree_name(i),
+                })
+            })
+            .collect()
+    }
+}
+
+/// Where a tree instance named from code in group `own` lands: its own group, its library or
+/// the global group. `None` for a private or semi-global instance from shared code.
+fn tree_group(groups: &Groups, own: i64, instance: u32) -> Option<i64> {
+    let shared = own == GLOBAL || groups.is_semiglobal(own);
+    match Scope::of_tree(instance)? {
+        Scope::Global => Some(GLOBAL),
+        Scope::Private if !shared => Some(own),
+        Scope::Semiglobal => groups
+            .semiglobal_of(own)
+            .or_else(|| groups.is_semiglobal(own).then_some(own)),
+        _ => None,
+    }
+}
+
+fn tree_link(index: &Index, groups: &Groups, own: i64, instance: u32) -> Result<api::TreeLink> {
+    let mut tree = None;
+    if let Some(group) = tree_group(groups, own, instance)
+        && index.winner(TypeId::BHAV, group, instance, 0)?.is_some()
+    {
+        let key = index.key_of(TypeId::BHAV, group, instance, 0)?;
+        tree = Some(api::Named {
+            name: index.name_of(&key)?,
+            key: key.to_string(),
+        });
+    }
+    Ok(api::TreeLink { instance, tree })
+}
+
+fn library(index: &Index, groups: &Groups, group: i64) -> Result<api::Library> {
+    let trees = Group::new(index, group)?.instances(TypeId::BHAV).len();
+    Ok(api::Library {
+        group: group_text(&index.key_of(TypeId::BHAV, group, 0, 0)?.group),
+        name: index.semiglobal_name(group)?,
+        trees: trees as u32,
+        users: groups.users(group).len() as u32,
+    })
+}
+
+fn objd_key(index: &Index, address: ObjectAddress) -> Result<KeyQuery> {
+    match address {
+        ObjectAddress::Key(key) => Ok(key),
+        ObjectAddress::Guid(guid) => match index.objects_with_guid(guid)?.into_iter().next() {
+            Some(key) => Ok(key),
+            None => bail!(BadRequest(format!("no loaded object has GUID 0x{guid:08X}"))),
+        },
+    }
+}
+
+/// The object an address names: an OBJD and the parts of its group.
+pub fn object(index: &Index, address: ObjectAddress) -> Result<api::Object> {
+    let key = objd_key(index, address)?;
+    let Some(winner) = index.winner_of(&key)? else {
+        bail!(BadRequest(format!("{key} is not loaded")));
+    };
+    let objd = Objd::parse(&index.contents(&winner)?)?;
+    let scope = key.scope();
+    let groups = index.groups()?;
+    let group = Group::new(index, scope)?;
+    let field = |f: usize| u32::from(objd.fields[f]);
+
+    let catalog = group.strings(TypeId::CTSS, field(objd::field::CATALOG_STRINGS_ID));
+    let catalog_text = |i| {
+        let table = catalog.as_ref()?;
+        text(&table.get_or_default(DEFAULT_LANGUAGE, i)?.value)
+    };
+
+    let master = objd.fields[objd::field::MULTI_TILE_MASTER_ID];
+    let mut tiles = Vec::new();
+    let mut others = Vec::new();
+    for i in group.instances(TypeId::OBJD) {
+        if i == key.instance {
+            continue;
+        }
+        let Some(other) = group.get(TypeId::OBJD, i).and_then(|d| Objd::parse(&d).ok()) else {
+            continue;
+        };
+        let named = api::Named {
+            key: group.key(TypeId::OBJD, i)?.to_string(),
+            name: text(&other.filename),
+        };
+        if master != 0 && other.fields[objd::field::MULTI_TILE_MASTER_ID] == master {
+            tiles.push(named);
+        } else {
+            others.push(named);
+        }
+    }
+
+    let mut interactions = Vec::new();
+    let table_id = field(objd::field::INTERACTION_TABLE_ID);
+    if let Some(Ok(ttab)) = group.get(TypeId::TTAB, table_id).map(|d| Ttab::parse(&d))
+        && let TtabBody::Table(table) = &ttab.body
+    {
+        let menu = group.strings(TypeId::TTAS, table_id);
+        for (i, it) in table.interactions.iter().enumerate() {
+            let link = |instance: u16| tree_link(index, &groups, scope, u32::from(instance));
+            interactions.push(api::Interaction {
+                index: i as u32,
+                menu: menu
+                    .as_ref()
+                    .and_then(|m| text(&m.get_or_default(DEFAULT_LANGUAGE, it.string_index as usize)?.value)),
+                action: link(it.action)?,
+                guard: if it.guard == 0 { None } else { Some(link(it.guard)?) },
+                flags: it.flags,
+                autonomy: it.autonomy,
+            });
+        }
+    }
+
+    let mut events = Vec::new();
+    if let Some(Ok(objf)) = group.get(TypeId::OBJF, key.instance).map(|d| Objf::parse(&d)) {
+        for (i, hook) in objf.hooks.iter().enumerate() {
+            if hook.action == 0 && hook.guard == 0 {
+                continue;
+            }
+            let link = |instance: u16| -> Result<Option<api::TreeLink>> {
+                match instance {
+                    0 => Ok(None),
+                    i => Ok(Some(tree_link(index, &groups, scope, u32::from(i))?)),
+                }
+            };
+            events.push(api::EventHook {
+                index: i as u32,
+                event: event_name(i),
+                action: link(hook.action)?,
+                guard: link(hook.guard)?,
+            });
+        }
+    }
+
+    let mut constants = Vec::new();
+    for i in group.instances(TypeId::BCON) {
+        let bcon = group.get(TypeId::BCON, i).and_then(|d| Bcon::parse(&d).ok());
+        constants.push(api::Table {
+            key: group.key(TypeId::BCON, i)?.to_string(),
+            name: bcon.as_ref().and_then(|b| text(&b.filename)),
+            count: bcon.map_or(0, |b| b.values.len() as u32),
+        });
+    }
+    let mut strings = Vec::new();
+    for type_id in [TypeId::CTSS, TypeId::TTAS, TypeId::STR] {
+        for i in group.instances(type_id) {
+            let table = group.strings(type_id, i);
+            strings.push(api::Table {
+                key: group.key(type_id, i)?.to_string(),
+                name: table.as_ref().and_then(|t| text(&t.filename)),
+                count: table.map_or(0, |t| t.language(DEFAULT_LANGUAGE).count() as u32),
+            });
+        }
+    }
+
+    let library = match groups.semiglobal_of(scope) {
+        Some(lib) => Some(library(index, &groups, lib)?),
+        None => None,
+    };
+    Ok(api::Object {
+        uri: format!("plumb:object/{:08X}", objd.guid()),
+        key: key.to_string(),
+        definition: text(&objd.filename).unwrap_or_default(),
+        name: catalog_text(0),
+        description: catalog_text(1),
+        guid: objd.guid(),
+        price: field(objd::field::PRICE),
+        group: group_text(&key.group),
+        layer: layer(winner.layer),
+        pack: winner.pack,
+        package: winner.path,
+        library,
+        tiles,
+        others,
+        interactions,
+        events,
+        trees: group.trees()?,
+        constants,
+        strings,
+        files: group.keys.len() as u32,
+    })
+}
+
+/// The pie menu text of interaction `site` of the TTAB at `key`, or the name of OBJf event
+/// `site`.
+fn run_label(index: &Index, key: &KeyQuery, via: &str, site: u32) -> Result<Option<String>> {
+    if via.starts_with("hook") {
+        return Ok(Some(event_name(site as usize)));
+    }
+    let ttas = KeyQuery {
+        type_id: TypeId::TTAS,
+        ..key.clone()
+    };
+    let (Some(ttab), Some(menu)) = (index.winner_of(key)?, index.winner_of(&ttas)?) else {
+        return Ok(None);
+    };
+    let Ok(ttab) = Ttab::parse(&index.contents(&ttab)?) else {
+        return Ok(None);
+    };
+    let Ok(menu) = StrTable::parse(&index.contents(&menu)?) else {
+        return Ok(None);
+    };
+    let TtabBody::Table(table) = &ttab.body else {
+        return Ok(None);
+    };
+    let Some(it) = table.interactions.get(site as usize) else {
+        return Ok(None);
+    };
+    Ok(menu
+        .get_or_default(DEFAULT_LANGUAGE, it.string_index as usize)
+        .and_then(|e| text(&e.value)))
+}
+
+fn scope_class(groups: &Groups, scope: i64) -> &'static str {
+    if scope == GLOBAL {
+        "global"
+    } else if groups.is_semiglobal(scope) {
+        "semiglobal"
+    } else {
+        "private"
+    }
+}
+
+fn call_scope(instance: u32) -> &'static str {
+    match Scope::of_tree(instance) {
+        Some(Scope::Private) => "private",
+        Some(Scope::Semiglobal) => "semiglobal",
+        Some(Scope::Global) => "global",
+        None => "unknown",
+    }
+}
+
+/// The tree at `key`, with at most `limit` callers and runs.
+pub fn tree(index: &Index, key: KeyQuery, limit: usize) -> Result<api::Tree> {
+    let Some(winner) = index.winner_of(&key)? else {
+        bail!(BadRequest(format!("{key} is not loaded")));
+    };
+    let bhav = Bhav::parse(&index.contents(&winner)?)?;
+    let scope = key.scope();
+    let groups = index.groups()?;
+    let class = scope_class(&groups, scope);
+
+    let mut objects = Vec::new();
+    let mut library_of = None;
+    match class {
+        "private" => {
+            let group = Group::new(index, scope)?;
+            for i in group.instances(TypeId::OBJD) {
+                let key = group.key(TypeId::OBJD, i)?;
+                objects.push(api::Named {
+                    name: index.name_of(&key)?,
+                    key: key.to_string(),
+                });
+            }
+        }
+        "semiglobal" => library_of = Some(library(index, &groups, scope)?),
+        _ => {}
+    }
+
+    let (mut param_names, mut local_names) = (Vec::new(), Vec::new());
+    let tprp = KeyQuery {
+        type_id: TypeId::TPRP,
+        ..key.clone()
+    };
+    if let Some(w) = index.winner_of(&tprp)?
+        && let Ok(Tprp {
+            body: TprpBody::Labels(labels),
+            ..
+        }) = Tprp::parse(&index.contents(&w)?)
+    {
+        let names = |l: &[Vec<u8>]| l.iter().map(|n| String::from_utf8_lossy(n).into_owned()).collect();
+        param_names = names(&labels.params);
+        local_names = names(&labels.locals);
+    }
+
+    let incoming = index.references_to_in(&key, &groups)?;
+    let mut callers = Vec::new();
+    let mut runs = Vec::new();
+    let mut seen = HashSet::new();
+    let mut more = 0;
+    for r in incoming {
+        if r.via == "call" {
+            if !seen.insert(r.key.to_string()) {
+                continue;
+            }
+        } else if !["action", "guard", "hook", "hook guard"].contains(&r.via.as_str()) {
+            continue;
+        }
+        if callers.len() + runs.len() >= limit {
+            more += 1;
+            continue;
+        }
+        if r.via == "call" {
+            callers.push(api::Named {
+                key: r.key.to_string(),
+                name: r.name,
+            });
+        } else {
+            runs.push(api::Run {
+                label: run_label(index, &r.key, &r.via, r.site)?,
+                key: r.key.to_string(),
+                via: r.via,
+                site: r.site,
+            });
+        }
+    }
+
+    let mut callees = Vec::new();
+    let mut called = HashSet::new();
+    for r in index.references_from_in(&key, &groups)? {
+        if r.via != "call" || !called.insert(r.instance) {
+            continue;
+        }
+        let tree = match r.targets.first() {
+            Some(t) => Some(api::Named {
+                key: t.to_string(),
+                name: index.name_of(t)?,
+            }),
+            None => None,
+        };
+        callees.push(api::Callee {
+            scope: call_scope(r.instance).to_owned(),
+            instance: r.instance,
+            tree,
+            depends_on_object: r.depends_on_object,
+        });
+    }
+
+    let copies = index.copies(&key)?.iter().filter(|c| c.role == Role::Live).count();
+    Ok(api::Tree {
+        uri: tree_uri(&key),
+        name: index.name_of(&key)?,
+        key: key.to_string(),
+        scope: class.to_owned(),
+        objects,
+        library: library_of,
+        args: u32::from(bhav.arg_count),
+        locals: u32::from(bhav.local_count),
+        nodes: bhav.nodes.len() as u32,
+        param_names,
+        local_names,
+        layer: layer(winner.layer),
+        pack: winner.pack,
+        package: winner.path,
+        copies: copies as u32,
+        callers,
+        runs,
+        more,
+        callees,
+    })
+}
+
+/// Which way a call tree goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    Callers,
+    Callees,
+}
+
+/// Limits on a call tree.
+#[derive(Debug, Clone, Copy)]
+pub struct CallLimits {
+    pub depth: u32,
+    /// Children listed per node.
+    pub breadth: usize,
+    /// Nodes in the whole tree.
+    pub nodes: usize,
+}
+
+impl Default for CallLimits {
+    fn default() -> Self {
+        Self {
+            depth: 3,
+            breadth: 50,
+            nodes: 500,
+        }
+    }
+}
+
+struct Calls<'a> {
+    index: &'a Index,
+    groups: Groups,
+    direction: Direction,
+    limits: CallLimits,
+    nodes: Vec<api::CallNode>,
+    expanded: HashSet<String>,
+    truncated: bool,
+    more: u32,
+}
+
+/// One child of a node: a tree to expand, or a leaf (an interaction, a hook, an unresolved
+/// call).
+struct Child {
+    key: Option<KeyQuery>,
+    name: Option<String>,
+    via: String,
+    label: Option<String>,
+    expand: bool,
+}
+
+impl Calls<'_> {
+    fn children(&self, key: &KeyQuery) -> Result<Vec<Child>> {
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        match self.direction {
+            Direction::Callers => {
+                for r in self.index.references_to_in(key, &self.groups)? {
+                    let tree = r.via == "call";
+                    if !tree && !["action", "guard", "hook", "hook guard"].contains(&r.via.as_str()) {
+                        continue;
+                    }
+                    if !seen.insert((r.key.to_string(), r.via.clone(), if tree { 0 } else { r.site })) {
+                        continue;
+                    }
+                    let label = if tree {
+                        None
+                    } else {
+                        run_label(self.index, &r.key, &r.via, r.site)?
+                    };
+                    out.push(Child {
+                        key: Some(r.key),
+                        name: r.name,
+                        via: r.via,
+                        label,
+                        expand: tree,
+                    });
+                }
+            }
+            Direction::Callees => {
+                for r in self.index.references_from_in(key, &self.groups)? {
+                    if r.via != "call" || !seen.insert((String::new(), String::new(), r.instance)) {
+                        continue;
+                    }
+                    let child = match r.targets.first() {
+                        Some(t) => Child {
+                            name: self.index.name_of(t)?,
+                            key: Some(t.clone()),
+                            via: r.via,
+                            label: None,
+                            expand: true,
+                        },
+                        None => Child {
+                            key: None,
+                            name: None,
+                            via: r.via,
+                            label: Some(if r.depends_on_object {
+                                format!("{} 0x{:04X} of the running object", call_scope(r.instance), r.instance)
+                            } else {
+                                format!("{} 0x{:04X}, not loaded", call_scope(r.instance), r.instance)
+                            }),
+                            expand: false,
+                        },
+                    };
+                    out.push(child);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Lists the children of `key` at `depth`, recursing into trees; children left out are
+    /// counted on `parent` (the root's on `self.more`).
+    fn walk(&mut self, key: &KeyQuery, depth: u32, parent: Option<usize>) -> Result<()> {
+        let children = self.children(key)?;
+        let total = children.len();
+        let mut listed = 0;
+        for child in children {
+            if listed == self.limits.breadth {
+                break;
+            }
+            if self.nodes.len() >= self.limits.nodes {
+                self.truncated = true;
+                break;
+            }
+            listed += 1;
+            let uri = child.key.as_ref().map(ToString::to_string);
+            let repeat = child.expand && uri.as_ref().is_some_and(|u| self.expanded.contains(u));
+            self.nodes.push(api::CallNode {
+                depth,
+                key: uri.clone(),
+                name: child.name,
+                via: child.via,
+                label: child.label,
+                repeat,
+                more: 0,
+            });
+            let at = self.nodes.len() - 1;
+            if child.expand
+                && !repeat
+                && let (Some(uri), Some(key)) = (uri, child.key)
+            {
+                self.expanded.insert(uri);
+                if depth < self.limits.depth {
+                    self.walk(&key, depth + 1, Some(at))?;
+                } else {
+                    self.nodes[at].more = self.children(&key)?.len() as u32;
+                }
+            }
+        }
+        let left = (total - listed) as u32;
+        match parent {
+            Some(p) => self.nodes[p].more += left,
+            None => self.more += left,
+        }
+        Ok(())
+    }
+}
+
+/// The callers or callees of the tree at `key`, to the limits' depth. Callers include the
+/// interactions and OBJf hooks running each tree, as leaves.
+pub fn calls(index: &Index, key: &str, direction: Direction, limits: CallLimits) -> Result<api::CallTree> {
+    let key = match Address::parse(key)? {
+        Address::Tree(key) => key,
+        _ => bail!(BadRequest(format!("{key} is not a tree"))),
+    };
+    if index.winner_of(&key)?.is_none() {
+        bail!(BadRequest(format!("{key} is not loaded")));
+    }
+    let mut calls = Calls {
+        index,
+        groups: index.groups()?,
+        direction,
+        limits,
+        nodes: Vec::new(),
+        expanded: HashSet::from([key.to_string()]),
+        truncated: false,
+        more: 0,
+    };
+    calls.walk(&key, 1, None)?;
+    Ok(api::CallTree {
+        name: index.name_of(&key)?,
+        key: key.to_string(),
+        direction: match direction {
+            Direction::Callers => "callers",
+            Direction::Callees => "callees",
+        }
+        .to_owned(),
+        nodes: calls.nodes,
+        more: calls.more,
+        truncated: calls.truncated,
+    })
+}
+
+/// What `resolve` answers: an entity's summary, or a resource's.
+pub enum Resolved {
+    Object(Box<api::Object>),
+    Tree(Box<api::Tree>),
+    Resource(api::Summary),
+}
+
+/// The entity or resource a URI names.
+pub fn resolve(index: &Index, uri: &str, limit: usize) -> Result<Resolved> {
+    Ok(match Address::parse(uri)? {
+        Address::Object(a) => Resolved::Object(Box::new(object(index, a)?)),
+        Address::Tree(key) => Resolved::Tree(Box::new(tree(index, key, limit)?)),
+        Address::Resource(key) => Resolved::Resource(summary(index, &key)?),
+    })
+}
+
+fn summary(index: &Index, key: &KeyQuery) -> Result<api::Summary> {
+    let Some(winner) = index.winner_of(key)? else {
+        bail!(BadRequest(format!("{key} is not loaded")));
+    };
+    let copies = index.copies(key)?.iter().filter(|c| c.role == Role::Live).count();
+    let groups = index.groups()?;
+    Ok(api::Summary {
+        key: key.to_string(),
+        name: index.name_of(key)?,
+        type_name: key.type_id.name(),
+        layer: layer(winner.layer),
+        pack: winner.pack,
+        package: winner.path,
+        copies: copies as u32,
+        refers_to: index.references_from_in(key, &groups)?.len() as u32,
+        referred_to_by: index.references_to_in(key, &groups)?.len() as u32,
+    })
+}
+
+impl Resolved {
+    pub fn text(&self) -> String {
+        match self {
+            Self::Object(o) => crate::text::object(o),
+            Self::Tree(t) => crate::text::tree(t),
+            Self::Resource(s) => crate::text::summary(s),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use plumb_core::dbpf::{Compression, IndexFormat, PackageWriter};
+    use plumb_core::hash::group_hash;
+    use plumb_db::scan::{Found, Role as ScanRole};
+    use simantics_asm::forms;
+
+    use super::*;
+
+    const OBJECT: u32 = 0x7F00_0001;
+
+    fn bhav(instance: u32, name: &str, body: &str) -> Vec<u8> {
+        let src = format!("bhav 0x{instance:04X} \"{name}\" {{\n{body}\n}}");
+        simantics_asm::assemble(&src).unwrap().remove(0).bhav.to_bytes()
+    }
+
+    fn package(path: &Path, resources: &[(ResourceKey, Vec<u8>)]) {
+        let mut writer = PackageWriter::new(IndexFormat::Long);
+        for (key, data) in resources {
+            writer.add(*key, data, Compression::None).unwrap();
+        }
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, writer.write().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn builds_objects_trees_and_call_trees() {
+        let dir = std::env::temp_dir().join(format!("plumb-server-entity-{}", std::process::id()));
+        let semiglobal = group_hash(b"Thing Globals");
+        let key = |type_id, group, instance| ResourceKey::new(type_id, group, instance, 0);
+        let strings = |text: &str| forms::str::from_toml(text).unwrap();
+        let (objd, _) = forms::objd::from_toml(
+            "name = \"Thing - Main\"\nguid = 0xAABBCCDD\nprice = 120\ninteraction_table_id = 0x80\ncatalog_strings_id = 0x7D0\n",
+        )
+        .unwrap();
+        let game = dir.join("game/objects.package");
+        package(
+            &game,
+            &[
+                (key(TypeId::OBJD, OBJECT, 0x41A7), objd),
+                (
+                    key(TypeId::GLOB, OBJECT, 0x1),
+                    plumb_resources::Glob {
+                        filename: [0; 64],
+                        name: plumb_resources::glob::GlobName::Pascal {
+                            name: b"Thing Globals".to_vec(),
+                            filler_len: 0,
+                        },
+                    }
+                    .to_bytes(),
+                ),
+                (
+                    key(TypeId::CTSS, OBJECT, 0x7D0),
+                    strings("en-us = [\"Thing\", \"A fine thing.\"]"),
+                ),
+                (key(TypeId::TTAS, OBJECT, 0x80), strings("en-us = [\"Use\"]")),
+                (
+                    key(TypeId::TTAB, OBJECT, 0x80),
+                    forms::ttab::from_toml(
+                        "format = 0x44\n[[interaction]]\naction = 0x1001\nguard = 0x2000\nstring = 0\n",
+                    )
+                    .unwrap(),
+                ),
+                (
+                    key(TypeId::OBJF, OBJECT, 0x41A7),
+                    forms::objf::from_toml("main = 0x1000\n").unwrap(),
+                ),
+                (
+                    key(TypeId::BHAV, OBJECT, 0x1000),
+                    bhav(
+                        0x1000,
+                        "Main",
+                        "    call private 0x1001 ()\n    call semiglobal 0x2000 () -> true",
+                    ),
+                ),
+                (
+                    key(TypeId::BHAV, OBJECT, 0x1001),
+                    bhav(0x1001, "Use", "    temp[0] = 1 -> true"),
+                ),
+                (
+                    key(TypeId::BHAV, semiglobal, 0x2000),
+                    bhav(0x2000, "Use - TEST", "    call private 0x1001 () -> true"),
+                ),
+            ],
+        );
+        let mut index = Index::open(&dir.join("game.db")).unwrap();
+        index
+            .update(&[Found {
+                path: game.clone(),
+                pack: "Base",
+                pack_order: 0,
+                rel: "Res/Objects/objects.package".to_owned(),
+                role: ScanRole::Live,
+                position: Some(0),
+            }])
+            .unwrap();
+        index.derive().unwrap();
+
+        let o = object(&index, ObjectAddress::Guid(0xAABB_CCDD)).unwrap();
+        assert_eq!((o.name.as_deref(), o.price), (Some("Thing"), 120));
+        assert_eq!(o.library.as_ref().unwrap().name.as_deref(), Some("Thing Globals"));
+        let it = &o.interactions[0];
+        assert_eq!(it.menu.as_deref(), Some("Use"));
+        assert_eq!(it.action.tree.as_ref().unwrap().key, "plumb:BHAV/7F000001/1001");
+        assert_eq!(
+            it.guard.as_ref().unwrap().tree.as_ref().unwrap().key,
+            format!("plumb:BHAV/{semiglobal:08X}/2000")
+        );
+        assert_eq!((o.events[0].event.as_str(), o.trees.len()), ("main", 2));
+
+        let t = tree_of(&index, "plumb:tree/7F000001/1001");
+        assert_eq!(t.scope, "private");
+        assert_eq!(t.callers[0].key, "plumb:BHAV/7F000001/1000");
+        let runs: Vec<(&str, Option<&str>)> = t.runs.iter().map(|r| (r.via.as_str(), r.label.as_deref())).collect();
+        assert_eq!(runs, [("action", Some("Use"))]);
+        let shared = tree_of(&index, &format!("BHAV/{semiglobal:08X}/2000"));
+        assert_eq!(shared.scope, "semiglobal");
+        assert!(shared.callees[0].depends_on_object);
+
+        let callers = calls(&index, "BHAV/7F000001/1001", Direction::Callers, CallLimits::default()).unwrap();
+        let lines: Vec<(u32, Option<&str>, &str, bool)> = callers
+            .nodes
+            .iter()
+            .map(|n| (n.depth, n.key.as_deref(), n.via.as_str(), n.repeat))
+            .collect();
+        let shared_key = format!("plumb:BHAV/{semiglobal:08X}/2000");
+        assert_eq!(
+            lines,
+            [
+                (1, Some("plumb:TTAB/7F000001/80"), "action", false),
+                (1, Some("plumb:BHAV/7F000001/1000"), "call", false),
+                (2, Some("plumb:OBJf/7F000001/41A7"), "hook", false),
+                (1, Some(shared_key.as_str()), "call", false),
+                (2, Some("plumb:TTAB/7F000001/80"), "guard", false),
+                (2, Some("plumb:BHAV/7F000001/1000"), "call", true),
+            ]
+        );
+        drop(index);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn tree_of(index: &Index, uri: &str) -> api::Tree {
+        let Ok(Address::Tree(key)) = Address::parse(uri) else {
+            panic!("{uri} is not a tree")
+        };
+        tree(index, key, 50).unwrap()
+    }
+}

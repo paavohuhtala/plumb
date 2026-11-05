@@ -20,7 +20,9 @@ plumb [--config <file>] [--db <file>] <command>
     overrides <key>                  its live copies, the winner first (--fields)
     history <key>                    its versions across the packs (--fields)
     search <text>                    keys, GUIDs, names and strings
-    callers, callees, diff, annotate to come
+    resolve <uri>                    an object, tree or resource as a summary
+    callers <key>, callees <key>     a tree's call tree (--depth)
+    diff, annotate                   to come
 
   package (pkg)                      package files on disk, no install needed
     ls <file>                        header and entries

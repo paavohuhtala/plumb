@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
-use plumb_core::TypeId;
+use plumb_core::{Package, TypeId};
 use rusqlite::{OptionalExtension, params};
 
 use crate::derive::{BY_GUID, GLOBAL, OWN, PRIVATE, SEMIGLOBAL};
@@ -31,6 +31,11 @@ impl Groups {
     pub fn is_semiglobal(&self, group: i64) -> bool {
         self.users.contains_key(&group)
     }
+
+    /// The groups whose GLOB names the semi-global library `group`.
+    pub fn users(&self, group: i64) -> &[i64] {
+        self.users.get(&group).map_or(&[], Vec::as_slice)
+    }
 }
 
 /// The winning copy of a key.
@@ -41,6 +46,8 @@ pub struct Winner {
     pub path: String,
     pub pack: String,
     pub rel: String,
+    /// The entry's place in its package's index.
+    pub idx: usize,
     pub hash: [u8; 16],
 }
 
@@ -123,22 +130,23 @@ impl Index {
                 .conn
                 .query_row(
                     &format!(
-                        "SELECT p.path, p.pack, p.rel, e.hash FROM {schema}.entry e JOIN {schema}.package p ON p.id = e.package
+                        "SELECT p.path, p.pack, p.rel, e.idx, e.hash FROM {schema}.entry e JOIN {schema}.package p ON p.id = e.package
                          WHERE e.type = ?1 AND e.scope = ?2 AND e.instance = ?3 AND e.resource = ?4
                            AND p.role = 'live' AND e.hash IS NOT NULL
                          ORDER BY p.position DESC, e.idx LIMIT 1"
                     ),
                     params![type_id.0, scope, instance, resource],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
                 )
                 .optional()?;
-            if let Some((path, pack, rel, hash)) = found {
+            if let Some((path, pack, rel, idx, hash)) = found {
                 return Ok(Some(Winner {
                     layer,
                     schema,
                     path,
                     pack,
                     rel,
+                    idx,
                     hash,
                 }));
             }
@@ -154,6 +162,37 @@ impl Index {
             key.instance,
             key.resource.unwrap_or(0),
         )
+    }
+
+    /// The decompressed contents of a winning copy, read from its package.
+    pub fn contents(&self, winner: &Winner) -> Result<Vec<u8>> {
+        let package = Package::open(&winner.path)?;
+        let entry = package
+            .entries
+            .get(winner.idx)
+            .ok_or_else(|| anyhow::anyhow!("{} has no entry {}", winner.path, winner.idx))?;
+        Ok(package.read(entry)?.into_owned())
+    }
+
+    /// The name of the semi-global library `group`, from a GLOB naming it.
+    pub fn semiglobal_name(&self, group: i64) -> Result<Option<String>> {
+        for (schema, _) in self.schemas() {
+            let name = self
+                .conn
+                .query_row(
+                    &format!(
+                        "SELECT n.name FROM {schema}.semiglobal s JOIN {schema}.name n ON n.hash = s.hash
+                         WHERE s.grp = ?1 AND n.kind = 'semiglobal' LIMIT 1"
+                    ),
+                    [group],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if name.is_some() {
+                return Ok(name);
+            }
+        }
+        Ok(None)
     }
 
     /// The names stored for content `hash` in `schema`, by kind.
@@ -172,7 +211,7 @@ impl Index {
     }
 
     /// The key of an entry, with its local group named by file stem.
-    pub(crate) fn key_of(&self, type_id: TypeId, scope: i64, instance: u32, resource: u32) -> Result<KeyQuery> {
+    pub fn key_of(&self, type_id: TypeId, scope: i64, instance: u32, resource: u32) -> Result<KeyQuery> {
         let group = match u32::try_from(scope) {
             Ok(g) => GroupQuery::Group(g),
             Err(_) => {
@@ -233,10 +272,14 @@ impl Index {
 
     /// What the winning copy of `key` refers to, in site order.
     pub fn references_from(&self, key: &KeyQuery) -> Result<Vec<Outgoing>> {
+        self.references_from_in(key, &self.groups()?)
+    }
+
+    /// [`Self::references_from`] with the library map read once by the caller.
+    pub fn references_from_in(&self, key: &KeyQuery, groups: &Groups) -> Result<Vec<Outgoing>> {
         let Some(w) = self.winner_of(key)? else {
             return Ok(Vec::new());
         };
-        let groups = self.groups()?;
         let own = group_scope(&key.group);
         let shared = own == GLOBAL_SCOPE || groups.is_semiglobal(own);
         let mut stmt = self.conn.prepare(&format!(
@@ -287,7 +330,11 @@ impl Index {
     /// interactions and hooks running it, for a constant or string table its readers, for an
     /// object the trees naming its GUID.
     pub fn references_to(&self, key: &KeyQuery) -> Result<Vec<Incoming>> {
-        let groups = self.groups()?;
+        self.references_to_in(key, &self.groups()?)
+    }
+
+    /// [`Self::references_to`] with the library map read once by the caller.
+    pub fn references_to_in(&self, key: &KeyQuery, groups: &Groups) -> Result<Vec<Incoming>> {
         let target = group_scope(&key.group);
         // (stored scope, stored instance, referring groups; None for any)
         let mut wanted: Vec<(u8, u32, Option<Vec<i64>>)> = Vec::new();

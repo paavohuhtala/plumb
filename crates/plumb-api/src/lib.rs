@@ -311,3 +311,205 @@ pub struct ResourceText {
     pub layer: Layer,
     pub package: String,
 }
+
+/// A tree an object or interaction runs, by the instance it names; `tree` is `None` when no
+/// loaded tree has it.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TreeLink {
+    pub instance: u32,
+    pub tree: Option<Named>,
+}
+
+/// An object: one OBJD and the parts of its group, as the effective view has them.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Object {
+    /// `plumb:object/<guid>`.
+    pub uri: String,
+    /// The OBJD's key.
+    pub key: String,
+    /// The OBJD's name.
+    pub definition: String,
+    /// The catalog name and description, in US English.
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub guid: u32,
+    pub price: u32,
+    /// The group as key URIs write it: hex, or `local:<stem>`.
+    pub group: String,
+    pub layer: Layer,
+    pub pack: String,
+    pub package: String,
+    pub library: Option<Library>,
+    /// The other OBJDs of the same multi-tile object.
+    pub tiles: Vec<Named>,
+    /// Other OBJDs in the group.
+    pub others: Vec<Named>,
+    pub interactions: Vec<Interaction>,
+    /// The OBJf hooks, in event order.
+    pub events: Vec<EventHook>,
+    /// The trees of the group.
+    pub trees: Vec<Named>,
+    /// Constant tables, with their number of values.
+    pub constants: Vec<Table>,
+    /// String tables (STR#, CTSS, TTAs), with their number of US English strings.
+    pub strings: Vec<Table>,
+    /// Resources in the group.
+    pub files: u32,
+}
+
+/// A semi-global library.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Library {
+    pub group: String,
+    pub name: Option<String>,
+    pub trees: u32,
+    /// Groups whose GLOB names it.
+    pub users: u32,
+}
+
+/// An entry of an interaction table.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Interaction {
+    pub index: u32,
+    /// The pie menu text, in US English.
+    pub menu: Option<String>,
+    pub action: TreeLink,
+    /// `None` without a guard.
+    pub guard: Option<TreeLink>,
+    pub flags: u16,
+    pub autonomy: u32,
+}
+
+/// An OBJf hook.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct EventHook {
+    pub index: u32,
+    pub event: String,
+    pub action: Option<TreeLink>,
+    pub guard: Option<TreeLink>,
+}
+
+/// A constant or string table and how many entries it has.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Table {
+    pub key: String,
+    pub name: Option<String>,
+    pub count: u32,
+}
+
+/// A tree: a BHAV with its names, owners, and what runs it and what it calls.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Tree {
+    /// `plumb:tree/<group>/<instance>`.
+    pub uri: String,
+    pub key: String,
+    pub name: Option<String>,
+    /// `private`, `semiglobal` or `global`, by the group it is in.
+    pub scope: String,
+    /// The objects of its group, for a private tree.
+    pub objects: Vec<Named>,
+    /// Its library, for a semi-global tree.
+    pub library: Option<Library>,
+    pub args: u32,
+    pub locals: u32,
+    pub nodes: u32,
+    /// Parameter and local names from its TPRP.
+    pub param_names: Vec<String>,
+    pub local_names: Vec<String>,
+    pub layer: Layer,
+    pub pack: String,
+    pub package: String,
+    /// Live copies of its key, the winning one included.
+    pub copies: u32,
+    /// Trees calling it.
+    pub callers: Vec<Named>,
+    /// Interactions and OBJf hooks running it.
+    pub runs: Vec<Run>,
+    /// Callers and runs left out.
+    pub more: u32,
+    /// What it calls, each instance once.
+    pub callees: Vec<Callee>,
+}
+
+/// An interaction or OBJf hook running a tree.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Run {
+    /// The TTAB or OBJf.
+    pub key: String,
+    /// `action`, `guard`, `hook` or `hook guard`.
+    pub via: String,
+    /// The interaction or event index.
+    pub site: u32,
+    /// The pie menu text or the event's name.
+    pub label: Option<String>,
+}
+
+/// A tree another tree calls.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Callee {
+    /// `private`, `semiglobal` or `global`, as the call names it.
+    pub scope: String,
+    pub instance: u32,
+    /// The tree it lands on; `None` when that depends on the running object or nothing loaded
+    /// has it.
+    pub tree: Option<Named>,
+    pub depends_on_object: bool,
+}
+
+/// Callers or callees of a tree to some depth, in preorder.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CallTree {
+    pub key: String,
+    pub name: Option<String>,
+    /// `callers` or `callees`.
+    pub direction: String,
+    pub nodes: Vec<CallNode>,
+    /// The root's children left out by the per-node limit.
+    pub more: u32,
+    /// Whether the node limit cut the tree short.
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CallNode {
+    /// 1 for the root's direct callers or callees.
+    pub depth: u32,
+    /// The tree, TTAB or OBJf; `None` for a call that doesn't resolve.
+    pub key: Option<String>,
+    pub name: Option<String>,
+    /// `call`, `action`, `guard`, `hook` or `hook guard`.
+    pub via: String,
+    /// The pie menu text or event name of an interaction or hook, or why a call doesn't resolve.
+    pub label: Option<String>,
+    /// Already listed above, so not expanded again.
+    pub repeat: bool,
+    /// Children left out by the per-node limit.
+    pub more: u32,
+}
+
+/// A resource without a richer entity type.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Summary {
+    pub key: String,
+    pub name: Option<String>,
+    pub type_name: String,
+    pub layer: Layer,
+    pub pack: String,
+    pub package: String,
+    /// Live copies of its key, the winning one included.
+    pub copies: u32,
+    pub refers_to: u32,
+    pub referred_to_by: u32,
+}

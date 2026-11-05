@@ -15,8 +15,8 @@ use serde::Deserialize;
 use serde_json::Value;
 use tokio::sync::{Notify, broadcast};
 
-use crate::mcp;
 use crate::workspace::{self, BadRequest, Workspace};
+use crate::{entity, mcp};
 
 pub struct AppState {
     pub ws: Arc<Workspace>,
@@ -38,6 +38,10 @@ pub fn router(state: Shared) -> Router {
         .route("/api/references", get(references))
         .route("/api/read", get(read))
         .route("/api/search", get(search))
+        .route("/api/object", get(object))
+        .route("/api/tree", get(tree))
+        .route("/api/callers", get(callers))
+        .route("/api/callees", get(callees))
         .route("/api/events", get(events))
         .route("/api/shutdown", post(shutdown))
         .route("/mcp", post(mcp_post).get(not_allowed).delete(not_allowed))
@@ -249,6 +253,57 @@ async fn search(
     Ok(Json(hits))
 }
 
+/// `key` is `plumb:object/<guid>` or an OBJD key.
+async fn object(State(state): State<Shared>, Query(q): Query<LimitedKeyQuery>) -> Result<Json<api::Object>, Failure> {
+    let object = blocking(&state, move |ws| {
+        ws.with_index(|index| match entity::Address::parse(&q.key)? {
+            entity::Address::Object(a) => entity::object(index, a),
+            _ => anyhow::bail!(BadRequest(format!("{} is not an object", q.key))),
+        })
+    })
+    .await?;
+    Ok(Json(object))
+}
+
+/// `key` is `plumb:tree/<group>/<instance>` or a BHAV key.
+async fn tree(State(state): State<Shared>, Query(q): Query<LimitedKeyQuery>) -> Result<Json<api::Tree>, Failure> {
+    let limit = q.limit.unwrap_or(200).min(10_000);
+    let tree = blocking(&state, move |ws| {
+        ws.with_index(|index| match entity::Address::parse(&q.key)? {
+            entity::Address::Tree(key) => entity::tree(index, key, limit),
+            _ => anyhow::bail!(BadRequest(format!("{} is not a tree", q.key))),
+        })
+    })
+    .await?;
+    Ok(Json(tree))
+}
+
+#[derive(Deserialize)]
+struct CallsQuery {
+    key: String,
+    depth: Option<u32>,
+}
+
+async fn call_tree(state: Shared, q: CallsQuery, direction: entity::Direction) -> Result<Json<api::CallTree>, Failure> {
+    let mut limits = entity::CallLimits::default();
+    if let Some(depth) = q.depth {
+        limits.depth = depth.clamp(1, 10);
+    }
+    let tree = blocking(&state, move |ws| {
+        ws.with_index(|index| entity::calls(index, &q.key, direction, limits))
+    })
+    .await?;
+    Ok(Json(tree))
+}
+
+async fn callers(State(state): State<Shared>, Query(q): Query<CallsQuery>) -> Result<Json<api::CallTree>, Failure> {
+    call_tree(state, q, entity::Direction::Callers).await
+}
+
+async fn callees(State(state): State<Shared>, Query(q): Query<CallsQuery>) -> Result<Json<api::CallTree>, Failure> {
+    call_tree(state, q, entity::Direction::Callees).await
+}
+
 async fn events(State(state): State<Shared>, upgrade: WebSocketUpgrade) -> Response {
     let events = state.ws.events.subscribe();
     upgrade.on_upgrade(move |socket| send_events(socket, events))
@@ -440,7 +495,19 @@ mod tests {
             .iter()
             .map(|t| t["name"].as_str().unwrap())
             .collect();
-        assert_eq!(tools, ["overrides", "references", "search", "read", "history"]);
+        assert_eq!(
+            tools,
+            [
+                "overrides",
+                "references",
+                "search",
+                "read",
+                "resolve",
+                "callers",
+                "callees",
+                "history"
+            ]
+        );
         let call_tool = r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"overrides","arguments":{"key":"BHAV/7FD46CD0/2042"}}}"#;
         let (_, body) = call(&app, post(call_tool)).await;
         assert_eq!(body["result"]["content"][0]["text"], "no live copy\n");

@@ -224,7 +224,7 @@ pub fn refresh_user(setup: &Setup) -> Result<Option<UserRefreshed>> {
     }))
 }
 
-fn layer(l: Layer) -> api::Layer {
+pub(crate) fn layer(l: Layer) -> api::Layer {
     match l {
         Layer::Game => api::Layer::Game,
         Layer::User => api::Layer::User,
@@ -336,7 +336,7 @@ pub fn changes(index: &Index, type_id: TypeId, old: &[u8; 16], new: &[u8; 16]) -
     })
 }
 
-fn parse_key(key: &str) -> Result<KeyQuery> {
+pub(crate) fn parse_key(key: &str) -> Result<KeyQuery> {
     match key.parse() {
         Ok(key) => Ok(key),
         Err(e) => bail!(BadRequest(format!("{e:#}"))),

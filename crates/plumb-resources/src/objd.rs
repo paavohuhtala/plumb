@@ -14,6 +14,7 @@ pub mod field {
     pub const MULTI_TILE_MASTER_ID: usize = 0x0A;
     pub const MULTI_TILE_SUB_INDEX: usize = 0x0B;
     pub const GUID: usize = 0x0E;
+    pub const PRICE: usize = 0x12;
     pub const BODY_STRINGS_ID: usize = 0x13;
     pub const SLOTS_ID: usize = 0x14;
     pub const PROXY_GUID: usize = 0x1D;

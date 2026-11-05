@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use crate::entity::{self, CallLimits, Direction};
 use crate::text;
 use crate::workspace::{self, Workspace};
 
@@ -26,6 +27,10 @@ fn tools() -> Value {
     let key = json!({
         "type": "string",
         "description": "Key URI or TYPE/GROUP/INSTANCE[/RESOURCE] in hex, e.g. plumb:OBJD/7F03B3AF/41A7"
+    });
+    let tree = json!({
+        "type": "string",
+        "description": "A BHAV key or plumb:tree/<GROUP>/<INSTANCE>, e.g. plumb:BHAV/7FD46CD0/105"
     });
     json!([
         {
@@ -70,6 +75,42 @@ fn tools() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {"key": key},
+                "required": ["key"]
+            }
+        },
+        {
+            "name": "resolve",
+            "description": "A summary of what a URI names. An object (plumb:object/<GUID> or an OBJD key): catalog name, price, library, interactions with their trees, event hooks, trees, constant and string tables. A tree (plumb:tree/<group>/<instance> or a BHAV key): scope, owners, parameter names, what runs and calls it, what it calls. Any other key: where it comes from and its reference counts. Same as `plumb resource resolve`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "uri": {"type": "string", "description": "plumb:object/<GUID>, plumb:tree/<GROUP>/<INSTANCE> or a key URI"},
+                    "limit": {"type": "integer", "description": "Most callers and runs of a tree to list (default 50)"}
+                },
+                "required": ["uri"]
+            }
+        },
+        {
+            "name": "callers",
+            "description": "The trees calling a tree, and theirs, to a depth, with the interactions and event hooks running each as leaves. Same as `plumb resource callers`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "key": tree,
+                    "depth": {"type": "integer", "description": "Levels to follow (default 3)"}
+                },
+                "required": ["key"]
+            }
+        },
+        {
+            "name": "callees",
+            "description": "The trees a tree calls, and theirs, to a depth; calls that depend on the running object are marked. Same as `plumb resource callees`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "key": tree,
+                    "depth": {"type": "integer", "description": "Levels to follow (default 3)"}
+                },
                 "required": ["key"]
             }
         },
@@ -127,6 +168,23 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
         "references" => {
             let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(200) as usize;
             ws.with_index(|index| Ok(text::references(&workspace::references(index, key, limit)?)))
+        }
+        "resolve" => {
+            let uri = args.get("uri").and_then(Value::as_str).unwrap_or_default();
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
+            ws.with_index(|index| Ok(entity::resolve(index, uri, limit)?.text()))
+        }
+        "callers" | "callees" => {
+            let direction = if name == "callers" {
+                Direction::Callers
+            } else {
+                Direction::Callees
+            };
+            let mut limits = CallLimits::default();
+            if let Some(depth) = args.get("depth").and_then(Value::as_u64) {
+                limits.depth = depth.clamp(1, 10) as u32;
+            }
+            ws.with_index(|index| Ok(text::call_tree(&entity::calls(index, key, direction, limits)?)))
         }
         "search" => {
             let query = args.get("text").and_then(Value::as_str).unwrap_or_default();

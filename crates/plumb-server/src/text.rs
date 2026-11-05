@@ -207,3 +207,239 @@ pub fn resource_text(r: &api::ResourceText) -> String {
     }
     out
 }
+
+fn place(layer: api::Layer, pack: &str, package: &str) -> String {
+    let file = package.rsplit('/').next().unwrap_or(package);
+    match layer {
+        api::Layer::Game => format!("{pack} {file}"),
+        api::Layer::User => format!("user content {file}"),
+    }
+}
+
+fn link(l: &api::TreeLink) -> String {
+    match &l.tree {
+        Some(t) => named(t),
+        None => format!("0x{:04X} (not loaded)", l.instance),
+    }
+}
+
+fn library(l: &api::Library) -> String {
+    let name = l.name.as_deref().unwrap_or("unnamed library");
+    format!(
+        "{name} (group {}), {} trees, used by {} groups",
+        l.group, l.trees, l.users
+    )
+}
+
+fn count(n: u32, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+fn tables(out: &mut String, title: &str, tables: &[api::Table], one: &str, many: &str) {
+    if tables.is_empty() {
+        return;
+    }
+    let _ = writeln!(out, "{title} ({}):", tables.len());
+    for t in tables {
+        let name = t.name.as_ref().map(|n| format!(" \"{n}\"")).unwrap_or_default();
+        let _ = writeln!(out, "  {}{name}, {}", t.key, count(t.count, one, many));
+    }
+}
+
+pub fn object(o: &api::Object) -> String {
+    let mut out = String::new();
+    let title = o.name.as_deref().unwrap_or(&o.definition);
+    let _ = writeln!(out, "{title}  {}", o.uri);
+    let _ = writeln!(
+        out,
+        "{} \"{}\"  ({})",
+        o.key,
+        o.definition,
+        place(o.layer, &o.pack, &o.package)
+    );
+    let _ = writeln!(out, "§{}, GUID 0x{:08X}, group {}", o.price, o.guid, o.group);
+    if let Some(d) = &o.description {
+        let _ = writeln!(out, "{}", d.split_whitespace().collect::<Vec<_>>().join(" "));
+    }
+    if let Some(l) = &o.library {
+        let _ = writeln!(out, "Library: {}", library(l));
+    }
+    for (title, list) in [("Tiles", &o.tiles), ("Other objects in the group", &o.others)] {
+        if !list.is_empty() {
+            let _ = writeln!(
+                out,
+                "{title}: {}",
+                list.iter().map(named).collect::<Vec<_>>().join(", ")
+            );
+        }
+    }
+    if !o.interactions.is_empty() {
+        let _ = writeln!(out, "Interactions ({}):", o.interactions.len());
+        for it in &o.interactions {
+            let menu = it.menu.as_deref().unwrap_or("(no menu text)");
+            let guard = it
+                .guard
+                .as_ref()
+                .map(|g| format!(", guard {}", link(g)))
+                .unwrap_or_default();
+            let _ = writeln!(out, "  {:>2} {menu}: {}{guard}", it.index, link(&it.action));
+        }
+    }
+    if !o.events.is_empty() {
+        out.push_str("Events:\n");
+        for e in &o.events {
+            let action = e.action.as_ref().map(link).unwrap_or_else(|| "none".to_owned());
+            let guard = e
+                .guard
+                .as_ref()
+                .map(|g| format!(", guard {}", link(g)))
+                .unwrap_or_default();
+            let _ = writeln!(out, "  {}: {action}{guard}", e.event);
+        }
+    }
+    if !o.trees.is_empty() {
+        let _ = writeln!(out, "Trees ({}):", o.trees.len());
+        for t in &o.trees {
+            let _ = writeln!(out, "  {}", named(t));
+        }
+    }
+    tables(&mut out, "Constants", &o.constants, "value", "values");
+    tables(&mut out, "Strings", &o.strings, "string", "strings");
+    let _ = writeln!(out, "{} resources in the group", o.files);
+    out
+}
+
+pub fn tree(t: &api::Tree) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "{}  {}",
+        named(&api::Named {
+            key: t.key.clone(),
+            name: t.name.clone()
+        }),
+        t.uri
+    );
+    let copies = match t.copies {
+        0 | 1 => String::new(),
+        n => format!(", {n} live copies: plumb resource overrides"),
+    };
+    let _ = writeln!(
+        out,
+        "{} tree in {}{copies}",
+        t.scope,
+        place(t.layer, &t.pack, &t.package)
+    );
+    let names = |n: &[String]| {
+        if n.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", n.join(", "))
+        }
+    };
+    let _ = writeln!(
+        out,
+        "{}, {}{}, {}{}",
+        count(t.nodes, "node", "nodes"),
+        count(t.args, "param", "params"),
+        names(&t.param_names),
+        count(t.locals, "local", "locals"),
+        names(&t.local_names)
+    );
+    if !t.objects.is_empty() {
+        let _ = writeln!(
+            out,
+            "Objects: {}",
+            t.objects.iter().map(named).collect::<Vec<_>>().join(", ")
+        );
+    }
+    if let Some(l) = &t.library {
+        let _ = writeln!(out, "Library: {}", library(l));
+    }
+    let _ = writeln!(out, "Run by ({}):", t.runs.len());
+    for r in &t.runs {
+        let what = match (r.via.as_str(), &r.label) {
+            ("hook" | "hook guard", Some(event)) => format!("{event} {}", r.via),
+            (via, Some(menu)) => format!("{} \"{menu}\" {via}", site(via, r.site)),
+            (via, None) => format!("{} {via}", site(via, r.site)),
+        };
+        let _ = writeln!(out, "  {} {what}", r.key);
+    }
+    let _ = writeln!(out, "Called by ({}):", t.callers.len());
+    for c in &t.callers {
+        let _ = writeln!(out, "  {}", named(c));
+    }
+    if t.more > 0 {
+        let _ = writeln!(out, "  … and {} more: plumb resource callers", t.more);
+    }
+    let _ = writeln!(out, "Calls ({}):", t.callees.len());
+    for c in &t.callees {
+        let target = match &c.tree {
+            Some(tree) => named(tree),
+            None if c.depends_on_object => "the running object's".to_owned(),
+            None => "not loaded".to_owned(),
+        };
+        let _ = writeln!(out, "  {} 0x{:04X} → {target}", c.scope, c.instance);
+    }
+    out
+}
+
+pub fn summary(s: &api::Summary) -> String {
+    let name = s.name.as_ref().map(|n| format!(" \"{n}\"")).unwrap_or_default();
+    let copies = match s.copies {
+        0 | 1 => String::new(),
+        n => format!(", {n} live copies"),
+    };
+    format!(
+        "{}{name}\n{} in {}{copies}\nRefers to {}, referred to by {}: plumb resource references\n",
+        s.key,
+        s.type_name,
+        place(s.layer, &s.pack, &s.package),
+        s.refers_to,
+        s.referred_to_by
+    )
+}
+
+pub fn call_tree(t: &api::CallTree) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "{} of {}",
+        if t.direction == "callers" { "Callers" } else { "Callees" },
+        named(&api::Named {
+            key: t.key.clone(),
+            name: t.name.clone()
+        })
+    );
+    if t.nodes.is_empty() {
+        out.push_str("  none\n");
+    }
+    for n in &t.nodes {
+        let indent = "  ".repeat(n.depth as usize);
+        let what = match (&n.key, &n.name) {
+            (Some(key), Some(name)) => format!("{key} \"{name}\""),
+            (Some(key), None) => key.clone(),
+            (None, _) => String::new(),
+        };
+        let (label, via) = match (n.via.as_str(), &n.key, &n.label) {
+            ("call", None, Some(why)) => (why.clone(), String::new()),
+            ("call", _, _) => (String::new(), String::new()),
+            ("hook" | "hook guard", _, Some(event)) => (String::new(), format!(" {event} {}", n.via)),
+            (via, _, Some(menu)) => (format!(" \"{menu}\""), format!(" {via}")),
+            (via, _, None) => (String::new(), format!(" {via}")),
+        };
+        let repeat = if n.repeat { " (above)" } else { "" };
+        let more = match n.more {
+            0 => String::new(),
+            m => format!(" … {m} more"),
+        };
+        let _ = writeln!(out, "{indent}{what}{label}{via}{repeat}{more}");
+    }
+    if t.more > 0 {
+        let _ = writeln!(out, "  … and {} more", t.more);
+    }
+    if t.truncated {
+        out.push_str("(cut short at the node limit)\n");
+    }
+    out
+}

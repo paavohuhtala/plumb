@@ -80,7 +80,8 @@ const EVENTS: [&str; 59] = [
     "on_click",
 ];
 
-fn event_name(i: usize) -> String {
+/// The name of OBJf event `i`, as the TOML form writes it.
+pub fn event_name(i: usize) -> String {
     EVENTS.get(i).map_or_else(|| format!("event_{i}"), |n| (*n).to_owned())
 }
 

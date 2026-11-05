@@ -3,6 +3,7 @@
 //! `docs/ide-design.md#the-daemon`.
 
 pub mod daemon;
+pub mod entity;
 mod http;
 mod mcp;
 pub mod text;
