@@ -3,13 +3,15 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { get } from "./client";
 import { navigate } from "./route";
-import type { Changes } from "./api/Changes";
 import type { Entry } from "./api/Entry";
 import type { History } from "./api/History";
-import type { OverrideStack } from "./api/OverrideStack";
 import type { Pack } from "./api/Pack";
 import type { Page } from "./api/Page";
 import type { Status } from "./api/Status";
+import { ChangeList } from "./views/overrides/ChangeList";
+import { Overrides } from "./views/overrides/Overrides";
+
+export { Overrides };
 
 const hex = (n: number, width = 8) => n.toString(16).toUpperCase().padStart(width, "0");
 
@@ -130,47 +132,6 @@ export function PackageView({ path, onSelect }: { path: string; onSelect: (e: En
         </tbody>
       </table>
     </section>
-  );
-}
-
-function ChangeList({ changes }: { changes: Changes | null }) {
-  if (!changes) return null;
-  if (changes.kind === "none") return <p className="muted">No fields to compare</p>;
-  return (
-    <ul className="changes">
-      {changes.fields.map((c) => (
-        <li key={c.path}>
-          <code>{c.path}</code> {c.old ?? "–"} → {c.new ?? "–"}
-        </li>
-      ))}
-      {changes.more > 0 && <li className="muted">and {changes.more} more fields</li>}
-    </ul>
-  );
-}
-
-export function Overrides({ resourceKey, fields }: { resourceKey: string; fields: boolean }) {
-  const stack = useQuery({
-    queryKey: ["overrides", resourceKey, fields],
-    queryFn: () => get<OverrideStack>("overrides", { key: resourceKey, fields }),
-  });
-  return (
-    <>
-      <Failed error={stack.error} />
-      {stack.data && stack.data.copies.length === 0 && <p className="muted">No loaded copy</p>}
-      <ol className="stack">
-        {stack.data?.copies.map((c, i) => (
-          <li key={c.package + c.resource}>
-            {i === 0 && <strong>Wins </strong>}
-            <button className="link" onClick={() => navigate({ view: "package", path: c.package })}>
-              {c.layer === "game" ? `${c.pack} ${c.rel}` : c.rel}
-            </button>
-            {c.resource !== 0 && <span className="mono"> {hex(c.resource)}</span>}
-            {c.same_as_beneath && <span className="muted"> same as the copy beneath</span>}
-            <ChangeList changes={c.changes} />
-          </li>
-        ))}
-      </ol>
-    </>
   );
 }
 

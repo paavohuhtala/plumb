@@ -1,0 +1,87 @@
+.stack {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.copy {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 0 8px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px dashed var(--line);
+  background: transparent;
+}
+
+.copy[data-used] {
+  border-style: solid;
+  background: var(--bg);
+  box-shadow: var(--bevel);
+}
+
+.copy > svg {
+  grid-row: span 2;
+  margin-top: 1px;
+  color: var(--muted);
+}
+
+.copy[data-used] > svg {
+  color: var(--ok);
+}
+
+.file {
+  justify-self: start;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.file:hover {
+  text-decoration: underline;
+}
+
+.word {
+  font-family: var(--code);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.place {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.detail {
+  grid-column: 2;
+  margin-top: 4px;
+}
+
+.changes {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+}
+
+.changes code {
+  font-size: 11px;
+}
+
+.muted {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.error {
+  margin: 0;
+  color: var(--err);
+}
