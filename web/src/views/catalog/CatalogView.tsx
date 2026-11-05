@@ -16,6 +16,12 @@ const ROW_HEIGHT = 40;
 
 const thousands = (x: number) => x.toLocaleString("en-US");
 
+// Fixed column widths: sized to their content, columns would shift as the virtualized rows change. The name
+// column takes the rest of the width, and at least NAME_WIDTH.
+const NAME_WIDTH = 280;
+const WIDTHS = { category: 170, price: 84, need: 88, environment: 108, pack: 72, library: 200 };
+const needWidth = (need: string) => (need === "environment" ? WIDTHS.environment : WIDTHS.need);
+
 const open = (o: ObjectSummary | undefined) => o && navigate({ view: "resource", key: o.uri });
 
 /** Which object a row is: several definitions can share a GUID, so the OBJD's key goes with it. */
@@ -171,6 +177,15 @@ export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
         <div ref={scroller} className={styles.scroller}>
           <table
             className={styles.table}
+            style={{
+              minWidth:
+                NAME_WIDTH +
+                (several ? WIDTHS.category : 0) +
+                WIDTHS.price +
+                needs.reduce((w, [n]) => w + needWidth(n), 0) +
+                WIDTHS.pack +
+                WIDTHS.library,
+            }}
             role="grid"
             aria-label="Objects"
             aria-rowcount={rows.length + 1}
@@ -180,6 +195,16 @@ export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
             onClick={(e) => select(rowOf(e))}
             onDoubleClick={(e) => open(rows[rowOf(e)])}
           >
+            <colgroup>
+              <col />
+              {several && <col style={{ width: WIDTHS.category }} />}
+              <col style={{ width: WIDTHS.price }} />
+              {needs.map(([n]) => (
+                <col key={n} style={{ width: needWidth(n) }} />
+              ))}
+              <col style={{ width: WIDTHS.pack }} />
+              <col style={{ width: WIDTHS.library }} />
+            </colgroup>
             <thead>
               <tr aria-rowindex={1}>
                 <Header label="Name" sortKey="name" sort={sort} onSort={onSort} />
@@ -206,7 +231,7 @@ export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
                     aria-selected={idOf(o) === selected}
                     className={styles.row}
                   >
-                    <td className={styles.name}>
+                    <td className={styles.name} title={o.name}>
                       <b>{o.name}</b>
                       {o.definition && o.definition !== o.name && <small>{o.definition}</small>}
                     </td>

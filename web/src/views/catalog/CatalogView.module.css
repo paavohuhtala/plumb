@@ -103,6 +103,7 @@
 
 .table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 12.5px;
@@ -150,6 +151,8 @@
   box-sizing: border-box;
   padding: 0 10px;
   border-bottom: 1px solid var(--line-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   vertical-align: middle;
 }
@@ -191,13 +194,6 @@
 /* The grid keeps the focus; the selected row's bar thickens to show it. */
 .table:focus-visible .row[aria-selected="true"] td:first-child {
   box-shadow: inset 3px 0 0 var(--accent);
-}
-
-.name {
-  min-width: 230px;
-  max-width: 420px;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .name b {
