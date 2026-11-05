@@ -1,0 +1,164 @@
+.area,
+.workspace {
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.tabset {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 37px;
+  padding: 5px 6px;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--line);
+}
+
+/* The tabset holding the focused tab gets a tangerine underline. */
+.tabset:has([data-focused]) > .header {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.tabList {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  padding: 3px 4px 3px 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+
+.tab:hover {
+  background: var(--bg);
+}
+
+.tab[aria-selected="true"] {
+  background: var(--bg);
+  color: var(--text);
+  border-color: var(--line);
+  box-shadow: var(--raised);
+}
+
+.tab svg {
+  color: var(--muted);
+}
+
+.title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tab[data-preview] .title {
+  font-style: italic;
+}
+
+.close {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+}
+
+.close:hover {
+  background: var(--sel-strong);
+  color: var(--text);
+}
+
+.panels {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.tabContent {
+  height: 100%;
+}
+
+.content {
+  height: 100%;
+  overflow: auto;
+}
+
+.separator {
+  flex: none;
+  background: var(--line);
+  outline: none;
+}
+
+.separator[data-orientation="horizontal"] {
+  width: 1px;
+}
+
+.separator[data-orientation="vertical"] {
+  height: 1px;
+}
+
+.separator:hover,
+.separator:focus-visible {
+  background: var(--accent);
+}
+
+.drop {
+  border-radius: 10px;
+  border: 2px dashed var(--accent);
+  background: var(--sel-strong);
+}
+
+.dragPreview {
+  padding: 3px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  box-shadow: var(--floating);
+  font-size: 13px;
+}
+
+.empty {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--muted);
+}
+
+.empty p {
+  margin: 0;
+}
+
+.preview {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.preview svg {
+  color: var(--muted);
+}

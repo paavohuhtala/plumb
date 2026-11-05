@@ -1,0 +1,154 @@
+// The editor area: tabsets of routes. Drag a tab to an edge to split; double-click the preview tab to keep it.
+import { useCallback, useEffect, useRef } from "react";
+import { Separator, TabCloseButton, Workspace, type Orientation, type TabRenderProps } from "react-resizable-panels";
+import { EntityView, entityKind } from "../EntityView";
+import {
+  attachWorkspace,
+  initialModel,
+  modelChanged,
+  pinTab,
+  refreshFocus,
+  savedModel,
+  useEditors,
+  type EditorTab,
+  type TabData,
+} from "../lib/editors";
+import { useObject, useTree } from "../lib/queries";
+import type { Route } from "../route";
+import { Icon, type IconName } from "../ui/Icon";
+import { Home, PackageView } from "../views";
+import styles from "./EditorArea.module.css";
+
+const defaultModel = savedModel() ?? initialModel();
+
+/** A short name for a key URI: its type and instance, or the entity path after `plumb:`. */
+function shortKey(key: string): string {
+  const parts = key.replace(/^plumb:/, "").split("/");
+  return parts.length === 3 ? `${parts[0]} ${parts[2]}` : parts.join("/");
+}
+
+function useTitle(route: Route): { title: string; icon: IconName } {
+  const kind = route.view === "resource" ? entityKind(route.key) : undefined;
+  const key = route.view === "resource" ? route.key : "";
+  const object = useObject(key, kind === "object");
+  const tree = useTree(key, kind === "tree");
+  switch (route.view) {
+    case "home":
+      return { title: "Your game", icon: "folder" };
+    case "package":
+      return { title: route.path.split("/").pop() ?? route.path, icon: "file" };
+    case "resource":
+      if (kind === "object")
+        return { title: object.data?.name ?? object.data?.definition ?? shortKey(key), icon: "obj" };
+      if (kind === "tree") return { title: tree.data?.name ?? shortKey(key), icon: "code" };
+      return { title: shortKey(key), icon: "text" };
+  }
+}
+
+function Tab({ tab, props }: { tab: EditorTab; props: TabRenderProps }) {
+  const { title, icon } = useTitle(tab.data.route);
+  const focused = useEditors((s) => s.focused?.tabId === tab.id);
+  return (
+    <div
+      {...props}
+      className={[props.className, styles.tab].join(" ")}
+      data-preview={tab.data.preview || undefined}
+      data-focused={focused || undefined}
+      title={title}
+      onDoubleClick={() => pinTab(tab)}
+    >
+      <Icon name={icon} size={14} />
+      <span className={styles.title}>{title}</span>
+      <TabCloseButton className={styles.close} aria-label={`Close ${title}`}>
+        <Icon name="x" size={12} />
+      </TabCloseButton>
+    </div>
+  );
+}
+
+function DragPreview({ tab }: { tab: EditorTab }) {
+  const { title, icon } = useTitle(tab.data.route);
+  return (
+    <span className={styles.preview}>
+      <Icon name={icon} size={14} />
+      {title}
+    </span>
+  );
+}
+
+function TabContent({ tab }: { tab: EditorTab }) {
+  const pick = useEditors((s) => s.pick);
+  const route = tab.data.route;
+  return (
+    <div className={styles.content}>
+      <div className="view">
+        {route.view === "home" && <Home />}
+        {route.view === "package" && (
+          <PackageView key={route.path} path={route.path} onSelect={(entry) => pick(tab.id, entry)} />
+        )}
+        {route.view === "resource" && <EntityView key={route.key} resourceKey={route.key} />}
+      </div>
+    </div>
+  );
+}
+
+function Empty() {
+  return (
+    <div className={styles.empty}>
+      <p>
+        Open something from the browser, or go to a key with <kbd>Ctrl P</kbd>
+      </p>
+    </div>
+  );
+}
+
+export function EditorArea() {
+  const renderTab = useCallback((tab: EditorTab, props: TabRenderProps) => <Tab tab={tab} props={props} />, []);
+  const renderTabContent = useCallback((tab: EditorTab) => <TabContent tab={tab} />, []);
+  const renderDragPreview = useCallback((tab: EditorTab) => <DragPreview tab={tab} />, []);
+  const renderSeparator = useCallback(
+    (orientation: Orientation) => <Separator className={styles.separator} data-orientation={orientation} />,
+    [],
+  );
+  // Clicking or focusing into another tabset moves the focus without changing the model.
+  const area = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    el.addEventListener("pointerup", refreshFocus);
+    el.addEventListener("focusin", refreshFocus);
+    return () => {
+      el.removeEventListener("pointerup", refreshFocus);
+      el.removeEventListener("focusin", refreshFocus);
+    };
+  }, []);
+  return (
+    <section ref={area} className={styles.area} aria-label="Editors">
+      <Workspace<TabData>
+        id="editors"
+        className={styles.workspace}
+        classNames={{
+          tabset: styles.tabset,
+          header: styles.header,
+          tabList: styles.tabList,
+          tabPanels: styles.panels,
+          tabContent: styles.tabContent,
+          dropIndicator: styles.drop,
+          dragPreview: styles.dragPreview,
+        }}
+        defaultModel={defaultModel}
+        workspaceRef={attachWorkspace}
+        onModelChanged={modelChanged}
+        renderTab={renderTab}
+        renderTabContent={renderTabContent}
+        renderDragPreview={renderDragPreview}
+        renderEmptyTabset={() => <Empty />}
+        renderSeparator={renderSeparator}
+        hiddenTabBehavior="activity"
+        tabRemovalSelectionBehavior="recent"
+        tabsetMinWidth="240px"
+        tabsetMinHeight="120px"
+      />
+    </section>
+  );
+}

@@ -1,0 +1,38 @@
+.status {
+  display: flex;
+  align-items: stretch;
+  background: var(--chrome);
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.status > * {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 0;
+  background: transparent;
+  border-right: 1px solid var(--line-soft);
+  white-space: nowrap;
+}
+
+.status button:hover {
+  background: var(--sel);
+  color: var(--text);
+}
+
+.live {
+  color: var(--ok);
+}
+
+.grow {
+  flex: 1;
+  border-right: 0 !important;
+}
+
+.end {
+  border-right: 0 !important;
+  border-left: 1px solid var(--line-soft);
+}

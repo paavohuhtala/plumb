@@ -1,0 +1,61 @@
+.button {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.button:hover {
+  background: var(--sel);
+  color: var(--text);
+}
+
+.button[aria-pressed="true"] {
+  color: var(--text);
+}
+
+.button[aria-pressed="false"] {
+  opacity: 0.6;
+}
+
+.button:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: transparent;
+}
+
+.button[data-size="activity"] {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.button[data-size="activity"] svg {
+  width: 19px;
+  height: 19px;
+}
+
+.button[data-size="activity"][aria-current="true"] {
+  color: var(--accent);
+  background: var(--sel);
+  box-shadow: var(--bevel);
+  opacity: 1;
+}
+
+.button[data-dot]::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 0 2px var(--chrome);
+}

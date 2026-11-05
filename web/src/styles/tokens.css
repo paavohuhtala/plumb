@@ -1,0 +1,131 @@
+/* Pearl: frosted pearl plastic, soft bevels, a tangerine accent and lime for live state, with a midnight plum dark mode.
+   Every colour, font and radius in the UI comes from these properties. */
+:root {
+  --bg: #f4f5f9;
+  --chrome: #e3e5ee;
+  --panel: #eceef5;
+  --panel2: #e6e8f0;
+  --line: #c6cada;
+  --line-soft: #d8dbe6;
+  --text: #241f3a;
+  --muted: #5e5878;
+  --accent: #f2640f;
+  --on-accent: #ffffff;
+  --sel: rgba(242, 100, 15, 0.1);
+  --sel-strong: rgba(242, 100, 15, 0.18);
+  --link: #4a3fc0;
+  --ok: #4c8a00;
+  --err: #c8284a;
+  --warn: #b26d00;
+  --warn-bg: rgba(178, 109, 0, 0.07);
+  --gloss: rgba(255, 255, 255, 0.85);
+  --shade: rgba(36, 31, 58, 0.12);
+  --scrim: rgba(36, 31, 58, 0.28);
+
+  /* Code */
+  --s-kw: #6a3fd1;
+  --s-fn: #0a7682;
+  --s-num: #c9520a;
+  --s-str: #4c8a00;
+  --s-cmt: #78728f;
+  --s-lbl: #f2640f;
+  --s-ex: #bb2a77;
+  --s-var: #3b4fb8;
+
+  /* Thumbnails and diffs */
+  --th-hi: #ffffff;
+  --th-lo: #dce1ef;
+  --add-bg: rgba(76, 138, 0, 0.12);
+  --add-hi: rgba(76, 138, 0, 0.3);
+  --del-bg: rgba(200, 40, 74, 0.09);
+  --del-hi: rgba(200, 40, 74, 0.26);
+
+  --ui: "Figtree Variable", system-ui, sans-serif;
+  --label: "Unbounded Variable", "Figtree Variable", sans-serif;
+  --code: "Martian Mono Variable", ui-monospace, monospace;
+
+  /* Raised surfaces: a gloss line on top, a soft shadow below. */
+  --bevel: inset 0 1px 0 var(--gloss);
+  --raised: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade);
+  --floating: inset 0 1px 0 var(--gloss), 0 14px 40px var(--shade);
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1d1931;
+    --chrome: #17142a;
+    --panel: #252040;
+    --panel2: #1a1630;
+    --line: #3c3660;
+    --line-soft: #302a50;
+    --text: #eeedf7;
+    --muted: #a9a4c8;
+    --accent: #ff8a3d;
+    --on-accent: #1d1931;
+    --sel: rgba(255, 138, 61, 0.13);
+    --sel-strong: rgba(255, 138, 61, 0.22);
+    --link: #b6a8ff;
+    --ok: #a6e22e;
+    --err: #ff6b86;
+    --warn: #ffc14d;
+    --warn-bg: rgba(255, 193, 77, 0.08);
+    --gloss: rgba(255, 255, 255, 0.07);
+    --shade: rgba(0, 0, 0, 0.4);
+    --scrim: rgba(8, 6, 18, 0.55);
+    --s-kw: #c6aaff;
+    --s-fn: #72e0e8;
+    --s-num: #ffae6e;
+    --s-str: #b9e86c;
+    --s-cmt: #8680aa;
+    --s-lbl: #ff8a3d;
+    --s-ex: #ff7fbb;
+    --s-var: #a3b3ff;
+    --th-hi: #3d3666;
+    --th-lo: #231e3f;
+    --add-bg: rgba(166, 226, 46, 0.1);
+    --add-hi: rgba(166, 226, 46, 0.28);
+    --del-bg: rgba(255, 107, 134, 0.1);
+    --del-hi: rgba(255, 107, 134, 0.3);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #1d1931;
+  --chrome: #17142a;
+  --panel: #252040;
+  --panel2: #1a1630;
+  --line: #3c3660;
+  --line-soft: #302a50;
+  --text: #eeedf7;
+  --muted: #a9a4c8;
+  --accent: #ff8a3d;
+  --on-accent: #1d1931;
+  --sel: rgba(255, 138, 61, 0.13);
+  --sel-strong: rgba(255, 138, 61, 0.22);
+  --link: #b6a8ff;
+  --ok: #a6e22e;
+  --err: #ff6b86;
+  --warn: #ffc14d;
+  --warn-bg: rgba(255, 193, 77, 0.08);
+  --gloss: rgba(255, 255, 255, 0.07);
+  --shade: rgba(0, 0, 0, 0.4);
+  --scrim: rgba(8, 6, 18, 0.55);
+  --s-kw: #c6aaff;
+  --s-fn: #72e0e8;
+  --s-num: #ffae6e;
+  --s-str: #b9e86c;
+  --s-cmt: #8680aa;
+  --s-lbl: #ff8a3d;
+  --s-ex: #ff7fbb;
+  --s-var: #a3b3ff;
+  --th-hi: #3d3666;
+  --th-lo: #231e3f;
+  --add-bg: rgba(166, 226, 46, 0.1);
+  --add-hi: rgba(166, 226, 46, 0.28);
+  --del-bg: rgba(255, 107, 134, 0.1);
+  --del-hi: rgba(255, 107, 134, 0.3);
+  color-scheme: dark;
+}

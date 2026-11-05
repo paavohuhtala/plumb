@@ -1,0 +1,163 @@
+/* Styles for the views that predate the Pearl components (Home, PackageView, EntityView, the resource view). They
+   move into CSS Modules as each view is rebuilt from its mockup. */
+.view {
+  padding: 18px 22px 30px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 980px;
+}
+
+.view h1,
+.view h2 {
+  margin: 0;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.view h1 {
+  font-size: 19px;
+}
+
+.view h2 {
+  font-size: 15px;
+}
+
+.view h3 {
+  margin: 8px 0 0;
+  font-family: var(--label);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.view p {
+  margin: 0;
+}
+
+.row,
+.link {
+  border: 0;
+  background: none;
+  padding: 1px 2px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.link {
+  color: var(--link);
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.row.on,
+tr.on td {
+  background: var(--sel-strong);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.error {
+  color: var(--err);
+}
+
+.mono {
+  font-family: var(--code);
+  font-size: 11.5px;
+}
+
+.view table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.view th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 5px 10px 5px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.view td {
+  padding: 4px 10px 4px 0;
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: top;
+}
+
+.view tbody tr:hover td {
+  background: var(--sel);
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 5px 12px;
+  margin: 0;
+}
+
+dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.stack {
+  padding-left: 20px;
+}
+
+.changes {
+  margin: 2px 0 6px;
+  padding-left: 16px;
+}
+
+pre.code {
+  margin: 0;
+  overflow: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+  background: var(--panel);
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
+ul.calls {
+  list-style: none;
+  margin: 0;
+  padding-left: 0;
+}
+
+.view select {
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+}
+
+.inspector {
+  display: block;
+  padding: 0 12px 14px;
+}
+
+.inspector h2 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}

@@ -1,0 +1,192 @@
+// The editor area: tabs of routes in a Workspace of tabsets, the URL that follows the focused tab, and back and
+// forward over the browser's history. The Workspace owns the layout model; this module drives it through its
+// imperative handle and mirrors what the rest of the UI needs (the focused tab) into a store.
+import { create } from "zustand";
+import type {
+  TabNode,
+  TabsetNode,
+  WorkspaceImperativeHandle,
+  WorkspaceModel,
+  WorkspaceNode,
+} from "react-resizable-panels";
+import { href, parse, setOpener, type OpenOptions, type Route } from "../route";
+import type { Entry } from "../api/Entry";
+
+/** A tab shows a route. The preview tab is replaced by the next route opened; any other tab stays. */
+export type TabData = { route: Route; preview: boolean };
+export type EditorTab = TabNode<TabData>;
+export type EditorModel = WorkspaceModel<TabData>;
+type Handle = WorkspaceImperativeHandle<TabData>;
+
+type Editors = {
+  /** The selected tab of the tabset last interacted with. */
+  focused: { tabId: string; route: Route } | undefined;
+  canBack: boolean;
+  canForward: boolean;
+  /** A package entry picked in a tab's list, for the inspector. */
+  picked: { tabId: string; entry: Entry } | undefined;
+  pick: (tabId: string, entry: Entry) => void;
+};
+
+export const useEditors = create<Editors>()((set) => ({
+  focused: undefined,
+  canBack: false,
+  canForward: false,
+  picked: undefined,
+  pick: (tabId, entry) => set({ picked: { tabId, entry } }),
+}));
+
+const STORAGE_KEY = "plumbed-editors";
+
+let handle: Handle | null = null;
+let pending: { route: Route; options?: OpenOptions } | undefined;
+let serial = 0;
+// Position in the browser's history among this session's entries, kept in `history.state`.
+let navIndex = 0;
+let navLength = 1;
+
+const newTabId = () => `tab-${Date.now().toString(36)}-${serial++}`;
+
+function tabsets(node: WorkspaceNode<TabData>): TabsetNode<TabData>[] {
+  return node.type === "tabset" ? [node] : node.children.flatMap(tabsets);
+}
+
+function isRoute(value: unknown): value is Route {
+  if (typeof value !== "object" || value === null || !("view" in value)) return false;
+  const r = value as Record<string, unknown>;
+  return (
+    r.view === "home" ||
+    (r.view === "package" && typeof r.path === "string") ||
+    (r.view === "resource" && typeof r.key === "string")
+  );
+}
+
+/** The saved layout, if there is one whose tabs all hold routes. */
+export function savedModel(): EditorModel | undefined {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return undefined;
+    const model = JSON.parse(raw) as EditorModel;
+    const ok = model.version === 1 && tabsets(model.root).every((s) => s.tabs.every((t) => isRoute(t.data?.route)));
+    return ok ? model : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A single tabset showing the address the page was opened at. */
+export function initialModel(): EditorModel {
+  return {
+    version: 1,
+    root: {
+      type: "tabset",
+      id: "main",
+      tabs: [{ id: newTabId(), data: { route: parse(location.pathname, location.search), preview: true } }],
+    },
+  };
+}
+
+function save(model: EditorModel) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(model));
+  } catch {
+    // Without storage the layout lasts until reload.
+  }
+}
+
+function focusedTab(h: Handle): EditorTab | undefined {
+  const all = tabsets(h.getModel().root);
+  const active = all.find((s) => s.id === h.getActiveTabsetId()) ?? all[0];
+  return active?.tabs.find((t) => t.id === active.selectedId) ?? active?.tabs[0];
+}
+
+/** Points the URL at the focused tab: a new history entry when it changed, unless the history itself moved. */
+function syncUrl() {
+  const focused = useEditors.getState().focused;
+  const target = focused ? href(focused.route) : "/";
+  if (target !== location.pathname + location.search) {
+    navIndex += 1;
+    navLength = navIndex + 1;
+    history.pushState({ i: navIndex }, "", target);
+  }
+  useEditors.setState({ canBack: navIndex > 0, canForward: navIndex < navLength - 1 });
+}
+
+function open(route: Route, options: OpenOptions = {}) {
+  const h = handle;
+  if (!h) {
+    pending = { route, options };
+    return;
+  }
+  const all = tabsets(h.getModel().root);
+  const tabset = all.find((s) => s.id === h.getActiveTabsetId()) ?? all[0];
+  if (!tabset) return;
+  const target = href(route);
+  const existing = options.newTab ? undefined : tabset.tabs.find((t) => href(t.data.route) === target);
+  if (existing) {
+    h.selectTab(existing.id);
+    return;
+  }
+  const preview = options.newTab ? undefined : tabset.tabs.find((t) => t.data.preview);
+  if (preview) {
+    h.updateTab(preview.id, { data: { route, preview: true } });
+    h.selectTab(preview.id);
+  } else {
+    h.addTab({ id: newTabId(), data: { route, preview: !options.newTab } }, { tabsetId: tabset.id });
+  }
+}
+
+setOpener(open);
+
+/** Keeps a tab open: it stops being the preview tab. */
+export function pinTab(tab: EditorTab) {
+  if (tab.data.preview) handle?.updateTab(tab.id, { data: { ...tab.data, preview: false } });
+}
+
+export function goBack() {
+  if (navIndex > 0) history.back();
+}
+
+export function goForward() {
+  if (navIndex < navLength - 1) history.forward();
+}
+
+/** Connects the Workspace once it mounts; called with null when it unmounts. */
+export function attachWorkspace(h: Handle | null) {
+  handle = h;
+  if (!h) return;
+  const start = history.state as { i?: number } | null;
+  navIndex = start?.i ?? 0;
+  navLength = navIndex + 1;
+  history.replaceState({ i: navIndex }, "", location.pathname + location.search + location.hash);
+  const route = parse(location.pathname, location.search);
+  if (route.view !== "home") open(route);
+  if (pending) {
+    open(pending.route, pending.options);
+    pending = undefined;
+  }
+  modelChanged(h.getModel());
+}
+
+/** Called by the Workspace after every change: saves the layout and follows the focused tab. */
+export function modelChanged(model: EditorModel) {
+  save(model);
+  refreshFocus();
+}
+
+/** Follows the focused tab, which also changes when another tabset is clicked or focused. */
+export function refreshFocus() {
+  const tab = handle ? focusedTab(handle) : undefined;
+  const prev = useEditors.getState().focused;
+  if (tab?.id !== prev?.tabId || (tab && href(tab.data.route) !== href(prev!.route))) {
+    useEditors.setState({ focused: tab ? { tabId: tab.id, route: tab.data.route } : undefined });
+  }
+  syncUrl();
+}
+
+window.addEventListener("popstate", (e) => {
+  const state = e.state as { i?: number } | null;
+  navIndex = state?.i ?? 0;
+  open(parse(location.pathname, location.search));
+  useEditors.setState({ canBack: navIndex > 0, canForward: navIndex < navLength - 1 });
+});

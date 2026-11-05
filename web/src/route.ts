@@ -1,14 +1,14 @@
-// The URL is the address of what the editor shows: `/`, `/package?path=…` or `/resource?key=plumb:…`.
-import { useSyncExternalStore } from "react";
+// Routes: what an editor tab shows. The URL names the focused tab's route: `/`, `/package?path=…` or
+// `/resource?key=plumb:…`. Tabs and back and forward live in the editor store (lib/editors.ts).
 
 export type Route = { view: "home" } | { view: "package"; path: string } | { view: "resource"; key: string };
 
-function parse(): Route {
-  const q = new URLSearchParams(location.search);
+export function parse(pathname: string, search: string): Route {
+  const q = new URLSearchParams(search);
   const path = q.get("path");
   const key = q.get("key");
-  if (location.pathname === "/package" && path) return { view: "package", path };
-  if (location.pathname === "/resource" && key) return { view: "resource", key };
+  if (pathname === "/package" && path) return { view: "package", path };
+  if (pathname === "/resource" && key) return { view: "resource", key };
   return { view: "home" };
 }
 
@@ -23,31 +23,19 @@ export function href(route: Route): string {
   }
 }
 
-const listeners = new Set<() => void>();
-let current = parse();
-let currentHref = location.pathname + location.search;
+export type OpenOptions = {
+  /** Open in a new tab rather than the preview tab. */
+  newTab?: boolean;
+};
 
-window.addEventListener("popstate", () => {
-  currentHref = location.pathname + location.search;
-  current = parse();
-  listeners.forEach((l) => l());
-});
+let opener: ((route: Route, options?: OpenOptions) => void) | undefined;
 
-export function navigate(route: Route) {
-  const target = href(route);
-  if (target === currentHref) return;
-  history.pushState(null, "", target);
-  currentHref = target;
-  current = parse();
-  listeners.forEach((l) => l());
+/** Called once by the editor store, which owns the tabs. */
+export function setOpener(open: (route: Route, options?: OpenOptions) => void) {
+  opener = open;
 }
 
-export function useRoute(): Route {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => current,
-  );
+/** Opens a route in the focused editor group. */
+export function navigate(route: Route, options?: OpenOptions) {
+  opener?.(route, options);
 }

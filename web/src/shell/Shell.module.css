@@ -1,0 +1,52 @@
+.app {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.main {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.regions {
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The library puts the class on an inner element of each panel. */
+.region {
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.separator {
+  flex: none;
+  background: var(--line);
+  outline: none;
+  transition: background-color 0.1s;
+}
+
+.separator[aria-orientation="vertical"] {
+  width: 1px;
+}
+
+.separator[aria-orientation="horizontal"] {
+  height: 1px;
+}
+
+.separator:hover,
+.separator[data-separator="active"],
+.separator:focus-visible {
+  background: var(--accent);
+}
+
+.noToken {
+  margin: 40px;
+  color: var(--muted);
+}

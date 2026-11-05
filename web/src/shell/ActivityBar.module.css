@@ -1,0 +1,9 @@
+.activity {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 0;
+  background: var(--chrome);
+  border-right: 1px solid var(--line);
+}

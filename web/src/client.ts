@@ -61,8 +61,10 @@ export function useEvents(onEvent: (event: Event) => void): boolean {
       socket.addEventListener("open", () => setConnected(true));
       socket.addEventListener("message", (m) => onEvent(JSON.parse(m.data as string) as Event));
       socket.addEventListener("close", () => {
+        // A socket closed by the cleanup below says nothing about the connection that replaced it.
+        if (stopped) return;
         setConnected(false);
-        if (!stopped) retry = window.setTimeout(connect, 2000);
+        retry = window.setTimeout(connect, 2000);
       });
     };
     connect();
