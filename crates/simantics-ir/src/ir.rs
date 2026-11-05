@@ -1,12 +1,14 @@
 //! The node IR: a BHAV's nodes with their operands decoded and their targets resolved. Unlike
 //! `simantics_asm::operands::Form`, which keeps a raw form for operands that don't re-encode,
 //! every node here is decoded the way the game reads it, so analyses and the interpreter see
-//! one shape per opcode.
+//! one shape per opcode: older node versions are converted to the newest layout first, as the
+//! game does when a BHAV loads.
 
 use plumb_resources::bhav::{Bhav, Target};
 use simantics_asm::operands::{CallArgs, EXPRESSION, Expr, Operands};
 use simantics_asm::prim::Prim;
 use simantics_asm::prims;
+use simantics_asm::upgrade::upgrade;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Op {
@@ -48,7 +50,7 @@ pub struct Node {
     pub op: Op,
     pub on_true: Target,
     pub on_false: Target,
-    /// The stored bytes, for the bits no description covers.
+    /// The operand bytes the game holds after loading, for the bits no description covers.
     pub operands: Operands,
 }
 
@@ -66,13 +68,17 @@ impl Tree {
         let nodes = bhav
             .nodes
             .iter()
-            .map(|n| Node {
-                opcode: n.opcode,
-                version: n.node_version,
-                op: Op::decode(n.opcode, n.node_version, &n.operands, bhav.format),
-                on_true: bhav.target(n.true_target),
-                on_false: bhav.target(n.false_target),
-                operands: n.operands,
+            .map(|n| {
+                let mut operands = n.operands;
+                let version = upgrade(n.opcode, n.node_version, bhav.format, &mut operands);
+                Node {
+                    opcode: n.opcode,
+                    version,
+                    op: Op::decode(n.opcode, version, &operands, bhav.format),
+                    on_true: bhav.target(n.true_target),
+                    on_false: bhav.target(n.false_target),
+                    operands,
+                }
             })
             .collect();
         Self {

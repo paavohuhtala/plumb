@@ -19,6 +19,7 @@ pub mod prim;
 pub mod prims;
 pub mod refs;
 pub mod symbols;
+pub mod upgrade;
 
 pub use asm::{AsmError, Assembled, assemble, assemble_allocated, assemble_with, declared_trees};
 pub use disasm::disassemble;

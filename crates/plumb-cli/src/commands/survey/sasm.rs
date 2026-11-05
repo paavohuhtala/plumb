@@ -40,6 +40,9 @@ pub struct SasmStats {
     /// Decoded primitive opcode → operand byte → nodes with unused bits set there. Positions
     /// that are set often are probably fields the decoder is missing.
     pub prim_unused: BTreeMap<u32, BTreeMap<usize, usize>>,
+    /// The same for the unused bits the game may read: no description covers them, and the
+    /// handler hasn't been checked or reads them.
+    pub prim_unknown: BTreeMap<u32, BTreeMap<usize, usize>>,
     /// Operand bytes of raw Expression and call nodes, as examples for decoder work.
     pub raw_samples: BTreeMap<String, Vec<String>>,
 }
@@ -62,6 +65,9 @@ impl SasmStats {
         merge_hist(&mut self.prim_nodes, other.prim_nodes);
         for (op, positions) in other.prim_unused {
             merge_hist(self.prim_unused.entry(op).or_default(), positions);
+        }
+        for (op, positions) in other.prim_unknown {
+            merge_hist(self.prim_unknown.entry(op).or_default(), positions);
         }
         for (k, v) in other.raw_samples {
             let mine = self.raw_samples.entry(k).or_default();
@@ -90,11 +96,19 @@ impl SasmStats {
                 }
             };
             *self.forms.entry(key.to_owned()).or_default() += 1;
-            if let Form::Prim(..) = &form {
+            if let Form::Prim(prim, _) = &form {
                 let mask = form.unused_mask();
                 let positions = self.prim_unused.entry(node.opcode as u32).or_default();
                 for p in (0..16).filter(|&p| node.operands[p] & mask[p] != 0) {
                     *positions.entry(p).or_default() += 1;
+                }
+                let unknown = prim.unknown_mask(node.node_version, &node.operands);
+                let set: Vec<_> = (0..16).filter(|&p| node.operands[p] & unknown[p] != 0).collect();
+                if !set.is_empty() {
+                    let positions = self.prim_unknown.entry(node.opcode as u32).or_default();
+                    for p in set {
+                        *positions.entry(p).or_default() += 1;
+                    }
                 }
             }
             if let Form::Expr(_, unused) | Form::Call(_, unused) | Form::Prim(_, unused) = &form
@@ -231,6 +245,18 @@ Unused bits in decoded primitives (operand byte: nodes):
                 let items: Vec<_> = positions.iter().map(|(p, n)| format!("b{p}: {n}")).collect();
                 writeln!(w, "- 0x{op:02X} ({total} nodes): {}", items.join(", ")).unwrap();
             }
+        }
+        writeln!(
+            w,
+            "
+Unused bits the game may read, which a decompiler keeps (operand byte: nodes):
+"
+        )
+        .unwrap();
+        for (op, positions) in &stats.prim_unknown {
+            let total = stats.prim_nodes.get(op).copied().unwrap_or(0);
+            let items: Vec<_> = positions.iter().map(|(p, n)| format!("b{p}: {n}")).collect();
+            writeln!(w, "- 0x{op:02X} ({total} nodes): {}", items.join(", ")).unwrap();
         }
         for (form, samples) in &stats.raw_samples {
             writeln!(w, "\n{form} samples:\n").unwrap();

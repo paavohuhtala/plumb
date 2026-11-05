@@ -113,8 +113,12 @@ pub enum When {
     In(&'static str, &'static [u32]),
     /// If the named earlier field is present and has none of these values.
     NotIn(&'static str, &'static [u32]),
+    /// If the named earlier field is at least this value, e.g. `0x8000` for a negative word.
+    AtLeast(&'static str, u32),
     /// If any of these hold. Presence bits inside don't belong to the field.
     Any(&'static [When]),
+    /// If all of these hold. Presence bits inside don't belong to the field.
+    All(&'static [When]),
 }
 
 impl When {
@@ -125,7 +129,9 @@ impl When {
             Self::Unset(o, m) => ops[o as usize] & m == 0,
             Self::In(name, set) => earlier(fields, values, name).is_some_and(|n| set.contains(&n)),
             Self::NotIn(name, set) => earlier(fields, values, name).is_some_and(|n| !set.contains(&n)),
+            Self::AtLeast(name, min) => earlier(fields, values, name).is_some_and(|n| n >= min),
             Self::Any(conditions) => conditions.iter().any(|c| c.holds(ops, fields, values)),
+            Self::All(conditions) => conditions.iter().all(|c| c.holds(ops, fields, values)),
         }
     }
 }
@@ -142,6 +148,8 @@ pub struct Field {
     pub implied: Option<DataRef>,
     /// For a number: the value it is left out at, and takes when not given.
     pub default: Option<u32>,
+    /// The game never reads it. It stays in the description so `.sasm` keeps every byte.
+    pub ignored: bool,
 }
 
 pub const fn field(name: &'static str, kind: Kind) -> Field {
@@ -152,6 +160,7 @@ pub const fn field(name: &'static str, kind: Kind) -> Field {
         optional: false,
         implied: None,
         default: None,
+        ignored: false,
     }
 }
 
@@ -175,6 +184,34 @@ impl Field {
         self
     }
 
+    pub const fn when(mut self, when: When) -> Self {
+        self.when = when;
+        self
+    }
+
+    pub const fn ignored(mut self) -> Self {
+        self.ignored = true;
+        self
+    }
+}
+
+/// Operand bits a primitive's handler may read that no field covers, and when.
+#[derive(Debug, Clone, Copy)]
+pub struct Extra {
+    pub byte: u8,
+    pub mask: u8,
+    pub when: When,
+}
+
+pub const fn extra(byte: u8, mask: u8) -> Extra {
+    Extra {
+        byte,
+        mask,
+        when: When::Always,
+    }
+}
+
+impl Extra {
     pub const fn when(mut self, when: When) -> Self {
         self.when = when;
         self
@@ -387,6 +424,23 @@ impl Prim {
             }
         }
         covered.map(|c| !c)
+    }
+
+    /// Bits outside every present field that the game may read: every such bit for a
+    /// primitive whose handler hasn't been checked, otherwise only its listed extra reads
+    /// ([`crate::prims::extra_reads`]).
+    pub fn unknown_mask(&self, node_version: u8, ops: &Operands) -> Mask {
+        let unused = self.unused_mask();
+        let Some(extras) = crate::prims::extra_reads(self.opcode, node_version) else {
+            return unused;
+        };
+        let mut read = [0u8; 16];
+        for e in extras {
+            if e.when.holds(ops, self.fields, &self.values) {
+                read[e.byte as usize] |= e.mask;
+            }
+        }
+        std::array::from_fn(|i| unused[i] & read[i])
     }
 
     /// A present field's value.

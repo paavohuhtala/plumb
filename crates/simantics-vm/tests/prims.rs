@@ -196,7 +196,7 @@ bhav 0x1001 "category in temp 0" {
     set_to_next(search: category_in_temp0) -> true else false
 }
 bhav 0x1002 "filter" {
-    set_to_next(search: object, data_field: 5, data_value: 9) -> true else false
+    set_to_next.v1(search: object, data_field: 5, data_value: 9) -> true else false
 }
 bhav 0x1003 "into a local" {
     locals 1

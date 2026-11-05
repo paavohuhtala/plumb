@@ -390,8 +390,8 @@ pub const EXPENSE_TYPES: Names = &[
 pub const RELATIONSHIP_PAIRS: Names = &[
     (0x00, "me_to_stack"),
     (0x01, "stack_to_me"),
-    (0x02, "stack_to_param0_object"),
-    (0x03, "param0_object_to_stack"),
+    (0x02, "stack_to_local_object"),
+    (0x03, "local_object_to_stack"),
 ];
 
 /// Go To Relative Position locations, STR# 0x82 index - 2.

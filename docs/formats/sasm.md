@@ -75,7 +75,7 @@ The disassembler always prints `format`, `args`, `locals` and `tree_version` and
 - **Targets**: without `->` the true branch falls through to the next node; without `else` the false branch goes to `error`, the usual target of a primitive's failure branch. A target is a label, one of the exits `true`, `false`, `error`, or `invalid(0x…)`, which stores any other value verbatim: an index past the last node, or a value the format gives no meaning (8-bit `0xFC`, 16-bit `0xFFFF`). The last node can't fall through.
 - **Labels** go on the line before a node, or before the instruction on the same line. The disassembler labels only nodes that an explicit target names, as `n<index>`, so the index of every jump target stays visible. `true`, `false`, `error`, `invalid`, `else` and `unused` can't be labels.
 - **Node versions** follow the mnemonic directly: `call.v1`, `dialog.v2`, `expr.v1 …`. Version 0 is not written; formats below 0x8005 have no version byte.
-- **`unused(b3: 0x20, …)`** keeps the operand bits a decoded form doesn't cover, by operand byte (`b0`–`b15`, within the node's 16-byte operand block), listing only bytes where such bits are set. Bits a field covers read as 0 there. For Expression and calls these are positions the interpreter never reads; editors leave earlier operands behind when a node changes primitive. For primitives they are bits no known field describes, which can include fields the game reads but no decoder knows yet (`plumb survey sasm` lists them per primitive and byte).
+- **`unused(b3: 0x20, …)`** keeps the operand bits a decoded form doesn't cover, by operand byte (`b0`–`b15`, within the node's 16-byte operand block), listing only bytes where such bits are set. Bits a field covers read as 0 there. For Expression and calls these are positions the interpreter never reads; editors leave earlier operands behind when a node changes primitive. For primitives they are bits no field describes; the game reads only the few listed in `EXTRA_READS` (`crates/simantics-asm/src/prims.rs`).
 
 ### Instructions
 
@@ -118,17 +118,7 @@ The descriptions are data in `crates/simantics-asm/src/prims.rs`: per field, the
 
 A few descriptions have fixed encodings: `alter_budget` writes its amount as an explicit owner (mode 3, as Maxis does), so nodes using the short literal/param/local modes print raw.
 
-Operand bits that are set in most Maxis nodes but that no description covers point at fields neither PJSE nor this toolchain knows yet; they stay in `unused` until the game's handlers are read:
-
-| Primitive | Bits | Set in |
-|---|---|---|
-| `random` | b8 (always `0x01`) | 97% |
-| `effect` | word at b7 | 94% |
-| `snap_into` | word at b7 | 91% |
-| `want_satisfy` | b0–b2 (looks like an object reference) | 99% |
-| `find_location` | b12, b13 | 86%, 73% |
-| `look_at` | words at b6 and b12 | 73%, 46% |
-| `change_material` | word at b11 (`0xFFFF` mostly) | 30% |
+The descriptions follow the game's handlers, which have all been traced. Bits outside every field are almost all bits the game never reads: leftovers of editors, or fields of older node versions that loading converts away. The few bits a handler reads without a known meaning are listed in `EXTRA_READS`; `plumb survey sasm` counts both kinds per primitive and byte.
 
 ## Values (data owners)
 
@@ -218,7 +208,7 @@ Flag fields name their bits in the flag methods: `me.data.flags.has_flag(in_use)
 | `a.clear_flag(b)` | 0x0A | `a op(0xNN) b` | any |
 | `++a < b` | 0x0B | | |
 
-Semantics are in [primitives.md](../research/primitives.md#expression-operators-0x02-str-0x88): flag numbers are 1-based, `%=` is |a| mod |b|, `wide` copies two adjacent words. Unused positions: byte 4 and bytes 8–15. Byte 4 may be a signedness flag (as in Sims 1); nothing in TS2 is known to read it.
+Semantics are in [primitives.md](../research/primitives.md#expression-operators-0x02-str-0x88): flag numbers are 1-based, `%=` is |a| mod |b|, `wide` copies two adjacent words. Unused positions: byte 4 and bytes 8–15, which the game never reads.
 
 ## Calls
 

@@ -420,8 +420,9 @@ fn field_access(p: &Prim, name: &str) -> Access {
             Counted(0x09) | Singular(0x03 | 0x0C) => Access::Update(OnTrue),
             _ => Access::Read,
         },
+        (0x33, "guid_into") => Access::Write(OnTrue),
         (0x33, "count") => match inventory_op(p) {
-            Counted(0x0A) | Singular(0x0A | 0x0D) => Access::Write(OnTrue),
+            Counted(0x06 | 0x0A) | Singular(0x0A | 0x0D) => Access::Write(OnTrue),
             _ => Access::Read,
         },
         (0x33, "value") => match inventory_op(p) {
@@ -435,6 +436,9 @@ fn field_access(p: &Prim, name: &str) -> Access {
 fn primitive(e: &mut Effects, p: &Prim, ops: &[u8; 16]) {
     for (field, value) in p.fields.iter().zip(&p.values) {
         let Some(value) = value else { continue };
+        if field.ignored {
+            continue;
+        }
         match (field.kind, value) {
             (Kind::Owner(..) | Kind::Choice(..) | Kind::Mode(..), Value::Ref(r)) => {
                 e.access(*r, field_access(p, field.name));
@@ -464,11 +468,18 @@ fn implicit(e: &mut Effects, p: &Prim) {
         0x01 => generic_call(e, num("call").unwrap_or(0) as u8),
         0x03 => temps.extend([("room_in_temp0", &[0][..]), ("location_from_temp1", &[1])]),
         0x0B | 0x0C | 0x0D | 0x1B | 0x25 | 0x2D | 0x2E | 0x31 => e.read_slot(stack),
-        0x0E => e.write_slot(stack, OnTrue),
+        0x0E => {
+            temps.extend([("room_in_temp0", &[0][..]), ("exclude_array_in_temps", &[0, 1])]);
+            e.write_slot(stack, OnTrue);
+        }
         0x10 if p.value("start_at").is_some() => e.read_slot(stack),
         0x12 if num("object") != Some(0) => e.read_slot(stack),
         0x13 => {
             temps.extend([("guid_in_temps", &[0, 1][..]), ("thumbnail_in_temps", &[2, 3])]);
+            if p.value("parent1").is_some() {
+                // The child count.
+                e.read_slot(Slot::Temp(0));
+            }
             // Whether the new Sim becomes the stack object is not known.
             e.write_slot(stack, May);
         }
@@ -569,6 +580,8 @@ fn implicit(e: &mut Effects, p: &Prim) {
             ("string_in_temp0", &[0][..]),
             ("icon_in_temp1", &[1]),
             ("guid_in_temps", &[2, 3]),
+            ("name_param_in_temp4", &[4]),
+            ("name_param_in_temp5", &[5]),
         ]),
         0x33 => {
             if matches!(p.value("guid"), Some(Value::Num(0))) {
@@ -596,24 +609,36 @@ fn implicit(e: &mut Effects, p: &Prim) {
             ("rotation_in_temp4", &[4]),
         ]),
         0x6C => temps.extend([("flip_in_temp3", &[3][..]), ("age_sim_in_temp5", &[5])]),
-        0x6D => temps.extend([("material_in_temp0", &[0][..]), ("mesh_in_temp1", &[1])]),
+        0x6D => {
+            temps.extend([
+                ("material_in_temp0", &[0][..]),
+                ("mesh_in_temp1", &[1]),
+                ("portrait_from_temps", &[0, 1, 2]),
+                ("painting_from_temps", &[4, 5]),
+                ("composite_from_temps", &[0, 1, 2, 3]),
+            ]);
+            if flag("screenshot_result_in_temp2") {
+                e.write_slot(Slot::Temp(2), Always);
+            }
+        }
         0x6E => temps.extend([
             ("speed_in_temp1", &[1][..]),
             ("duration_in_temp0", &[0]),
-            ("toward_speed_in_temp1", &[1]),
+            ("away_speed_in_temp1", &[1]),
             ("away_speed_in_temp2", &[2]),
         ]),
         0x6F => temps.extend([("fade_in_temp1", &[1][..]), ("intensity_in_temp0", &[0])]),
         0x70 => temps.extend([
             ("effect_id_in_temp1", &[1][..]),
+            ("effect_in_temp0", &[0]),
+            ("want_icon", &[4, 5]),
             ("icon_guid_in_temps", &[4, 5]),
             ("model_in_temp6", &[6]),
             ("icon_in_temp6", &[6]),
         ]),
         0x71 => temps.push(("slot_in_temp0", &[0])),
         0x74 => temps.extend([("slot_in_temp0", &[0][..]), ("handedness_in_temp3", &[3])]),
-        0x75 => temps.push(("age_in_temp0", &[0])),
-        0x76 | 0x7D if num("of") != Some(0) => e.read_slot(stack),
+        0x76 if num("of") != Some(0) => e.read_slot(stack),
         0x78 => e.write_slot(Slot::Temp(0), Always),
         0x7A => {
             temps.push(("ticks_in_temp1", &[1]));
@@ -948,8 +973,9 @@ mod tests {
             for &(version, fields) in spec.variants {
                 for f in fields {
                     let Kind::Flag(byte, mask) = f.kind else { continue };
-                    // A temporary token is inventory data, not a temp.
-                    if !f.name.contains("temp") || f.name.contains("temp_token") {
+                    // A temporary token is inventory data, not a temp; the game never reads an
+                    // ignored field.
+                    if !f.name.contains("temp") || f.name.contains("temp_token") || f.ignored {
                         continue;
                     }
                     let mut ops = [0; 16];

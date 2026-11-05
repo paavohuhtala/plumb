@@ -5,10 +5,21 @@ use crate::names::*;
 use crate::owner::{DataRef, LITERAL, LOCAL, PARAM, STACK_ID, TEMP};
 use crate::prim::Kind::{Args, Choice, Enum, Fixed, Hex, Index1, Mode, Num, Owner, Scaled, Signed};
 use crate::prim::Loc::{Bits, Byte, Dword, Split, Word};
-use crate::prim::{Field, Kind, Loc, Names, PrimSpec, When, field, flag};
+use crate::prim::{Extra, Field, Kind, Loc, Names, PrimSpec, When, extra, field, flag};
 
 pub fn spec(opcode: u8) -> Option<&'static PrimSpec> {
     SPECS.iter().find(|s| s.opcode == opcode)
+}
+
+/// `a` then `b`; `N` is their total length.
+const fn concat<const N: usize>(a: &[Field], b: &[Field]) -> [Field; N] {
+    let mut out = [a[0]; N];
+    let mut i = 0;
+    while i < N {
+        out[i] = if i < a.len() { a[i] } else { b[i - a.len()] };
+        i += 1;
+    }
+    out
 }
 
 pub static SPECS: &[PrimSpec] = &[
@@ -116,9 +127,9 @@ const RUN_TREE_BY_NAME: PrimSpec = PrimSpec {
     variants: &[(
         0,
         &[
-            field("name", Kind::Index1(Loc::Split(&[(4, 0xFF), (2, 0xC0)]))),
-            // Always STR# 0x12F (NamedTree) when set; PJSE ignores it.
-            field("table", Kind::Hex(Loc::Word(0))).opt(),
+            field("name", Kind::Index1(Loc::Split(&[(4, 0xFF), (2, 0x40)]))),
+            // Always STR# 0x12F (NamedTree) when set; the game reads that table regardless.
+            field("table", Kind::Hex(Loc::Word(0))).opt().ignored(),
             field(
                 "strings",
                 Kind::Enum(Loc::Bits(2, 0x03), &[(0, "private"), (1, "global"), (2, "semiglobal")]),
@@ -209,25 +220,29 @@ const SET_TO_NEXT_V0: [Field; 4] = [
         .implied(DataRef::new(STACK_ID, 0)),
 ];
 
-/// 0x1F: moves the stack object (or `into`) to the next object of a search. The game reads
-/// byte 8 whatever the node version.
+/// Drops the requirement that object data field 0x6B (tree_table_override_data) is 0.
+const INCLUDE_OVERRIDES: Field = flag("include_tree_table_overrides", 8, 0x04);
+
+/// 0x1F: moves the stack object (or `into`) to the next object of a search. The game converts
+/// node version 0 when loading by clearing the other byte-8 filters.
 const SET_TO_NEXT: PrimSpec = PrimSpec {
     opcode: 0x1F,
-    variants: &[(
-        0,
-        &[
-            SET_TO_NEXT_V0[0],
-            SET_TO_NEXT_V0[1],
-            SET_TO_NEXT_V0[2],
-            SET_TO_NEXT_V0[3],
-            flag("include_disabled", 8, 0x01),
-            // Only objects whose object data field `data_field` equals `data_value`.
-            field("data_field", Kind::Num(Loc::Word(9))).when(When::Bit(8, 0x02)),
-            field("data_value", Kind::Signed(Loc::Word(11))).when(When::Bit(8, 0x02)),
-            // Drops the requirement that object data field 0x6B (tree_table_override_data) is 0.
-            flag("include_tree_table_overrides", 8, 0x04),
-        ],
-    )],
+    variants: &[
+        (0, &concat::<5>(&SET_TO_NEXT_V0, &[INCLUDE_OVERRIDES])),
+        (
+            1,
+            &concat::<8>(
+                &SET_TO_NEXT_V0,
+                &[
+                    flag("include_disabled", 8, 0x01),
+                    // Only objects whose object data field `data_field` equals `data_value`.
+                    field("data_field", Kind::Num(Loc::Word(9))).when(When::Bit(8, 0x02)),
+                    field("data_value", Kind::Signed(Loc::Word(11))).when(When::Bit(8, 0x02)),
+                    INCLUDE_OVERRIDES,
+                ],
+            ),
+        ),
+    ],
 };
 
 /// 0x20: whether `object` has the GUID `guid`.
@@ -277,7 +292,7 @@ const ANIMATE_OBJECT: PrimSpec = PrimSpec {
             SPEED,
             EVENT_TREE,
             // The game doesn't read the scope; the tree's instance range decides.
-            field("event_scope", Enum(Byte(9), SCOPES)).opt(),
+            field("event_scope", Enum(Byte(9), SCOPES)).opt().ignored(),
             f[0],
             f[1],
             f[2],
@@ -301,7 +316,8 @@ const ANIMATE_SIM: PrimSpec = PrimSpec {
     opcode: 0x6A,
     variants: &[(0, &{
         // The game ignores bit 0x20.
-        let f = anim_flags("to_idle");
+        let mut f = anim_flags("to_idle");
+        f[4] = f[4].ignored();
         [
             ANIM,
             field("table", Enum(Byte(6), ANIM_TABLES)),
@@ -311,7 +327,7 @@ const ANIMATE_SIM: PrimSpec = PrimSpec {
             field("priority", Enum(Byte(12), PRIORITIES)).opt(),
             EVENT_TREE,
             // The game doesn't read the scope; the tree's instance range decides.
-            field("event_scope", Enum(Byte(7), SCOPES)).opt(),
+            field("event_scope", Enum(Byte(7), SCOPES)).opt().ignored(),
             field("ik_object", Owner(9, Word(10))).opt(),
             f[0],
             f[1],
@@ -341,7 +357,7 @@ const fn animate_overlay<const N: usize>(extra: &[Field]) -> [Field; N] {
         field("weight", Signed(Byte(10))).default(0xFF),
         EVENT_TREE,
         // The game doesn't read the scope; the tree's instance range decides.
-        field("event_scope", Enum(Byte(14), SCOPES)).opt(),
+        field("event_scope", Enum(Byte(14), SCOPES)).opt().ignored(),
     ];
     let tail = [
         f[0],
@@ -424,7 +440,7 @@ const SLEEP: PrimSpec = PrimSpec {
 /// 0x01: one of the engine's numbered calls; inputs and outputs are in temps.
 const GENERIC_SIMS_CALL: PrimSpec = PrimSpec {
     opcode: 0x01,
-    variants: &[(0, &[field("call", Enum(Byte(0), GENERIC_CALLS))])],
+    variants: &[(0, &[field("call", Enum(Word(0), GENERIC_CALLS))])],
 };
 
 /// 0x03: autonomy: picks an interaction for the given motives.
@@ -435,8 +451,10 @@ const FIND_BEST_INTERACTION: PrimSpec = PrimSpec {
         &[
             // Bit n is motive n of STR# 0x86.
             field("motives", Hex(Word(0))),
-            field("worst_motives", Num(Bits(2, 0xFE))).opt(),
-            flag("remaining_from_worst", 2, 0x01),
+            // PJSE's worst-motive count and flag; the game takes the count from a global.
+            field("worst_motives", Num(Byte(2))).opt().ignored(),
+            // After the first pass, the next passes take the worst motives instead.
+            flag("remaining_from_worst", 3, 0x01),
             flag("room_in_temp0", 3, 0x02),
             flag("include_out_of_world", 3, 0x04),
             flag("nested_only", 3, 0x08),
@@ -488,7 +506,8 @@ const DIRECTION: PrimSpec = PrimSpec {
         &[
             field("into", Owner(2, Word(0))),
             field("from", Owner(5, Word(6))).when(When::Bit(4, 0x01)),
-            flag("not_degrees", 8, 0x02),
+            // Clear: eighth turns 0–7.
+            flag("degrees", 8, 0x02),
         ],
     )],
 };
@@ -523,13 +542,17 @@ const FIND_BEST_OBJECT: PrimSpec = PrimSpec {
     variants: &[(
         0,
         &[
-            field("function", Enum(Byte(0), OBJECT_FUNCTIONS)),
+            field("function", Enum(Word(0), OBJECT_FUNCTIONS)),
             field("relative_to", Owner(3, Word(4))).when(When::Bit(2, 0x08)),
             flag("outside_only", 2, 0x01),
             flag("inside_only", 2, 0x02),
             flag("in_room_only", 2, 0x04),
+            flag("not_in_room", 2, 0x20),
             flag("in_line_of_sight", 2, 0x10),
-            flag("ignore_lockout", 2, 0x40),
+            flag("room_in_temp0", 2, 0x40),
+            flag("ignore_lockout", 2, 0x80),
+            // Skips objects in the object array temp 1 of the object in temp 0.
+            flag("exclude_array_in_temps", 6, 0x01),
         ],
     )],
 };
@@ -543,10 +566,12 @@ const FIND_LOCATION: PrimSpec = PrimSpec {
             field("behaviour", Enum(Byte(0), LOCATION_BEHAVIOURS)),
             // With this the stack object is placed, starting from the location in the local.
             field("start_at", Fixed(LOCAL, Byte(1))).when(When::Bit(2, 0x01)),
-            field("object", Owner(4, Word(5))).when(When::Unset(2, 0x01)),
-            field("relative_to", Owner(7, Word(8))).when(When::Unset(2, 0x01)),
-            field("slot", Num(Byte(10))).when(When::In("behaviour", &[5, 6, 7, 8])),
-            field("facing", Hex(Byte(3))).when(When::Bit(2, 0x08)),
+            // Otherwise the stack object, relative to the object in `start_at` or Me.
+            field("object", Owner(4, Word(5))).when(When::Bit(2, 0x08)),
+            field("relative_to", Owner(7, Word(8))).when(When::Bit(2, 0x08)),
+            field("slot", Num(Word(10))).when(When::In("behaviour", &[5, 6, 7, 8])),
+            // A set bit n skips facing direction n.
+            field("exclude_directions", Hex(Byte(3))).opt(),
             flag("no_prefer_empty", 2, 0x02),
             flag("user_editable", 2, 0x04),
             flag("level_ground", 2, 0x10),
@@ -563,7 +588,7 @@ const IDLE_FOR_INPUT: PrimSpec = PrimSpec {
     variants: &[(
         0,
         &[
-            field("ticks", Fixed(PARAM, Byte(0))),
+            field("ticks", Fixed(PARAM, Word(0))),
             field("block_push", Num(Word(2))).opt(),
             flag("sub_queue", 4, 0x01),
         ],
@@ -576,7 +601,7 @@ const REMOVE_OBJECT: PrimSpec = PrimSpec {
     variants: &[(
         0,
         &[
-            field("object", Enum(Byte(0), ME_OR_STACK)),
+            field("object", Enum(Word(0), &[(0, "me"), (1, "stack_object"), (2, "none")])),
             flag("return_immediately", 2, 0x01),
             flag("no_multitile_cleanup", 2, 0x02),
         ],
@@ -589,7 +614,7 @@ const RUN_FUNCTIONAL_TREE: PrimSpec = PrimSpec {
     variants: &[(
         0,
         &[
-            field("function", Enum(Byte(0), OBJECT_FUNCTIONS)),
+            field("function", Enum(Word(0), OBJECT_FUNCTIONS)),
             flag("change_icon", 2, 0x01),
             flag("pass_params", 2, 0x02),
             flag("check_tree_only", 2, 0x04),
@@ -597,10 +622,20 @@ const RUN_FUNCTIONAL_TREE: PrimSpec = PrimSpec {
     )],
 };
 
+/// Turn modes that face a slot of `target`.
+const TURN_TO_SLOT: &[u32] = &[0x13, 0x14, 0x15, 0x16, 0x17, 0x18];
+
 /// 0x16: turns the Sim.
 const TURN_BODY: PrimSpec = PrimSpec {
     opcode: 0x16,
-    variants: &[(0, &[field("mode", Enum(Byte(0), TURN_MODES))])],
+    variants: &[(
+        0,
+        &[
+            field("mode", Enum(Word(0), TURN_MODES)),
+            field("target", Owner(2, Word(3))).when(When::In("mode", TURN_TO_SLOT)),
+            field("slot", Num(Byte(5))).when(When::In("mode", TURN_TO_SLOT)),
+        ],
+    )],
 };
 
 /// 0x17: plays or stops a sound from STR# 0x4132 (index ≥ 10000 global, ≥ 20000 semi-global).
@@ -609,22 +644,28 @@ const SOUND_EVENT: PrimSpec = PrimSpec {
     variants: &[(
         0,
         &[
+            // Negative: the scope comes from its magnitude and the entry from `index`.
             field("sound", Num(Word(0))),
-            field("rate", Num(Word(2))).opt(),
-            field("volume", Num(Byte(5))).opt(),
+            field("index", Owner(6, Word(7))).when(When::AtLeast("sound", 0x8000)),
+            field("rate", Num(Word(2))).opt().ignored(),
+            field("volume", Num(Byte(5))).opt().ignored(),
             flag("stop", 4, 0x40),
+            // Byte 4 = 0xFF plays from Me whatever this says.
             flag("from_stack_object", 4, 0x02),
-            flag("auto_vary", 4, 0x10),
+            flag("auto_vary", 4, 0x10).ignored(),
         ],
     )],
 };
 
-const RELATIONSHIP_V0: [Field; 6] = [
+/// The game converts node version 0 to the version 1 layout when loading.
+const RELATIONSHIP_V0: [Field; 7] = [
     field("var", Num(Byte(0))),
-    field("pair", Enum(Bits(1, 0x03), RELATIONSHIP_PAIRS)),
+    // Other values are Me and the stack object, without `neighbor_ids`.
+    field("pair", Enum(Byte(1), RELATIONSHIP_PAIRS)),
+    field("local", Fixed(LOCAL, Byte(3))).when(When::In("pair", &[2, 3])),
     field("value", Owner(4, Word(6))),
     // Set: relationship := value; clear: value := relationship.
-    flag("write", 1, 0x04),
+    flag("write", 2, 0x04),
     flag("fail_if_too_small", 2, 0x01),
     flag("neighbor_ids", 2, 0x02),
 ];
@@ -682,7 +723,7 @@ const SET_MOTIVE_CHANGE: PrimSpec = PrimSpec {
 /// 0x1E: runs a found action.
 const GOSUB_ACTION: PrimSpec = PrimSpec {
     opcode: 0x1E,
-    variants: &[(0, &[field("action", Enum(Byte(0), GOSUB_ACTIONS))])],
+    variants: &[(0, &[field("action", Enum(Word(0), GOSUB_ACTIONS))])],
 };
 
 /// 0x21: the five worst motives into temps 0–4.
@@ -706,11 +747,14 @@ const UI_EFFECT: PrimSpec = PrimSpec {
             field("type", Enum(Byte(0), UI_EFFECTS)),
             field("window", Num(Word(1))).when(When::NotIn("type", &[8])),
             field("window_strings", Enum(Bits(5, 0x03), STRING_SCOPES)).when(When::NotIn("type", &[8])),
-            field("effect", Num(Word(3))).when(When::NotIn("type", &[5, 6, 7, 8])),
-            field("effect_strings", Enum(Bits(5, 0x0C), STRING_SCOPES)).when(When::NotIn("type", &[5, 6, 7, 8])),
-            field("start", Num(Word(6))).when(When::In("type", &[3])),
+            // Looked up for every type but 8, so a missing string raises error 125.
+            field("effect", Num(Word(3))).when(When::NotIn("type", &[8])),
+            field("effect_strings", Enum(Bits(5, 0x0C), STRING_SCOPES)).when(When::NotIn("type", &[8])),
+            field("start", Num(Word(6))).when(When::In("type", &[3])).ignored(),
             field("event_tree", Hex(Word(8))).when(When::In("type", &[4, 8])),
-            field("event_scope", Enum(Byte(10), SCOPES)).when(When::In("type", &[4, 8])),
+            field("event_scope", Enum(Byte(10), SCOPES))
+                .when(When::In("type", &[4, 8]))
+                .ignored(),
             field("tns", Owner(13, Word(11))).when(When::In("type", &[8])),
         ],
     )],
@@ -802,6 +846,7 @@ const CREATE_OBJECT: PrimSpec = PrimSpec {
             flag("neighbor_in_stack_object", 5, 0x04),
             flag("fail_if_occupied", 5, 0x08),
             flag("pass_temp0", 5, 0x10),
+            flag("face_like_stack_object", 5, 0x20),
             flag("guid_from_temp_token", 5, 0x40),
             flag("guid_in_temps", 5, 0x80),
             flag("move_in_new_sim", 10, 0x01),
@@ -823,26 +868,40 @@ const GO_TO_ROUTING_SLOT: PrimSpec = PrimSpec {
             ),
             flag("slot_in_temp", 4, 0x02),
             flag("no_failure_trees", 4, 0x01),
-            flag("ignore_footprint", 4, 0x04),
+            flag("ignore_footprint", 4, 0x04).ignored(),
             flag("allow_different_altitudes", 4, 0x08),
         ],
     )],
 };
 
-/// 0x2E: snaps the stack object (or Me) to a slot.
+const SNAP_V0: [Field; 6] = [
+    field("type", Enum(Word(2), SNAP_TYPES)),
+    field("slot", Num(Word(0))),
+    // 1: Me's own position from the stack object's slot in temp 1.
+    field("slot_from_temp1", Num(Word(8))).opt(),
+    flag("slot_in_temp0", 4, 0x08),
+    flag("ask_to_move", 4, 0x02),
+    flag("test_only", 4, 0x10),
+];
+
+/// 0x2E: snaps the stack object (or Me) to a slot. The game converts node version 0 when
+/// loading: `slot_from_temp1` moves from word 8 to word 10.
 const SNAP: PrimSpec = PrimSpec {
     opcode: 0x2E,
-    variants: &[(
-        0,
-        &[
-            field("type", Enum(Word(2), SNAP_TYPES)),
-            field("slot", Num(Word(0))),
-            field("slot_from_temp1", Num(Word(8))).opt(),
-            flag("slot_in_temp0", 4, 0x08),
-            flag("ask_to_move", 4, 0x02),
-            flag("test_only", 4, 0x10),
-        ],
-    )],
+    variants: &[
+        (0, &SNAP_V0),
+        (
+            1,
+            &[
+                SNAP_V0[0],
+                SNAP_V0[1],
+                field("slot_from_temp1", Num(Word(10))).opt(),
+                SNAP_V0[3],
+                SNAP_V0[4],
+                SNAP_V0[5],
+            ],
+        ),
+    ],
 };
 
 /// 0x30: stops every sound of Me or the stack object.
@@ -857,47 +916,50 @@ const NOTIFY_OUT_OF_IDLE: PrimSpec = PrimSpec {
     variants: &[(0, &[])],
 };
 
-/// Action String fields for node versions 1 and up, apart from the string index (which moves
-/// to a word in version 2) and the sub-queue flag (version 3).
-const ACTION_STRING_COMMON: [Field; 12] = [
+const STRING_MODE: When = When::In("icon_mode", &[0]);
+const ICON_MODE: When = When::NotIn("icon_mode", &[0]);
+
+/// Action String fields of every node version. The game converts older versions when loading:
+/// the string index moves from byte 4 to word 14 in version 2, and flags a version doesn't
+/// have are cleared.
+const ACTION_STRING_COMMON: [Field; 10] = [
     // 0: string mode; anything else: icon mode.
     field("icon_mode", Num(Byte(9))),
-    flag("string_in_temp0", 2, 0x10).when(When::In("icon_mode", &[0])),
-    flag("global_strings", 2, 0x04).when(When::In("icon_mode", &[0])),
-    flag("semiglobal_strings", 2, 0x08).when(When::In("icon_mode", &[0])),
-    field("icon", Num(Byte(10))).when(When::NotIn("icon_mode", &[0])),
-    field("icon_object", Owner(11, Word(12))).when(When::NotIn("icon_mode", &[0])),
-    field("outfit_guid", Hex(Dword(5))).when(When::NotIn("icon_mode", &[0])),
-    flag("icon_in_temp1", 2, 0x80).when(When::NotIn("icon_mode", &[0])),
-    flag("thumbnail", 2, 0x20).when(When::NotIn("icon_mode", &[0])),
-    flag("guid_in_temps", 2, 0x40).when(When::NotIn("icon_mode", &[0])),
-    flag("disabled", 3, 0x01),
-    flag("disabled_here", 3, 0x02),
+    flag("string_in_temp0", 2, 0x10).when(STRING_MODE),
+    flag("global_strings", 2, 0x04).when(STRING_MODE),
+    flag("semiglobal_strings", 2, 0x08).when(STRING_MODE),
+    field("icon", Num(Byte(10))).when(ICON_MODE),
+    field("icon_object", Owner(11, Word(12))).when(ICON_MODE),
+    field("outfit_guid", Hex(Dword(5))).when(ICON_MODE),
+    flag("icon_in_temp1", 2, 0x80).when(ICON_MODE),
+    flag("thumbnail", 2, 0x20).when(ICON_MODE),
+    flag("guid_in_temps", 2, 0x40).when(ICON_MODE),
 ];
 
-const fn action_string<const N: usize>(string: Field, versioned: usize, extra: Option<Field>) -> [Field; N] {
-    let c = ACTION_STRING_COMMON;
-    let mut out = [c[0]; N];
-    out[1] = string;
-    let mut i = 1;
-    while i < versioned {
-        out[i + 1] = c[i];
-        i += 1;
-    }
-    if let Some(f) = extra {
-        out[N - 1] = f;
-    }
-    out
-}
-
 /// STR# 0x12E entry.
-const ACTION_STRING_INDEX8: Field = field("string", Index1(Byte(4))).when(When::In("icon_mode", &[0]));
-const ACTION_STRING_INDEX16: Field = field("string", Index1(Word(14))).when(When::In("icon_mode", &[0]));
+const ACTION_STRING_INDEX8: Field = field("string", Index1(Byte(4))).when(STRING_MODE);
+const ACTION_STRING_INDEX16: Field = field("string", Index1(Word(14))).when(STRING_MODE);
+const DISABLED: Field = flag("disabled", 3, 0x01).when(STRING_MODE);
+/// Flags of string mode in every version: temps 4 and 5 as parameters of the name.
+const ACTION_STRING_FLAGS: [Field; 3] = [
+    flag("disabled_here", 3, 0x02).when(STRING_MODE),
+    flag("name_param_in_temp4", 3, 0x04).when(STRING_MODE),
+    flag("name_param_in_temp5", 3, 0x08).when(STRING_MODE),
+];
+const SUB_QUEUE: Field = flag("sub_queue", 3, 0x10).when(STRING_MODE);
+const ICON_SUB_QUEUE: Field = flag("icon_sub_queue", 3, 0x20).when(ICON_MODE);
 
-const ACTION_STRING_V0: [Field; 11] = action_string(ACTION_STRING_INDEX8, 10, None);
-const ACTION_STRING_V1: [Field; 13] = action_string(ACTION_STRING_INDEX8, 12, None);
-const ACTION_STRING_V2: [Field; 13] = action_string(ACTION_STRING_INDEX16, 12, None);
-const ACTION_STRING_V3: [Field; 14] = action_string(ACTION_STRING_INDEX16, 12, Some(flag("sub_queue", 3, 0x10)));
+const ACTION_STRING_V0: [Field; 14] = concat(
+    &concat::<11>(&ACTION_STRING_COMMON, &[ACTION_STRING_INDEX8]),
+    &ACTION_STRING_FLAGS,
+);
+const ACTION_STRING_V1: [Field; 15] = concat(&ACTION_STRING_V0, &[DISABLED]);
+const ACTION_STRING_V2: [Field; 15] = concat(
+    &concat::<11>(&ACTION_STRING_COMMON, &[ACTION_STRING_INDEX16]),
+    &concat::<4>(&ACTION_STRING_FLAGS, &[DISABLED]),
+);
+const ACTION_STRING_V3: [Field; 16] = concat(&ACTION_STRING_V2, &[SUB_QUEUE]);
+const ACTION_STRING_V4: [Field; 17] = concat(&ACTION_STRING_V3, &[ICON_SUB_QUEUE]);
 
 /// 0x32: sets the current interaction's name or icon.
 const ACTION_STRING: PrimSpec = PrimSpec {
@@ -907,42 +969,57 @@ const ACTION_STRING: PrimSpec = PrimSpec {
         (1, &ACTION_STRING_V1),
         (2, &ACTION_STRING_V2),
         (3, &ACTION_STRING_V3),
+        (4, &ACTION_STRING_V4),
     ],
 };
+
+const CHANGE_MATERIAL_V0: [Field; 15] = [
+    field("object", Owner(5, Word(6))),
+    // STR# 0x88 entry.
+    field("material", Num(Word(0))),
+    // STR# 0x87 entry; negative for the whole model.
+    field("mesh_group", Signed(Word(3))),
+    field("source", Owner(8, Word(9))).opt(),
+    flag("mesh_from_source", 2, 0x01),
+    flag("global_material", 2, 0x02),
+    flag("semiglobal_material", 2, 0x04),
+    flag("material_from_source", 2, 0x08),
+    flag("material_in_temp0", 2, 0x10),
+    flag("mesh_in_temp1", 2, 0x20),
+    flag("global_mesh", 2, 0x40),
+    flag("semiglobal_mesh", 2, 0x80),
+    flag("moving_texture", 13, 0x01),
+    flag("screenshot", 13, 0x02),
+    // A screenshot that also writes whether it worked to temp 2.
+    flag("screenshot_result_in_temp2", 13, 0x20),
+];
+
+/// Pictures painted onto the material from temps, added by node versions 1–3; the game clears
+/// the flags a node's version doesn't have when loading.
+const PORTRAIT: Field = flag("portrait_from_temps", 13, 0x04);
+const PAINTING: Field = flag("painting_from_temps", 13, 0x08);
+const COMPOSITE: Field = flag("composite_from_temps", 13, 0x10);
 
 /// 0x6D: changes a material on an object.
 const CHANGE_MATERIAL: PrimSpec = PrimSpec {
     opcode: 0x6D,
-    variants: &[(
-        0,
-        &[
-            field("object", Owner(5, Word(6))),
-            // STR# 0x88 entry.
-            field("material", Num(Word(0))),
-            // STR# 0x87 entry; negative for the whole model.
-            field("mesh_group", Signed(Word(3))),
-            field("source", Owner(8, Word(9))).opt(),
-            flag("mesh_from_source", 2, 0x01),
-            flag("global_material", 2, 0x02),
-            flag("semiglobal_material", 2, 0x04),
-            flag("material_from_source", 2, 0x08),
-            flag("material_in_temp0", 2, 0x10),
-            flag("mesh_in_temp1", 2, 0x20),
-            flag("global_mesh", 2, 0x40),
-            flag("semiglobal_mesh", 2, 0x80),
-            flag("moving_texture", 13, 0x01),
-            flag("screenshot", 13, 0x02),
-        ],
-    )],
+    variants: &[
+        (0, &CHANGE_MATERIAL_V0),
+        (1, &concat::<16>(&CHANGE_MATERIAL_V0, &[PORTRAIT])),
+        (2, &concat::<17>(&CHANGE_MATERIAL_V0, &[PORTRAIT, PAINTING])),
+        (3, &concat::<18>(&CHANGE_MATERIAL_V0, &[PORTRAIT, PAINTING, COMPOSITE])),
+    ],
 };
 
-const LOOK_AT_COMMON: [Field; 13] = [
+const LOOK_AT_COMMON: [Field; 14] = [
     flag("camera", 0, 0x80),
     field("target", Owner(1, Word(2))).when(When::Unset(0, 0x80)),
     field("slot", Num(Byte(8))).opt(),
     field("slot_type", Num(Byte(14))).opt(),
+    // Ticks; −1 for no limit.
+    field("duration", Signed(Word(6))).opt(),
     field("event_tree", Hex(Word(9))).opt(),
-    field("event_scope", Enum(Byte(11), SCOPES)).opt(),
+    field("event_scope", Enum(Byte(11), SCOPES)).opt().ignored(),
     flag("stop", 0, 0x01),
     flag("no_early_exit", 0, 0x02),
     flag("include_spine", 0, 0x04),
@@ -966,12 +1043,15 @@ const fn look_at<const N: usize>(extra: &[Field]) -> [Field; N] {
     out
 }
 
-const LOOK_AT_V0: [Field; 14] = look_at(&[field("speed", Num(Byte(4)))]);
-const LOOK_AT_V1: [Field; 18] = look_at(&[
-    // Degrees per second, halved.
+const LOOK_AT_V0: [Field; 15] = look_at(&[field("speed", Num(Byte(4)))]);
+/// The game converts node version 0 when loading: the speed is halved into both speeds, and
+/// `speed_in_temp1` also sets `away_speed_in_temp1`.
+const LOOK_AT_V1: [Field; 19] = look_at(&[
+    // Degrees per second, halved; `speed_in_temp1` takes the toward speed from temp 1.
     field("toward_speed", Num(Byte(4))),
     field("away_speed", Num(Byte(5))),
-    flag("toward_speed_in_temp1", 15, 0x02),
+    flag("away_speed_in_temp1", 15, 0x02),
+    // Unless `away_speed_in_temp1`.
     flag("away_speed_in_temp2", 15, 0x01),
     flag("not_hurryable", 15, 0x04),
 ]);
@@ -1007,8 +1087,8 @@ const EFFECT: PrimSpec = PrimSpec {
         &[
             field("type", Enum(Byte(0), EFFECT_TYPES)),
             field("object", Owner(1, Word(2))),
-            // STR# 0x8F entry; 255 for the default.
-            field("effect", Num(Byte(4))),
+            // STR# 0x8F entry; −1 for the default.
+            field("effect", Signed(Word(4))),
             field("slot", Num(Byte(6))).opt(),
             field("slot_type", Num(Byte(9))).opt(),
             field("icon", Owner(12, Word(13))).opt(),
@@ -1016,6 +1096,7 @@ const EFFECT: PrimSpec = PrimSpec {
             flag("global_effect", 10, 0x01),
             flag("semiglobal_effect", 10, 0x02),
             flag("icon_object", 10, 0x04),
+            flag("effect_in_temp0", 10, 0x08),
             flag("icon_neighbor", 10, 0x10),
             flag("icon_conversation", 10, 0x20),
             flag("effect_id_in_temp1", 10, 0x40),
@@ -1023,24 +1104,34 @@ const EFFECT: PrimSpec = PrimSpec {
             flag("icon_guid_in_temps", 11, 0x04),
             flag("model_in_temp6", 11, 0x08),
             flag("icon_in_temp6", 11, 0x10),
+            // The want or fear balloon of the Sim in `icon`, from temps 4 and 5.
+            flag("want_icon", 11, 0x20),
         ],
     )],
 };
 
-/// 0x71: puts an object into another object's slot.
+const SNAP_INTO_TARGETS: [Field; 3] = [
+    field("object", Owner(0, Word(1))),
+    field("into", Owner(3, Word(4))),
+    field("slot", Num(Byte(6))),
+];
+
+const fn snap_into_flags(byte: u8) -> [Field; 3] {
+    [
+        flag("slot_in_temp0", byte, 0x01),
+        flag("test_only", byte, 0x02),
+        flag("reset_root_bones", byte, 0x04),
+    ]
+}
+
+/// 0x71: puts an object into another object's slot. The game converts node version 0 when
+/// loading: the flags move from byte 9 to byte 11.
 const SNAP_INTO: PrimSpec = PrimSpec {
     opcode: 0x71,
-    variants: &[(
-        0,
-        &[
-            field("object", Owner(0, Word(1))),
-            field("into", Owner(3, Word(4))),
-            field("slot", Num(Byte(6))),
-            flag("slot_in_temp0", 9, 0x01),
-            flag("test_only", 9, 0x02),
-            flag("reset_root_bones", 9, 0x04),
-        ],
-    )],
+    variants: &[
+        (0, &concat::<6>(&SNAP_INTO_TARGETS, &snap_into_flags(9))),
+        (1, &concat::<6>(&SNAP_INTO_TARGETS, &snap_into_flags(11))),
+    ],
 };
 
 /// 0x72: pushes or pops a set of locomotion animations.
@@ -1065,9 +1156,9 @@ const DEBUG: PrimSpec = PrimSpec {
         &[
             field("type", Enum(Byte(13), DEBUG_TYPES)),
             field("string", Num(Byte(12))),
-            field("args", Args(&[0, 3, 6, 9])).when(When::In("type", &[0])),
-            flag("global_strings", 14, 0x04),
-            flag("semiglobal_strings", 14, 0x02),
+            field("args", Args(&[0, 3, 6, 9])).when(When::In("type", &[0, 6])),
+            flag("global_strings", 14, 0x02),
+            flag("semiglobal_strings", 14, 0x01),
         ],
     )],
 };
@@ -1080,7 +1171,7 @@ const REACH_PUT: PrimSpec = PrimSpec {
         &[
             field(
                 "mode",
-                Enum(Byte(10), &[(0, "pick_up"), (1, "drop_on_floor"), (2, "drop_onto")]),
+                Enum(Byte(10), &[(0, "pick_up"), (1, "drop_onto"), (2, "drop_on_floor")]),
             ),
             field("object", Owner(3, Word(4))),
             field("slot", Num(Byte(6))),
@@ -1090,6 +1181,10 @@ const REACH_PUT: PrimSpec = PrimSpec {
             flag("slot_in_temp0", 9, 0x01),
             flag("handedness_in_temp3", 9, 0x02),
             flag("age_specific_anim", 9, 0x04),
+            // STR# 0x92 entry, instead of one chosen by distance and height.
+            field("reach_anim", Num(Byte(15))).when(When::Bit(9, 0x08)),
+            // The object plays "o-generic-resettozero-pose" instead of `object_anim`.
+            flag("reset_object_pose", 9, 0x10),
         ],
     )],
 };
@@ -1097,7 +1192,13 @@ const REACH_PUT: PrimSpec = PrimSpec {
 /// 0x75: changes the Sim's age.
 const AGE: PrimSpec = PrimSpec {
     opcode: 0x75,
-    variants: &[(0, &[field("age", Enum(Byte(0), AGES)), flag("age_in_temp0", 1, 0x01)])],
+    variants: &[(
+        0,
+        &[
+            field("age", Enum(Byte(0), AGES)),
+            flag("age_in_temp0", 1, 0x01).ignored(),
+        ],
+    )],
 };
 
 const ARRAY_OPS: Names = &[
@@ -1126,7 +1227,8 @@ const ARRAY_OP: PrimSpec = PrimSpec {
             field("op", Enum(Byte(1), ARRAY_OPS)),
             field("array", Num(Word(3))),
             field("of", Enum(Byte(2), &[(0, "me"), (2, "stack_object")])),
-            field("value", Owner(5, Word(6))).when(When::NotIn("op", &[0, 12, 13])),
+            // Read for every operation, so it can raise errors where it isn't used.
+            field("value", Owner(5, Word(6))),
             field("index", Owner(8, Word(9))).when(When::In("op", &[6, 9, 10, 11])),
         ],
     )],
@@ -1150,8 +1252,8 @@ const MESSAGE: PrimSpec = PrimSpec {
         0,
         &[
             field("message", Owner(15, Word(1))),
-            field("to", Owner(5, Word(6))).when(When::Bit(4, 0x04)),
-            field("group", Enum(Byte(3), MESSAGE_GROUPS)).when(When::Unset(4, 0x04)),
+            field("to", Owner(5, Word(6))).when(When::Bit(4, 0x02)),
+            field("group", Enum(Byte(3), MESSAGE_GROUPS)),
             field(
                 "area",
                 Enum(
@@ -1176,9 +1278,11 @@ const RAY_TRACE: PrimSpec = PrimSpec {
             field("from", Owner(1, Word(2))),
             field("from_slot_type", Num(Byte(4))),
             field("from_slot", Num(Byte(5))),
-            field("to", Owner(8, Word(9))),
-            field("to_slot_type", Num(Byte(11))),
-            field("to_slot", Num(Byte(12))),
+            // Above 1, the trace isn't made and the result is false.
+            field("mode", Enum(Byte(0), &[(0, "to_slot"), (1, "up")])),
+            field("to", Owner(8, Word(9))).when(When::In("mode", &[0])),
+            field("to_slot_type", Num(Byte(11))).when(When::In("mode", &[0])),
+            field("to_slot", Num(Byte(12))).when(When::In("mode", &[0])),
             flag("ignore_windows", 15, 0x01),
         ],
     )],
@@ -1212,8 +1316,7 @@ const ON_TIMER: PrimSpec = PrimSpec {
             field("op", Enum(Byte(15), &[(0, "start"), (1, "modify"), (2, "delete")])),
             field("ticks", Num(Word(0))),
             field("event_tree", Hex(Word(3))),
-            field("event_scope", Enum(Byte(14), SCOPES)),
-            field("args", Args(&[6, 9, 12])).when(When::Unset(5, 0x01)),
+            field("args", Args(&[6, 9, 12])).when(When::All(&[When::Unset(5, 0x01), When::In("op", &[0])])),
             flag("pass_params", 5, 0x01),
             flag("looping", 5, 0x02),
             flag("reset_ticks", 5, 0x04),
@@ -1247,9 +1350,13 @@ const WANT_SATISFY: PrimSpec = PrimSpec {
     variants: &[(
         0,
         &[
-            field("sim", Owner(7, Word(8))),
+            field("sim", Owner(0, Word(1))),
             field("want", Hex(Dword(3))),
-            field("level", Owner(10, Word(11))).opt(),
+            // What the want type takes: a parameter, a Sim, an object or a raw value.
+            field("arg", Owner(7, Word(8))),
+            field("level", Owner(10, Word(11))),
+            flag("sim_is_neighbor", 13, 0x01),
+            flag("arg_is_neighbor", 13, 0x02),
         ],
     )],
 };
@@ -1260,14 +1367,15 @@ const FOLLOW_SIM: PrimSpec = PrimSpec {
     variants: &[(
         0,
         &[
-            field("target", Owner(0, Word(1))),
-            field("array", Num(Word(3))),
-            field("of", Enum(Byte(5), ME_OR_STACK)),
+            field("target", Owner(0, Word(1))).ignored(),
+            field("array", Num(Word(3))).ignored(),
+            field("of", Enum(Byte(5), ME_OR_STACK)).ignored(),
         ],
     )],
 };
 
-/// 0x7E: runs a Lua script named by an entry of a STR# (or defined in an objLua resource).
+/// 0x7E: runs a Lua script: the source in the description of an entry of a STR#, or, with
+/// `in_objlua`, the objLua script the entry names.
 const LUA: PrimSpec = PrimSpec {
     opcode: 0x7E,
     variants: &[(
@@ -1315,24 +1423,31 @@ const ALTER_BUDGET: PrimSpec = PrimSpec {
     ],
 };
 
+const NOT_CHILD: When = When::Unset(9, 0x01);
+
 /// 0x13: creates a Sim, optionally as the child of two others.
 const MAKE_NEW_CHARACTER: PrimSpec = PrimSpec {
     opcode: 0x13,
     variants: &[(
         0,
         &[
-            // Skin, age and gender come from these locals unless `skin` is local 0 or 255.
-            field("skin", Fixed(LOCAL, Byte(0))),
-            field("age", Fixed(LOCAL, Byte(1))).when(When::NotIn("skin", &[0, 0xFF])),
-            field("gender", Fixed(LOCAL, Byte(2))).when(When::NotIn("skin", &[0, 0xFF])),
+            // Locals; 0 or below picks at random. Skin tone must be 0–3.
+            field("age", Fixed(LOCAL, Byte(1))).when(NOT_CHILD),
+            field("gender", Fixed(LOCAL, Byte(2))).when(NOT_CHILD),
+            field("skin", Fixed(LOCAL, Byte(14))).when(NOT_CHILD),
+            // A local the game passes on to the new Sim; meaning unknown.
+            field("creator_value", Fixed(LOCAL, Byte(0))).when(NOT_CHILD),
+            // The child count is in temp 0.
             field("parent1", Owner(6, Word(7))).when(When::Bit(9, 0x01)),
             field("parent2", Owner(3, Word(4))).when(When::Bit(9, 0x01)),
-            field("thumbnail_outfit", Owner(10, Word(11))).when(When::Bit(9, 0x40)),
             flag("parent1_is_neighbor", 9, 0x02),
             flag("parent2_is_neighbor", 9, 0x04),
+            flag("no_birth_message", 15, 0x01).when(When::Bit(9, 0x01)),
             flag("guid_in_temps", 9, 0x08),
             flag("from_temp_token", 9, 0x10),
-            flag("from_bin", 9, 0x20),
+            flag("from_bin", 9, 0x20).ignored(),
+            flag("thumbnail", 9, 0x40),
+            field("thumbnail_guid", Hex(Dword(10))).when(When::All(&[When::Bit(9, 0x40), When::Unset(9, 0x80)])),
             flag("thumbnail_in_temps", 9, 0x80),
         ],
     )],
@@ -1351,7 +1466,7 @@ const COUNTED_BY_GUID: &[u32] = &[0x00, 0x02, 0x04, 0x06, 0x07, 0x0A];
 const SINGULAR_BY_GUID: &[u32] = &[0x00, 0x02, 0x03];
 const COUNTED_INDEX: &[u32] = &[0x01, 0x03, 0x05, 0x06, 0x08, 0x09, 0x0B];
 const SINGULAR_INDEX: &[u32] = &[0x01, 0x03, 0x04, 0x05, 0x06, 0x0C, 0x11, 0x12];
-const COUNTED_COUNT: &[u32] = &[0x00, 0x01, 0x02, 0x03, 0x0A];
+const COUNTED_COUNT: &[u32] = &[0x00, 0x01, 0x02, 0x03, 0x06, 0x0A];
 const SINGULAR_COUNT: &[u32] = &[0x0A, 0x0D];
 const COUNTED_CATEGORY: &[u32] = &[0x00, 0x02, 0x04, 0x06, 0x07, 0x09, 0x0A, 0x0B];
 const SINGULAR_CATEGORY: &[u32] = &[0x00, 0x02, 0x03, 0x0B, 0x0C, 0x0D, 0x10, 0x12, 0x13];
@@ -1364,7 +1479,7 @@ const HAS_CATEGORY: When = When::Any(&[
     When::In("op", SINGULAR_CATEGORY),
 ]);
 
-const fn inventory(bits: InventoryBits, category: When) -> [Field; 16] {
+const fn inventory(bits: InventoryBits, category: When) -> [Field; 17] {
     [
         // Counted tokens have their own operation list; giving `counted_op` sets the bit.
         field("counted_op", Enum(Byte(4), COUNTED_OPS)).when(When::Bit(0, bits.counted)),
@@ -1390,6 +1505,8 @@ const fn inventory(bits: InventoryBits, category: When) -> [Field; 16] {
             When::In("counted_op", COUNTED_COUNT),
             When::In("op", SINGULAR_COUNT),
         ])),
+        // Two words: the token's GUID.
+        field("guid_into", Owner(13, Word(14))).when(When::In("counted_op", &[0x09])),
         field("from_inventory", Enum(Bits(6, 0x07), INVENTORY_TYPES))
             .when(When::Any(&[When::In("counted_op", &[0x0B]), When::In("op", &[0x12])])),
         field("from_id", Owner(13, Word(14))).when(When::In("from_inventory", &[1, 2, 3])),
@@ -1404,7 +1521,7 @@ const fn inventory(bits: InventoryBits, category: When) -> [Field; 16] {
 /// Never holds.
 const NEVER: When = When::In("op", &[]);
 
-const MANAGE_INVENTORY_V0: [Field; 16] = inventory(
+const MANAGE_INVENTORY_V0: [Field; 17] = inventory(
     InventoryBits {
         inventory: 0x03,
         counted: 0x04,
@@ -1413,7 +1530,7 @@ const MANAGE_INVENTORY_V0: [Field; 16] = inventory(
     },
     NEVER,
 );
-const MANAGE_INVENTORY_V1: [Field; 16] = inventory(
+const MANAGE_INVENTORY_V1: [Field; 17] = inventory(
     InventoryBits {
         inventory: 0x07,
         counted: 0x08,
@@ -1422,7 +1539,7 @@ const MANAGE_INVENTORY_V1: [Field; 16] = inventory(
     },
     NEVER,
 );
-const MANAGE_INVENTORY_V2: [Field; 16] = inventory(
+const MANAGE_INVENTORY_V2: [Field; 17] = inventory(
     InventoryBits {
         inventory: 0x07,
         counted: 0x08,
@@ -1442,6 +1559,165 @@ const MANAGE_INVENTORY: PrimSpec = PrimSpec {
     ],
 };
 
+/// Extra reads by minimum node version.
+pub type Reads = &'static [(u8, &'static [Extra])];
+
+/// What the game's handlers read of each primitive's operands beyond its present fields, by
+/// opcode and minimum node version, as found in the handlers and their operand classes (which
+/// convert older node versions when a BHAV loads). A primitive listed without extras reads
+/// nothing outside its present fields; one not listed hasn't been checked, so any bit outside
+/// its fields may matter.
+pub static EXTRA_READS: &[(u8, Reads)] = &[
+    (0x00, &[(0, &[])]),
+    (0x01, &[(0, &[])]),
+    (0x03, &[(0, &[])]),
+    (0x07, &[(0, &[])]),
+    // The owners are words; a non-zero high byte raises error 9 (0xFFFF error 91).
+    (0x08, &[(0, &[extra(3, 0xFF), extra(7, 0xFF)])]),
+    (0x0B, &[(0, &[])]),
+    (0x0C, &[(0, &[extra(3, 0xFF)])]),
+    // Passed to the new queue entry; meanings unknown.
+    (0x0D, &[(0, &[extra(3, 0x04), extra(14, 0x10)])]),
+    (0x0E, &[(0, &[])]),
+    (0x0F, &[(0, &[extra(3, 0xFF)])]),
+    (0x10, &[(0, &[])]),
+    (0x11, &[(0, &[])]),
+    (0x12, &[(0, &[])]),
+    (0x13, &[(0, &[])]),
+    (0x14, &[(0, &[])]),
+    // A flag for the turn controller, which version 1 moves from byte 8 to 10; meaning unknown.
+    (0x16, &[(0, &[extra(8, 0x01)]), (1, &[extra(10, 0x01)])]),
+    // Byte 4 = 0xFF plays from Me.
+    (0x17, &[(0, &[extra(4, 0xAD)])]),
+    (0x19, &[(0, &[])]),
+    (0x1A, &[(0, &[])]),
+    (0x1B, &[(0, &[])]),
+    (0x1C, &[(0, &[])]),
+    (0x1D, &[(0, &[])]),
+    (0x1E, &[(0, &[])]),
+    (0x1F, &[(0, &[])]),
+    (0x20, &[(0, &[])]),
+    (0x21, &[(0, &[])]),
+    (0x22, &[(0, &[])]),
+    (0x23, &[(0, &[])]),
+    // Most dialog types hand the whole operand block to a dialog controller that couldn't be
+    // traced; the bits no field covers stay.
+    (0x24, &[(0, &[extra(8, 0x80), extra(15, 0xFF)])]),
+    (0x25, &[(0, &[])]),
+    (0x2A, &[(0, &[])]),
+    // Two words passed into the route; version 1 moves them from words 7 and 9 to 9 and 11.
+    // Meanings unknown.
+    (
+        0x2D,
+        &[
+            (
+                0,
+                &[
+                    extra(4, 0x10),
+                    extra(7, 0xFF),
+                    extra(8, 0xFF),
+                    extra(9, 0xFF).when(When::Bit(4, 0x10)),
+                    extra(10, 0xFF).when(When::Bit(4, 0x10)),
+                ],
+            ),
+            (
+                1,
+                &[
+                    extra(4, 0x10),
+                    extra(9, 0xFF),
+                    extra(10, 0xFF),
+                    extra(11, 0xFF).when(When::Bit(4, 0x10)),
+                    extra(12, 0xFF).when(When::Bit(4, 0x10)),
+                ],
+            ),
+        ],
+    ),
+    (0x2E, &[(0, &[])]),
+    (0x30, &[(0, &[])]),
+    (0x31, &[(0, &[])]),
+    (0x32, &[(0, &[])]),
+    (
+        0x33,
+        &[
+            (0, &INVENTORY_READS_V0),
+            (1, &INVENTORY_READS_V1),
+            (2, &concat_extra::<5>(&INVENTORY_READS_V1, 5)),
+        ],
+    ),
+    // Read only for objects outside containers; meanings unknown.
+    (0x69, &[(0, &[extra(10, 0x50)])]),
+    (0x6A, &[(0, &[])]),
+    (0x6B, &[(0, &[])]),
+    (0x6C, &[(0, &[])]),
+    (0x6D, &[(0, &[])]),
+    (0x6E, &[(0, &[])]),
+    (0x6F, &[(0, &[])]),
+    // Icon flags; meanings unknown.
+    (0x70, &[(0, &[extra(11, 0x03)])]),
+    (0x71, &[(0, &[])]),
+    // Marks the pushed animation set; meaning unknown.
+    (0x72, &[(0, &[extra(2, 0x01)])]),
+    (0x73, &[(0, &[])]),
+    (0x74, &[(0, &[])]),
+    (0x75, &[(0, &[])]),
+    (0x76, &[(0, &[])]),
+    (0x77, &[(0, &[])]),
+    (0x78, &[(0, &[])]),
+    (0x79, &[(0, &[])]),
+    (0x7A, &[(0, &[])]),
+    // A fourth flag for the cinematic; meaning unknown.
+    (0x7B, &[(0, &[extra(5, 0x80)])]),
+    (0x7C, &[(0, &[])]),
+    (0x7D, &[(0, &[])]),
+    (0x7E, &[(0, &[])]),
+];
+
+/// Manage Inventory reads beyond its fields: the `id` owner for every operation but singular 9
+/// (so it can raise errors), a third option bit for counted operations 0 and 1 (byte 0 bit 0x40,
+/// 0x20 before version 1 moved the bits up), a counted bit beside `from_inventory`, and before
+/// version 2 the category byte of the counted operations that search by category.
+const INVENTORY_READS_V0: [Extra; 6] = [
+    extra(1, 0xFF).when(INVENTORY_ID_READ),
+    extra(2, 0xFF).when(INVENTORY_ID_READ),
+    extra(3, 0xFF).when(INVENTORY_ID_READ),
+    extra(0, 0x38).when(When::In("counted_op", &[0x00, 0x01])),
+    extra(6, 0x08).when(When::Any(&[When::In("counted_op", &[0x0B]), When::In("op", &[0x12])])),
+    extra(9, 0xFF).when(When::In("counted_op", &[0x00, 0x02, 0x04, 0x06, 0x07, 0x09])),
+];
+const INVENTORY_READS_V1: [Extra; 6] = [
+    INVENTORY_READS_V0[0],
+    INVENTORY_READS_V0[1],
+    INVENTORY_READS_V0[2],
+    extra(0, 0x70).when(When::In("counted_op", &[0x00, 0x01])),
+    INVENTORY_READS_V0[4],
+    INVENTORY_READS_V0[5],
+];
+const INVENTORY_ID_READ: When = When::Any(&[When::NotIn("counted_op", &[]), When::NotIn("op", &[0x09])]);
+
+/// The first `N` extras of `a`, skipping the one at `skip`.
+const fn concat_extra<const N: usize>(a: &[Extra], skip: usize) -> [Extra; N] {
+    let mut out = [a[0]; N];
+    let (mut i, mut j) = (0, 0);
+    while i < N {
+        if j != skip {
+            out[i] = a[j];
+            i += 1;
+        }
+        j += 1;
+    }
+    out
+}
+
+/// The extra reads of a primitive at a node version; `None` when its handler hasn't been checked.
+pub fn extra_reads(opcode: u8, node_version: u8) -> Option<&'static [Extra]> {
+    let (_, versions) = EXTRA_READS.iter().find(|(o, _)| *o == opcode)?;
+    versions
+        .iter()
+        .rev()
+        .find(|(min, _)| *min <= node_version)
+        .map(|(_, e)| *e)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1458,6 +1734,43 @@ mod tests {
             *b = *seed as u8;
         }
         out
+    }
+
+    /// The field names a condition refers to.
+    fn names(when: &When, out: &mut Vec<&'static str>) {
+        match *when {
+            When::In(n, _) | When::NotIn(n, _) | When::AtLeast(n, _) => out.push(n),
+            When::Any(ws) | When::All(ws) => ws.iter().for_each(|w| names(w, out)),
+            When::Always | When::Bit(..) | When::Unset(..) => {}
+        }
+    }
+
+    #[test]
+    fn extra_reads_name_fields_of_their_variants() {
+        for (opcode, versions) in EXTRA_READS {
+            let spec = spec(*opcode).unwrap_or_else(|| panic!("0x{opcode:02X} has no description"));
+            for (version, extras) in *versions {
+                let fields = spec.fields(*version);
+                for e in *extras {
+                    assert!(e.byte < 16 && e.mask != 0, "0x{opcode:02X}");
+                    let mut used = Vec::new();
+                    names(&e.when, &mut used);
+                    for n in used {
+                        assert!(
+                            fields.iter().any(|f| f.name == n),
+                            "0x{opcode:02X} v{version}: no field {n}"
+                        );
+                    }
+                }
+            }
+        }
+        // Every description has been checked against the game's handler.
+        let unchecked: Vec<_> = SPECS
+            .iter()
+            .filter(|s| extra_reads(s.opcode, 0).is_none())
+            .map(|s| s.opcode)
+            .collect();
+        assert_eq!(unchecked, [0u8; 0]);
     }
 
     #[test]

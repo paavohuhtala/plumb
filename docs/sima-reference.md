@@ -142,8 +142,8 @@ run_tree_by_name(name: 92, strings: global, how: push, skip_global, args: (local
   - An identifier value resolves first among the field's named values (`how: push`).
   - A flag is set by writing its name alone; leaving it out clears it.
   - Optional arguments are left out at their usual value, as in `.sasm`.
-- **`unknown(bN: 0xVV, …)`** carries operand bits that no field covers, for primitives whose handler might read them. Bit positions are in the layout of the node version the compiler emits.
-- **Node versions** are not part of Sima. The compiler emits the newest version that has a layout for every argument given. That is sound because the game converts older versions to the newest layout when a BHAV loads (confirmed for 0x6B), or because the handler ignores the version. Where neither is confirmed, the pseudo-argument `version: n` makes the compiler emit version *n*.
+- **`unknown(bN: 0xVV, …)`** carries operand bits that no field covers but the game's handler reads: a few flags of unknown meaning, and the high bytes of owners some handlers read as words. Every handler has been traced, and `EXTRA_READS` in `crates/simantics-asm/src/prims.rs` lists these bits; any other bit outside the fields is never read, so the decompiler drops it.
+- **Node versions** are not part of Sima. When a BHAV loads, the game converts older versions of the primitives with versioned layouts to the newest layout, and no handler reads the version ([primitives.md](research/primitives.md#node-version-dependent-primitives)). So the decompiler applies the same conversion before decoding, `unknown` bits are positions in the newest layout, and the compiler always emits the newest version. In BHAV formats 1 and 0x8000–0x8002 the game skips the conversions of 0x19 and 0x24, and the decompiler does too.
 - **Without a description:** `tutorial()` is primitive 0x0A, which exits true. `prim(0xNN, [0x01, …])` emits any opcode with raw operand bytes; the obsolete primitives raise error 5.
 
 ## Statements
@@ -284,7 +284,7 @@ The formatter prints the AST, so decompiled and hand-written code look alike.
 
 Level-1 output for two Maxis trees, with names from the generated bindings. Compare the `.sasm` in [sasm.md](formats/sasm.md#example) and [sima-example-tv-channels.md](sima-example-tv-channels.md#1-assembly-sasm-as-printed-today).
 
-"Wait For Notify" can yield, so its two `idle_for_input` nodes are anchored. The Expression nodes' leftover operand bytes are gone, because the Expression handler never reads them. `idle_for_input`'s leftover bytes disappear only once its description records that the handler reads nothing else (see [Open questions](#open-questions)).
+"Wait For Notify" can yield, so its two `idle_for_input` nodes are anchored. The leftover operand bytes the `.sasm` keeps are gone, because neither Expression nor Idle for Input reads them.
 
 ```sima
 #[bhav(0x0119, name = "Wait For Notify", tree_version = 0x8)]
@@ -342,7 +342,7 @@ fn channel_find_max_fun_channel(_: i16) -> bool {
             if local[0] != local[2] {
                 continue;
             }
-            random(into: temp[0], below: 100, unknown(b8: 0x01));
+            random(into: temp[0], below: 100);
             if temp[0] < 40 {
                 continue;
             }
@@ -352,7 +352,7 @@ fn channel_find_max_fun_channel(_: i16) -> bool {
         if local[2] != tv_channel_like_values[4] {  // [4] = 3
             continue;
         }
-        random(into: temp[0], below: 100, unknown(b8: 0x01));
+        random(into: temp[0], below: 100);
         if temp[0] < 50 {
             continue;
         }
@@ -371,7 +371,6 @@ fn channel_find_max_fun_channel(_: i16) -> bool {
 
 ## Open questions
 
-- **Which operand bytes each handler reads.** `unknown(…)` is printed for every uncovered bit of a primitive whose description doesn't record that the handler reads nothing else. Few descriptions record that yet. `random`'s byte 8 (set in 97% of Maxis nodes) alone puts `unknown(b8: 0x01)` on nearly every `random`.
-- **Node-version conversion** for the opcodes with their own operand classes (0x10, 0x16, 0x19, 0x1A, 0x1F, 0x24, 0x2D, 0x2E, 0x32, 0x33, 0x6D, 0x6E, 0x71) is presumed, not confirmed. Until it is, their older versions decompile with `version: n`.
+- **Flags with unknown meanings.** The bits `unknown(…)` carries: most often Push Interaction's byte 3 bit `0x04` (8,701 Maxis nodes) and Break Point's byte 3, the high byte of an owner word (30,958 nodes, which raise error 91 if they run). Naming them takes in-game tests.
 - **Values-mode calls to callees with more than four parameters**: what the callee reads past the fourth.
 - **Trees without nodes** raise error 1000 when called; the core has no form for them.
