@@ -4,7 +4,7 @@ import type { Object as GameObject } from "../../api/Object";
 import { useObject } from "../../lib/queries";
 import type { ObjectPart } from "../../route";
 import { money } from "../catalog/objects";
-import { advertLong, otherFlags, who } from "./interactions";
+import { advertLong, otherFlags, whoText } from "./interactions";
 import { TreeLinkView, hex } from "./links";
 import { packName } from "./ObjectPage";
 import styles from "../../ui/Inspector.module.css";
@@ -60,7 +60,7 @@ export function InteractionInspector({ object: o, interaction: it }: { object: G
         <dt>Autonomy</dt>
         <dd>{it.autonomy}</dd>
         <dt>Who</dt>
-        <dd>{who(it.flags) || "No one"}</dd>
+        <dd>{whoText(it.who, it.flags) || "No one"}</dd>
         <dt>Advertises</dt>
         <dd>
           {it.adverts.length

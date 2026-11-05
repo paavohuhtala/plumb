@@ -14,7 +14,7 @@ import { LocationBar } from "../../ui/LocationBar";
 import { Segmented } from "../../ui/Segmented";
 import { money, needName } from "../catalog/objects";
 import { Overrides } from "../overrides/Overrides";
-import { advertShort, who } from "./interactions";
+import { advertShort, whoText } from "./interactions";
 import { KeyLink, TreeLinkView, hex, instanceOf } from "./links";
 import styles from "./ObjectPage.module.css";
 
@@ -242,7 +242,7 @@ function Interactions({ o, tabId, route }: { o: GameObject; tabId: string; route
         {rows.map((it, i) => (
           <tr key={it.index} id={rowId(i)} data-index={i} aria-selected={it.index === selected} className={styles.row}>
             <td>{it.menu ?? <span className={styles.dim}>No menu text</span>}</td>
-            <td>{who(it.flags) || <span className={styles.dim}>No one</span>}</td>
+            <td>{whoText(it.who, it.flags) || <span className={styles.dim}>No one</span>}</td>
             <td>
               {it.adverts.length ? it.adverts.map(advertShort).join(", ") : <span className={styles.dim}>None</span>}
             </td>

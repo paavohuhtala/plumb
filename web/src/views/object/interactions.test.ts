@@ -1,22 +1,18 @@
 import { expect, test } from "vitest";
-import { advertLong, advertShort, otherFlags, who } from "./interactions";
+import { advertLong, advertShort, otherFlags, whoText } from "./interactions";
 
 test("ages read as a range when three or more are in a row, and visitors come last", () => {
-  expect(who(["visitor", "joinable", "children", "adults", "elders", "teens"])).toBe("Children to elders, visitors");
-  expect(who(["adults", "elders"])).toBe("Adults and elders");
-  expect(who(["toddlers", "adults", "elders"])).toBe("Toddlers, adults and elders");
+  expect(whoText(["adults", "children", "teens", "elders"], ["visitor", "joinable"])).toBe(
+    "Children to elders, visitors",
+  );
+  expect(whoText(["adults", "elders"], [])).toBe("Adults and elders");
+  expect(whoText(["adults", "elders", "toddlers"], [])).toBe("Toddlers, adults and elders");
+  expect(whoText([], ["visitor"])).toBe("");
 });
 
-test("pets read by species", () => {
-  expect(who(["visitor", "adult_cats", "puppies", "kittens"])).toBe("Cats and dogs, visitors");
-  expect(who(["adults", "adult_small_dogs"])).toBe("Adults and dogs");
-});
-
-test("old formats allow adults and children unless excluded", () => {
-  expect(who([])).toBe("Children and adults");
-  expect(who(["not_children"])).toBe("Adults");
-  expect(who(["not_children", "not_adults"])).toBe("");
-  expect(who(["not_adults", "visitor"])).toBe("Children, visitors");
+test("animals read by species, in either format", () => {
+  expect(whoText(["adult_cats", "puppies", "kittens"], ["visitor"])).toBe("Cats and dogs, visitors");
+  expect(whoText(["adults", "dogs"], [])).toBe("Adults and dogs");
 });
 
 test("other flags read as words", () => {
