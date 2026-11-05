@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 export type SidebarView = "browser" | "search" | "project" | "agents";
-export type BottomTab = "output" | "references";
+export type BottomTab = "problems" | "output" | "references";
 export type Region = "left" | "right" | "bottom";
 export type Theme = "light" | "dark";
 

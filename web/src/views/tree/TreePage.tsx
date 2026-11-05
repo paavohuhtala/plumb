@@ -4,6 +4,8 @@
 import { useState, type ReactNode } from "react";
 import type { Tree } from "../../api/Tree";
 import { retarget } from "../../lib/editors";
+import { useLayout } from "../../lib/layout";
+import { selectNodes, useSelectedNodes } from "../../lib/selection";
 import { useSource, useTree, type Syntax } from "../../lib/queries";
 import { treeRef, treeUri } from "../../lib/tree";
 import { navigate, type TreePart } from "../../route";
@@ -40,7 +42,7 @@ function crumbsOf(t: Tree): Crumb[] {
 }
 
 /** The tree's code in `syntax`, under a strip saying where it came from and what it leaves out; `children` go in
- *  the strip. Decompiler diagnostics show as quiet notes, not in the text. */
+ *  the strip. Decompiler diagnostics are listed in Problems, not in the text. */
 function Code({
   treeKey,
   owner,
@@ -52,7 +54,7 @@ function Code({
   treeKey: string;
   owner: string | null;
   syntax: Syntax;
-  selected: number[];
+  selected: readonly number[];
   onSelect: (nodes: number[]) => void;
   children?: ReactNode;
 }) {
@@ -61,12 +63,21 @@ function Code({
   if (query.error) return <p className={styles.error}>{query.error.message}</p>;
   if (!source) return <p className={styles.note}>Loading</p>;
   const failed = source.diagnostics.find((d) => d.code === "decompile_failed");
-  const notes = source.diagnostics.filter((d) => d !== failed);
+  const hints = source.diagnostics.length - (failed ? 1 : 0);
   return (
     <>
       <div className={styles.lens}>
         <span>{source.origin === "project" && source.path ? source.path : ORIGIN[source.origin]}</span>
         {source.partial && <span>{sentence(source.partial)}</span>}
+        {hints > 0 && (
+          <button
+            type="button"
+            className={styles.lensLink}
+            onClick={() => useLayout.getState().setBottomTab("problems")}
+          >
+            {hints === 1 ? "1 hint" : `${hints} hints`}
+          </button>
+        )}
         {children}
       </div>
       {failed && (
@@ -74,16 +85,6 @@ function Code({
           <Icon name="alert" size={14} />
           <span>The decompiler couldn't structure this tree, so it shows as assembly.</span>
         </p>
-      )}
-      {notes.length > 0 && (
-        <ul className={styles.notes} aria-label="Notes">
-          {notes.map((d) => (
-            <li key={d.code} data-severity={d.severity}>
-              <Icon name={d.severity === "warning" ? "alert" : "info"} size={12} />
-              {d.message}
-            </li>
-          ))}
-        </ul>
       )}
       <CodeView
         source={source}
@@ -100,7 +101,8 @@ export function TreePage({ tabId, uri, part }: { tabId: string; uri: string; par
   const tree = useTree(key);
   const t = tree.data;
   const view: View = part ?? "sima";
-  const [selected, setSelected] = useState<number[]>([]);
+  const selected = useSelectedNodes(tabId, key);
+  const setSelected = (nodes: readonly number[]) => selectNodes(tabId, key, nodes);
   const [exact, setExact] = useState(false);
   const show = (v: View) =>
     navigate(v === "sima" ? { view: "resource", key: uri } : { view: "resource", key: uri, part: v });

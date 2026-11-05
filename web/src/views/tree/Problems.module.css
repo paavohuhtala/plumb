@@ -1,0 +1,59 @@
+.empty {
+  margin: 0;
+  padding: 2px 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0 6px;
+  list-style: none;
+  font-size: 12.5px;
+}
+
+.list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+}
+
+.list li svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.list li[data-severity="warning"] svg {
+  color: var(--warn);
+}
+
+.list li[data-severity="error"] svg {
+  color: var(--err);
+}
+
+.list li:has(.row):hover {
+  background: var(--sel);
+}
+
+.row {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  align-items: baseline;
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.nodes {
+  color: var(--muted);
+  font-family: var(--code);
+  font-size: 11px;
+}

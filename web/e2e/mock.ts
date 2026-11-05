@@ -214,7 +214,15 @@ const ownSource: Source = {
     { node: 0, ranges: [at(2, 4, 18)] },
     { node: 1, ranges: [at(3, 4, 10)] },
   ],
-  diagnostics: [],
+  diagnostics: [
+    {
+      severity: "info",
+      code: "copied_tail",
+      message: "One node is printed in more than one place.",
+      range: null,
+      nodes: [1],
+    },
+  ],
   version: "0000000000000002",
 };
 

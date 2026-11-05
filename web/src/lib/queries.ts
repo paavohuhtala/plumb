@@ -43,10 +43,11 @@ export type Syntax = "sima" | "sasm" | "sasm_exact";
 
 /** A tree's code in `syntax`, for the object in group `owner` or, without one, for all its users. Tree and symbol
  *  names are English whatever the game language. */
-export function useSource(key: string, syntax: Syntax, owner: string | null) {
+export function useSource(key: string, syntax: Syntax, owner: string | null, enabled = true) {
   return useQuery({
     queryKey: ["source", key, owner, syntax],
     queryFn: () => get<Source>("source", { key, syntax, owner: owner ?? undefined }),
+    enabled,
   });
 }
 

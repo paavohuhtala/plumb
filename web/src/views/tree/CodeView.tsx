@@ -1,10 +1,14 @@
 // A source's text, read-only: line numbers, lines of tokens, and the nodes each line holds. A token that names
-// something is a link: a click highlights it everywhere, a double click opens what it names. A click on a line
-// selects its nodes, which the tree page shares with its other views.
-import { useMemo, useState, type MouseEvent } from "react";
+// something is a link: a click highlights it everywhere, a double click opens what it names, or for a label goes
+// to its node. Hovering a call peeks at the tree. A click on a line selects its nodes, which the tree's other views
+// share; the selection scrolls into view wherever it was made. The arrow keys step through the lines with nodes,
+// Enter opens the line's first call, and Escape clears the selection.
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { PreviewCard } from "@base-ui/react/preview-card";
 import type { Source } from "../../api/Source";
 import { navigate } from "../../route";
-import { codeLines, lineNodes, opens, type Segment } from "./code";
+import { codeLines, highlightKey, isTree, lineNodes, nodeOf, opens, type Segment } from "./code";
+import { TreePeek } from "./TreePeek";
 import styles from "./CodeView.module.css";
 
 /** Classes for token kinds; operators and plain text take the line's colour. */
@@ -21,21 +25,29 @@ const KIND: Record<string, string | undefined> = {
   anchor: styles.lbl,
 };
 
-function Run({ seg, lit, onLight }: { seg: Segment; lit: string | null; onLight: (target: string) => void }) {
+const peek = PreviewCard.createHandle<string>();
+
+type Actions = { lit: string | null; light: (target: string) => void; goTo: (node: number) => void };
+
+function Run({ seg, actions }: { seg: Segment; actions: Actions }) {
   const kind = seg.kind ? KIND[seg.kind] : undefined;
   if (!seg.target) return kind ? <span className={kind}>{seg.text}</span> : seg.text;
   const target = seg.target;
-  return (
-    <button
-      type="button"
-      className={[styles.ref, kind, lit === target ? styles.lit : undefined].filter(Boolean).join(" ")}
-      title={target.replace(/^plumb:/, "")}
-      onClick={() => onLight(target)}
-      onDoubleClick={() => opens(target) && navigate({ view: "resource", key: target })}
-    >
+  const key = opens(target);
+  const className = [styles.ref, kind, key && styles.opens, actions.lit === highlightKey(target) && styles.lit]
+    .filter(Boolean)
+    .join(" ");
+  const onDoubleClick = () => {
+    const node = seg.kind === "label" ? nodeOf(target) : null;
+    if (key) navigate({ view: "resource", key });
+    else if (node !== null) actions.goTo(node);
+  };
+  const button = (
+    <button type="button" className={className} onClick={() => actions.light(target)} onDoubleClick={onDoubleClick}>
       {seg.text}
     </button>
   );
+  return isTree(target) ? <PreviewCard.Trigger handle={peek} payload={target} delay={400} render={button} /> : button;
 }
 
 export function CodeView({
@@ -52,12 +64,46 @@ export function CodeView({
   const lines = useMemo(() => codeLines(source.text, source.tokens), [source]);
   const nodes = useMemo(() => lineNodes(source.map), [source]);
   const [lit, setLit] = useState<string | null>(null);
-  const light = (target: string) => setLit((t) => (t === target ? null : target));
+  const linesRef = useRef<HTMLDivElement>(null);
+  const actions: Actions = {
+    lit,
+    light: (target) => setLit((t) => (t === highlightKey(target) ? null : highlightKey(target))),
+    goTo: (node) => onSelect([node]),
+  };
   const pickLine = (e: MouseEvent) => {
     const line = (e.target as HTMLElement).closest<HTMLElement>("[data-line]");
     const on = line && nodes.get(Number(line.dataset.line));
     if (on) onSelect(on);
   };
+  const steps = useMemo(() => [...nodes.keys()].toSorted((a, b) => a - b), [nodes]);
+  const onKeyDown = (e: KeyboardEvent) => {
+    const at = steps.findIndex((l) => nodes.get(l)!.some((n) => selected.includes(n)));
+    const to: Record<string, number> = {
+      ArrowDown: at < 0 ? 0 : Math.min(steps.length - 1, at + 1),
+      ArrowUp: at < 0 ? 0 : Math.max(0, at - 1),
+      Home: 0,
+      End: steps.length - 1,
+    };
+    if (e.key in to && steps.length) {
+      e.preventDefault();
+      onSelect(nodes.get(steps[to[e.key]])!);
+    } else if (e.key === "Enter" && at >= 0) {
+      const call = lines[steps[at]].find((s) => s.kind === "call" && s.target && opens(s.target));
+      if (!call) return;
+      e.preventDefault();
+      navigate({ view: "resource", key: opens(call.target!)! });
+    } else if (e.key === "Escape") {
+      onSelect([]);
+      setLit(null);
+    }
+  };
+
+  // Runs when the selection or the text changes, after the lines are marked; it reads them from the DOM.
+  useEffect(() => {
+    linesRef.current?.querySelector("[data-selected]")?.scrollIntoView({ block: "nearest" });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
+  }, [selected, lines]);
+
   return (
     <section className={styles.code} aria-label={label}>
       <div className={styles.gutter} aria-hidden="true">
@@ -67,9 +113,9 @@ export function CodeView({
           <div key={i}>{i + 1}</div>
         ))}
       </div>
-      {/* A click on a line selects its nodes; keyboard selection comes with the node map. */}
-      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events */}
-      <div className={styles.lines} onClick={pickLine}>
+      {/* The lines take focus for the keys above; a selection is of nodes, not of text. */}
+      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/no-noninteractive-tabindex */}
+      <div className={styles.lines} onClick={pickLine} onKeyDown={onKeyDown} tabIndex={0} ref={linesRef}>
         {lines.map((segs, i) => {
           const on = nodes.get(i);
           return (
@@ -83,12 +129,21 @@ export function CodeView({
             >
               {segs.map((seg, j) => (
                 // oxlint-disable-next-line react/no-array-index-key
-                <Run key={j} seg={seg} lit={lit} onLight={light} />
+                <Run key={j} seg={seg} actions={actions} />
               ))}
             </div>
           );
         })}
       </div>
+      <PreviewCard.Root handle={peek}>
+        {({ payload }) => (
+          <PreviewCard.Portal>
+            <PreviewCard.Positioner side="bottom" align="start" sideOffset={6} className={styles.peekPositioner}>
+              <PreviewCard.Popup className={styles.peek}>{payload && <TreePeek target={payload} />}</PreviewCard.Popup>
+            </PreviewCard.Positioner>
+          </PreviewCard.Portal>
+        )}
+      </PreviewCard.Root>
     </section>
   );
 }
