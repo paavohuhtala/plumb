@@ -62,7 +62,7 @@ core crates  →  analysis database  →  CLI · backend server (HTTP API · MCP
    - String index over all STR#/CTSS/TPRP/TRCN content.
    - Identity data from `.meta` sidecars; annotation sidecars for decompiled code.
    - One index per install; an edition only decides which packs an install has.
-8. **CLI** (`plumb`) — build, unpack, disassemble, decompile, query xrefs and overrides, conflict reports, lint, test.
+8. **CLI** (`plumb`) — build, unpack, disassemble, decompile, query xrefs and overrides, conflict reports, lint, test. Command structure: [cli-design.md](cli-design.md).
     - Source trees ([formats/source-tree.md](formats/source-tree.md)): `plumb unpack` / `plumb build` between a package and a folder per group, with BHAVs as `.sasm` and other resources as text forms or raw files.
     - Object workshop, the SimPE features modders use most, in the CLI first and the IDE later: extract a game object into a source tree to modify it as an override (same keys), and clone one into a standalone object (new GUIDs, the package's own group, new names and catalog strings, GUID references fixed up). Strings and behaviour come first; meshes and textures stay references to the Maxis resources until mesh and texture editing is in scope.
 9. **Backend server** (`plumb serve`) — one long-running process that owns the project state and the analysis database. Its protocols are thin layers over one shared query and edit layer, which the CLI calls directly as well:
