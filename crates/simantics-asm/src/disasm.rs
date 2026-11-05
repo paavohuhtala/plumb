@@ -24,6 +24,20 @@ const NOTE_LEN: usize = 60;
 /// Disassembles `bhav` with the names `cx` gives. Parameters and locals beyond the header's
 /// counts keep their numbers, since the header declares the names.
 pub fn disassemble(instance: u32, bhav: &Bhav, cx: Context) -> String {
+    disassemble_with(instance, bhav, cx, true).text
+}
+
+/// A disassembled tree with the line each node is on.
+pub struct Disassembly {
+    pub text: String,
+    /// The 0-based line of each node's instruction, by node index.
+    pub lines: Vec<u32>,
+}
+
+/// [`disassemble`], or with `exact` false only what the game reads: no `unused(…)` operand
+/// bits, no fields the game stores but ignores, and no bytes after the name or the nodes. That
+/// text is for reading and doesn't assemble back to the same bytes.
+pub fn disassemble_with(instance: u32, bhav: &Bhav, cx: Context, exact: bool) -> Disassembly {
     let frame = Frame {
         params: cx.frame.params.truncated(bhav.arg_count as u16),
         locals: cx.frame.locals.truncated(bhav.local_count as u16),
@@ -55,10 +69,10 @@ pub fn disassemble(instance: u32, bhav: &Bhav, cx: Context) -> String {
         writeln!(o, "    cache_flags 0x{flags:02X}").unwrap();
     }
     let tail = bhav.filename.get(name_len + 1..).unwrap_or_default();
-    if tail.iter().any(|&b| b != 0) {
+    if exact && tail.iter().any(|&b| b != 0) {
         writeln!(o, "    filename_tail {}", bytes(trim_zeros(tail))).unwrap();
     }
-    if !bhav.trailing.is_empty() {
+    if exact && !bhav.trailing.is_empty() {
         writeln!(o, "    trailing {}", bytes(&bhav.trailing)).unwrap();
     }
 
@@ -86,17 +100,26 @@ pub fn disassemble(instance: u32, bhav: &Bhav, cx: Context) -> String {
             (true_target, false_target)
         })
         .collect();
-    let lines: Vec<_> = bhav.nodes.iter().map(|n| instruction(bhav, n, cx, own_scope)).collect();
+    let lines: Vec<_> = bhav
+        .nodes
+        .iter()
+        .map(|n| instruction(bhav, n, cx, own_scope, exact))
+        .collect();
+    let mut node_lines = Vec::with_capacity(lines.len());
     let width = lines
         .iter()
         .map(|line| line.text.len())
         .max()
         .unwrap_or(0)
         .min(TARGET_COLUMN);
+    let mut line_no = o.bytes().filter(|&b| b == b'\n').count() as u32;
     for (i, (line, (true_target, false_target))) in lines.iter().zip(&branches).enumerate() {
         if labelled[i] {
             writeln!(o, "n{i}:").unwrap();
+            line_no += 1;
         }
+        node_lines.push(line_no);
+        line_no += 1;
         let mut tail = Vec::new();
         if let Some(t) = true_target {
             tail.push(format!("-> {}", target(*t)));
@@ -104,7 +127,7 @@ pub fn disassemble(instance: u32, bhav: &Bhav, cx: Context) -> String {
         if let Some(t) = false_target {
             tail.push(format!("else {}", target(*t)));
         }
-        if !line.unused.is_empty() {
+        if exact && !line.unused.is_empty() {
             tail.push(format!(" {}", line.unused));
         }
         if !line.notes.is_empty() {
@@ -117,7 +140,10 @@ pub fn disassemble(instance: u32, bhav: &Bhav, cx: Context) -> String {
         }
     }
     o.push_str("}\n");
-    out
+    Disassembly {
+        text: out,
+        lines: node_lines,
+    }
 }
 
 /// `2`, or `sim, _, target` when some of the values have names.
@@ -136,7 +162,7 @@ struct Line {
     notes: Vec<String>,
 }
 
-fn instruction(bhav: &Bhav, node: &Node, cx: Context, own_scope: Option<Scope>) -> Line {
+fn instruction(bhav: &Bhav, node: &Node, cx: Context, own_scope: Option<Scope>, exact: bool) -> Line {
     let version = match node.node_version {
         0 => String::new(),
         v => format!(".v{v}"),
@@ -168,7 +194,8 @@ fn instruction(bhav: &Bhav, node: &Node, cx: Context, own_scope: Option<Scope>) 
         Form::Prim(p, unused) => {
             notes = prim_notes(&p, cx.symbols, own_scope);
             let m = mnemonic::name(node.opcode as u8).unwrap_or("prim");
-            (format!("{m}{version}{}", p.args(cx)), unused)
+            let args = if exact { p.args(cx) } else { p.args_read(cx) };
+            (format!("{m}{version}{args}"), unused)
         }
         Form::Raw(ops) if node.opcode >= 0x100 => (
             format!("call{version} {} {}", callee(&mut notes), raw(&ops)),

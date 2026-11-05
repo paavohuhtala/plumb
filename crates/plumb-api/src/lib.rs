@@ -419,6 +419,37 @@ pub struct Position {
     pub column: u32,
 }
 
+/// A tree's control flow as basic blocks, in node order.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Graph {
+    pub key: String,
+    pub blocks: Vec<Block>,
+}
+
+/// A run of nodes with one way in and one way out. Edges are those a node can take: a node
+/// that never takes its false edge has a single exit.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Block {
+    pub nodes: Vec<u16>,
+    /// Whether node 0 reaches it.
+    pub reachable: bool,
+    pub exits: Vec<BlockExit>,
+}
+
+/// Where a block's last node goes: another block, or out of the tree.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct BlockExit {
+    /// `true`, `false`, or `single` for a node with one exit.
+    pub kind: String,
+    /// The block it goes to, by index.
+    pub block: Option<u32>,
+    /// `true`, `false`, `error` or `invalid` when it leaves the tree.
+    pub exit: Option<String>,
+}
+
 /// A tree an object or interaction runs, by the instance it names; `tree` is `None` when no
 /// loaded tree has it.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

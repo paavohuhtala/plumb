@@ -456,8 +456,20 @@ impl Prim {
 
     /// `(name: value, flag, …)`, with the names `cx` gives.
     pub fn args(&self, cx: Context) -> String {
+        self.shown_args(cx, false)
+    }
+
+    /// [`Self::args`] without the fields the game stores but doesn't read.
+    pub fn args_read(&self, cx: Context) -> String {
+        self.shown_args(cx, true)
+    }
+
+    fn shown_args(&self, cx: Context, skip_ignored: bool) -> String {
         let mut parts = Vec::new();
         for (f, v) in self.fields.iter().zip(&self.values) {
+            if skip_ignored && f.ignored {
+                continue;
+            }
             let Some(v) = v else {
                 if f.implied.is_some() {
                     parts.push(format!("{}: none", f.name));

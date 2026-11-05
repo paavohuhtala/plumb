@@ -18,7 +18,7 @@ use simantics_asm::symbols::{Frame, Scope, Symbols};
 use simantics_ir::semantics::Push;
 use simantics_ir::{Tree, effects};
 
-use crate::workspace::{self, BadRequest, parse_key};
+use crate::workspace::{BadRequest, parse_key};
 
 /// The syntaxes a tree can be read in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -87,35 +87,6 @@ pub fn source(index: &Index, key: &str, syntax: Syntax, owner: Option<&str>) -> 
     (winner.hash, &owner_hex, syntax, env!("CARGO_PKG_VERSION")).hash(&mut version);
     let version = format!("{:016x}", version.finish());
 
-    let disassembled = |partial: Option<String>, diagnostics: Vec<api::SourceDiagnostic>| -> Result<api::Source> {
-        let text = workspace::read(index, &key)?;
-        Ok(api::Source {
-            key: query.to_string(),
-            syntax: Syntax::SasmExact.name().to_owned(),
-            origin: "disassembled".to_owned(),
-            path: None,
-            owner: owner_hex.clone(),
-            partial,
-            text: text.text.unwrap_or_default(),
-            tokens: Vec::new(),
-            map: Vec::new(),
-            diagnostics,
-            version: version.clone(),
-        })
-    };
-    match syntax {
-        Syntax::SasmExact => return disassembled(None, Vec::new()),
-        Syntax::Sasm => {
-            let mut s = disassembled(
-                Some("operand bits the game doesn't read are still shown".to_owned()),
-                Vec::new(),
-            )?;
-            s.syntax = Syntax::Sasm.name().to_owned();
-            return Ok(s);
-        }
-        Syntax::Sima => {}
-    }
-
     // The groups whose trees and names the code can reach.
     let mut scopes = vec![tree_group];
     let object = owner;
@@ -163,6 +134,47 @@ pub fn source(index: &Index, key: &str, syntax: Syntax, owner: Option<&str>) -> 
     let Some(bhav) = view.get(&bhav_key).and_then(|d| Bhav::parse(&d).ok()) else {
         bail!("{query} can't be parsed");
     };
+    let disassembled = |syntax: Syntax, diagnostics: Vec<api::SourceDiagnostic>| {
+        let frame = symbols.frame(group(tree_group), instance);
+        let cx = Context {
+            symbols: &env.names,
+            frame: &frame,
+        };
+        let d = simantics_asm::disasm::disassemble_with(instance, &bhav, cx, syntax == Syntax::SasmExact);
+        let text_lines: Vec<&str> = d.text.split('\n').collect();
+        let map = d
+            .lines
+            .iter()
+            .enumerate()
+            .map(|(node, &line)| {
+                let len = text_lines.get(line as usize).map_or(0, |l| l.encode_utf16().count()) as u32;
+                let at = |column| api::Position { line, column };
+                api::NodeSpans {
+                    node: node as u16,
+                    ranges: vec![api::TextRange {
+                        start: at(4.min(len)),
+                        end: at(len),
+                    }],
+                }
+            })
+            .collect();
+        api::Source {
+            key: query.to_string(),
+            syntax: syntax.name().to_owned(),
+            origin: "disassembled".to_owned(),
+            path: None,
+            owner: owner_hex.clone(),
+            partial: None,
+            text: d.text,
+            tokens: Vec::new(),
+            map,
+            diagnostics,
+            version: version.clone(),
+        }
+    };
+    if syntax != Syntax::Sima {
+        return Ok(disassembled(syntax, Vec::new()));
+    }
     let d = sima_decompile::decompile(instance as u16, &bhav, &env);
     if let Err(why) = &d.check {
         let failed = diagnostic(
@@ -170,7 +182,7 @@ pub fn source(index: &Index, key: &str, syntax: Syntax, owner: Option<&str>) -> 
             "decompile_failed",
             format!("The decompiler's structural check failed: {why}"),
         );
-        return disassembled(None, vec![failed]);
+        return Ok(disassembled(Syntax::SasmExact, vec![failed]));
     }
     let printed = sima::print::printed(&d.function, env.context());
     let lines = Lines::new(&printed.text);
@@ -427,7 +439,7 @@ impl<'a> OwnerEnv<'a> {
                 None => variants.push((found, 1)),
             }
         }
-        variants.sort_by_key(|v| std::cmp::Reverse(v.1));
+        variants.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         let a = match &variants[..] {
             [] | [(None, _)] => Agreement::Missing,
             [(Some((name, args)), _)] => Agreement::Agreed {

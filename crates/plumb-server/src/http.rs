@@ -38,6 +38,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/references", get(references))
         .route("/api/read", get(read))
         .route("/api/source", get(source))
+        .route("/api/graph", get(graph))
         .route("/api/search", get(search))
         .route("/api/catalog", get(catalog_tree))
         .route("/api/languages", get(languages))
@@ -264,6 +265,19 @@ async fn read(
 ) -> Result<Json<api::ResourceText>, Failure> {
     let text = blocking(&state, move |ws| ws.with_index(|index| workspace::read(index, &q.key))).await?;
     Ok(Json(text))
+}
+
+#[derive(Deserialize)]
+struct GraphQuery {
+    key: String,
+}
+
+async fn graph(State(state): State<Shared>, Query(q): Query<GraphQuery>) -> Result<Json<api::Graph>, Failure> {
+    let graph = blocking(&state, move |ws| {
+        ws.with_index(|index| crate::graph::graph(index, &q.key))
+    })
+    .await?;
+    Ok(Json(graph))
 }
 
 #[derive(Deserialize)]

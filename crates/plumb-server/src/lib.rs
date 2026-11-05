@@ -5,6 +5,7 @@
 pub mod catalog;
 pub mod daemon;
 pub mod entity;
+pub mod graph;
 mod http;
 pub mod language;
 mod mcp;
