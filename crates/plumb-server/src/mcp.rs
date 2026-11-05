@@ -80,11 +80,11 @@ fn tools() -> Value {
         },
         {
             "name": "resolve",
-            "description": "A summary of what a URI names. An object (plumb:object/<GUID> or an OBJD key): catalog name, price, library, interactions with their trees, event hooks, trees, constant and string tables. A tree (plumb:tree/<group>/<instance> or a BHAV key): scope, owners, parameter names, what runs and calls it, what it calls. Any other key: where it comes from and its reference counts. Same as `plumb resource resolve`.",
+            "description": "A summary of what a URI names. A library (plumb:library/<group>): its trees, tables and the objects using it. An object (plumb:object/<GUID> or an OBJD key): catalog name, price, library, interactions with their trees, event hooks, trees, constant and string tables. A tree (plumb:tree/<group>/<instance> or a BHAV key): scope, owners, parameter names, what runs and calls it, what it calls. Any other key: where it comes from and its reference counts. Same as `plumb resource resolve`.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "uri": {"type": "string", "description": "plumb:object/<GUID>, plumb:tree/<GROUP>/<INSTANCE> or a key URI"},
+                    "uri": {"type": "string", "description": "plumb:object/<GUID>, plumb:tree/<GROUP>/<INSTANCE>, plumb:library/<GROUP> or a key URI"},
                     "limit": {"type": "integer", "description": "Most callers and runs of a tree to list (default 50)"}
                 },
                 "required": ["uri"]

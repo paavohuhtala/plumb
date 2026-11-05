@@ -40,6 +40,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/search", get(search))
         .route("/api/object", get(object))
         .route("/api/tree", get(tree))
+        .route("/api/library", get(library))
         .route("/api/callers", get(callers))
         .route("/api/callees", get(callees))
         .route("/api/events", get(events))
@@ -276,6 +277,21 @@ async fn tree(State(state): State<Shared>, Query(q): Query<LimitedKeyQuery>) -> 
     })
     .await?;
     Ok(Json(tree))
+}
+
+/// `key` is `plumb:library/<group>`.
+async fn library(
+    State(state): State<Shared>,
+    Query(q): Query<LimitedKeyQuery>,
+) -> Result<Json<api::LibraryEntity>, Failure> {
+    let library = blocking(&state, move |ws| {
+        ws.with_index(|index| match entity::Address::parse(&q.key)? {
+            entity::Address::Library(group) => entity::library_entity(index, group),
+            _ => anyhow::bail!(BadRequest(format!("{} is not a library", q.key))),
+        })
+    })
+    .await?;
+    Ok(Json(library))
 }
 
 #[derive(Deserialize)]

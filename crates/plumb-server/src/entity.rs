@@ -27,6 +27,8 @@ pub enum Address {
     Object(ObjectAddress),
     /// `plumb:tree/<group>/<instance>`, or a BHAV key.
     Tree(KeyQuery),
+    /// `plumb:library/<group>`: a semi-global group.
+    Library(u32),
     Resource(KeyQuery),
 }
 
@@ -42,6 +44,12 @@ impl Address {
             return match u32::from_str_radix(guid.trim_start_matches("0x"), 16) {
                 Ok(guid) => Ok(Self::Object(ObjectAddress::Guid(guid))),
                 Err(_) => bail!(BadRequest(format!("{uri}: expected object/<GUID in hex>"))),
+            };
+        }
+        if let Some(group) = rest.strip_prefix("library/") {
+            return match u32::from_str_radix(group.trim_start_matches("0x"), 16) {
+                Ok(group) => Ok(Self::Library(group)),
+                Err(_) => bail!(BadRequest(format!("{uri}: expected library/<group in hex>"))),
             };
         }
         if let Some(tree) = rest.strip_prefix("tree/") {
@@ -141,6 +149,36 @@ impl<'a> Group<'a> {
             })
             .collect()
     }
+
+    /// The constant tables, with their number of values.
+    fn constants(&self) -> Result<Vec<api::Table>> {
+        let mut out = Vec::new();
+        for i in self.instances(TypeId::BCON) {
+            let bcon = self.get(TypeId::BCON, i).and_then(|d| Bcon::parse(&d).ok());
+            out.push(api::Table {
+                key: self.key(TypeId::BCON, i)?.to_string(),
+                name: bcon.as_ref().and_then(|b| text(&b.filename)),
+                count: bcon.map_or(0, |b| b.values.len() as u32),
+            });
+        }
+        Ok(out)
+    }
+
+    /// The CTSS, TTAs and STR# tables, with their number of US English strings.
+    fn string_tables(&self) -> Result<Vec<api::Table>> {
+        let mut out = Vec::new();
+        for type_id in [TypeId::CTSS, TypeId::TTAS, TypeId::STR] {
+            for i in self.instances(type_id) {
+                let table = self.strings(type_id, i);
+                out.push(api::Table {
+                    key: self.key(type_id, i)?.to_string(),
+                    name: table.as_ref().and_then(|t| text(&t.filename)),
+                    count: table.map_or(0, |t| t.language(DEFAULT_LANGUAGE).count() as u32),
+                });
+            }
+        }
+        Ok(out)
+    }
 }
 
 /// Where a tree instance named from code in group `own` lands: its own group, its library or
@@ -178,6 +216,50 @@ fn library(index: &Index, groups: &Groups, group: i64) -> Result<api::Library> {
         name: index.semiglobal_name(group)?,
         trees: trees as u32,
         users: groups.users(group).len() as u32,
+    })
+}
+
+/// The semi-global library in `group`: its trees and tables, and the objects whose GLOB names
+/// it.
+pub fn library_entity(index: &Index, group: u32) -> Result<api::LibraryEntity> {
+    let scope = i64::from(group);
+    let groups = index.groups()?;
+    if !groups.is_semiglobal(scope) {
+        bail!(BadRequest(format!(
+            "no loaded GLOB names group {group:08X} as its library"
+        )));
+    }
+    let lib = Group::new(index, scope)?;
+    let mut users = Vec::new();
+    let mut user_groups = groups.users(scope).to_vec();
+    user_groups.sort();
+    for user in user_groups {
+        let objects = Group::new(index, user)?;
+        let key = match objects.instances(TypeId::OBJD).first() {
+            Some(&i) => objects.key(TypeId::OBJD, i)?,
+            None => objects.key(
+                TypeId::GLOB,
+                objects.instances(TypeId::GLOB).first().copied().unwrap_or(0),
+            )?,
+        };
+        users.push(api::Named {
+            name: index.name_of(&key)?,
+            key: key.to_string(),
+        });
+    }
+    let trees = lib.trees()?;
+    Ok(api::LibraryEntity {
+        uri: format!("plumb:library/{group:08X}"),
+        library: api::Library {
+            group: format!("{group:08X}"),
+            name: index.semiglobal_name(scope)?,
+            trees: trees.len() as u32,
+            users: users.len() as u32,
+        },
+        users,
+        trees,
+        constants: lib.constants()?,
+        strings: lib.string_tables()?,
     })
 }
 
@@ -272,27 +354,6 @@ pub fn object(index: &Index, address: ObjectAddress) -> Result<api::Object> {
         }
     }
 
-    let mut constants = Vec::new();
-    for i in group.instances(TypeId::BCON) {
-        let bcon = group.get(TypeId::BCON, i).and_then(|d| Bcon::parse(&d).ok());
-        constants.push(api::Table {
-            key: group.key(TypeId::BCON, i)?.to_string(),
-            name: bcon.as_ref().and_then(|b| text(&b.filename)),
-            count: bcon.map_or(0, |b| b.values.len() as u32),
-        });
-    }
-    let mut strings = Vec::new();
-    for type_id in [TypeId::CTSS, TypeId::TTAS, TypeId::STR] {
-        for i in group.instances(type_id) {
-            let table = group.strings(type_id, i);
-            strings.push(api::Table {
-                key: group.key(type_id, i)?.to_string(),
-                name: table.as_ref().and_then(|t| text(&t.filename)),
-                count: table.map_or(0, |t| t.language(DEFAULT_LANGUAGE).count() as u32),
-            });
-        }
-    }
-
     let library = match groups.semiglobal_of(scope) {
         Some(lib) => Some(library(index, &groups, lib)?),
         None => None,
@@ -315,8 +376,8 @@ pub fn object(index: &Index, address: ObjectAddress) -> Result<api::Object> {
         interactions,
         events,
         trees: group.trees()?,
-        constants,
-        strings,
+        constants: group.constants()?,
+        strings: group.string_tables()?,
         files: group.keys.len() as u32,
     })
 }
@@ -685,6 +746,7 @@ pub fn calls(index: &Index, key: &str, direction: Direction, limits: CallLimits)
 pub enum Resolved {
     Object(Box<api::Object>),
     Tree(Box<api::Tree>),
+    Library(Box<api::LibraryEntity>),
     Resource(api::Summary),
 }
 
@@ -693,6 +755,7 @@ pub fn resolve(index: &Index, uri: &str, limit: usize) -> Result<Resolved> {
     Ok(match Address::parse(uri)? {
         Address::Object(a) => Resolved::Object(Box::new(object(index, a)?)),
         Address::Tree(key) => Resolved::Tree(Box::new(tree(index, key, limit)?)),
+        Address::Library(group) => Resolved::Library(Box::new(library_entity(index, group)?)),
         Address::Resource(key) => Resolved::Resource(summary(index, &key)?),
     })
 }
@@ -721,6 +784,7 @@ impl Resolved {
         match self {
             Self::Object(o) => crate::text::object(o),
             Self::Tree(t) => crate::text::tree(t),
+            Self::Library(l) => crate::text::library_entity(l),
             Self::Resource(s) => crate::text::summary(s),
         }
     }
@@ -846,6 +910,13 @@ mod tests {
         let shared = tree_of(&index, &format!("BHAV/{semiglobal:08X}/2000"));
         assert_eq!(shared.scope, "semiglobal");
         assert!(shared.callees[0].depends_on_object);
+
+        let Ok(Address::Library(group)) = Address::parse(&format!("plumb:library/{semiglobal:08X}")) else {
+            panic!("not a library address")
+        };
+        let lib = library_entity(&index, group).unwrap();
+        assert_eq!(lib.users[0].key, "plumb:OBJD/7F000001/41A7");
+        assert_eq!(lib.trees[0].name.as_deref(), Some("Use - TEST"));
 
         let callers = calls(&index, "BHAV/7F000001/1001", Direction::Callers, CallLimits::default()).unwrap();
         let lines: Vec<(u32, Option<&str>, &str, bool)> = callers

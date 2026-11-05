@@ -51,9 +51,10 @@ pub enum Command {
         #[arg(long)]
         fields: bool,
     },
-    /// A summary of an object, a tree or any other resource.
+    /// A summary of an object, a tree, a library or any other resource.
     Resolve {
-        /// `plumb:object/<GUID>`, `plumb:tree/<GROUP>/<INSTANCE>` or a key, e.g. `OBJD/7F03B3AF/41A7`.
+        /// `plumb:object/<GUID>`, `plumb:tree/<GROUP>/<INSTANCE>`, `plumb:library/<GROUP>` or a key,
+        /// e.g. `OBJD/7F03B3AF/41A7`.
         uri: String,
         /// Most callers and runs of a tree to list.
         #[arg(long, default_value_t = 50)]

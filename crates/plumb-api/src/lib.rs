@@ -370,6 +370,20 @@ pub struct Library {
     pub users: u32,
 }
 
+/// A semi-global library with its parts.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LibraryEntity {
+    /// `plumb:library/<group>`.
+    pub uri: String,
+    pub library: Library,
+    /// The first OBJD of each group whose GLOB names it.
+    pub users: Vec<Named>,
+    pub trees: Vec<Named>,
+    pub constants: Vec<Table>,
+    pub strings: Vec<Table>,
+}
+
 /// An entry of an interaction table.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]

@@ -226,7 +226,7 @@ fn link(l: &api::TreeLink) -> String {
 fn library(l: &api::Library) -> String {
     let name = l.name.as_deref().unwrap_or("unnamed library");
     format!(
-        "{name} (group {}), {} trees, used by {} groups",
+        "{name} plumb:library/{}, {} trees, used by {} groups",
         l.group, l.trees, l.users
     )
 }
@@ -306,6 +306,27 @@ pub fn object(o: &api::Object) -> String {
     tables(&mut out, "Constants", &o.constants, "value", "values");
     tables(&mut out, "Strings", &o.strings, "string", "strings");
     let _ = writeln!(out, "{} resources in the group", o.files);
+    out
+}
+
+pub fn library_entity(l: &api::LibraryEntity) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "{}  {}",
+        l.library.name.as_deref().unwrap_or("Unnamed library"),
+        l.uri
+    );
+    let _ = writeln!(out, "Used by {}:", l.users.len());
+    for u in &l.users {
+        let _ = writeln!(out, "  {}", named(u));
+    }
+    let _ = writeln!(out, "Trees ({}):", l.trees.len());
+    for t in &l.trees {
+        let _ = writeln!(out, "  {}", named(t));
+    }
+    tables(&mut out, "Constants", &l.constants, "value", "values");
+    tables(&mut out, "Strings", &l.strings, "string", "strings");
     out
 }
 
