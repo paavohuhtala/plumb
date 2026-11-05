@@ -1,12 +1,13 @@
 //! Primitives the interpreter runs over its data-only world, from their handlers in the UC
 //! executable. Operand bytes are read the way the handlers read them.
 
-use simantics_asm::owner::{DataRef, LITERAL, LOCAL, PARAM};
+use simantics_asm::owner::{CONST, CONST_TEMP, DataRef, LITERAL, LOCAL, PARAM, STACK_ID, TEMP};
 use simantics_ir::Node;
 
 use crate::data::Cx;
 use crate::engine::Outcome;
 use crate::error::Error;
+use crate::world::{Object, ObjectId};
 
 /// Runs `node` if the interpreter implements its primitive: `Some(Ok(None))` when it pushed a
 /// frame, `None` when the primitive goes to the engine.
@@ -15,6 +16,7 @@ pub(crate) fn run(cx: &mut Cx, node: &Node) -> Option<Result<Option<Outcome>, Er
     Some(match node.opcode {
         0x14 => run_functional_tree(cx, ops),
         0x19 => alter_budget(cx, ops, node.version).map(|b| Some(b.into())),
+        0x1F => set_to_next(cx, ops).map(|b| Some(b.into())),
         0x20 => test_object_type(cx, ops).map(|b| Some(b.into())),
         0x76 => array_operation(cx, ops).map(|b| Some(b.into())),
         _ => return None,
@@ -27,6 +29,132 @@ fn word(ops: &[u8; 16], i: usize) -> u16 {
 
 fn owner(ops: &[u8; 16], owner: usize, value: usize) -> DataRef {
     DataRef::new(ops[owner], word(ops, value))
+}
+
+/// Object data fields Set to Next filters on.
+const DISABLED_FIELD: usize = 0x38;
+const CATEGORY_FIELD: usize = 0x3B;
+const FIELD_6B: usize = 0x6B;
+/// Person data field holding the species: 0 for a Sim, then the pets.
+const SPECIES_FIELD: usize = 0xBA;
+
+/// 0x1F: moves the destination (the stack object, or `DO(b5, b7)` with `b4 & 0x80`) to the
+/// next object of search `b4 & 0x7F` after the one it holds. Byte 8 (read whatever the node
+/// version): `0x01` includes disabled objects, `0x02` requires object data field `w9` to equal
+/// `w11`, `0x04` skips the field `0x6B` test.
+///
+/// The object searches walk the lot's object list from the current object, starting over
+/// when it isn't in the list, and leave the destination alone when nothing is found. The
+/// person and GUID searches walk the Sims or the definition's instances, give up when the
+/// current object isn't among them, and write 0 when nothing is found. The game's list orders
+/// aren't known; here every list is in ID order. Objects the game flags with two state bits of
+/// unknown meaning are skipped there; nothing in this world has them.
+fn set_to_next(cx: &mut Cx, ops: &[u8; 16]) -> Result<bool, Error> {
+    let search = ops[4] & 0x7F;
+    let dest = if ops[4] & 0x80 != 0 {
+        DataRef::new(ops[5], ops[7] as u16)
+    } else {
+        DataRef::new(STACK_ID, 0)
+    };
+    match search {
+        // Career: not implemented by the handler.
+        0x0A => return Ok(false),
+        // Whether the stack object exists; the destination is neither read nor written.
+        0x1A => return Ok(cx.world.objects.contains_key(&cx.stack_object())),
+        0x34.. => return Err(Error::Vm(30)),
+        _ => {}
+    }
+    if matches!(dest.owner, LITERAL | CONST | CONST_TEMP) {
+        return Err(Error::Vm(19));
+    }
+    let current = cx.read(dest)?;
+    let flags = ops[8];
+    let filter_field = (flags & 0x02 != 0 && (word(ops, 9) as i16) >= 0).then(|| word(ops, 9) as usize);
+    let filter_value = word(ops, 11) as i16;
+    if filter_field.is_some_and(|f| f >= cx.world.object(cx.me).data.len()) {
+        return Err(Error::unmodelled(
+            "Set to Next filtering on an object data field past the modelled ones",
+        ));
+    }
+    let accept = |o: &Object| {
+        (flags & 0x01 != 0 || o.data[DISABLED_FIELD] & 5 == 0)
+            && (flags & 0x04 != 0 || o.data[FIELD_6B] == 0)
+            && filter_field.is_none_or(|f| o.data[f] == filter_value)
+    };
+    let species = |o: &Object| o.person.as_ref().map(|p| p.data[SPECIES_FIELD]);
+    match search {
+        0x00 | 0x02 | 0x06 | 0x0C => {
+            let category = match search {
+                0x06 => Some(cx.read(DataRef::new(PARAM, 0))?),
+                0x0C => Some(cx.read(DataRef::new(TEMP, 0))?),
+                _ => None,
+            };
+            let ids: Vec<ObjectId> = cx.world.objects.keys().copied().collect();
+            let start = ids.iter().position(|&id| id == current).map_or(0, |i| i + 1);
+            let found = ids[start..].iter().copied().find(|id| {
+                let o = cx.world.object(*id);
+                accept(o)
+                    && (search != 0x02 || o.person.is_none())
+                    && category.is_none_or(|c| o.data[CATEGORY_FIELD] == c)
+            });
+            match found {
+                Some(id) => cx.write(dest, id).map(|_| true),
+                None => Ok(false),
+            }
+        }
+        0x01 | 0x28..=0x2D | 0x04 | 0x12 => {
+            let candidates: Vec<ObjectId> = match search {
+                0x04 | 0x12 => {
+                    let guid = if search == 0x04 {
+                        u32::from_le_bytes([ops[0], ops[1], ops[2], ops[3]])
+                    } else {
+                        (cx.thread.temps[1] as u16 as u32) << 16 | cx.thread.temps[0] as u16 as u32
+                    };
+                    let Some(def) = cx.program.def_by_guid(guid) else {
+                        return Ok(false);
+                    };
+                    cx.world
+                        .objects
+                        .iter()
+                        .filter(|(_, o)| o.def == def)
+                        .map(|(&id, _)| id)
+                        .collect()
+                }
+                _ => cx
+                    .world
+                    .objects
+                    .iter()
+                    .filter(|(_, o)| o.person.is_some())
+                    .map(|(&id, _)| id)
+                    .collect(),
+            };
+            let start = if current == 0 {
+                0
+            } else {
+                candidates
+                    .iter()
+                    .position(|&id| id == current)
+                    .map_or(candidates.len(), |i| i + 1)
+            };
+            let found = candidates[start..].iter().copied().find(|id| {
+                let o = cx.world.object(*id);
+                accept(o)
+                    && match search {
+                        0x01 => species(o) == Some(0),
+                        0x29 => species(o) != Some(0),
+                        0x2A => matches!(species(o), Some(1 | 2)),
+                        0x2B => species(o) == Some(1),
+                        0x2C => species(o) == Some(2),
+                        0x2D => species(o) == Some(3),
+                        _ => true,
+                    }
+            });
+            let id = found.unwrap_or(0);
+            cx.write(dest, id)?;
+            Ok(id != 0)
+        }
+        s => Err(Error::unmodelled(format!("Set to Next search {s:#04X}"))),
+    }
 }
 
 /// 0x20: whether object `DO(b6, w4)` has GUID `d0`.

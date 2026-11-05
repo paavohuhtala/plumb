@@ -180,3 +180,108 @@ bhav 0x1000 "prepare food" {
     );
     assert_eq!(code(run(&mut vm, me, 0x1000, 0)), 21, "no stack object");
 }
+
+#[test]
+fn set_to_next_walks_the_objects() {
+    let (mut vm, me) = setup(
+        r#"
+bhav 0x1000 "count non-persons" {
+    temp[0] = 0
+    stack.id = 0
+n2:
+    set_to_next(search: non_person) else done
+    temp[0] += 1                 -> n2
+done:
+    temp[1] = stack.id           -> true
+}
+bhav 0x1001 "category in temp 0" {
+    temp[0] = 3
+    set_to_next(search: category_in_temp0) -> true else false
+}
+bhav 0x1002 "filter" {
+    set_to_next.v1(search: object, data_field: 5, data_value: 9) -> true else false
+}
+bhav 0x1003 "into a local" {
+    locals 1
+    set_to_next(search: object, into: local[0])
+    temp[0] = local[0]           -> true
+}
+bhav 0x1004 "career" {
+    set_to_next(search: career)  -> true else false
+}
+"#,
+        "",
+    );
+    let a = vm.world.add_object(1, 0);
+    let disabled = vm.world.add_object(1, 0);
+    vm.world.object_mut(disabled).data[0x38] = 1;
+    let sim = vm.world.add_person(1, 0);
+    let b = vm.world.add_object(1, 0);
+    vm.world.object_mut(b).data[0x3B] = 3;
+    vm.world.object_mut(b).data[5] = 9;
+    // me, a and b; the disabled object and the Sim are skipped. The stack object is left
+    // alone when nothing is found.
+    assert_eq!(run(&mut vm, me, 0x1000, 0), Ok(true));
+    assert_eq!(vm.world.object(me).thread.temps[..2], [3, b]);
+    assert_eq!(run(&mut vm, me, 0x1001, 0), Ok(true));
+    assert_eq!(run(&mut vm, me, 0x1001, b), Ok(false), "nothing after b");
+    // An ID that isn't on the lot starts the walk over.
+    assert_eq!(run(&mut vm, me, 0x1001, 77), Ok(true));
+    assert_eq!(run(&mut vm, me, 0x1002, 0), Ok(true));
+    assert_eq!(run(&mut vm, me, 0x1003, a), Ok(true));
+    assert_eq!(
+        vm.world.object(me).thread.temps[0],
+        me,
+        "local 0 starts at 0: the first object"
+    );
+    assert_eq!(run(&mut vm, me, 0x1004, 0), Ok(false));
+    let _ = sim;
+}
+
+#[test]
+fn set_to_next_persons_and_types_write_zero_when_done() {
+    let (mut vm, me) = setup(
+        r#"
+bhav 0x1000 "next sim" {
+    set_to_next(search: person, into: temp[0]) -> true else false
+}
+bhav 0x1001 "next cat" {
+    set_to_next(search: cat, into: temp[0]) -> true else false
+}
+bhav 0x1002 "next of type" {
+    set_to_next(search: object_of_type, guid: 0x0BADF00D, into: temp[0]) -> true else false
+}
+bhav 0x1003 "unknown type" {
+    set_to_next(search: object_of_type, guid: 0x01010101, into: temp[0]) -> true else false
+}
+bhav 0x1004 "verify" {
+    set_to_next(search: verify_stack_object) -> true else false
+}
+"#,
+        "",
+    );
+    let sim = vm.world.add_person(1, 0);
+    let cat = vm.world.add_person(1, 0);
+    vm.world.object_mut(cat).person.as_mut().unwrap().data[0xBA] = 3;
+    let temp0 = |vm: &Vm<Stubs>| vm.world.object(me).thread.temps[0];
+    assert_eq!(run(&mut vm, me, 0x1000, 0), Ok(true));
+    assert_eq!(temp0(&vm), sim);
+    assert_eq!(run(&mut vm, me, 0x1000, 0), Ok(false), "no Sim after the first");
+    assert_eq!(temp0(&vm), 0);
+    assert_eq!(run(&mut vm, me, 0x1001, 0), Ok(true));
+    assert_eq!(temp0(&vm), cat);
+    // Objects of the GUID: sim and cat (definition 1), not me. The search starts after the
+    // object in temp 0.
+    vm.world.object_mut(me).thread.temps[0] = 0;
+    assert_eq!(run(&mut vm, me, 0x1002, 0), Ok(true));
+    assert_eq!(temp0(&vm), sim);
+    assert_eq!(run(&mut vm, me, 0x1002, 0), Ok(true));
+    assert_eq!(temp0(&vm), cat);
+    assert_eq!(run(&mut vm, me, 0x1002, 0), Ok(false));
+    assert_eq!(temp0(&vm), 0);
+    vm.world.object_mut(me).thread.temps[0] = 5;
+    assert_eq!(run(&mut vm, me, 0x1003, 0), Ok(false));
+    assert_eq!(temp0(&vm), 5, "an unknown GUID leaves the destination alone");
+    assert_eq!(run(&mut vm, me, 0x1004, sim), Ok(true));
+    assert_eq!(run(&mut vm, me, 0x1004, 99), Ok(false));
+}

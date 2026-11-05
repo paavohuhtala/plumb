@@ -573,7 +573,7 @@ after:
         let (tree, f) = flow(
             r#"
 bhav 0x1000 "t" {
-    set_to_next(search: person)  -> found else none
+    set_to_next(search: object)  -> found else none
 found:
     stack.attr[0] = 1            -> true
 none:

@@ -380,10 +380,22 @@ fn inventory_op(p: &Prim) -> InventoryOp {
     }
 }
 
+/// How Set to Next writes its destination, by search type: the person searches write 0 when
+/// they find nothing, and the GUID searches too unless no definition has the GUID; "verify
+/// stack object" and career (`0x0A`) write nothing.
+fn set_to_next_write(search: Option<u32>) -> Option<Write> {
+    match search {
+        Some(0x0A | 0x1A) => None,
+        Some(0x01 | 0x28..=0x2D) => Some(Write::Always),
+        Some(0x04 | 0x12) => Some(Write::May),
+        _ => Some(Write::OnTrue),
+    }
+}
+
 /// How a primitive's data-owner field is accessed; most are read.
 fn field_access(p: &Prim, name: &str) -> Access {
     use InventoryOp::{Counted, Singular};
-    use Write::{Always, May, OnTrue};
+    use Write::{Always, OnTrue};
     let num = |n: &str| match p.value(n) {
         Some(Value::Num(v)) => Some(*v),
         _ => None,
@@ -394,15 +406,14 @@ fn field_access(p: &Prim, name: &str) -> Access {
         (0x00 | 0x11, "ticks") => Access::Update(Always),
         (0x08 | 0x0B | 0x0C, "into") => Access::Write(Always),
         (0x0D, "id_into") => Access::Write(OnTrue),
-        (0x1F, "into") => Access::Write(OnTrue),
+        // The search starts from the destination's value.
+        (0x1F, "into") => match set_to_next_write(num("search")) {
+            Some(w) => Access::Update(w),
+            None => Access::Read,
+        },
         // `write` sets the relationship from the value; otherwise the value is the result.
         (0x1A, "value") if !flag("write") => Access::Write(OnTrue),
-        (0x76, "value") => match num("op") {
-            Some(0x01) => Access::Write(Always),
-            // shift, pop, remove: presumably into the value.
-            Some(0x07..=0x09) => Access::Write(May),
-            _ => Access::Read,
-        },
+        (0x76, "value") if num("op") == Some(0x01) => Access::Write(Always),
         (0x76, "index") if num("op") == Some(0x0A) => Access::Update(OnTrue),
         (0x33, "index") => match inventory_op(p) {
             Counted(0x06) => Access::Write(OnTrue),
@@ -491,8 +502,10 @@ fn implicit(e: &mut Effects, p: &Prim) {
         0x1F => {
             // The search continues from the current stack object.
             e.read_slot(stack);
-            if p.value("into").is_none() {
-                e.write_slot(stack, OnTrue);
+            if p.value("into").is_none()
+                && let Some(w) = set_to_next_write(num("search"))
+            {
+                e.write_slot(stack, w);
             }
             match num("search") {
                 Some(0x06) => e.read_slot(Slot::Param(0)),
