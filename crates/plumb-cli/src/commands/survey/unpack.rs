@@ -149,7 +149,7 @@ fn survey_package(file: &PackageFile, base: &PackageSymbols, all: bool, sima: bo
     stats.yielding_guards = guards.len();
     for g in guards.iter().take(MAX_EXAMPLES) {
         stats.examples.push(format!(
-            "guard {} interaction {} tree 0x{:04X} can yield: {context}",
+            "guard {} interaction {} tree 0x{:04X} may yield: {context}",
             g.ttab, g.interaction, g.guard
         ));
     }

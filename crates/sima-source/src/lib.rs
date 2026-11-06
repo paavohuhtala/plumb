@@ -302,7 +302,7 @@ impl Resources for Over<'_> {
     }
 }
 
-/// A guard that can yield: the TTAB, the interaction and the guard tree. The game runs a guard at
+/// A guard that may yield: the TTAB, the interaction and the guard tree. The game runs a guard at
 /// once, so a guard that reaches a yielding primitive raises error 1105.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct YieldingGuard {

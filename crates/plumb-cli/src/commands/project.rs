@@ -141,7 +141,7 @@ impl Check {
             let file = built.origin.get(&g.ttab).copied().unwrap_or_default();
             let text = String::from_utf8_lossy(tree.files.get(file).map_or(&[][..], |d| d.as_slice()));
             let message = format!(
-                "the guard 0x{:04X} can yield, and the game runs guards at once: error 1105",
+                "the guard 0x{:04X} may yield, and the game runs guards at once: error 1105",
                 g.guard
             );
             let key = format!("interaction[{}].guard", g.interaction);

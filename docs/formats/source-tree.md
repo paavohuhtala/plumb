@@ -312,7 +312,7 @@ Every resource is built from its file, and the package is written with entries i
 
 A tree with problems builds nothing: `plumb build` lists every problem with its file and, where it has one, line and column: the `.sasm` token, the TOML key or value. Trees are allocated and assembled only when every `group.toml` and `.sasm` header reads, so one broken file doesn't also turn every call to its trees into a problem.
 
-`plumb check <dir>` builds a tree without writing the package and lists its problems the same way. It also warns about guards that reach a yielding primitive through the tree's own trees: the game runs a guard at once, so a yield there raises error 1105. Calls into the game's trees count as not yielding, since whether one yields can turn on its arguments.
+`plumb check <dir>` builds a tree without writing the package and lists its problems the same way. It also warns about guards that may yield, reaching a yielding primitive through the tree's own trees: the game runs a guard at once, so a yield there raises error 1105. Calls into the game's trees count as not yielding, since whether one yields can turn on its arguments.
 
 `plumb survey unpack` checks this over the corpus, and counts the raw files left by type: it unpacks every package with BHAVs in memory, builds the resources again and compares them with the original's decompressed contents. `--all` includes the packages without BHAVs. `--sima` unpacks [trees as Sima](#trees-as-sima) and checks those for equivalence instead, counting how many are also the same bytes: every one of the corpus's 554,235 trees builds back from Sima to an equivalent tree, and 25,966 of them to the same bytes.
 
