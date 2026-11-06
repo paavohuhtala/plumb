@@ -1,0 +1,104 @@
+.hex {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.note,
+.error {
+  margin: 0;
+  color: var(--muted);
+}
+
+.error {
+  color: var(--err);
+}
+
+/* Rows are placed absolutely as they scroll in, so the width is set: an offset of up to eight digits, sixteen
+   bytes, sixteen characters and the gaps between. */
+.scroller {
+  flex: none;
+  width: calc(63ch + 54px);
+  max-width: 100%;
+  max-height: min(60vh, 520px);
+  overflow: auto;
+  padding: 4px 0;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--bg);
+  font-family: var(--code);
+  font-size: 11.5px;
+  outline: none;
+}
+
+.scroller:focus-visible {
+  border-color: var(--accent);
+}
+
+.row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 0 12px;
+  white-space: pre;
+}
+
+.offset {
+  color: var(--muted);
+  user-select: none;
+}
+
+.bytes {
+  display: grid;
+  grid-template-columns: repeat(8, 2.4ch) 0.8ch repeat(8, 2.4ch);
+}
+
+/* A gap after the eighth byte, as hex editors draw it. */
+.bytes > span:nth-child(9) {
+  grid-column: 10;
+}
+
+.bytes > span,
+.ascii > span {
+  border-radius: 3px;
+  text-align: center;
+  cursor: default;
+}
+
+.ascii {
+  display: grid;
+  grid-template-columns: repeat(16, 1ch);
+  color: var(--muted);
+}
+
+.bytes > span[data-cursor],
+.ascii > span[data-cursor] {
+  background: var(--sel-strong);
+  box-shadow: inset 0 -2px 0 var(--accent);
+  color: var(--text);
+}
+
+.values {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 12px;
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.values dt {
+  color: var(--muted);
+  font-family: var(--code);
+  font-size: 11.5px;
+}
+
+.values dd {
+  margin: 0;
+  font-family: var(--code);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}

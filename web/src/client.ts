@@ -48,6 +48,21 @@ export async function get<T>(
   return (await response.json()) as T;
 }
 
+/** A binary answer, such as a resource's decompressed bytes. */
+export async function getBytes(
+  path: string,
+  params: Record<string, string | number | boolean | undefined> = {},
+): Promise<ArrayBuffer> {
+  const query = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined) query.set(k, String(v));
+  const response = await fetch(`/api/${path}?${query}`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { message?: string } | null;
+    throw new ApiFailure(body?.message ?? response.statusText, response.status);
+  }
+  return response.arrayBuffer();
+}
+
 /** Sends `body` as JSON to an operation of the daemon's. */
 export async function post<T>(path: string, body: unknown): Promise<T> {
   const response = await fetch(`/api/${path}`, {

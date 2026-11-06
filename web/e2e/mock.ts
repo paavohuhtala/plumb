@@ -734,6 +734,16 @@ function modDetail(path: string): ModDetail {
   };
 }
 
+/** Any resource's bytes: a float 1.0, then "Tuning" and padding, 40 bytes in all. */
+const BYTES = Buffer.from([
+  0x00,
+  0x00,
+  0x80,
+  0x3f,
+  ...Buffer.from("Tuning"),
+  ...Array.from({ length: 30 }, (_, i) => i),
+]);
+
 /** The per-user annotation folder, and the tree's annotation file in it; the daemon gives paths absolute. */
 const ANNOTATIONS = "C:/Plumb/annotations/";
 export const ANNOTATION_FILE = `${ANNOTATIONS}semiglobals/televisionglobals/2010 interaction-watch.toml`;
@@ -749,6 +759,7 @@ export async function mockDaemon(page: Page) {
   let file: SourceAnnotations | null = null;
   await page.route("**/api/**", (route) => {
     const url = new URL(route.request().url());
+    if (url.pathname === "/api/bytes") return route.fulfill({ body: BYTES, contentType: "application/octet-stream" });
     if (url.pathname === "/api/open" && route.request().method() === "POST") {
       const { path } = route.request().postDataJSON() as OpenFile;
       if (path.startsWith(ANNOTATIONS)) return route.fulfill({ status: 204 });

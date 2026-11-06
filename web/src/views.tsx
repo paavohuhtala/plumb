@@ -7,6 +7,7 @@ import type { Entry } from "./api/Entry";
 import type { History } from "./api/History";
 import type { Page } from "./api/Page";
 import { VersionDiff } from "./views/diff/VersionDiff";
+import { Contents } from "./views/resource/Contents";
 import { ChangeList } from "./views/overrides/ChangeList";
 import { Overrides } from "./views/overrides/Overrides";
 
@@ -116,6 +117,8 @@ export function ResourceView({ resourceKey }: { resourceKey: string }) {
   return (
     <section>
       <h1 className="mono">{resourceKey}</h1>
+      <h2>Contents</h2>
+      <Contents resourceKey={resourceKey} />
       <h2>Overrides</h2>
       <Overrides resourceKey={resourceKey} fields />
       <PackHistory resourceKey={resourceKey} />

@@ -2,7 +2,7 @@
 // from two components is fetched once. Requests with game text carry the language it is shown in, and wait until
 // that is known.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { get } from "../client";
+import { get, getBytes } from "../client";
 import type { CallTree } from "../api/CallTree";
 import type { Category } from "../api/Category";
 import type { Conflicts } from "../api/Conflicts";
@@ -71,6 +71,15 @@ export const useRead = (key: string, copy: string | null = null, enabled = true)
     queryKey: ["read", key, copy],
     queryFn: () => get<ResourceText>("read", { key, copy: copy ?? undefined }),
     enabled,
+  });
+
+/** A resource's decompressed bytes, of the copy in use or of the copy with content hash `copy`. */
+export const useBytes = (key: string, copy: string | null = null, enabled = true) =>
+  useQuery({
+    queryKey: ["bytes", key, copy],
+    queryFn: () => getBytes("bytes", { key, copy: copy ?? undefined }),
+    enabled,
+    staleTime: Infinity,
   });
 
 /** A tree's control flow as basic blocks. The owner decides which calls can return false. */

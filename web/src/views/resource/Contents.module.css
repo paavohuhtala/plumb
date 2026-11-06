@@ -1,0 +1,40 @@
+.contents {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.controls > fieldset {
+  margin-left: 0;
+}
+
+.dim {
+  margin: 0;
+  color: var(--muted);
+}
+
+.error {
+  margin: 0;
+  color: var(--err);
+}
+
+.text {
+  max-height: min(60vh, 520px);
+  margin: 0;
+  overflow: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--bg);
+  font-family: var(--code);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
