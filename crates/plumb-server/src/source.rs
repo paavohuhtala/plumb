@@ -1156,6 +1156,10 @@ impl Env for SourceEnv<'_> {
         self.owner.types()
     }
 
+    fn wrappers(&self) -> Vec<std::sync::Arc<sima::wrapper::Wrapper>> {
+        self.owner.wrappers()
+    }
+
     fn declaration(&self, tree: u16) -> Option<Result<std::sync::Arc<sima::library::TreeDecl>, String>> {
         if self.for_users(tree) {
             return None;

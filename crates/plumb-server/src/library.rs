@@ -1,4 +1,4 @@
-//! The library's declarations (`docs/annotated-decompile.md`): bodiless `.sima` files under the
+//! The library's declarations and wrappers (`docs/annotated-decompile.md`): `.sima` files under the
 //! `library/` folders, read again when one changes and resolved against the index's semi-global
 //! names.
 
