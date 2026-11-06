@@ -10,6 +10,7 @@ import type { LuaApi } from "../src/api/LuaApi";
 import type { LuaFunction } from "../src/api/LuaFunction";
 import type { Object as GameObject } from "../src/api/Object";
 import type { ObjectSummary } from "../src/api/ObjectSummary";
+import type { OpenFile } from "../src/api/OpenFile";
 import type { OverrideStack } from "../src/api/OverrideStack";
 import type { Page as ApiPage } from "../src/api/Page";
 import type { ResourceText } from "../src/api/ResourceText";
@@ -507,6 +508,10 @@ export const lua: LuaApi = {
   ],
 };
 
+/** The per-user annotation folder, and the tree's annotation file in it; the daemon gives paths absolute. */
+const ANNOTATIONS = "C:/Plumb/annotations/";
+export const ANNOTATION_FILE = `${ANNOTATIONS}semiglobals/televisionglobals/2010 interaction-watch.toml`;
+
 /** Serves the fixtures in place of the daemon. */
 export async function mockDaemon(page: Page) {
   const sockets: { send: (message: string) => void }[] = [];
@@ -518,10 +523,15 @@ export async function mockDaemon(page: Page) {
   let file: SourceAnnotations | null = null;
   await page.route("**/api/**", (route) => {
     const url = new URL(route.request().url());
+    if (url.pathname === "/api/open" && route.request().method() === "POST") {
+      const { path } = route.request().postDataJSON() as OpenFile;
+      if (path.startsWith(ANNOTATIONS)) return route.fulfill({ status: 204 });
+      return route.fulfill({ status: 400, json: { message: `${path} is not in an annotation folder` } });
+    }
     if (url.pathname === "/api/annotate" && route.request().method() === "POST") {
       const edit = route.request().postDataJSON() as Annotate;
       file ??= {
-        path: "annotations/semiglobals/televisionglobals/2010 interaction-watch.toml",
+        path: ANNOTATION_FILE,
         stale: false,
         variables: [],
         comments: [],

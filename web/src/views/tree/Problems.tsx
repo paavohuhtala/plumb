@@ -1,7 +1,9 @@
 // What the decompiler says about the focused tree: jumps it couldn't structure, copied nodes, calls that differ
 // between users, and why it failed. A row with nodes selects them in the tree's code.
 import { useState } from "react";
+import type { OpenFile } from "../../api/OpenFile";
 import type { Source } from "../../api/Source";
+import { post } from "../../client";
 import type { SourceDiagnostic } from "../../api/SourceDiagnostic";
 import { useEditors } from "../../lib/editors";
 import { useSource } from "../../lib/queries";
@@ -30,19 +32,38 @@ function useFocusedSima(): Source | undefined {
 /** The focused tree's Sima diagnostics, or none while no tree is focused. */
 export const useFocusedProblems = (): SourceDiagnostic[] | undefined => useFocusedSima()?.diagnostics;
 
-/** The annotation file's path, with a button that copies it. */
+/** The annotation file's path, with buttons that open it in the user's editor or copy it. */
 function FilePath({ path }: { path: string }) {
   const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const open = async () => {
+    try {
+      await post<void>("open", { path, line: null } satisfies OpenFile);
+      setError(null);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    }
+  };
   const copy = async () => {
     await navigator.clipboard.writeText(path);
     setCopied(true);
   };
   return (
     <>
-      <span className={styles.path}>{path}</span>
-      <button type="button" className={styles.copy} onClick={() => void copy()}>
+      <span className={styles.path} title={path}>
+        {path}
+      </span>
+      <button type="button" className={styles.copy} onClick={() => void open()}>
+        Open
+      </button>
+      <button type="button" className={styles.copy} data-quiet onClick={() => void copy()}>
         {copied ? "Copied" : "Copy path"}
       </button>
+      {error && (
+        <span className={styles.error} role="alert">
+          {error}
+        </span>
+      )}
     </>
   );
 }

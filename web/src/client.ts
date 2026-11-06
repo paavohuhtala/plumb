@@ -59,7 +59,7 @@ export async function post<T>(path: string, body: unknown): Promise<T> {
     const failure = (await response.json().catch(() => null)) as { message?: string } | null;
     throw new ApiFailure(failure?.message ?? response.statusText, response.status);
   }
-  return (await response.json()) as T;
+  return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
 }
 
 /** Calls `onEvent` for every event the daemon pushes, reconnecting when the connection drops. */

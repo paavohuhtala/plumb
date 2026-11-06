@@ -67,6 +67,16 @@
   white-space: nowrap;
 }
 
+.copy[data-quiet] {
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.error {
+  color: var(--err);
+  font-size: 12px;
+}
+
 .copy {
   flex: none;
   padding: 1px 8px;

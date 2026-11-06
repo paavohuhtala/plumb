@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Source } from "../src/api/Source";
-import { mockDaemon, object, tree } from "./mock";
+import { ANNOTATION_FILE, mockDaemon, object, tree } from "./mock";
 
 test.beforeEach(async ({ page }) => {
   await mockDaemon(page);
@@ -138,7 +138,7 @@ test("comments and variable names are written as annotations, from the code and 
 });
 
 test("annotations written against another copy are a problem that names their file", async ({ page }) => {
-  const path = "annotations/semiglobals/televisionglobals/2010 interaction-watch.toml";
+  const path = ANNOTATION_FILE;
   const stale: Source = {
     key: tree.key,
     syntax: "sima",
@@ -168,6 +168,10 @@ test("annotations written against another copy are a problem that names their fi
   await expect(problems).toContainText("written against another copy");
   await expect(problems).toContainText(path);
   await expect(problems.getByRole("button", { name: "Copy path" })).toBeVisible();
+  const opened = page.waitForRequest((r) => r.url().endsWith("/api/open") && r.postDataJSON().path === path);
+  await problems.getByRole("button", { name: "Open" }).click();
+  await opened;
+  await expect(problems.getByRole("alert")).toHaveCount(0);
   await expect(page.getByRole("complementary", { name: "Inspector" })).toContainText("so not applied");
 });
 
