@@ -9,6 +9,7 @@ use std::sync::Arc;
 use plumb_core::{GLOBAL_GROUP, ResourceKey, TypeId};
 use plumb_resources::Bhav;
 use plumb_source::{PackageSymbols, Resources};
+use sima::library::{Declarations, TreeDecl};
 use simantics_asm::Context;
 use simantics_asm::symbols::{Frame, Scope, Symbols};
 use simantics_ir::dataflow::CallSummary;
@@ -34,6 +35,7 @@ pub struct OwnerEnv<'a> {
     /// What each reached tree does, from its call graph; `None` when unknown.
     summaries: RefCell<HashMap<u16, Option<Summary>>>,
     results: OnceCell<Arc<Results>>,
+    declarations: Option<Arc<Declarations>>,
 }
 
 impl<'a> OwnerEnv<'a> {
@@ -48,6 +50,7 @@ impl<'a> OwnerEnv<'a> {
             yields: RefCell::new(HashMap::new()),
             summaries: RefCell::new(HashMap::new()),
             results: OnceCell::new(),
+            declarations: None,
         }
     }
 
@@ -64,6 +67,76 @@ impl<'a> OwnerEnv<'a> {
     pub fn with_results(self, results: Arc<Results>) -> Self {
         let _ = self.results.set(results);
         self
+    }
+
+    /// With the library's declarations, which name trees and their parameters and give their
+    /// results.
+    pub fn with_declarations(mut self, declarations: Arc<Declarations>) -> Self {
+        self.declarations = Some(declarations);
+        self
+    }
+
+    /// The library's declaration of the tree a call of `tree` runs, whether or not it matches
+    /// the tree.
+    pub fn declared(&self, tree: u16) -> Option<&Arc<TreeDecl>> {
+        self.declarations.as_ref()?.tree(self.group_of(tree)?, tree)
+    }
+
+    /// The tree a function name stands for in calls: a declared name of a tree calls reach,
+    /// or a tree name shortened to an identifier, when only one tree answers to it.
+    pub fn tree_named(&self, name: &str) -> Option<u16> {
+        let mut found = None;
+        let declared = self.declarations.iter().flat_map(|d| d.named(name));
+        let declared = declared.filter(|&&(g, t)| self.group_of(t) == Some(g)).map(|&(_, t)| t);
+        for t in declared.chain(self.names.tree_by_identifier(name)) {
+            match found {
+                None => found = Some(t),
+                Some(f) if f == t => {}
+                Some(_) => return None,
+            }
+        }
+        found
+    }
+
+    /// Why `decl` doesn't describe the tree `tree` runs, if it doesn't.
+    fn mismatch(&self, tree: u16, decl: &TreeDecl) -> Option<String> {
+        let bhav = self.callee(tree)?;
+        let n = decl.params.len();
+        if n != usize::from(bhav.arg_count) {
+            return Some(format!(
+                "it declares {n} parameters, and the tree takes {}",
+                bhav.arg_count
+            ));
+        }
+        if function_name(&decl.name).as_deref() != Some(decl.name.as_str()) {
+            return Some(format!("`{}` is a keyword", decl.name));
+        }
+        if self.tree_named(&decl.name) != Some(tree) {
+            return Some(format!("another tree is named `{}` too", decl.name));
+        }
+        for p in decl.params.iter().filter_map(|p| p.name.as_deref()) {
+            let constant = Scope::ALL.iter().any(|&s| self.names.constant_in(s, p).is_some());
+            if constant || function_name(p).as_deref() != Some(p) {
+                return Some(format!("the parameter name `{p}` is a keyword or a constant table's"));
+            }
+        }
+        if let Some(r) = &decl.results
+            && let Some(s) = self.summary(tree)
+        {
+            let unwritten = r
+                .temps
+                .iter()
+                .find(|&&t| !s.writes_on_true.contains(simantics_ir::Slot::Temp(t)));
+            if let Some(t) = unwritten {
+                return Some(format!(
+                    "the tree doesn't write temp[{t}] on every path that returns true"
+                ));
+            }
+            if !r.option && s.can_false {
+                return Some("the tree can return false, which needs `Option`".to_owned());
+            }
+        }
+        None
     }
 
     /// The names the code is printed and parsed with.
@@ -154,9 +227,21 @@ impl Env for OwnerEnv<'_> {
 
     fn callee_name(&self, tree: u16) -> Option<String> {
         self.callee(tree)?;
+        if let Some(Ok(d)) = self.declaration(tree) {
+            return Some(d.name.clone());
+        }
         self.names
             .tree_identifier(tree)
             .filter(|id| function_name(id).as_deref() == Some(id.as_str()))
+            .filter(|id| self.tree_named(id) == Some(tree))
+    }
+
+    fn declaration(&self, tree: u16) -> Option<Result<Arc<TreeDecl>, String>> {
+        let d = self.declared(tree)?;
+        Some(match self.mismatch(tree, d) {
+            None => Ok(d.clone()),
+            Some(why) => Err(why),
+        })
     }
 
     fn callee_yields(&self, tree: u16) -> Option<bool> {

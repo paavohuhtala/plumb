@@ -28,6 +28,14 @@ pub struct Function {
     pub body: Block,
 }
 
+/// A type as written: `i16`, `Channel`, `Option<Channel>`, `(Like, Channel)`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Type {
+    Name(String),
+    Option(Box<Type>),
+    Tuple(Vec<Type>),
+}
+
 /// What a function returns in temps: one `i16` per temp, `Option` when false is `None`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Results {

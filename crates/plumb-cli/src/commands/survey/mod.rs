@@ -48,7 +48,12 @@ enum Kind {
     /// Control flow, data flow and call-graph measurements over unique trees.
     Flow,
     /// Decompile every BHAV to Sima; count gotos, anchors and unsupported trees.
-    Decompile,
+    Decompile {
+        /// Decompile with annotations made for the test: `synthetic` declares every tree of a
+        /// package with a new name, parameter names and its results.
+        #[arg(long)]
+        annotations: Option<decompile::Annotations>,
+    },
     /// Repack every package with the DBPF writer and check that every resource survives.
     Packages,
     /// Unpack every package with BHAVs into a source tree in memory, build it again and compare.
@@ -69,7 +74,7 @@ impl Survey {
             Kind::Resources => resources::run(config, &out),
             Kind::Sasm => sasm::run(config, &out),
             Kind::Flow => flow::run(config, &out),
-            Kind::Decompile => decompile::run(config, &out),
+            Kind::Decompile { annotations } => decompile::run(config, &out, annotations),
             Kind::Packages => packages::run(config, &out),
             Kind::Unpack { all } => unpack::run(config, &out, all),
         }

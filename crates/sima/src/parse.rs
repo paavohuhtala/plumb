@@ -21,6 +21,8 @@ struct P<'a> {
     scopes: Vec<Vec<(String, u16)>>,
     /// The function's results, which its exits give.
     results: Option<Results>,
+    /// The function's parameters' names, which stand for `param[i]` where no variable has them.
+    params: Vec<Option<String>>,
 }
 
 impl<'a> Deref for P<'a> {
@@ -54,6 +56,12 @@ fn place(c: &mut P) -> Result<Place, AsmError> {
         return Ok(Place::Var(v));
     }
     c.set_pos(at);
+    if let Some(name) = c.ident()
+        && let Some(i) = c.params.iter().position(|p| p.as_deref() == Some(name))
+    {
+        return Ok(Place::Ref(DataRef::new(simantics_asm::owner::PARAM, i as u16)));
+    }
+    c.set_pos(at);
     Ok(Place::Ref(DataRef::parse(&mut c.c)?))
 }
 
@@ -65,6 +73,7 @@ pub fn parse(src: &str, symbols: Symbols) -> Result<File, AsmError> {
         vars: Vec::new(),
         scopes: Vec::new(),
         results: None,
+        params: Vec::new(),
     };
     c.symbols = symbols;
     let mut functions = Vec::new();
@@ -75,7 +84,7 @@ pub fn parse(src: &str, symbols: Symbols) -> Result<File, AsmError> {
 }
 
 /// `/* … */` comments, which nest, as spaces, so positions stay where they are.
-fn blank_block_comments(src: &str) -> String {
+pub(crate) fn blank_block_comments(src: &str) -> String {
     let b = src.as_bytes();
     let mut out = String::with_capacity(src.len());
     let (mut depth, mut i, mut line_comment, mut string) = (0usize, 0, false, false);
@@ -217,6 +226,7 @@ fn function(c: &mut P) -> Result<Function, AsmError> {
     }
     c.vars.clear();
     c.results = results.clone();
+    c.params = params.clone();
     let body = block(c)?;
     Ok(Function {
         header: header.unwrap_or_default(),

@@ -6,13 +6,16 @@ use std::fmt::Write as _;
 use std::hash::{Hash, Hasher};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Instant;
 
+use ::sima::library::{Library, LibraryFile};
 use anyhow::Result;
 use plumb_core::{Package, TypeId};
 use plumb_resources::Bhav;
 use plumb_source::PackageSymbols;
 use rayon::prelude::*;
+use simantics_asm::symbols::Scope;
 
 use super::{Histogram, merge_hist};
 use crate::commands::sima;
@@ -20,6 +23,13 @@ use crate::config::Config;
 use crate::corpus::{self, PackageFile};
 
 const MAX_EXAMPLES: usize = 60;
+
+/// Annotations the survey decompiles with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Annotations {
+    /// Every tree of a package declared with a new name, parameter names and its results.
+    Synthetic,
+}
 
 #[derive(Debug, Default, serde::Serialize)]
 pub struct Stats {
@@ -83,6 +93,12 @@ pub struct Stats {
     /// Gotos per tree → trees.
     pub goto_hist: Histogram,
     pub examples: Vec<String>,
+    /// Declarations the decompiled trees follow, of themselves and their callees.
+    pub declarations: usize,
+    /// Declarations they don't, as not describing the tree.
+    pub stale_declarations: usize,
+    /// Problems in the library files.
+    pub library_problems: usize,
     /// The trees with the most gotos.
     pub most_gotos: Vec<(usize, String)>,
     /// Gotos into irreducible regions, out of loops, and forward.
@@ -151,13 +167,16 @@ impl Stats {
             self.goto_sizes[k] += o.goto_sizes[k];
         }
         self.anchored_gotos += o.anchored_gotos;
+        self.declarations += o.declarations;
+        self.stale_declarations += o.stale_declarations;
+        self.library_problems += o.library_problems;
         for (h, t) in o.goto_trees {
             self.goto_trees.entry(h).or_insert(t);
         }
     }
 }
 
-pub fn run(config: &Config, out_dir: &Path) -> Result<()> {
+pub fn run(config: &Config, out_dir: &Path, annotations: Option<Annotations>) -> Result<()> {
     let started = Instant::now();
     let files = corpus::collect(config);
     // Panics are counted; keep their messages out of the report's way.
@@ -165,7 +184,7 @@ pub fn run(config: &Config, out_dir: &Path) -> Result<()> {
     std::panic::set_hook(Box::new(|_| {}));
     let per_source: Vec<(String, Stats)> = files
         .par_iter()
-        .map(|f| (f.source.clone(), survey_package(f)))
+        .map(|f| (f.source.clone(), survey_package(f, annotations)))
         .collect();
     std::panic::set_hook(hook);
     let mut install = Stats::default();
@@ -187,13 +206,30 @@ pub fn run(config: &Config, out_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn survey_package(file: &PackageFile) -> Stats {
+fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats {
     let mut stats = Stats::default();
     let Ok(package) = Package::open(&file.path) else {
         return stats;
     };
     let symbols = PackageSymbols::new(&package);
     let results = sima::package_results(&package, &symbols);
+    let declarations = annotations.map(|Annotations::Synthetic| {
+        let text = synthetic_library(&package, &results);
+        let library = Library {
+            files: vec![LibraryFile::parse(Path::new("synthetic.sima"), 0, &text)],
+        };
+        let d = library.resolve(&|_| None);
+        stats.library_problems += library.problems().count() + d.problems.len();
+        for p in library.problems().chain(&d.problems).take(3) {
+            stats.examples.push(format!(
+                "library: {} line {}: {}",
+                file.relative_path(),
+                p.line,
+                p.message
+            ));
+        }
+        Arc::new(d)
+    });
     for entry in package.entries_of_type(TypeId::BHAV) {
         let Ok(data) = package.read(entry) else { continue };
         let Ok(bhav) = Bhav::parse(&data) else { continue };
@@ -201,7 +237,15 @@ fn survey_package(file: &PackageFile) -> Stats {
         stats.trees += 1;
         stats.nodes += bhav.nodes.len();
         let result = catch_unwind(AssertUnwindSafe(|| {
-            sima::decompile_checked(&package, &symbols, entry.key, &bhav, true, Some(results.clone()))
+            sima::decompile_checked(
+                &package,
+                &symbols,
+                entry.key,
+                &bhav,
+                true,
+                Some(results.clone()),
+                declarations.clone(),
+            )
         }));
         let Ok((text, d, checks)) = result else {
             stats.panics += 1;
@@ -262,6 +306,17 @@ fn survey_package(file: &PackageFile) -> Stats {
                 stats.examples.push(format!("round trip: {}: {e}", at()));
             }
         }
+        for (tree, decl) in &d.declarations {
+            match decl {
+                Ok(_) => stats.declarations += 1,
+                Err(why) => {
+                    stats.stale_declarations += 1;
+                    stats
+                        .examples
+                        .push(format!("declaration of 0x{tree:04X}: {}: {why}", at()));
+                }
+            }
+        }
         if let Err(e) = &d.check {
             stats.mismatches += 1;
             stats.examples.push(format!("mismatch: {}: {e}", at()));
@@ -303,6 +358,71 @@ fn survey_package(file: &PackageFile) -> Stats {
     stats
 }
 
+/// A library declaring every tree of `package` with a name of its group and ID, parameters
+/// `o`, `local0`, `p2`, `_`, `p4`, â€¦ (the first two clash with names the decompiler makes up),
+/// `me` on even IDs, and the results the package's callers show, as `Option`.
+fn synthetic_library(package: &Package, results: &sima_decompile::Results) -> String {
+    let mut groups: BTreeMap<u32, Vec<(u16, u8)>> = BTreeMap::new();
+    for entry in package.entries_of_type(TypeId::BHAV) {
+        let Ok(data) = package.read(entry) else { continue };
+        let Ok(bhav) = Bhav::parse(&data) else { continue };
+        let (group, instance) = (entry.key.group, entry.key.instance);
+        let Ok(id) = u16::try_from(instance) else { continue };
+        let global = Scope::of_tree(instance) == Some(Scope::Global);
+        if Scope::of_tree(instance).is_none() || global != (group == plumb_core::GLOBAL_GROUP) {
+            continue;
+        }
+        groups.entry(group).or_default().push((id, bhav.arg_count));
+    }
+    let mut out = String::new();
+    for (group, mut trees) in groups {
+        trees.sort_unstable();
+        trees.dedup_by_key(|t| t.0);
+        let global = group == plumb_core::GLOBAL_GROUP;
+        if !global {
+            writeln!(out, "#[group(0x{group:08X})]\nimpl G{group:08X} {{").unwrap();
+        }
+        for (id, args) in trees {
+            let mut params: Vec<String> = (0..args)
+                .map(|i| match i {
+                    0 => "o: i16".to_owned(),
+                    1 => "local0: i16".to_owned(),
+                    i if i % 2 == 1 => "_: i16".to_owned(),
+                    i => format!("p{i}: i16"),
+                })
+                .collect();
+            if id % 2 == 0 {
+                params.insert(0, "me: Person".to_owned());
+            }
+            let mask = results.get(group, id);
+            let temps: Vec<String> = (0..8)
+                .filter(|k| mask & (1 << k) != 0)
+                .map(|k| format!("temp[{k}]"))
+                .collect();
+            let rt = match temps.len() {
+                0 => "bool".to_owned(),
+                1 => "Option<i16>".to_owned(),
+                n => format!("Option<({})>", vec!["i16"; n].join(", ")),
+            };
+            let attr = if temps.is_empty() {
+                String::new()
+            } else {
+                format!("#[results({})] ", temps.join(", "))
+            };
+            writeln!(
+                out,
+                "    /// Tree 0x{id:04X}.\n    #[bhav(0x{id:04X})] {attr}extern fn d{group:08x}_{id:04x}({}) -> {rt};",
+                params.join(", ")
+            )
+            .unwrap();
+        }
+        if !global {
+            writeln!(out, "}}").unwrap();
+        }
+    }
+    out
+}
+
 fn distinct_gotos(s: &Stats) -> usize {
     s.goto_trees.values().map(|(k, _)| k.iter().sum::<usize>()).sum()
 }
@@ -339,8 +459,23 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     writeln!(w, "Every BHAV decompiled to Sima: structured code checked against the tree's live edges, then locals as variables, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 42] = [
+    let rows: [(&str, String, String); 45] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
+        (
+            "Declarations followed",
+            install.declarations.to_string(),
+            downloads.declarations.to_string(),
+        ),
+        (
+            "Declarations not followed",
+            install.stale_declarations.to_string(),
+            downloads.stale_declarations.to_string(),
+        ),
+        (
+            "Library problems",
+            install.library_problems.to_string(),
+            downloads.library_problems.to_string(),
+        ),
         ("Nodes", install.nodes.to_string(), downloads.nodes.to_string()),
         ("Panics", install.panics.to_string(), downloads.panics.to_string()),
         (

@@ -247,7 +247,7 @@ The same behaviour written by a person, with the declarations a curated standard
 
 /// How much a Sim likes a TV channel. Each variant is an entry of the TV semi-global's
 /// "TV - Channel - Like Values" table and is read at run time, so tuning mods apply.
-#[bcon(TVGlobals, "TV - Channel - Like Values")]
+#[bcon(TVGlobals, 0x2002)]
 enum Like {
     Hate,                 // entry 0 = 0
     Dislike,              // entry 1 = 1
@@ -258,7 +258,7 @@ enum Like {
 
 /// "TV - Channel - Tuning Defaults": two columns indexed by like level. Entries 10–15
 /// are used by other trees and stay reachable as ChannelTuning[10] … until named.
-#[bcon(TVGlobals, "TV - Channel - Tuning Defaults")]
+#[bcon(TVGlobals, 0x2001)]
 table ChannelTuning {
     fun_max: [i16; Like],     // entries 0–4
     fun_inc: [i16; Like],     // entries 5–9

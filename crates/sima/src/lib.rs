@@ -2,5 +2,6 @@
 //! Name resolution and types join as the language grows.
 
 pub mod ast;
+pub mod library;
 pub mod parse;
 pub mod print;

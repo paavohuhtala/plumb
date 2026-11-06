@@ -518,3 +518,44 @@ fn renumber_lets(b: &mut Block, to: &[u16]) {
         }
     }
 }
+
+/// Renames the variables and loop objects that have a parameter's name, which would read as the
+/// parameter.
+pub fn avoid_params(f: &mut Function) {
+    let params: Vec<String> = f.params.iter().flatten().cloned().collect();
+    if params.is_empty() {
+        return;
+    }
+    let mut taken: Vec<String> = f
+        .vars
+        .iter()
+        .map(|v| v.name.clone())
+        .chain(params.iter().cloned())
+        .collect();
+    let mut fresh = |name: &str| {
+        let new = (2..)
+            .map(|k| format!("{name}_{k}"))
+            .find(|n| !taken.contains(n))
+            .expect("a free name");
+        taken.push(new.clone());
+        new
+    };
+    for v in &mut f.vars {
+        if params.contains(&v.name) {
+            v.name = fresh(&v.name);
+        }
+    }
+    fn loops(b: &mut Block, params: &[String], fresh: &mut dyn FnMut(&str) -> String) {
+        for s in &mut b.stmts {
+            if let StmtKind::For(l) = &mut s.kind
+                && params.contains(&l.name)
+            {
+                l.name = fresh(&l.name);
+            }
+            for inner in s.kind.blocks_mut() {
+                loops(inner, params, fresh);
+            }
+        }
+    }
+    loops(&mut f.body, &params, &mut fresh);
+}

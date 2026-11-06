@@ -5,6 +5,7 @@ use std::sync::Arc;
 use plumb_core::ResourceKey;
 use plumb_resources::Bhav;
 use plumb_source::{PackageSymbols, Resources};
+use sima::library::Declarations;
 use sima::print::Printed;
 use sima_decompile::{Decompiled, Env, OwnerEnv, Results};
 
@@ -49,10 +50,14 @@ pub fn decompile_checked(
     bhav: &Bhav,
     check: bool,
     results: Option<Arc<Results>>,
+    declarations: Option<Arc<Declarations>>,
 ) -> (Printed, Decompiled, Checks) {
     let mut env = OwnerEnv::for_tree(resources, symbols, key.group, key.instance);
     if let Some(r) = results {
         env = env.with_results(r);
+    }
+    if let Some(d) = declarations {
+        env = env.with_declarations(d);
     }
     let d = sima_decompile::decompile(key.instance as u16, bhav, &env);
     let extras = sima::print::Extras {
@@ -137,7 +142,7 @@ struct Callees<'a, 'b>(&'a OwnerEnv<'b>);
 
 impl sima_compile::Callees for Callees<'_, '_> {
     fn tree(&self, name: &str) -> Option<u16> {
-        self.0.names().tree_by_identifier(name)
+        self.0.tree_named(name)
     }
 
     fn results(&self, tree: u16) -> Option<Vec<u16>> {

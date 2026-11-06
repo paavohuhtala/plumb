@@ -185,6 +185,7 @@ pub fn printed_with(f: &Function, cx: Context, extras: &Extras) -> Printed {
             cx,
             alias: Default::default(),
             vars: &f.vars,
+            params: &f.params,
             names: &extras.names,
             webs: &extras.webs,
             node: Cell::new(None),
@@ -380,6 +381,8 @@ struct Exprs<'a> {
     /// The name of the `for` loop object being printed, which stands for `stack`.
     alias: std::cell::RefCell<Option<String>>,
     vars: &'a [Var],
+    /// The parameters' names, which `param[i]` prints as.
+    params: &'a [Option<String>],
     names: &'a BTreeMap<(SlotKind, u16, DefSite), String>,
     webs: &'a BTreeMap<(u16, SlotKind, u16), DefSite>,
     /// The node whose expression is being printed.
@@ -955,8 +958,10 @@ impl Exprs<'_> {
     fn var(&self, v: u16) -> (&str, Option<Ref>) {
         let var = &self.vars[v as usize];
         let web = var.web.0;
+        // A parameter's name would read as the parameter.
         let name = web
             .and_then(|(i, d)| self.names.get(&(SlotKind::Local, i, d)))
+            .filter(|n| !self.params.iter().flatten().any(|p| p == *n))
             .map_or(var.name.as_str(), String::as_str);
         let refers = web.map(|(index, def)| Ref::Slot {
             kind: SlotKind::Local,
@@ -985,6 +990,12 @@ impl Exprs<'_> {
                     .and_then(|n| self.webs.get(&(n, kind, r.value)).copied()),
             })
         };
+        if r.owner == PARAM
+            && let Some(Some(name)) = self.params.get(usize::from(r.value))
+        {
+            t.tok(TokenKind::Name, name, slot(SlotKind::Param));
+            return;
+        }
         let (kind, refers) = match r.owner {
             LITERAL => (TokenKind::Number, None),
             TEMP => (TokenKind::Name, slot(SlotKind::Temp)),

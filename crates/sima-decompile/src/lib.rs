@@ -25,8 +25,11 @@ mod steps;
 mod structure;
 mod vars;
 
+use std::sync::Arc;
+
 use plumb_resources::bhav::Bhav;
 use sima::ast::{self, Block, Function, Header, Marks, NodeExpr, Stmt, StmtKind};
+use sima::library::TreeDecl;
 use simantics_asm::Context;
 
 use simantics_asm::symbols::{Scope, identifier};
@@ -63,6 +66,12 @@ pub trait Env {
     /// returns true and that its callers read after it does: its results. The decompiled tree
     /// asks this of its own ID.
     fn result_temps(&self, _tree: u16) -> Option<u8> {
+        None
+    }
+    /// The library's declaration of the tree a call of this ID reaches: `Ok` where it
+    /// describes the tree, which the decompiled tree then follows, and otherwise why not. The
+    /// decompiled tree asks this of its own ID too.
+    fn declaration(&self, _tree: u16) -> Option<Result<Arc<TreeDecl>, String>> {
         None
     }
 }
@@ -126,6 +135,9 @@ pub struct Decompiled {
     /// Whether the function, lowered again, runs the tree's nodes edge for edge; the error says
     /// where it doesn't.
     pub check: Result<(), String>,
+    /// The library's declarations of the tree and the trees it calls, by ID: followed, or why
+    /// not.
+    pub declarations: Vec<(u16, Result<Arc<TreeDecl>, String>)>,
 }
 
 /// A call the environment can't resolve: no parameter count for its tree.
@@ -311,7 +323,12 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
         .position(|&b| b == 0)
         .unwrap_or(bhav.filename.len());
     let name_bytes = &bhav.filename[..name_len];
-    let fn_name = function_name(&String::from_utf8_lossy(name_bytes)).unwrap_or_else(|| format!("bhav_{instance:04x}"));
+    let declared = env.declaration(instance);
+    let decl = declared.as_ref().and_then(|d| d.as_ref().ok()).cloned();
+    let fn_name = match &decl {
+        Some(d) => d.name.clone(),
+        None => function_name(&String::from_utf8_lossy(name_bytes)).unwrap_or_else(|| format!("bhav_{instance:04x}")),
+    };
     let mut me = false;
     let mut body = body;
     body.visit_places(&mut |_, p| {
@@ -330,8 +347,11 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
             cache_flags: bhav.cache_flags.unwrap_or(0),
         },
         name: fn_name,
-        me,
-        params: vec![None; bhav.arg_count as usize],
+        me: me || decl.as_ref().is_some_and(|d| d.me.is_some()),
+        params: match &decl {
+            Some(d) => d.params.iter().map(|p| p.name.clone()).collect(),
+            None => vec![None; bhav.arg_count as usize],
+        },
         vars: Vec::new(),
         results: None,
         body,
@@ -347,8 +367,15 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
         dead.extend(copied);
         stats.steps = steps::introduce(&mut function);
         dead.sort_unstable();
-        if let Some(temps) = env.result_temps(instance) {
+        let temps = match &decl {
+            Some(d) => Some(d.result_mask()),
+            None => env.result_temps(instance),
+        };
+        if let Some(temps) = temps {
             stats.results = results::introduce(&mut function, temps);
+        }
+        if let (Some(r), Some(d)) = (&mut function.results, decl.as_ref().and_then(|d| d.results.as_ref())) {
+            r.option |= d.option;
         }
         lets::introduce(&mut function, tree, fx, &prepared.yields);
         stats.chances = chance::introduce(&mut function, tree, fx, env);
@@ -356,6 +383,7 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
         stats.matches = matches::introduce(&mut function.body);
         stats.fors = fors::introduce(&mut function.body, tree, fx);
     }
+    lets::avoid_params(&mut function);
     stats.assigned_prims = assigned_prims(&function.body);
     let results = function
         .results
@@ -389,7 +417,31 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
         unresolved,
         webs,
         check,
+        declarations: declarations(instance, declared, tree, env),
     }
+}
+
+/// The declarations of the tree and of each tree it calls.
+fn declarations(
+    instance: u16,
+    own: Option<Result<Arc<TreeDecl>, String>>,
+    tree: &Tree,
+    env: &dyn Env,
+) -> Vec<(u16, Result<Arc<TreeDecl>, String>)> {
+    let mut ids: Vec<u16> = tree
+        .nodes
+        .iter()
+        .filter_map(|n| match n.op {
+            Op::Call { tree, .. } if tree != instance => Some(tree),
+            _ => None,
+        })
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    own.map(|d| (instance, d))
+        .into_iter()
+        .chain(ids.into_iter().filter_map(|t| Some((t, env.declaration(t)?))))
+        .collect()
 }
 
 /// Checks that `function`, lowered by the reference's rules, runs the nodes of the tree

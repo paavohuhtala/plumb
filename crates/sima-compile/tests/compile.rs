@@ -498,3 +498,60 @@ n0:
     assert_eq!(c.bhav.nodes.len(), 2, "{text}");
     assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
 }
+
+/// A library declaration names the tree, its parameters and the trees it calls; a parameter
+/// named like the loop object renames the object, and the round trip gives back the same nodes.
+#[test]
+fn declarations_name_trees_and_parameters() {
+    use std::sync::Arc;
+
+    use sima::library::{Declarations, Library, LibraryFile, TreeDecl};
+    const LIBRARY: &str = "
+#[group(0x7F000001)]
+impl Thing {
+    /// Finds one.
+    #[bhav(0x1001)]
+    extern fn find_thing(me, o: i16) -> bool;
+}
+#[bhav(0x0123)]
+extern fn helper(target: Object, kind: i16) -> bool;
+";
+    struct Declared(Declarations);
+    impl Declared {
+        fn group(tree: u16) -> u32 {
+            if tree < 0x1000 { 0x7FD4_6CD0 } else { 0x7F00_0001 }
+        }
+    }
+    impl Env for Declared {
+        fn context(&self) -> Context<'_> {
+            Context::empty()
+        }
+        fn callee_args(&self, tree: u16) -> Option<u8> {
+            (tree == 0x0123).then_some(2)
+        }
+        fn callee_name(&self, tree: u16) -> Option<String> {
+            Some(self.declaration(tree)?.ok()?.name.clone())
+        }
+        fn declaration(&self, tree: u16) -> Option<Result<Arc<TreeDecl>, String>> {
+            self.0.tree(Self::group(tree), tree).cloned().map(Ok)
+        }
+    }
+    let file = LibraryFile::parse(std::path::Path::new("thing.sima"), 0, LIBRARY);
+    assert!(file.problems.is_empty(), "{:?}", file.problems);
+    let env = Declared(Library { files: vec![file] }.resolve(&|_| None));
+    let a = assemble(SEARCH).unwrap_or_else(|e| panic!("{e}"));
+    let d = decompile(0x1001, &a[0].bhav, &env);
+    let text = sima::print::function(&d.function, Context::empty());
+    assert!(
+        text.contains("fn find_thing(me, o: i16) -> bool")
+            && text.contains("for o_2 in objects(")
+            && text.contains("helper(o_2.id, o)"),
+        "{text}"
+    );
+    assert!(d.declarations.iter().all(|(_, r)| r.is_ok()) && d.declarations.len() == 2);
+    let parsed = sima::parse::parse(&text, Default::default()).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(parsed.functions[0], d.function);
+    let callees = |name: &str| (name == "helper").then_some(0x0123);
+    let c = compile(&parsed.functions[0], &callees).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|t| (t == 0x0123).then_some(2)), Ok(()));
+}

@@ -340,9 +340,9 @@ fn hand(me, count: i16) -> bool {
     assert_eq!((f.header.id, f.header.locals, f.me), (Some(0x1004), 1, true));
     assert_eq!(f.params, vec![Some("count".to_owned())]);
     let printed = sima::print::function(f, Context::empty());
-    // Canonical form flips the negated comparison.
+    // Canonical form flips the negated comparison, and names the parameter.
     assert!(
-        printed.contains("if local[0] <= param[0] && !bhav(0x0123)(..temps) {"),
+        printed.contains("if local[0] <= count && !bhav(0x0123)(..temps) {"),
         "{printed}"
     );
     let again = sima::parse::parse(&printed, Default::default()).unwrap();

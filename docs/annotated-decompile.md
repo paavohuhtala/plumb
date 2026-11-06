@@ -53,7 +53,7 @@ impl TVGlobals {
 }
 ```
 
-Group types (`TVGlobals`) and BCONs are named by the generated layer. `#[bcon(…)]` takes the BCON's instance rather than its name, since a mod can rename a BCON without changing what reads it.
+Group types (`TVGlobals`) and BCONs are named by the generated layer, and an `impl` block can name its group by number instead: `#[group(0x7F92832C)] impl TVGlobals { … }`. `#[bcon(…)]` takes the BCON's instance rather than its name, since a mod can rename a BCON without changing what reads it.
 
 ## Types
 
