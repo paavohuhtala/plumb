@@ -209,6 +209,9 @@ fn resets_to_drop(
         .collect())
 }
 
+/// Nodes, their spans, and each `for` loop's reset node in lowering order.
+type Lowered = (Vec<Node>, Vec<Span>, Vec<Option<usize>>);
+
 /// The nodes, their spans, and each `for` loop's reset node (in lowering order), leaving out
 /// the resets `elide` marks.
 fn lower_with(
@@ -217,7 +220,7 @@ fn lower_with(
     slots: &[u16],
     skip: &[bool],
     elide: &[bool],
-) -> Result<(Vec<Node>, Vec<Span>, Vec<Option<usize>>), String> {
+) -> Result<Lowered, String> {
     let mut lw = Lower {
         elide,
         resets: Vec::new(),
@@ -482,7 +485,7 @@ impl Lower<'_> {
 
     /// Resolves jumps, merges identical nodes and lays the nodes out; with the source spans
     /// of each node.
-    fn finish(mut self, entry: usize) -> Result<(Vec<Node>, Vec<Span>, Vec<Option<usize>>), String> {
+    fn finish(mut self, entry: usize) -> Result<Lowered, String> {
         // Every node's targets land on nodes or exits.
         for i in 0..self.v.len() {
             if let V::Node { t, f, .. } = self.v[i] {
