@@ -5,6 +5,7 @@ import type { Category } from "../api/Category";
 import type { ColourOptions } from "../api/ColourOptions";
 import type { Conflicts } from "../api/Conflicts";
 import type { Entry } from "../api/Entry";
+import type { GameMods } from "../api/GameMods";
 import type { Graph } from "../api/Graph";
 import type { History } from "../api/History";
 import type { Languages } from "../api/Languages";
@@ -52,6 +53,7 @@ export type Endpoints = {
   mods: Mods;
   "mods/package": ModDetail;
   conflicts: Conflicts;
+  "game-mods": GameMods;
   search: SearchHit[];
   lua: LuaApi;
   languages: Languages;

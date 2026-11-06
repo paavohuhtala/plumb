@@ -8,6 +8,7 @@ pub mod catalog;
 pub mod colours;
 pub mod daemon;
 pub mod entity;
+pub mod game_mods;
 pub mod graph;
 mod http;
 pub mod image;

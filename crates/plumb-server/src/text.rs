@@ -592,3 +592,55 @@ pub fn objects(under: &str, page: &api::Page<api::ObjectSummary>) -> String {
     }
     out
 }
+
+/// The mods in the game folder, a line per package; premade neighbourhoods as a count per pack.
+pub fn game_mods(mods: &api::GameMods) -> String {
+    if mods.groups.is_empty() {
+        return "No mods in the game folder.\n".to_owned();
+    }
+    let mut out = String::new();
+    for g in &mods.groups {
+        let n = g.packages.len() as u32;
+        let title = match g.kind {
+            api::GameModKind::Known => g.name.clone().unwrap_or_default(),
+            api::GameModKind::Replaced => "Replaced Maxis files".to_owned(),
+            api::GameModKind::Added => "Added packages".to_owned(),
+            api::GameModKind::Unknown => "Probably not Maxis's".to_owned(),
+            api::GameModKind::Neighbourhoods => "Premade neighbourhoods with other dates".to_owned(),
+        };
+        let _ = writeln!(out, "{title}: {}", count(n, "package", "packages"));
+        if g.kind == api::GameModKind::Neighbourhoods {
+            let mut packs: Vec<(&str, u32)> = Vec::new();
+            for p in &g.packages {
+                match packs.iter_mut().find(|(pack, _)| *pack == p.pack) {
+                    Some((_, n)) => *n += 1,
+                    None => packs.push((&p.pack, 1)),
+                }
+            }
+            let packs: Vec<String> = packs.iter().map(|(pack, n)| format!("{pack} {n}")).collect();
+            let _ = writeln!(out, "  {}", packs.join(", "));
+            continue;
+        }
+        for p in &g.packages {
+            let provenance = match p.provenance {
+                Some(api::Provenance::MaxisReplaced) => "replaced",
+                Some(api::Provenance::Added) => "added",
+                Some(api::Provenance::Unknown) => "unknown",
+                Some(api::Provenance::Maxis) | None => "maxis",
+            };
+            let confidence = match p.confidence {
+                Some(api::Confidence::High) => "high",
+                Some(api::Confidence::Medium) => "medium",
+                Some(api::Confidence::Low) | None => "low",
+            };
+            let _ = writeln!(
+                out,
+                "  {} {}  {provenance}, {confidence}: {}",
+                p.pack,
+                p.rel,
+                p.evidence.join(" ")
+            );
+        }
+    }
+    out
+}
