@@ -16,9 +16,10 @@ import {
 } from "../lib/editors";
 import { categoryName } from "../lib/catalog";
 import { useCatalog, useObject, useTree } from "../lib/queries";
-import { href, isObjectPart, isTreePart, type Route } from "../route";
+import { href, isObjectPart, isResourcePart, isTreePart, type Route } from "../route";
 import { Icon, type IconName } from "../ui/Icon";
-import { PackageView, ResourceView } from "../views";
+import { PackageView } from "../views";
+import { ResourcePage } from "../views/resource/ResourcePage";
 import { HomePage } from "../views/home/HomePage";
 import { TreePage } from "../views/tree/TreePage";
 import { CatalogView } from "../views/catalog/CatalogView";
@@ -135,16 +136,20 @@ function TabContent({ tab }: { tab: EditorTab }) {
       {route.view === "diff" && <DiffPage key={href(route)} a={route.a} b={route.b} />}
       {route.view === "mods" && <ModsPage path={route.path} show={route.show} />}
       {route.view === "home" && <HomePage />}
-      {(route.view === "package" || (route.view === "resource" && !page)) && (
+      {route.view === "resource" && !page && (
+        <ResourcePage
+          key={route.key}
+          resourceKey={route.key}
+          part={isResourcePart(route.part) ? route.part : undefined}
+        />
+      )}
+      {route.view === "package" && (
         <div className="view">
-          {route.view === "package" && (
-            <PackageView
-              key={route.path}
-              path={route.path}
-              onSelect={(entry) => pick(tab.id, route, { kind: "entry", entry })}
-            />
-          )}
-          {route.view === "resource" && <ResourceView key={route.key} resourceKey={route.key} />}
+          <PackageView
+            key={route.path}
+            path={route.path}
+            onSelect={(entry) => pick(tab.id, route, { kind: "entry", entry })}
+          />
         </div>
       )}
     </div>

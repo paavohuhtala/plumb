@@ -25,12 +25,17 @@ export type ObjectPart = (typeof OBJECT_PARTS)[number];
 export const TREE_PARTS = ["assembly", "graph", "calls", "overrides"] as const;
 export type TreePart = (typeof TREE_PARTS)[number];
 
-export type Part = ObjectPart | TreePart;
-export const PARTS: readonly Part[] = [...OBJECT_PARTS, ...TREE_PARTS];
+/** The views of any other resource's page besides its contents. */
+export const RESOURCE_PARTS = ["copies", "compare"] as const;
+export type ResourcePart = (typeof RESOURCE_PARTS)[number];
+
+export type Part = ObjectPart | TreePart | ResourcePart;
+export const PARTS: readonly Part[] = [...OBJECT_PARTS, ...TREE_PARTS, ...RESOURCE_PARTS];
 
 export const isPart = (value: unknown): value is Part => PARTS.includes(value as Part);
 export const isObjectPart = (value: unknown): value is ObjectPart => OBJECT_PARTS.includes(value as ObjectPart);
 export const isTreePart = (value: unknown): value is TreePart => TREE_PARTS.includes(value as TreePart);
+export const isResourcePart = (value: unknown): value is ResourcePart => RESOURCE_PARTS.includes(value as ResourcePart);
 
 export function parse(pathname: string, search: string): Route {
   const q = new URLSearchParams(search);

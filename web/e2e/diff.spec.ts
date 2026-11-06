@@ -9,6 +9,8 @@ const open = (key: string) => `/resource?key=${encodeURIComponent(key)}#token=te
 
 test("a resource's versions compare as text, the changed part of a line marked", async ({ page }) => {
   await page.goto(open("plumb:BCON/7F2785FB/1001"));
+  await page.getByRole("region", { name: "Editors" }).getByRole("button", { name: "Compare", exact: true }).click();
+  await expect(page).toHaveURL(/part=compare/);
   const compare = page.getByRole("region", { name: "Compare versions" });
   await expect(compare.getByRole("combobox", { name: "Older version" })).toHaveValue(OLDER);
   const diff = compare.getByRole("region", { name: "Differences" });
@@ -20,6 +22,7 @@ test("a resource's versions compare as text, the changed part of a line marked",
 
 test("a mod's copy compares with the game's copy beneath it", async ({ page }) => {
   await page.goto(open("plumb:STR#/7F2785FB/012D"));
+  await page.getByRole("button", { name: "Copies" }).click();
   await page.getByRole("button", { name: "Compare with the game's" }).click();
   await expect(page).toHaveURL(new RegExp(`/diff\\?a=.*${"0".repeat(32)}&b=.*${MOD}`));
   const diff = page.getByRole("region", { name: "Editors" }).getByRole("region", { name: "Differences" });
