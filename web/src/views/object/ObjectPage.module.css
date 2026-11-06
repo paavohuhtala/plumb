@@ -255,7 +255,6 @@
   outline-offset: -2px;
 }
 
-.link,
 .more {
   padding: 0;
   border: 0;
@@ -264,7 +263,6 @@
   text-align: left;
 }
 
-.link:hover,
 .more:hover {
   text-decoration: underline;
 }

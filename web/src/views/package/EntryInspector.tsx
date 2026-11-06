@@ -5,6 +5,7 @@ import { Overrides } from "../overrides/Overrides";
 import styles from "../../ui/Inspector.module.css";
 import { bareKey } from "../../lib/keys";
 import { num } from "../../lib/format";
+import { LinkButton } from "../../ui/LinkButton";
 
 export function EntryInspector({ entry }: { entry: Entry }) {
   return (
@@ -18,9 +19,7 @@ export function EntryInspector({ entry }: { entry: Entry }) {
       <dl className={styles.props}>
         <dt>Key</dt>
         <dd className={styles.code}>
-          <button type="button" className={styles.link} onClick={() => navigate({ view: "resource", key: entry.key })}>
-            {bareKey(entry.key)}
-          </button>
+          <LinkButton onClick={() => navigate({ view: "resource", key: entry.key })}>{bareKey(entry.key)}</LinkButton>
         </dd>
         <dt>Size</dt>
         <dd>

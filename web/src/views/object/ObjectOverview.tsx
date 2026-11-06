@@ -17,6 +17,7 @@ import { count, hex } from "../../lib/format";
 import { ModLink } from "./ModLink";
 import { Sect } from "./Sect";
 import { tableName } from "./ObjectTables";
+import { LinkButton } from "../../ui/LinkButton";
 
 /** Names in a short list: the first two, then how many more. */
 const firstNames = (names: string[]) =>
@@ -78,9 +79,7 @@ export function Overview({ o, show }: { o: GameObject; show: (view: ObjectPart) 
           <span>
             Not in use. The game loads <KeyLink named={copyName(o.shadowed_by)} /> with the same GUID later.
           </span>
-          <button type="button" className={styles.link} onClick={() => compare(o.key, o.shadowed_by!.key)}>
-            Compare
-          </button>
+          <LinkButton onClick={() => compare(o.key, o.shadowed_by!.key)}>Compare</LinkButton>
         </p>
       )}
       <Sect label="Catalog">
@@ -108,9 +107,7 @@ export function Overview({ o, show }: { o: GameObject; show: (view: ObjectPart) 
           </Fact>
           <Fact term="Library">
             {o.library ? (
-              <button type="button" className={styles.link} onClick={() => show("code")}>
-                {o.library.name ?? "Unnamed"}
-              </button>
+              <LinkButton onClick={() => show("code")}>{o.library.name ?? "Unnamed"}</LinkButton>
             ) : (
               <span className={styles.dim}>None</span>
             )}
@@ -127,10 +124,7 @@ export function Overview({ o, show }: { o: GameObject; show: (view: ObjectPart) 
               {o.shadows.map((s, i) => (
                 <span key={s.key}>
                   {i > 0 && ", "}
-                  <KeyLink named={copyName(s)} />{" "}
-                  <button type="button" className={styles.link} onClick={() => compare(s.key, o.key)}>
-                    compare
-                  </button>
+                  <KeyLink named={copyName(s)} /> <LinkButton onClick={() => compare(s.key, o.key)}>compare</LinkButton>
                 </span>
               ))}
             </Fact>

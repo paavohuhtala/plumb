@@ -74,8 +74,7 @@
   text-align: right;
 }
 
-.name,
-.link {
+.name {
   padding: 0;
   border: 0;
   background: none;
@@ -83,8 +82,7 @@
   text-align: left;
 }
 
-.name:hover,
-.link:hover {
+.name:hover {
   text-decoration: underline;
 }
 

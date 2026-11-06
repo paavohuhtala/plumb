@@ -8,6 +8,7 @@ import { bareKey } from "../../lib/keys";
 import { count, num } from "../../lib/format";
 import { compareRoute } from "../diff/side";
 import { Note, QueryState } from "../../ui/Note";
+import { LinkButton } from "../../ui/LinkButton";
 
 /** How many of the mods whose copies are hidden a row names. */
 const HIDDEN_SHOWN = 3;
@@ -88,9 +89,9 @@ export function ConflictList({ nameOf }: { nameOf: (path: string) => string }) {
                   </td>
                   <td className={styles.act}>
                     {compare && (
-                      <button type="button" className={styles.link} onClick={() => navigate(compare)}>
+                      <LinkButton className={styles.link} onClick={() => navigate(compare)}>
                         Compare
-                      </button>
+                      </LinkButton>
                     )}
                   </td>
                 </tr>

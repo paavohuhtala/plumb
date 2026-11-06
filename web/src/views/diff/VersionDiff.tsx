@@ -11,6 +11,7 @@ import { defaultPair, versionsOf, type Version } from "./versions";
 import styles from "./Diff.module.css";
 import { useHistory, useOverrides } from "../../lib/queries";
 import { Note } from "../../ui/Note";
+import { Select } from "../../ui/Select";
 
 export const SYNTAXES = [
   ["sasm", "Assembly"],
@@ -30,7 +31,7 @@ function VersionPicker({
   onChange: (hash: string) => void;
 }) {
   return (
-    <select className={styles.pick} aria-label={label} value={value ?? ""} onChange={(e) => onChange(e.target.value)}>
+    <Select className={styles.pick} aria-label={label} value={value ?? ""} onChange={(e) => onChange(e.target.value)}>
       {value === null && <option value="">None</option>}
       {versions.map((v) => (
         <option key={v.hash} value={v.hash}>
@@ -38,7 +39,7 @@ function VersionPicker({
           {v.inUse ? ", in use" : ""}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 

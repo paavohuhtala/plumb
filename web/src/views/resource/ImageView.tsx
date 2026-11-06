@@ -6,6 +6,7 @@ import { useObjectUrl } from "../../ui/objectUrl";
 import { Segmented } from "../../ui/Segmented";
 import styles from "./ImageView.module.css";
 import { Note } from "../../ui/Note";
+import { Select } from "../../ui/Select";
 
 const ZOOMS = [
   ["fit", "Fit"],
@@ -44,12 +45,7 @@ export function ImageView({ resourceKey, copy = null }: { resourceKey: string; c
           {t.images > 1 && ", cube map, first face"}
         </span>
         {t.mips.length > 1 && (
-          <select
-            className={styles.pick}
-            aria-label="Mip level"
-            value={mip}
-            onChange={(e) => setMip(Number(e.target.value))}
-          >
+          <Select aria-label="Mip level" value={mip} onChange={(e) => setMip(Number(e.target.value))}>
             {t.mips.map((m, i) => (
               // Levels are their place in the list, the full size first.
               // oxlint-disable-next-line react/no-array-index-key
@@ -57,7 +53,7 @@ export function ImageView({ resourceKey, copy = null }: { resourceKey: string; c
                 {i === 0 ? "Full size" : `Level ${i}`}, {m.width} × {m.height}
               </option>
             ))}
-          </select>
+          </Select>
         )}
         <Segmented label="Zoom" options={ZOOMS} value={zoom} onChange={setZoom} />
       </div>

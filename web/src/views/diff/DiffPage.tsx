@@ -14,6 +14,7 @@ import styles from "./Diff.module.css";
 import { bareKey } from "../../lib/keys";
 import { useOverrides } from "../../lib/queries";
 import { Note } from "../../ui/Note";
+import { LinkButton } from "../../ui/LinkButton";
 
 /** A side's key, and where its copy lives. */
 function SideName({ side }: { side: DiffSide }) {
@@ -21,9 +22,9 @@ function SideName({ side }: { side: DiffSide }) {
   const copy = side.copy ? stack.data?.copies.find((c) => c.hash === side.copy) : stack.data?.copies[0];
   return (
     <div className={styles.sideName}>
-      <button type="button" className={styles.link} onClick={() => navigate({ view: "resource", key: side.key })}>
+      <LinkButton className={styles.link} onClick={() => navigate({ view: "resource", key: side.key })}>
         {bareKey(side.key)}
-      </button>
+      </LinkButton>
       <span className={styles.dim}>
         {copy ? place(copy) : ""}
         {!side.copy && ", in use"}
