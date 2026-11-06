@@ -31,13 +31,16 @@ const ROLES: Record<string, string> = {
   template: "Save data templates",
 };
 
-/** The resources whose type, group or instance contains `text`, ignoring case, of type `type` if one is picked. */
+/** The resources whose name, type, group or instance contains `text`, ignoring case, of type `type` if one is picked. */
 export function filterEntries(entries: Entry[], text: string, type: string): Entry[] {
   const q = text.trim().toLowerCase();
   return entries.filter(
     (e) =>
       (!type || e.type_name === type) &&
-      (!q || e.key.toLowerCase().includes(q) || e.type_name.toLowerCase().includes(q)),
+      (!q ||
+        e.key.toLowerCase().includes(q) ||
+        e.type_name.toLowerCase().includes(q) ||
+        !!e.name?.toLowerCase().includes(q)),
   );
 }
 
@@ -96,6 +99,7 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
   const bottom = virtual.getTotalSize() - (items.at(-1)?.end ?? 0);
   const at = rows.findIndex((e) => e.idx === selected);
   const resources = all.some((e) => e.resource !== 0);
+  const named = all.some((e) => e.name);
   const file = path.split("/").pop() ?? path;
   const folder = pkg ? pkg.rel.split("/").slice(0, -1).join("/") : "";
 
@@ -143,7 +147,7 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
         {pkg?.layer === "user" && <ModSummary path={path} />}
       </div>
       <div className={styles.toolbar}>
-        <SearchField label="Filter by type or key" value={text} onChange={setText} />
+        <SearchField label="Filter by name, type or key" value={text} onChange={setText} />
         <select className={styles.pick} aria-label="Type" value={type} onChange={(e) => setType(e.target.value)}>
           <option value="">All types</option>
           {types.map(([t, count]) => (
@@ -176,6 +180,7 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
             <thead>
               <tr aria-rowindex={1}>
                 <th>Type</th>
+                {named && <th>Name</th>}
                 <th>Group</th>
                 <th>Instance</th>
                 {resources && <th>Resource</th>}
@@ -195,6 +200,11 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
                     className={styles.row}
                   >
                     <td className={styles.type}>{e.type_name}</td>
+                    {named && (
+                      <td className={styles.name} title={e.name ?? undefined}>
+                        {e.name}
+                      </td>
+                    )}
                     <td className={styles.code}>{hex(e.group)}</td>
                     <td className={styles.code}>{hex(e.instance)}</td>
                     {resources && <td className={styles.code}>{e.resource ? hex(e.resource) : ""}</td>}

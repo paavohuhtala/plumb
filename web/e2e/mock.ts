@@ -770,7 +770,7 @@ const packageList: ApiPage<Package> = {
   ],
 };
 
-const entry = (idx: number, type_name: string, instance: number, size: number): Entry => ({
+const entry = (idx: number, type_name: string, instance: number, size: number, name: string | null = null): Entry => ({
   idx,
   key: `plumb:${type_name}/${TV}/${instance.toString(16).toUpperCase()}`,
   type_name,
@@ -781,14 +781,18 @@ const entry = (idx: number, type_name: string, instance: number, size: number): 
   stored: size,
   size,
   hash: "f".repeat(32),
-  name: null,
+  name,
 });
 
 /** Any package's resources: the fix's two string tables and its tuning. */
 const entries: ApiPage<Entry> = {
   total: 3,
   offset: 0,
-  items: [entry(0, "STR#", 0x12d, 120), entry(1, "STR#", 0x200, 80), entry(2, "BCON", 0x1001, 40)],
+  items: [
+    entry(0, "STR#", 0x12d, 120),
+    entry(1, "STR#", 0x200, 80),
+    entry(2, "BCON", 0x1001, 40, "Tuning - Television"),
+  ],
 };
 
 /** Any texture: a red pixel, as PNG. */
@@ -805,17 +809,43 @@ const colourOptions = (key: string): ColourOptions => ({
     key === object.key
       ? [
           {
-            family: "{A1}",
-            default: true,
+            family: "{B2}",
+            default: false,
             materials: [
-              { key: `plumb:MMAT/${TV}/1`, model: "tv_cheap", subset: "body", material: "tv_cheap_wood" },
-              { key: `plumb:MMAT/${TV}/2`, model: "tv_cheap", subset: "screen", material: "tv_cheap_screen" },
+              {
+                key: `plumb:MMAT/${TV}/3`,
+                model: "tv_cheap",
+                subset: "body",
+                material: "tv_cheap_black_txmt",
+                material_key: null,
+              },
             ],
           },
           {
-            family: "{B2}",
-            default: false,
-            materials: [{ key: `plumb:MMAT/${TV}/3`, model: "tv_cheap", subset: "body", material: "tv_cheap_black" }],
+            family: "{C3}",
+            default: true,
+            materials: [
+              {
+                key: `plumb:MMAT/${TV}/2`,
+                model: "tv_cheap",
+                subset: "screen",
+                material: "tv_cheap_screen_txmt",
+                material_key: "plumb:TXMT/1C0532FA/FFF66E28/0A1B2C3D",
+              },
+            ],
+          },
+          {
+            family: "{A1}",
+            default: true,
+            materials: [
+              {
+                key: `plumb:MMAT/${TV}/1`,
+                model: "tv_cheap",
+                subset: "body",
+                material: "tv_cheap_wood_txmt",
+                material_key: "plumb:TXMT/1C0532FA/FFF66E28/FB7B4E4C",
+              },
+            ],
           },
         ]
       : [],

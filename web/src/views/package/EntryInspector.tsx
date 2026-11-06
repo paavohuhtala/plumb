@@ -8,8 +8,10 @@ export function EntryInspector({ entry }: { entry: Entry }) {
   return (
     <div className={styles.inspector}>
       <div>
-        <h3>{entry.type_name}</h3>
-        <div className={styles.sub}>Resource {entry.idx} of the package</div>
+        <h3>{entry.name ?? entry.type_name}</h3>
+        <div className={styles.sub}>
+          {entry.name ? `${entry.type_name}, resource` : "Resource"} {entry.idx} of the package
+        </div>
       </div>
       <dl className={styles.props}>
         <dt>Key</dt>

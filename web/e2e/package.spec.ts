@@ -15,7 +15,7 @@ test("a mod's package lists its resources by type, and says what the mod does", 
 
   await editors.getByRole("combobox", { name: "Type" }).selectOption("STR#");
   await expect(grid.getByRole("row")).toHaveCount(3);
-  await editors.getByRole("searchbox", { name: "Filter by type or key" }).fill("200");
+  await editors.getByRole("searchbox", { name: "Filter by name, type or key" }).fill("200");
   await expect(grid.getByRole("row")).toHaveCount(2);
 
   await grid.getByRole("row").nth(1).click();
@@ -28,4 +28,16 @@ test("a mod's package lists its resources by type, and says what the mod does", 
   await page.getByRole("button", { name: "Back (Alt+Left)" }).click();
   await editors.getByRole("button", { name: "Open in Mods" }).click();
   await expect(page).toHaveURL(/\/mods\?path=.*tv-fix\.package$/);
+});
+
+test("resources show their names, and the filter finds them by name", async ({ page }) => {
+  await page.goto(`/package?path=${encodeURIComponent(FIX)}#token=test`);
+  const editors = page.getByRole("region", { name: "Editors" });
+  const grid = editors.getByRole("grid", { name: "Resources" });
+  await editors.getByRole("searchbox", { name: "Filter by name, type or key" }).fill("television");
+  await expect(grid.getByRole("row")).toHaveCount(2);
+  await grid.getByRole("row").nth(1).click();
+  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  await expect(inspector.getByRole("heading", { name: "Tuning - Television" })).toBeVisible();
+  await expect(inspector).toContainText("BCON, resource 2 of the package");
 });

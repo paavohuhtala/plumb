@@ -9,9 +9,20 @@
   border-bottom: 1px solid var(--line-soft);
 }
 
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.subset {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .swatches {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
   gap: 10px;
   margin: 0;
   padding: 0;
@@ -22,39 +33,18 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 8px 10px;
-  border: 1px solid var(--line-soft);
-  border-radius: 10px;
+  min-width: 0;
   font-size: 12px;
 }
 
-.swatch[data-default] {
-  border-color: var(--line);
-}
-
-.name {
-  font-weight: 500;
-}
-
-.materials {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.materials li {
-  display: flex;
-  gap: 8px;
-  min-width: 0;
-  align-items: baseline;
-}
-
-.subset {
-  flex: none;
-  color: var(--muted);
+.texture {
+  width: 100%;
+  aspect-ratio: 1;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--line-soft);
+  object-fit: cover;
+  box-sizing: border-box;
 }
 
 .link {
@@ -72,4 +62,9 @@
 
 .link:hover {
   text-decoration: underline;
+}
+
+.default {
+  color: var(--muted);
+  font-size: 11px;
 }
