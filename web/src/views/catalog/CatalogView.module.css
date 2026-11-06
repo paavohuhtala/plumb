@@ -174,3 +174,59 @@
 .nameText {
   min-width: 0;
 }
+
+/* The list as pictures: rows of cards placed by the virtualizer. */
+.cards {
+  position: relative;
+  outline: none;
+}
+
+.cardRow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  padding: 0 18px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  height: 150px;
+  margin: 4px;
+  padding: 8px 6px;
+  box-sizing: border-box;
+  border-radius: var(--r-md);
+  font-size: var(--fs-sm);
+  text-align: center;
+  cursor: default;
+}
+
+.card:hover {
+  background: var(--sel);
+}
+
+.card[aria-selected="true"] {
+  background: var(--sel-strong);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.cards:focus-visible .card[aria-selected="true"] {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.cards:focus-visible:not(:has(.card[aria-selected="true"])) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.cardName {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font-weight: 500;
+}

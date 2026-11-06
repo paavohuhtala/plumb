@@ -60,6 +60,31 @@ test("rows show the game's thumbnail where it has one, asking once for each obje
   await loaded(hero);
 });
 
+test("a list narrows to one pack, and shows as a grid of pictures the arrow keys move through", async ({
+  page,
+  visit,
+}) => {
+  await visit({ view: "catalog", path: "buy/electronics" });
+  const editors = page.getByRole("region", { name: "Editors" });
+  await editors.getByRole("combobox", { name: "Pack" }).selectOption("EP2");
+  await expect(rows(page)).toHaveCount(1);
+  await editors.getByRole("combobox", { name: "Pack" }).selectOption("");
+  await expect(rows(page)).toHaveCount(3);
+
+  await editors.getByRole("button", { name: "Grid" }).click();
+  const cells = grid(page).getByRole("gridcell");
+  await expect(cells).toHaveCount(3);
+  await cells.filter({ hasText: object.name! }).click();
+  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  await expect(inspector.getByRole("heading", { name: object.name! })).toBeVisible();
+  // The picked object's picture heads the inspector.
+  await loaded(inspector.locator("img"));
+  await page.keyboard.press("ArrowRight");
+  await expect(grid(page).getByRole("gridcell", { selected: true })).toContainText("Zimmerform");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/resource\?key=plumb%3Aobject/);
+});
+
 test("columns sort, and the filter narrows the list", async ({ page, visit }) => {
   await visit({ view: "catalog", path: "buy" });
   await expect(rows(page).first()).toContainText("SoMa Wall-Eye");

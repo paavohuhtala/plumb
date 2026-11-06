@@ -1,4 +1,4 @@
-// The inspector for an object picked in a catalog list: what the list shows, and the way to open it.
+// The inspector for an object picked in a catalog list: its picture, what the list shows, and the way to open it.
 import { Fragment } from "react";
 import type { ObjectSummary } from "../../api/ObjectSummary";
 import { categoryName } from "../../lib/catalog";
@@ -7,11 +7,13 @@ import { navigate } from "../../route";
 import { Button } from "../../ui/Button";
 import { guidOf, money, needName, packOf } from "./objects";
 import styles from "../../ui/Inspector.module.css";
+import { Thumbnail } from "../../ui/Thumbnail";
 
 export function ObjectInspector({ object: o }: { object: ObjectSummary }) {
   const catalog = useCatalog();
   return (
     <div className={styles.inspector}>
+      <Thumbnail objectKey={o.key} size={128} hideEmpty />
       <div>
         <h3>{o.name}</h3>
         {o.name_en && (
