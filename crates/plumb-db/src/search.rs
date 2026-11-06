@@ -36,6 +36,12 @@ impl Index {
     /// `limit` of each.
     /// Strings match in US English and `language`, if it is indexed.
     pub fn search(&self, text: &str, limit: usize, language: u8) -> Result<Vec<Hit>> {
+        self.search_kind(text, None, limit, language)
+    }
+
+    /// [`Index::search`] for hits of one kind only (`tree`, `object`, `constants`, `semiglobal`
+    /// or `string`), at most `limit` of them; every kind without one.
+    pub fn search_kind(&self, text: &str, kind: Option<&str>, limit: usize, language: u8) -> Result<Vec<Hit>> {
         let text = text.trim();
         if text.is_empty() {
             return Ok(Vec::new());
@@ -45,13 +51,20 @@ impl Index {
         // Trigram matching needs three characters; shorter names are matched by scanning.
         let names = if text.chars().count() >= 3 {
             "SELECT n.hash, n.kind, n.name, NULL, NULL FROM {s}.name_search JOIN {s}.name n ON n.id = name_search.rowid
-             WHERE name_search MATCH ?1 LIMIT ?3"
+             WHERE name_search MATCH ?1 AND (?5 IS NULL OR n.kind = ?5) LIMIT ?3"
         } else {
-            "SELECT hash, kind, name, NULL, NULL FROM {s}.name WHERE name LIKE '%' || ?2 || '%' LIMIT ?3"
+            "SELECT hash, kind, name, NULL, NULL FROM {s}.name WHERE name LIKE '%' || ?2 || '%'
+             AND (?5 IS NULL OR kind = ?5) LIMIT ?3"
         };
         let strings = "SELECT hash, 'string', text, idx, lang FROM {s}.string_search
                        WHERE string_search MATCH ?1 AND lang IN (1, ?4) LIMIT ?3";
-        for (sql, is_strings) in [(names, false), (strings, true)] {
+        let sections = match kind {
+            None => vec![(names, false), (strings, true)],
+            Some("string") => vec![(strings, true)],
+            Some(_) => vec![(names, false)],
+        };
+        let kind = kind.filter(|k| *k != "string");
+        for (sql, is_strings) in sections {
             let mut found = 0;
             for &(schema, _) in self.schemas() {
                 let mut stmt = self.conn.prepare(&sql.replace("{s}", schema))?;
@@ -65,9 +78,10 @@ impl Index {
                                 Value::Text(text.to_owned()),
                                 Value::Integer((limit * 4) as i64),
                                 Value::Integer(i64::from(language)),
+                                kind.map_or(Value::Null, |k| Value::Text(k.to_owned())),
                             ]
                             .into_iter()
-                            .take(if is_strings { 4 } else { 3 }),
+                            .take(if is_strings { 4 } else { 5 }),
                         ),
                         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
                     )?

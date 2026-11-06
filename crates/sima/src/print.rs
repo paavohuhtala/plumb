@@ -148,6 +148,8 @@ pub struct Extras {
     pub webs: BTreeMap<(u16, SlotKind, u16), DefSite>,
     /// Names for variables by address (slot kind, index, web), over the names they declare.
     pub names: BTreeMap<(SlotKind, u16, DefSite), String>,
+    /// The object types, whose fields typed objects' attributes print as.
+    pub types: Option<std::sync::Arc<crate::types::Types>>,
 }
 
 /// The text a node's expression occupies.
@@ -184,6 +186,9 @@ pub fn printed_with(f: &Function, cx: Context, extras: &Extras) -> Printed {
         e: Exprs {
             cx,
             alias: Default::default(),
+            alias_type: Default::default(),
+            types: extras.types.as_deref(),
+            me_type: f.me_type.as_ref(),
             vars: &f.vars,
             params: &f.params,
             names: &extras.names,
@@ -209,6 +214,9 @@ pub fn printed_with(f: &Function, cx: Context, extras: &Extras) -> Printed {
     o.kw("fn").plain(" ").tok(TokenKind::Name, &f.name, None).plain("(");
     if f.me {
         o.kw("me");
+        if let Some(t) = &f.me_type {
+            o.plain(": ").ty(Some(t));
+        }
     }
     for (i, name) in f.params.iter().enumerate() {
         if i > 0 || f.me {
@@ -226,7 +234,7 @@ pub fn printed_with(f: &Function, cx: Context, extras: &Extras) -> Printed {
             ),
             None => o.kw("_"),
         };
-        o.plain(": ").kw("i16");
+        o.plain(": ").ty(f.param_types.get(i).and_then(Option::as_ref));
     }
     o.plain(") ").op("->").plain(" ");
     match &f.results {
@@ -245,7 +253,7 @@ pub fn printed_with(f: &Function, cx: Context, extras: &Extras) -> Printed {
                 if i > 0 {
                     o.plain(", ");
                 }
-                o.kw("i16");
+                o.ty(r.types.get(i).and_then(Option::as_ref));
             }
             if n > 1 {
                 o.plain(")");
@@ -306,6 +314,26 @@ impl Text {
 
     fn primitive(&mut self, name: &str, opcode: u16) -> &mut Self {
         self.tok(TokenKind::Primitive, name, Some(Ref::Primitive { opcode }))
+    }
+
+    /// A type; `None` is `i16`.
+    fn ty(&mut self, t: Option<&Type>) -> &mut Self {
+        match t {
+            None => self.kw("i16"),
+            Some(Type::Name(n)) if n == "bool" || n == "i16" => self.kw(n),
+            Some(Type::Name(n)) => self.tok(TokenKind::Name, n, None),
+            Some(Type::Option(inner)) => self.kw("Option").plain("<").ty(Some(inner)).plain(">"),
+            Some(Type::Tuple(items)) => {
+                self.plain("(");
+                for (i, t) in items.iter().enumerate() {
+                    if i > 0 {
+                        self.plain(", ");
+                    }
+                    self.ty(Some(t));
+                }
+                self.plain(")")
+            }
+        }
     }
 
     fn label(&mut self, l: &str) -> &mut Self {
@@ -380,6 +408,10 @@ struct Exprs<'a> {
     cx: Context<'a>,
     /// The name of the `for` loop object being printed, which stands for `stack`.
     alias: std::cell::RefCell<Option<String>>,
+    /// The loop object's type.
+    alias_type: std::cell::RefCell<Option<Type>>,
+    types: Option<&'a crate::types::Types>,
+    me_type: Option<&'a Type>,
     vars: &'a [Var],
     /// The parameters' names, which `param[i]` prints as.
     params: &'a [Option<String>],
@@ -494,18 +526,27 @@ impl Printer<'_> {
                     self.out.kw("mut").plain(" ");
                 }
                 let mut notes = Vec::new();
+                let var_type = self.e.vars[*v as usize].ty.as_ref();
                 match init {
                     Some(a) => {
                         let start = self.out.len();
                         let outer = self.e.node.replace(a.at.0.node);
                         self.e.value(&mut self.out, &Place::Var(*v));
+                        if var_type.is_some() {
+                            self.out.plain(": ").ty(var_type);
+                        }
                         self.out.plain(" ").op("=").plain(" ");
                         self.e.value(&mut self.out, &a.rhs);
                         self.out.span(a.at.0, start);
                         self.e.node.set(outer);
                         notes = self.e.constant_notes(&[a.rhs]);
                     }
-                    None => self.e.value(&mut self.out, &Place::Var(*v)),
+                    None => {
+                        self.e.value(&mut self.out, &Place::Var(*v));
+                        if var_type.is_some() {
+                            self.out.plain(": ").ty(var_type);
+                        }
+                    }
                 }
                 self.out.plain(";").notes(&notes).plain("\n");
             }
@@ -642,6 +683,9 @@ impl Printer<'_> {
                     }),
                 );
                 self.out.span(fr.init.at.0, start);
+                if fr.ty.is_some() {
+                    self.out.plain(": ").ty(fr.ty.as_ref());
+                }
                 self.out.plain(" ").kw("in").plain(" ");
                 let start = self.out.len();
                 if let NodeExpr::Intrinsic(i) = &fr.search {
@@ -661,8 +705,10 @@ impl Printer<'_> {
                 self.out.plain(" ");
                 let notes: Vec<String> = fr.search.note().into_iter().map(str::to_owned).collect();
                 let outer = self.e.alias.replace(Some(name));
+                let outer_type = self.e.alias_type.replace(fr.ty.clone());
                 self.block_body(&fr.body, depth, notes);
                 *self.e.alias.borrow_mut() = outer;
+                *self.e.alias_type.borrow_mut() = outer_type;
                 self.out.plain("\n");
             }
             StmtKind::Match(x, arms, other) => {
@@ -1008,6 +1054,10 @@ impl Exprs<'_> {
             ),
             owner => (TokenKind::Name, Some(Ref::Field { owner, value: r.value })),
         };
+        if let Some(field) = self.field(r) {
+            t.tok(kind, &field, refers);
+            return;
+        }
         let mut shown = r.show(self.cx);
         if let Some(alias) = self.alias.borrow().as_deref()
             && let Some(rest) = shown.strip_prefix("stack")
@@ -1016,6 +1066,34 @@ impl Exprs<'_> {
             shown = format!("{alias}{rest}");
         }
         t.tok(kind, &shown, refers);
+    }
+
+    /// An attribute of a typed object by its field: `me.power`, `channel.fun_inc_mod`. `me`
+    /// with a type that names no field for it prints the attribute by index, since the code
+    /// owner's labels don't describe it.
+    fn field(&self, r: &DataRef) -> Option<String> {
+        use crate::types::Attrs;
+        let (object, attrs) = match r.owner {
+            0x00 => ("me".to_owned(), Attrs::Own),
+            0x02 => ("me".to_owned(), Attrs::Semi),
+            0x01 => (self.alias.borrow().clone()?, Attrs::Own),
+            0x05 => (self.alias.borrow().clone()?, Attrs::Semi),
+            _ => return None,
+        };
+        let ty = if object == "me" {
+            self.me_type?.clone()
+        } else {
+            self.alias_type.borrow().clone()?
+        };
+        let name = self
+            .types
+            .and_then(|ts| ts.object(&ty))
+            .and_then(|f| f.name(attrs, r.value));
+        match name {
+            Some(n) => Some(format!("{object}.{n}")),
+            None if object == "me" => Some(r.show(Context::empty())),
+            None => None,
+        }
     }
 
     /// A flag argument: its name when the place's flags have names.

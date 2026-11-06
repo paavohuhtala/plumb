@@ -2,6 +2,7 @@
 //! over HTTP and a websocket, agents over MCP, and the stdio proxies that start it. Design:
 //! `docs/ide-design.md#the-daemon`.
 
+pub mod agents;
 pub mod annotations;
 pub mod cache;
 pub mod catalog;
@@ -13,6 +14,7 @@ pub mod graph;
 mod http;
 pub mod image;
 pub mod language;
+pub mod library;
 pub mod lua;
 mod mcp;
 pub mod mods;
@@ -60,6 +62,14 @@ pub fn serve(setup: Setup, port: u16) -> Result<()> {
 
         let refresher = ws.clone();
         tokio::task::spawn_blocking(move || refresher.refresh());
+        let sweeper = ws.clone();
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(std::time::Duration::from_secs(60));
+            loop {
+                every.tick().await;
+                sweeper.agents.sweep();
+            }
+        });
 
         let state = Arc::new(http::AppState {
             ws,
@@ -97,29 +107,50 @@ pub fn stop(daemon: &Path) -> Result<bool> {
 /// `plumb mcp`: forwards MCP messages, one JSON-RPC message per line, from stdin to the daemon at
 /// `daemon` and its answers to stdout, starting it with `start` if none is running, and again
 /// if it goes away. When the daemon it reaches is another build than before, it tells the
-/// client the tool list changed, so an update shows up without restarting the session.
+/// client the tool list changed, so an update shows up without restarting the session. The
+/// client's session is the proxy's: it starts again on a restarted daemon, and ends with stdin.
 pub fn proxy_mcp(daemon: &Path, start: &dyn Fn() -> Result<()>) -> Result<()> {
     let mut found: Option<DaemonFile> = None;
     let mut build: Option<String> = None;
+    let mut session: Option<String> = None;
+    let mut initialize: Option<String> = None;
     let stdout = std::io::stdout();
     for line in std::io::stdin().lock().lines() {
         let line = line?;
         if line.trim().is_empty() {
             continue;
         }
+        let is_initialize = serde_json::from_str::<Value>(&line)
+            .is_ok_and(|m| m.get("method").and_then(Value::as_str) == Some("initialize"));
+        if is_initialize {
+            initialize = Some(line.clone());
+        }
         let mut answer = Err(anyhow::anyhow!("no daemon"));
         for _ in 0..2 {
             let d = match found.take() {
                 Some(d) => d,
                 None => match DaemonFile::find_or_start(daemon, start) {
-                    Ok(d) => d,
+                    Ok(d) => {
+                        // A daemon started since knows the session by id only: start it again.
+                        if let Some(init) = initialize.as_deref().filter(|_| !is_initialize)
+                            && let Ok((_, Some(started))) = d.post_mcp(init, None)
+                        {
+                            session = Some(started);
+                        }
+                        d
+                    }
                     Err(e) => {
                         answer = Err(e);
                         break;
                     }
                 },
             };
-            answer = d.post("/mcp", &line);
+            answer = d.post_mcp(&line, session.as_deref()).map(|(body, started)| {
+                if started.is_some() {
+                    session = started;
+                }
+                body
+            });
             if answer.is_ok() {
                 found = Some(d);
                 break;
@@ -152,6 +183,9 @@ pub fn proxy_mcp(daemon: &Path, start: &dyn Fn() -> Result<()>) -> Result<()> {
             build = Some(d.build.clone());
         }
         out.flush()?;
+    }
+    if let (Some(d), Some(session)) = (&found, &session) {
+        let _ = d.end_mcp(session);
     }
     Ok(())
 }

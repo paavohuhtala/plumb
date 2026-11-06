@@ -54,6 +54,7 @@ impl<'a> SourceRequest<'a> {
 #[derive(Clone)]
 pub struct Sources<'a> {
     pub annotations: &'a crate::annotations::Store,
+    pub library: &'a crate::library::Store,
     pub cache: &'a SourceCache,
     pub generation: u64,
     /// The temps shared trees return results in over the whole load order, once computed;
@@ -77,13 +78,16 @@ pub fn source(
     } = request;
     let Sources {
         annotations: store,
+        library,
         cache,
         generation,
         results,
     } = sources;
+    let library = library.snapshot(index, generation)?;
     let mut reach = Reach::new(index, groups, key, owner)?;
     let whole_program = results.is_some();
     reach.results = results;
+    reach.declarations = (!library.declarations.is_empty()).then(|| library.declarations.clone());
     let content = match copy {
         Some(want) => {
             let (_, hash, data) = crate::workspace::copy_contents(index, &reach.query, want)?;
@@ -105,12 +109,21 @@ pub fn source(
     let hash = hex(&content);
     let annotations = store.get(&tree_uri);
     let mut notes = Vec::new();
+    if syntax == Syntax::Sima
+        && let Some(message) = library_problems(&library.problems)
+    {
+        notes.push(diagnostic(api::Severity::Warning, "library_problem", message));
+    }
     let fresh = annotations.as_ref().filter(|a| a.hash.eq_ignore_ascii_case(&hash));
-    let variable_names: Vec<(String, String)> = fresh
+    let variables: Vec<Variable> = fresh
         .map(|a| {
             a.variables
                 .iter()
-                .filter_map(|(v, (name, _))| Some((v.clone(), name.clone()?)))
+                .map(|(v, (name, ty))| Variable {
+                    address: v.clone(),
+                    name: name.clone(),
+                    ty: ty.clone(),
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -162,20 +175,13 @@ pub fn source(
         .hash(&mut version);
     annotations.as_ref().map(|a| &a.text).hash(&mut version);
     whole_program.hash(&mut version);
+    library.stamp.hash(&mut version);
     let version = format!("{:016x}", version.finish());
     if let Some(hit) = cache.get(&version) {
         return Ok(hit);
     }
     let made = make(
-        index,
-        &reach,
-        syntax,
-        &owner_hex,
-        notes,
-        comments,
-        variable_names,
-        applied,
-        &version,
+        index, &reach, syntax, &owner_hex, notes, comments, variables, applied, &version,
     )?;
     cache.insert(version, made.clone());
     Ok(made)
@@ -190,7 +196,7 @@ fn make(
     owner_hex: &Option<String>,
     mut notes: Vec<api::SourceDiagnostic>,
     comments: std::collections::BTreeMap<u16, String>,
-    variable_names: Vec<(String, String)>,
+    variables: Vec<Variable>,
     applied: Option<api::SourceAnnotations>,
     version: &str,
 ) -> Result<api::Source> {
@@ -248,12 +254,31 @@ fn make(
             diagnostics,
             version: version.to_owned(),
             annotations: applied.clone(),
+            declarations: Vec::new(),
         }
     };
     if syntax != Syntax::Sima {
         return Ok(disassembled(syntax, notes));
     }
-    let d = sima_decompile::decompile(instance as u16, &bhav, &env);
+    // Annotated types, by any node of the variable's web.
+    let mut typed = sima_decompile::types::Annotations::default();
+    for v in &variables {
+        let (Some(key), Some(t)) = (web_key(&v.address), v.ty.as_deref()) else {
+            continue;
+        };
+        let mut c = simantics_asm::cursor::Cursor::new(t);
+        match sima::library::ty(&mut c) {
+            Ok(parsed) if c.pos() == t.len() => {
+                typed.types.insert(key, parsed);
+            }
+            _ => notes.push(diagnostic(
+                api::Severity::Warning,
+                "ignored_annotation",
+                format!("The type {t} for {} is not used: it is not a type.", v.address),
+            )),
+        }
+    }
+    let d = sima_decompile::decompile_annotated(instance as u16, &bhav, &env, 2, &typed);
     if let Err(why) = &d.check {
         let failed = diagnostic(
             api::Severity::Error,
@@ -263,37 +288,105 @@ fn make(
         notes.insert(0, failed);
         return Ok(disassembled(Syntax::SasmExact, notes));
     }
-    let mut names = std::collections::BTreeMap::new();
-    let mut taken = std::collections::HashSet::new();
-    for (address, name) in &variable_names {
-        let Some(key) = web_key(address) else { continue };
-        if !crate::annotations::is_variable_name(name) || !taken.insert(name.clone()) {
-            notes.push(diagnostic(
-                api::Severity::Warning,
-                "ignored_annotation",
-                format!(
-                    "The name {name} for {address} is not used: it is not a variable name, or another variable has it."
-                ),
-            ));
-            continue;
-        }
-        names.insert(key, name.clone());
-    }
-    let extras = sima::print::Extras {
-        webs: d.webs.clone(),
-        comments,
-        names,
-    };
-    let printed = sima::print::printed_with(&d.function, env.context(), &extras);
-    let lines = Lines::new(&printed.text);
+    let tree_uri = format!("plumb:tree/{}/{instance:X}", query.group);
     let targets = Targets {
-        tree: format!("plumb:tree/{}/{instance:X}", query.group),
+        tree: tree_uri.clone(),
         own: query.group.to_string(),
         scope,
         object: object.map(|g| index.group_text(g)).transpose()?,
         semiglobal: semiglobal.map(|g| index.group_text(g)).transpose()?,
         owner: owner_hex.clone(),
     };
+    // The library's declarations of the tree and its callees: followed, or why not.
+    let mut declarations = Vec::new();
+    let mut taken = std::collections::HashSet::new();
+    for (tree, declared) in &d.declarations {
+        let uri = if u32::from(*tree) == instance {
+            tree_uri.clone()
+        } else {
+            let Some(uri) = targets.of(&Ref::Tree {
+                instance: *tree,
+                scope: None,
+            }) else {
+                continue;
+            };
+            uri.split('?').next().unwrap_or(&uri).to_owned()
+        };
+        match declared {
+            Ok(decl) => {
+                if u32::from(*tree) == instance {
+                    taken.extend(decl.params.iter().filter_map(|p| p.name.clone()));
+                }
+                declarations.push(api::SourceDeclaration {
+                    tree: uri,
+                    name: decl.name.clone(),
+                    path: decl.at.path.display().to_string(),
+                    line: decl.at.line as u32,
+                });
+            }
+            Err(why) => {
+                let at = env
+                    .owner
+                    .declared(*tree)
+                    .map(|decl| format!(" in {} line {}", decl.at.path.display(), decl.at.line))
+                    .unwrap_or_default();
+                notes.push(diagnostic(
+                    api::Severity::Warning,
+                    "stale_declaration",
+                    format!("The declaration of {uri}{at} is not used: {why}."),
+                ));
+            }
+        }
+    }
+    // Names by the web their address resolves to, so they follow the variable when the
+    // analysis merges or splits webs. An address that resolves to nothing is orphaned.
+    let resolved = |address: &str| {
+        let (kind, index, site) = web_key(address)?;
+        Some((kind, index, sima_decompile::types::resolve(&d.webs, kind, index, site)?))
+    };
+    let mut names = std::collections::BTreeMap::new();
+    for v in &variables {
+        let (Some(name), Some(key)) = (&v.name, resolved(&v.address)) else {
+            continue;
+        };
+        if !crate::annotations::is_variable_name(name) || names.contains_key(&key) || !taken.insert(name.clone()) {
+            let address = &v.address;
+            notes.push(diagnostic(
+                api::Severity::Warning,
+                "ignored_annotation",
+                format!(
+                    "The name {name} for {address} is not used: it is not a variable name, another variable or parameter has it, or another annotation names the same variable."
+                ),
+            ));
+            continue;
+        }
+        names.insert(key, name.clone());
+    }
+    for c in &d.type_conflicts {
+        let site = match c.def {
+            sima::ast::DefSite::Entry => "entry".to_owned(),
+            sima::ast::DefSite::Node(n) => format!("n{n}"),
+        };
+        let types: Vec<String> = c.types.iter().map(ToString::to_string).collect();
+        notes.push(diagnostic(
+            api::Severity::Info,
+            "type_conflict",
+            format!(
+                "{}[{}]@{site} could be {}, so it prints without a type.",
+                c.kind.name(),
+                c.index,
+                types.join(" or ")
+            ),
+        ));
+    }
+    let extras = sima::print::Extras {
+        webs: d.webs.clone(),
+        comments,
+        names,
+        types: Some(types(index, &symbols, reach.declarations.as_deref())?),
+    };
+    let printed = sima::print::printed_with(&d.function, env.context(), &extras);
+    let lines = Lines::new(&printed.text);
     // A constant's value, from the BCON its scope reaches, as the view stores its group.
     let mut tables: HashMap<(u32, u16), Option<plumb_resources::bcon::Bcon>> = HashMap::new();
     let mut constant = |r: &Ref| -> Option<String> {
@@ -337,10 +430,14 @@ fn make(
     // Annotations whose variable or node the output no longer has, after the tree or the
     // analysis changed.
     let shown: std::collections::HashSet<&str> = tokens.iter().filter_map(|t| t.target.as_deref()).collect();
-    let mut lost: Vec<String> = variable_names
+    let mut lost: Vec<String> = variables
         .iter()
-        .map(|(address, _)| format!("{}#{address}", targets.tree))
-        .filter(|a| !shown.contains(a.as_str()))
+        .filter(|v| {
+            let stack = v.address.starts_with("stack@");
+            let full = format!("{}#{}", targets.tree, v.address);
+            resolved(&v.address).is_none() || (stack && !shown.contains(full.as_str()))
+        })
+        .map(|v| format!("{}#{}", targets.tree, v.address))
         .collect();
     lost.extend(
         extras_nodes_missing(&extras.comments, bhav.nodes.len())
@@ -437,7 +534,15 @@ fn make(
         diagnostics,
         version: version.to_owned(),
         annotations: applied,
+        declarations,
     })
+}
+
+/// A variable's annotations, by its address within the tree (`local[0]@n4`).
+struct Variable {
+    address: String,
+    name: Option<String>,
+    ty: Option<String>,
 }
 
 /// Line starts of a text, to turn byte offsets into LSP positions.
@@ -561,6 +666,8 @@ pub(crate) struct Reach {
     pub copy: Option<Bhav>,
     /// The temps shared trees return results in over the whole load order.
     pub results: Option<std::sync::Arc<sima_decompile::Results>>,
+    /// The library's declarations, when it has any.
+    pub declarations: Option<std::sync::Arc<sima::library::Declarations>>,
 }
 
 impl Reach {
@@ -629,6 +736,7 @@ impl Reach {
             scopes,
             copy: None,
             results: None,
+            declarations: None,
         })
     }
 
@@ -639,16 +747,22 @@ impl Reach {
             None => symbols.for_tree(group(self.tree_group), self.instance),
         };
         let semiglobal = self.semiglobal.map(group);
-        let with_results = |env: OwnerEnv<'a>| match &self.results {
-            Some(r) => env.with_results(r.clone()),
-            None => env,
+        let with_shared = |env: OwnerEnv<'a>| {
+            let env = match &self.results {
+                Some(r) => env.with_results(r.clone()),
+                None => env,
+            };
+            match &self.declarations {
+                Some(d) => env.with_declarations(d.clone()),
+                None => env,
+            }
         };
         SourceEnv {
-            owner: with_results(OwnerEnv::new(view, names, self.owner.map(group), semiglobal)),
+            owner: with_shared(OwnerEnv::new(view, names, self.owner.map(group), semiglobal)),
             users: self
                 .users
                 .iter()
-                .map(|&u| with_results(OwnerEnv::new(view, Symbols::default(), Some(group(u)), semiglobal)))
+                .map(|&u| with_shared(OwnerEnv::new(view, Symbols::default(), Some(group(u)), semiglobal)))
                 .collect(),
             agreed: RefCell::new(HashMap::new()),
         }
@@ -669,6 +783,75 @@ impl Reach {
             None => bail!("{} can't be parsed", self.query),
         }
     }
+}
+
+/// The types code prints and parses with: the library's declarations over every semi-global
+/// library's type name, with attribute labels from the groups `symbols` reaches.
+pub(crate) fn types(
+    index: &Index,
+    symbols: &PackageSymbols,
+    declarations: Option<&sima::library::Declarations>,
+) -> Result<std::sync::Arc<sima::types::Types>> {
+    let semiglobals: Vec<(String, u32)> = index
+        .semiglobal_names()?
+        .into_iter()
+        .filter_map(|(g, n)| Some((sima::types::group_type_name(&n)?, u32::try_from(g).ok()?)))
+        .collect();
+    let none = sima::library::Declarations::default();
+    Ok(std::sync::Arc::new(sima::types::Types::build(
+        declarations.unwrap_or(&none),
+        &semiglobals,
+        &|g| symbols.attr_labels(g),
+    )))
+}
+
+/// A type as written, if the types know it.
+pub(crate) fn known_type(types: &sima::types::Types, text: &str) -> Result<sima::ast::Type> {
+    let mut c = simantics_asm::cursor::Cursor::new(text);
+    match sima::library::ty(&mut c) {
+        Ok(t) if c.pos() == text.len() && types.knows(&t) => Ok(t),
+        Ok(t) if c.pos() == text.len() => bail!(BadRequest(format!(
+            "{t} is not a known type: i16, bool, Object, Person, NeighborId, an object type, or Option of one"
+        ))),
+        _ => bail!(BadRequest(format!("{text} is not a type"))),
+    }
+}
+
+/// The types for the tree `tree_uri`, as [`types`] makes them for its source.
+pub(crate) fn types_for_tree(
+    index: &Index,
+    groups: &plumb_db::Groups,
+    library: &crate::library::Store,
+    generation: u64,
+    tree_uri: &str,
+) -> Result<std::sync::Arc<sima::types::Types>> {
+    let snapshot = library.snapshot(index, generation)?;
+    let reach = Reach::new(index, groups, tree_uri, None)?;
+    let view = index.group_view(&reach.scopes)?;
+    let symbols = PackageSymbols::new(&view);
+    types(index, &symbols, Some(&snapshot.declarations))
+}
+
+/// What is wrong with the library files, when anything is: the first few problems.
+fn library_problems(problems: &[sima::library::Problem]) -> Option<String> {
+    const SHOWN: usize = 3;
+    let first = problems.first()?;
+    let at = |p: &sima::library::Problem| format!("{} line {}: {}", p.path.display(), p.line, p.message);
+    Some(match problems.len() {
+        1 => format!("The library has a problem, so a declaration is left out. {}", at(first)),
+        n => {
+            let shown: Vec<String> = problems.iter().take(SHOWN).map(at).collect();
+            let more = if n > SHOWN {
+                format!(" … {} more", n - SHOWN)
+            } else {
+                String::new()
+            };
+            format!(
+                "The library has {n} problems, so declarations are left out. {}{more}",
+                shown.join("; ")
+            )
+        }
+    })
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -952,6 +1135,13 @@ impl Env for SourceEnv<'_> {
             return None;
         }
         self.owner.result_temps(tree)
+    }
+
+    fn declaration(&self, tree: u16) -> Option<Result<std::sync::Arc<sima::library::TreeDecl>, String>> {
+        if self.for_users(tree) {
+            return None;
+        }
+        self.owner.declaration(tree)
     }
 }
 

@@ -6,7 +6,7 @@ use axum::Json;
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, Request, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -53,17 +53,22 @@ pub fn router(state: Shared) -> Router {
         .route("/api/annotate", post(annotate))
         .route("/api/open", post(open_file))
         .route("/api/search", get(search))
+        .route("/api/search/page", get(search_page))
         .route("/api/catalog", get(catalog_tree))
         .route("/api/languages", get(languages))
         .route("/api/objects", get(objects))
         .route("/api/object", get(object))
         .route("/api/tree", get(tree))
         .route("/api/library", get(library))
+        .route("/api/libraries", get(libraries))
+        .route("/api/types", get(types))
+        .route("/api/resources", get(resources))
+        .route("/api/agents", get(agents))
         .route("/api/callers", get(callers))
         .route("/api/callees", get(callees))
         .route("/api/events", get(events))
         .route("/api/shutdown", post(shutdown))
-        .route("/mcp", post(mcp_post).get(not_allowed).delete(not_allowed))
+        .route("/mcp", post(mcp_post).get(not_allowed).delete(mcp_delete))
         .fallback(frontend)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
@@ -494,6 +499,69 @@ async fn search(
     Ok(Json(hits))
 }
 
+#[derive(Deserialize)]
+struct SearchPageQuery {
+    text: String,
+    kind: api::SearchKind,
+    offset: Option<usize>,
+    limit: Option<usize>,
+    lang: Option<String>,
+}
+
+/// A page of the search hits of one kind.
+async fn search_page(
+    State(state): State<Shared>,
+    Query(q): Query<SearchPageQuery>,
+) -> Result<Json<api::SearchPage>, Failure> {
+    let offset = q.offset.unwrap_or(0).min(10_000);
+    let limit = q.limit.unwrap_or(50).min(1000);
+    let lang = lang(&q.lang)?;
+    let page = blocking(&state, move |ws| {
+        ws.with_groups(|index, groups| workspace::search_kind(index, groups, &q.text, q.kind, offset, limit, lang))
+    })
+    .await?;
+    Ok(Json(page))
+}
+
+async fn libraries(State(state): State<Shared>) -> Result<Json<Vec<api::LibrarySummary>>, Failure> {
+    let libraries = blocking(&state, |ws| ws.libraries()).await?;
+    Ok(Json(libraries.to_vec()))
+}
+
+async fn types(State(state): State<Shared>) -> Result<Json<Vec<api::ResourceType>>, Failure> {
+    let types = blocking(&state, |ws| ws.types()).await?;
+    Ok(Json(types.to_vec()))
+}
+
+#[derive(Deserialize)]
+struct ResourcesQuery {
+    /// A type name, FourCC or hex value.
+    #[serde(rename = "type")]
+    type_name: String,
+    offset: Option<usize>,
+    limit: Option<usize>,
+}
+
+/// A page of the winning copies of one type's keys.
+async fn resources(
+    State(state): State<Shared>,
+    Query(q): Query<ResourcesQuery>,
+) -> Result<Json<api::Page<api::ResourceSummary>>, Failure> {
+    let type_id = workspace::parse_type(&q.type_name).map_err(Failure)?;
+    let offset = q.offset.unwrap_or(0);
+    let limit = q.limit.unwrap_or(1000).min(10_000);
+    let page = blocking(&state, move |ws| {
+        ws.with_index(|index| workspace::resources(index, type_id, offset, limit))
+    })
+    .await?;
+    Ok(Json(page))
+}
+
+/// The connected MCP sessions.
+async fn agents(State(state): State<Shared>) -> Json<Vec<api::Agent>> {
+    Json(state.ws.agents.list())
+}
+
 async fn languages(State(state): State<Shared>) -> Result<Json<api::Languages>, Failure> {
     Ok(Json(blocking(&state, |ws| ws.languages()).await?))
 }
@@ -518,6 +586,8 @@ struct ObjectsQuery {
     offset: Option<usize>,
     limit: Option<usize>,
     lang: Option<String>,
+    /// A library's group in hex: only the objects using it.
+    library: Option<String>,
 }
 
 async fn objects(
@@ -532,9 +602,19 @@ async fn objects(
     let limit = q.limit.unwrap_or(1000).min(10_000);
     let category = q.category.unwrap_or_default();
     let lang = lang(&q.lang)?;
+    let library = q
+        .library
+        .as_deref()
+        .map(catalog::parse_library)
+        .transpose()
+        .map_err(Failure)?;
     let page = blocking(&state, move |ws| {
         let catalog = ws.catalog()?;
-        Ok(catalog::objects(&catalog, &category, sort, q.desc, offset, limit, lang))
+        let filter = catalog::Filter {
+            category: &category,
+            library,
+        };
+        Ok(catalog::objects_in(&catalog, filter, sort, q.desc, offset, limit, lang))
     })
     .await?;
     Ok(Json(page))
@@ -615,13 +695,37 @@ async fn callees(State(state): State<Shared>, Query(q): Query<CallsQuery>) -> Re
     call_tree(state, q, entity::Direction::Callees).await
 }
 
-async fn events(State(state): State<Shared>, upgrade: WebSocketUpgrade) -> Response {
-    let events = state.ws.events.subscribe();
-    upgrade.on_upgrade(move |socket| send_events(socket, events))
+#[derive(Deserialize)]
+struct EventsQuery {
+    /// Also the MCP sessions' agent events.
+    #[serde(default)]
+    agents: bool,
 }
 
-async fn send_events(mut socket: WebSocket, mut events: broadcast::Receiver<api::Event>) {
-    let text = |e: &api::Event| Message::Text(serde_json::to_string(e).unwrap_or_default().into());
+async fn events(State(state): State<Shared>, Query(q): Query<EventsQuery>, upgrade: WebSocketUpgrade) -> Response {
+    let events = state.ws.events.subscribe();
+    let agents = q.agents.then(|| state.ws.agents.events.subscribe());
+    upgrade.on_upgrade(move |socket| send_events(socket, events, agents))
+}
+
+/// The next agent event, or never without a subscription.
+async fn next_agent(
+    agents: &mut Option<broadcast::Receiver<api::AgentEvent>>,
+) -> Result<api::AgentEvent, broadcast::error::RecvError> {
+    match agents {
+        Some(rx) => rx.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn send_events(
+    mut socket: WebSocket,
+    mut events: broadcast::Receiver<api::Event>,
+    mut agents: Option<broadcast::Receiver<api::AgentEvent>>,
+) {
+    fn text(e: &impl serde::Serialize) -> Message {
+        Message::Text(serde_json::to_string(e).unwrap_or_default().into())
+    }
     let hello = api::Event::Hello {
         version: env!("CARGO_PKG_VERSION").to_owned(),
     };
@@ -634,6 +738,11 @@ async fn send_events(mut socket: WebSocket, mut events: broadcast::Receiver<api:
                 Ok(e) => if socket.send(text(&e)).await.is_err() { return },
                 Err(broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(broadcast::error::RecvError::Closed) => return,
+            },
+            event = next_agent(&mut agents) => match event {
+                Ok(e) => if socket.send(text(&e)).await.is_err() { return },
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => agents = None,
             },
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
@@ -648,10 +757,11 @@ async fn annotate(
     Json(edit): Json<api::Annotate>,
 ) -> Result<Json<api::Annotated>, Failure> {
     let done = blocking(&state, move |ws| {
-        let done = ws.with_index(|index| {
+        let done = ws.with_groups(|index, groups| {
             crate::annotations::annotate(
                 index,
-                &ws.annotations,
+                groups,
+                ws.stores(),
                 &edit.address,
                 &edit.field,
                 edit.value.as_deref(),
@@ -684,7 +794,14 @@ async fn shutdown(State(state): State<Shared>) -> StatusCode {
     StatusCode::NO_CONTENT
 }
 
-async fn mcp_post(State(state): State<Shared>, body: String) -> Response {
+/// The header an MCP session's id travels in.
+const SESSION: &str = "mcp-session-id";
+
+fn session_of(headers: &HeaderMap) -> Option<String> {
+    headers.get(SESSION).and_then(|h| h.to_str().ok()).map(str::to_owned)
+}
+
+async fn mcp_post(State(state): State<Shared>, headers: HeaderMap, body: String) -> Response {
     let message: Value = match serde_json::from_str(&body) {
         Ok(m) => m,
         Err(e) => {
@@ -694,10 +811,27 @@ async fn mcp_post(State(state): State<Shared>, body: String) -> Response {
         }
     };
     let ws = state.ws.clone();
-    match tokio::task::spawn_blocking(move || mcp::handle(&ws, &message)).await {
-        Ok(Some(answer)) => Json(answer).into_response(),
-        Ok(None) => StatusCode::ACCEPTED.into_response(),
-        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    let session = session_of(&headers);
+    let answer = match tokio::task::spawn_blocking(move || mcp::handle(&ws, session.as_deref(), &message)).await {
+        Ok(answer) => answer,
+        Err(e) => return error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    let mut response = match answer.body {
+        Some(body) => Json(body).into_response(),
+        None => StatusCode::ACCEPTED.into_response(),
+    };
+    if let Some(id) = answer.session.and_then(|id| id.parse().ok()) {
+        response.headers_mut().insert(SESSION, id);
+    }
+    response
+}
+
+/// Ends the MCP session in the `Mcp-Session-Id` header.
+async fn mcp_delete(State(state): State<Shared>, headers: HeaderMap) -> StatusCode {
+    match session_of(&headers) {
+        Some(id) if state.ws.agents.disconnect(&id) => StatusCode::NO_CONTENT,
+        Some(_) => StatusCode::NOT_FOUND,
+        None => StatusCode::BAD_REQUEST,
     }
 }
 
@@ -763,6 +897,7 @@ mod tests {
             game_language: None,
             languages: Vec::new(),
             annotations: vec![dir.join("annotations")],
+            library: vec![dir.join("library")],
             editor: None,
         };
         router(Arc::new(AppState {
@@ -855,6 +990,7 @@ mod tests {
                 "callees",
                 "catalog",
                 "objects",
+                "libraries",
                 "lua",
                 "annotate",
                 "game_mods",
@@ -867,5 +1003,62 @@ mod tests {
         assert_eq!(body["result"]["isError"], false);
         let (_, body) = call(&app, post(r#"{"jsonrpc":"2.0","id":4,"method":"nope"}"#)).await;
         assert_eq!(body["error"]["code"], -32601);
+    }
+
+    #[tokio::test]
+    async fn tracks_mcp_sessions() {
+        let app = app("sessions");
+        let mcp = |method: &str, body: &str, session: Option<&str>| {
+            let mut request = Request::builder()
+                .method(method)
+                .uri("/mcp")
+                .header("Host", "127.0.0.1:4000")
+                .header("Authorization", "Bearer secret");
+            if let Some(session) = session {
+                request = request.header("Mcp-Session-Id", session);
+            }
+            request.body(Body::from(body.to_owned())).unwrap()
+        };
+        let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","clientInfo":{"name":"claude-code","version":"2"}}}"#;
+        let response = app.clone().oneshot(mcp("POST", init, None)).await.unwrap();
+        let session = response.headers()["mcp-session-id"].to_str().unwrap().to_owned();
+        let read = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"overrides","arguments":{"key":"BHAV/7FD46CD0/2042"}}}"#;
+        call(&app, mcp("POST", read, Some(&session))).await;
+        let (_, agents) = call(&app, get("/api/agents", "127.0.0.1:4000", Some("secret"))).await;
+        assert_eq!(agents[0]["client_name"], "claude-code");
+        assert_eq!(agents[0]["tool"], "overrides");
+        assert_eq!(agents[0]["uri"], "plumb:BHAV/7FD46CD0/2042");
+        let (status, _) = call(&app, mcp("DELETE", "", Some(&session))).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, _) = call(&app, mcp("DELETE", "", Some(&session))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (_, agents) = call(&app, get("/api/agents", "127.0.0.1:4000", Some("secret"))).await;
+        assert_eq!(agents, serde_json::json!([]));
+    }
+
+    #[tokio::test]
+    async fn lists_libraries_types_and_resources() {
+        let app = app("lists");
+        let host = "127.0.0.1:4000";
+        let get = |uri: &str| get(uri, host, Some("secret"));
+        let (_, libraries) = call(&app, get("/api/libraries")).await;
+        assert_eq!(libraries[0]["key"], "plumb:library/7FD46CD0");
+        assert_eq!(libraries[0]["global"], true);
+        let (_, types) = call(&app, get("/api/types")).await;
+        assert_eq!(types, serde_json::json!([]));
+        let (status, page) = call(&app, get("/api/resources?type=BHAV&limit=10")).await;
+        assert_eq!((status, &page["total"]), (StatusCode::OK, &serde_json::json!(0)));
+        let (status, _) = call(&app, get("/api/resources?type=nonsense")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, page) = call(&app, get("/api/objects?library=plumb:library/7FD46CD0")).await;
+        assert_eq!((status, &page["total"]), (StatusCode::OK, &serde_json::json!(0)));
+        let (status, _) = call(&app, get("/api/objects?library=nope")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, page) = call(&app, get("/api/search/page?text=lot&kind=lua&limit=2")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(page["hits"].as_array().unwrap().len(), 2);
+        assert_eq!(page["has_more"], true);
+        let (status, _) = call(&app, get("/api/search/page?text=lot&kind=nonsense")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 }

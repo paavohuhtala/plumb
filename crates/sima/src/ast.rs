@@ -21,6 +21,10 @@ pub struct Function {
     pub me: bool,
     /// One per argument slot; `None` is `_`.
     pub params: Vec<Option<String>>,
+    /// The parameters' types, one per parameter; `None` is `i16`.
+    pub param_types: Vec<Option<Type>>,
+    /// `me`'s type, when it has one.
+    pub me_type: Option<Type>,
     /// The variables `let` declares, in the order of their `let`s.
     pub vars: Vec<Var>,
     /// `-> T` or `-> Option<T>` with the results in temps; `None` is `-> bool`.
@@ -29,11 +33,41 @@ pub struct Function {
 }
 
 /// A type as written: `i16`, `Channel`, `Option<Channel>`, `(Like, Channel)`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Type {
     Name(String),
     Option(Box<Type>),
     Tuple(Vec<Type>),
+}
+
+impl Type {
+    pub fn i16() -> Self {
+        Self::Name("i16".to_owned())
+    }
+
+    /// The type as the syntax tree holds it: `None` for `i16`.
+    pub fn stored(self) -> Option<Self> {
+        (self != Self::i16()).then_some(self)
+    }
+}
+
+impl std::fmt::Display for Type {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Name(n) => f.write_str(n),
+            Self::Option(t) => write!(f, "Option<{t}>"),
+            Self::Tuple(items) => {
+                f.write_str("(")?;
+                for (i, t) in items.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{t}")?;
+                }
+                f.write_str(")")
+            }
+        }
+    }
 }
 
 /// What a function returns in temps: one `i16` per temp, `Option` when false is `None`.
@@ -42,6 +76,8 @@ pub struct Results {
     /// The temps, in order: `0, 1, …` unless `#[results(…)]` says otherwise.
     pub temps: Vec<u16>,
     pub option: bool,
+    /// One per result; `None` is `i16`.
+    pub types: Vec<Option<Type>>,
 }
 
 impl Results {
@@ -58,6 +94,8 @@ pub struct Var {
     pub mutable: bool,
     /// `#[slot(n)]`.
     pub slot: Option<u16>,
+    /// `let x: T`; `None` is `i16`.
+    pub ty: Option<Type>,
     /// The def–use web it decompiles: the slot, and where the web is first defined.
     pub web: Meta<Option<(u16, DefSite)>>,
 }
@@ -443,6 +481,8 @@ pub struct For {
     pub body: Block,
     /// The stack object's def–use web it decompiles, by where it is first defined.
     pub web: Meta<Option<DefSite>>,
+    /// `for o: Channel in …`: the loop object's type.
+    pub ty: Option<Type>,
 }
 
 /// An arm of a `match`: per pattern, the comparison it lowers to (`x == a`, with `x` as its left

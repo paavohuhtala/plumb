@@ -224,6 +224,7 @@ pub fn introduce(f: &mut Function, tree: &Tree, fx: &[Effects], yields: &[bool])
                 name,
                 mutable: mutable[k] || !init_of[k],
                 slot: pinned[k].then_some(slot[k]),
+                ty: None,
                 web: Meta(Some((slot[k], site))),
             }
         })

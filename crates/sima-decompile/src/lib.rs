@@ -23,6 +23,8 @@ mod results;
 mod simplify;
 mod steps;
 mod structure;
+pub mod types;
+pub use types::{Annotations, Conflict};
 mod vars;
 
 use std::sync::Arc;
@@ -138,6 +140,8 @@ pub struct Decompiled {
     /// The library's declarations of the tree and the trees it calls, by ID: followed, or why
     /// not.
     pub declarations: Vec<(u16, Result<Arc<TreeDecl>, String>)>,
+    /// Variables whose types disagree, left untyped.
+    pub type_conflicts: Vec<Conflict>,
 }
 
 /// A call the environment can't resolve: no parameter count for its tree.
@@ -212,6 +216,17 @@ pub fn decompile(instance: u16, bhav: &Bhav, env: &dyn Env) -> Decompiled {
 /// Decompiles the tree `instance` to `level` (`docs/sima-design.md`, "Decompiler"): 1 is
 /// structured code over raw slots, 2 adds variables.
 pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> Decompiled {
+    decompile_annotated(instance, bhav, env, level, &Annotations::default())
+}
+
+/// [`decompile_level`], with what annotations say about the tree's variables.
+pub fn decompile_annotated(
+    instance: u16,
+    bhav: &Bhav,
+    env: &dyn Env,
+    level: u8,
+    annotations: &Annotations,
+) -> Decompiled {
     let prepared = Prepared::new(bhav, env);
     let Prepared { tree, fx, anchors, .. } = &prepared;
     let switch = bhav.tree_type == 4;
@@ -329,13 +344,8 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
         Some(d) => d.name.clone(),
         None => function_name(&String::from_utf8_lossy(name_bytes)).unwrap_or_else(|| format!("bhav_{instance:04x}")),
     };
-    let mut me = false;
     let mut body = body;
-    body.visit_places(&mut |_, p| {
-        if let ast::Place::Ref(r) = p {
-            me |= node::is_me(r);
-        }
-    });
+    let me = uses_me(&mut body);
     let function = Function {
         header: Header {
             id: Some(instance),
@@ -352,6 +362,11 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
             Some(d) => d.params.iter().map(|p| p.name.clone()).collect(),
             None => vec![None; bhav.arg_count as usize],
         },
+        param_types: match &decl {
+            Some(d) => d.params.iter().map(|p| p.ty.clone().stored()).collect(),
+            None => vec![None; bhav.arg_count as usize],
+        },
+        me_type: decl.as_ref().and_then(|d| d.me.clone().flatten()),
         vars: Vec::new(),
         results: None,
         body,
@@ -376,6 +391,9 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
         }
         if let (Some(r), Some(d)) = (&mut function.results, decl.as_ref().and_then(|d| d.results.as_ref())) {
             r.option |= d.option;
+            if d.types.len() == r.types.len() {
+                r.types = d.types.iter().cloned().map(ast::Type::stored).collect();
+            }
         }
         lets::introduce(&mut function, tree, fx, &prepared.yields);
         stats.chances = chance::introduce(&mut function, tree, fx, env);
@@ -390,6 +408,11 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
         .as_ref()
         .map_or(0, |r| r.temps.iter().fold(0, |m, &t| m | 1 << t));
     let webs = vars::webs(tree, fx, env, results);
+    let type_conflicts = if level >= 2 && check.is_ok() {
+        types::introduce(&mut function, annotations, &webs, env)
+    } else {
+        Vec::new()
+    };
     let mut live = vec![true; tree.nodes.len()];
     for &d in &dropped {
         live[d as usize] = false;
@@ -418,6 +441,7 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
         webs,
         check,
         declarations: declarations(instance, declared, tree, env),
+        type_conflicts,
     }
 }
 
@@ -578,6 +602,17 @@ const KEYWORDS: &[&str] = &[
     "while",
     "wrap",
 ];
+
+/// Whether code reads or writes Me's data.
+fn uses_me(body: &mut Block) -> bool {
+    let mut me = false;
+    body.visit_places(&mut |_, p| {
+        if let ast::Place::Ref(r) = p {
+            me |= node::is_me(r);
+        }
+    });
+    me
+}
 
 /// A function name for a tree name, if it makes one.
 pub fn function_name(name: &str) -> Option<String> {

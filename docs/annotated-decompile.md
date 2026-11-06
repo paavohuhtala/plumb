@@ -65,12 +65,12 @@ Each variable's type comes from the first of these that gives one:
 2. the declarations around it: the tree's own parameter types, a callee's result types, an interface method's result, a `for` loop over a category with `#[objects(…)]`;
 3. level 2's own inference (a value copied from `stack.id` is an `Object`).
 
-A type spreads along copies inside the tree (`local_3 = obj`). Two derived types that disagree leave the variable untyped, with a `type_conflict` info diagnostic. An annotation always wins.
+A type spreads along copies inside the tree (`local_3 = obj`), and a copy of a temp takes the temp's annotated type. Two derived types that disagree leave the variable untyped, with a `type_conflict` info diagnostic. An annotation always wins.
 
 ### What the printer does with a type
 
 - **Declarations.** `let best: Like = …` and `channel: Channel` in the signature, for every type other than `i16`, whether annotated or derived.
-- **Fields.** An object-typed value used as the stack object prints its attributes by that type's fields: with `stack` typed `Channel` (an interface over TelevisionChannelGlobals), `stack.semi_attr[0]` prints as `channel.requires_satellite_dish`. An object type gives `attr` and `semi_attr` names, a semi-global type `semi_attr` only. `me.attr` follows `me`'s declared type. Without one, it uses the code owner's labels, as now. That is right in the object's own threads and wrong in an interaction, where Me is the Sim, so `me: Person` in the declaration fixes those trees.
+- **Fields.** An object-typed value used as the stack object prints its attributes by that type's fields, where the text says the type: a loop object (`for channel: Channel in …`) and `me`. Elsewhere the stack object's type isn't in the text, so its attributes keep the core form. With the loop object typed `Channel` (an interface over TelevisionChannelGlobals), `stack.semi_attr[0]` prints as `channel.requires_satellite_dish`. An object type gives `attr` and `semi_attr` names, a semi-global type `semi_attr` only. `me.attr` follows `me`'s declared type. Without one, it uses the code owner's labels. That is right in the object's own threads and wrong in an interaction, where Me is the Sim, so `me: Person` in the declaration fixes those trees.
 - **`bool`.** A `bool` place prints `x != 0` as `x`, `x == 0` as `!x`, and writes of 1 and 0 as `true` and `false`. The compiler lowers them back to the same nodes.
 - **Literal enums** print a literal as a variant where the other side has the enum's type: a comparison or assignment with a typed place, an argument for a typed parameter, a result, or a `match` arm over a typed value. A value that no variant has stays a number. Where two variants share a value, the first one prints.
 
@@ -114,6 +114,9 @@ from `run_tree_by_name(name: 4, strings: semiglobal, how: run, skip_global, skip
 - a parameter count that differs, or result temps not written on every true path, gives `stale_declaration`, and the generated binding applies instead;
 - a BCON with fewer entries than an enum's variants gives `stale_declaration` for the missing ones;
 - a name that collides gives `ignored_annotation`, as variable names do now.
+- a library file that doesn't parse, or an `impl` type that names no semi-global library, leaves out that item and gives `library_problem` on every decompiled source until it is fixed. An `impl` type matches a GLOB's semi-global name as written or with only its letters and digits (`TelevisionGlobals`).
+
+The daemon reads the library folders again within two seconds of a change, and a source's version includes them, so open views refetch.
 
 **Gate.** `plumb survey decompile --annotations synthetic` decompiles the corpus with an annotation set made for the test:
 
@@ -131,7 +134,7 @@ Every change is additive.
 - `annotate(address, field, value)` is unchanged for variables and nodes. `type` is now validated.
 - **Declaration targets**:
   - addresses: `plumb:tree/G/I#fn` (field `name`), `#param[1]` (`name`, `type`) and `#result[0]` (`type`);
-  - each edit writes the tree's `extern fn` in the first root's library file for the group, creating it from the generated binding if it is missing;
+  - each edit writes the tree's `extern fn` in the first root: in place where that root declares it, and otherwise after the group's last declaration in `global.sima`, `semiglobals/<Name>.sima` or `groups/<GROUP>.sima`, starting from the declaration in force or the generated binding;
   - the edit replaces only that item's text, using the parser's spans, so doc comments and the other declarations stay as they are.
 - Enums, tables, fields and interfaces are edited as files, by people, agents and the LSP. No `annotate` field covers them.
 - `Source` gains `declarations`: the library files applied, with their paths, as `annotations` lists the sidecar. Tokens of declared names target their tree, BCON entry or field as now.

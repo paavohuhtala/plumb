@@ -99,6 +99,12 @@ pub struct Stats {
     pub stale_declarations: usize,
     /// Problems in the library files.
     pub library_problems: usize,
+    /// Variables `let` declares with a type.
+    pub typed_variables: usize,
+    /// Variables left untyped because their types disagree.
+    pub type_conflicts: usize,
+    /// Attributes of typed objects printed by field name.
+    pub fields: usize,
     /// The trees with the most gotos.
     pub most_gotos: Vec<(usize, String)>,
     /// Gotos into irreducible regions, out of loops, and forward.
@@ -170,6 +176,9 @@ impl Stats {
         self.declarations += o.declarations;
         self.stale_declarations += o.stale_declarations;
         self.library_problems += o.library_problems;
+        self.typed_variables += o.typed_variables;
+        self.type_conflicts += o.type_conflicts;
+        self.fields += o.fields;
         for (h, t) in o.goto_trees {
             self.goto_trees.entry(h).or_insert(t);
         }
@@ -214,7 +223,7 @@ fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats
     let symbols = PackageSymbols::new(&package);
     let results = sima::package_results(&package, &symbols);
     let declarations = annotations.map(|Annotations::Synthetic| {
-        let text = synthetic_library(&package, &results);
+        let text = synthetic_library(&package, &symbols, &results);
         let library = Library {
             files: vec![LibraryFile::parse(Path::new("synthetic.sima"), 0, &text)],
         };
@@ -230,6 +239,7 @@ fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats
         }
         Arc::new(d)
     });
+    let types = sima::package_types(&symbols, declarations.as_deref());
     for entry in package.entries_of_type(TypeId::BHAV) {
         let Ok(data) = package.read(entry) else { continue };
         let Ok(bhav) = Bhav::parse(&data) else { continue };
@@ -237,15 +247,18 @@ fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats
         stats.trees += 1;
         stats.nodes += bhav.nodes.len();
         let result = catch_unwind(AssertUnwindSafe(|| {
-            sima::decompile_checked(
-                &package,
-                &symbols,
-                entry.key,
-                &bhav,
-                true,
-                Some(results.clone()),
-                declarations.clone(),
-            )
+            let mut with = sima::With {
+                results: Some(results.clone()),
+                declarations: declarations.clone(),
+                annotations: Default::default(),
+                types: Some(types.clone()),
+            };
+            if annotations == Some(Annotations::Synthetic) {
+                let first = sima::decompile_checked(&package, &symbols, entry.key, &bhav, false, &with);
+                let object = synthetic_object(&symbols, entry.key.group, entry.key.instance);
+                with.annotations = synthetic_types(&first.1, object);
+            }
+            sima::decompile_checked(&package, &symbols, entry.key, &bhav, true, &with)
         }));
         let Ok((text, d, checks)) = result else {
             stats.panics += 1;
@@ -306,6 +319,21 @@ fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats
                 stats.examples.push(format!("round trip: {}: {e}", at()));
             }
         }
+        stats.typed_variables += d.function.vars.iter().filter(|v| v.ty.is_some()).count();
+        stats.type_conflicts += d.type_conflicts.len();
+        stats.fields += text
+            .tokens
+            .iter()
+            .filter(|t| {
+                matches!(
+                    t.refers,
+                    Some(::sima::print::Ref::Field {
+                        owner: 0x00..=0x02 | 0x05,
+                        ..
+                    })
+                ) && !text.text[t.start as usize..t.end as usize].contains("attr")
+            })
+            .count();
         for (tree, decl) in &d.declarations {
             match decl {
                 Ok(_) => stats.declarations += 1,
@@ -358,63 +386,119 @@ fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats
     stats
 }
 
-/// A library declaring every tree of `package` with a name of its group and ID, parameters
-/// `o`, `local0`, `p2`, `_`, `p4`, â€¦ (the first two clash with names the decompiler makes up),
-/// `me` on even IDs, and the results the package's callers show, as `Option`.
-fn synthetic_library(package: &Package, results: &sima_decompile::Results) -> String {
-    let mut groups: BTreeMap<u32, Vec<(u16, u8)>> = BTreeMap::new();
+/// The object type the synthetic library gives a tree's objects: its object's for a private
+/// tree, its semi-global's for a semi-global one.
+fn synthetic_object(symbols: &PackageSymbols, group: u32, instance: u32) -> Option<String> {
+    match Scope::of_tree(instance)? {
+        Scope::Private => Some(format!("O{group:08X}")),
+        Scope::Semiglobal => ::sima::types::group_type_name(symbols.semiglobal_name(group)?),
+        Scope::Global => None,
+    }
+}
+
+/// Types for the variables of a decompiled tree, made for the test: `L<slot>` for the locals of
+/// even slots and `T<temp>` for every temp web, each by its highest node rather than its
+/// lowest, so addresses resolve; and `object` for every loop's object.
+fn synthetic_types(d: &sima_decompile::Decompiled, object: Option<String>) -> sima_decompile::Annotations {
+    use ::sima::ast::{DefSite, Type};
+    use ::sima::print::SlotKind;
+    let mut highest: BTreeMap<(SlotKind, u16, DefSite), u16> = BTreeMap::new();
+    for (&(n, kind, index), &site) in &d.webs {
+        if n == ::sima::print::EXIT || site == DefSite::Entry {
+            continue;
+        }
+        let h = highest.entry((kind, index, site)).or_insert(n);
+        *h = (*h).max(n);
+    }
+    let mut a = sima_decompile::Annotations::default();
+    for ((kind, index, _), n) in highest {
+        let t = match kind {
+            SlotKind::Local if index % 2 == 0 => format!("L{index}"),
+            SlotKind::Temp => format!("T{index}"),
+            _ => continue,
+        };
+        a.types.insert((kind, index, DefSite::Node(n)), Type::Name(t));
+    }
+    fn loops(b: &::sima::ast::Block, object: &str, a: &mut sima_decompile::Annotations) {
+        for s in &b.stmts {
+            if let ::sima::ast::StmtKind::For(l) = &s.kind
+                && let Some(site) = l.web.0
+            {
+                a.types
+                    .insert((SlotKind::Stack, 0, site), Type::Name(object.to_owned()));
+            }
+            for inner in s.kind.blocks() {
+                loops(inner, object, a);
+            }
+        }
+    }
+    if let Some(object) = object {
+        loops(&d.function.body, &object, &mut a);
+    }
+    a
+}
+
+/// A library declaring every tree of `package`: each tree's generated binding
+/// ([`sima_decompile::OwnerEnv::binding`]), renamed after its group and ID, with parameters
+/// `o`, `local0`, `p2`, `_`, `p4`, … (the first two clash with names the decompiler makes up)
+/// and `me: Person` on even IDs, printed as declarations.
+fn synthetic_library(package: &Package, symbols: &PackageSymbols, results: &Arc<sima_decompile::Results>) -> String {
+    let mut groups: BTreeMap<u32, Vec<u16>> = BTreeMap::new();
     for entry in package.entries_of_type(TypeId::BHAV) {
-        let Ok(data) = package.read(entry) else { continue };
-        let Ok(bhav) = Bhav::parse(&data) else { continue };
         let (group, instance) = (entry.key.group, entry.key.instance);
         let Ok(id) = u16::try_from(instance) else { continue };
         let global = Scope::of_tree(instance) == Some(Scope::Global);
         if Scope::of_tree(instance).is_none() || global != (group == plumb_core::GLOBAL_GROUP) {
             continue;
         }
-        groups.entry(group).or_default().push((id, bhav.arg_count));
+        groups.entry(group).or_default().push(id);
     }
     let mut out = String::new();
+    for (&group, trees) in &groups {
+        if trees
+            .iter()
+            .any(|&t| Scope::of_tree(u32::from(t)) == Some(Scope::Private))
+        {
+            let base = symbols
+                .semiglobal_of(group)
+                .and_then(|g| symbols.semiglobal_name(g))
+                .and_then(::sima::types::group_type_name)
+                .map_or(String::new(), |b| format!(": {b}"));
+            writeln!(out, "#[group(0x{group:08X})]\nobject O{group:08X}{base};").unwrap();
+        }
+    }
     for (group, mut trees) in groups {
         trees.sort_unstable();
-        trees.dedup_by_key(|t| t.0);
+        trees.dedup();
         let global = group == plumb_core::GLOBAL_GROUP;
+        let indent = if global { "" } else { "    " };
         if !global {
             writeln!(out, "#[group(0x{group:08X})]\nimpl G{group:08X} {{").unwrap();
         }
-        for (id, args) in trees {
-            let mut params: Vec<String> = (0..args)
-                .map(|i| match i {
-                    0 => "o: i16".to_owned(),
-                    1 => "local0: i16".to_owned(),
-                    i if i % 2 == 1 => "_: i16".to_owned(),
-                    i => format!("p{i}: i16"),
-                })
-                .collect();
-            if id % 2 == 0 {
-                params.insert(0, "me: Person".to_owned());
+        for id in trees {
+            let env = sima_decompile::OwnerEnv::for_tree(package, symbols, group, u32::from(id))
+                .with_results(results.clone());
+            let Some(mut d) = env.binding(id) else { continue };
+            d.name = format!("d{group:08x}_{id:04x}");
+            d.doc = Some(format!("Tree 0x{id:04X}."));
+            for (i, p) in d.params.iter_mut().enumerate() {
+                if i == 0 {
+                    p.ty = ::sima::ast::Type::Name("Object".to_owned());
+                }
+                p.name = match i {
+                    0 => Some("o".to_owned()),
+                    1 => Some("local0".to_owned()),
+                    i if i % 2 == 1 => None,
+                    i => Some(format!("p{i}")),
+                };
             }
-            let mask = results.get(group, id);
-            let temps: Vec<String> = (0..8)
-                .filter(|k| mask & (1 << k) != 0)
-                .map(|k| format!("temp[{k}]"))
-                .collect();
-            let rt = match temps.len() {
-                0 => "bool".to_owned(),
-                1 => "Option<i16>".to_owned(),
-                n => format!("Option<({})>", vec!["i16"; n].join(", ")),
-            };
-            let attr = if temps.is_empty() {
-                String::new()
-            } else {
-                format!("#[results({})] ", temps.join(", "))
-            };
-            writeln!(
-                out,
-                "    /// Tree 0x{id:04X}.\n    #[bhav(0x{id:04X})] {attr}extern fn d{group:08x}_{id:04x}({}) -> {rt};",
-                params.join(", ")
-            )
-            .unwrap();
+            if id % 2 == 0 {
+                let me = synthetic_object(symbols, group, u32::from(id))
+                    .filter(|_| Scope::of_tree(u32::from(id)) == Some(Scope::Private))
+                    .unwrap_or_else(|| "Person".to_owned());
+                d.me = Some(Some(::sima::ast::Type::Name(me)));
+            }
+            out.push_str(&d.item(indent));
         }
         if !global {
             writeln!(out, "}}").unwrap();
@@ -459,7 +543,7 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     writeln!(w, "Every BHAV decompiled to Sima: structured code checked against the tree's live edges, then locals as variables, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 45] = [
+    let rows: [(&str, String, String); 48] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
         (
             "Declarations followed",
@@ -475,6 +559,21 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             "Library problems",
             install.library_problems.to_string(),
             downloads.library_problems.to_string(),
+        ),
+        (
+            "Typed variables",
+            install.typed_variables.to_string(),
+            downloads.typed_variables.to_string(),
+        ),
+        (
+            "Variables with conflicting types",
+            install.type_conflicts.to_string(),
+            downloads.type_conflicts.to_string(),
+        ),
+        (
+            "Attributes of typed objects by field name",
+            install.fields.to_string(),
+            downloads.fields.to_string(),
         ),
         ("Nodes", install.nodes.to_string(), downloads.nodes.to_string()),
         ("Panics", install.panics.to_string(), downloads.panics.to_string()),

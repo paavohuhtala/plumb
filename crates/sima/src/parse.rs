@@ -23,6 +23,11 @@ struct P<'a> {
     results: Option<Results>,
     /// The function's parameters' names, which stand for `param[i]` where no variable has them.
     params: Vec<Option<String>>,
+    /// The object types, whose fields name typed objects' attributes.
+    types: Option<std::sync::Arc<crate::types::Types>>,
+    me_type: Option<Type>,
+    /// The types of the loops' objects, as `c.aliases` names them.
+    alias_types: Vec<Option<Type>>,
 }
 
 impl<'a> Deref for P<'a> {
@@ -37,6 +42,11 @@ impl DerefMut for P<'_> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.c
     }
+}
+
+/// A type.
+fn ty(c: &mut P) -> Result<Type, AsmError> {
+    crate::library::ty(&mut c.c).map_err(|(at, message)| c.error_at(at, message))
 }
 
 /// A place: a variable in scope, or a data owner.
@@ -62,11 +72,51 @@ fn place(c: &mut P) -> Result<Place, AsmError> {
         return Ok(Place::Ref(DataRef::new(simantics_asm::owner::PARAM, i as u16)));
     }
     c.set_pos(at);
+    if let Some(r) = field(c) {
+        return Ok(Place::Ref(r));
+    }
+    c.set_pos(at);
     Ok(Place::Ref(DataRef::parse(&mut c.c)?))
+}
+
+/// `me.power` or `channel.fun_inc_mod`: an attribute of a typed object by its field.
+fn field(c: &mut P) -> Option<DataRef> {
+    use crate::types::Attrs;
+    let object = c.ident()?;
+    let ty = if object == "me" {
+        c.me_type.clone()?
+    } else {
+        let i = c.aliases.iter().rposition(|a| a == object)?;
+        c.alias_types.get(i).cloned().flatten()?
+    };
+    if !c.eat_here(".") {
+        return None;
+    }
+    let name = c.ident()?;
+    if crate::types::is_member(name) || matches!(c.c.peek(), Some('[' | '(')) {
+        return None;
+    }
+    let (attrs, index) = c.types.as_ref()?.object(&ty)?.field(name)?;
+    let owner = match (object == "me", attrs) {
+        (true, Attrs::Own) => 0x00,
+        (true, Attrs::Semi) => 0x02,
+        (false, Attrs::Own) => 0x01,
+        (false, Attrs::Semi) => 0x05,
+    };
+    Some(DataRef::new(owner, index))
 }
 
 /// Parses a file, with `symbols` naming data, constants and trees.
 pub fn parse(src: &str, symbols: Symbols) -> Result<File, AsmError> {
+    parse_with(src, symbols, None)
+}
+
+/// [`parse`], with the object types whose fields name typed objects' attributes.
+pub fn parse_with(
+    src: &str,
+    symbols: Symbols,
+    types: Option<std::sync::Arc<crate::types::Types>>,
+) -> Result<File, AsmError> {
     let src = blank_block_comments(src);
     let mut c = P {
         c: Cursor::new(&src),
@@ -74,6 +124,9 @@ pub fn parse(src: &str, symbols: Symbols) -> Result<File, AsmError> {
         scopes: Vec::new(),
         results: None,
         params: Vec::new(),
+        types,
+        me_type: None,
+        alias_types: Vec::new(),
     };
     c.symbols = symbols;
     let mut functions = Vec::new();
@@ -157,7 +210,7 @@ fn function(c: &mut P) -> Result<Function, AsmError> {
         .ok_or_else(|| c.error("expected the function's name"))?
         .to_owned();
     c.expect("(")?;
-    let (mut me, mut params) = (false, Vec::new());
+    let (mut me, mut me_type, mut params, mut param_types) = (false, None, Vec::new(), Vec::new());
     while !c.eat(")") {
         if me || !params.is_empty() {
             c.expect(",")?;
@@ -171,55 +224,46 @@ fn function(c: &mut P) -> Result<Function, AsmError> {
             }
             me = true;
             if c.eat(":") {
-                c.ident().ok_or_else(|| c.error("expected a type"))?;
+                me_type = Some(ty(c)?);
             }
             continue;
         }
         let p = c.ident().ok_or_else(|| c.error("expected a parameter"))?;
         c.expect(":")?;
-        if !c.eat_keyword("i16") {
-            return Err(c.error("parameters are `i16`"));
+        let at = c.pos();
+        let t = ty(c)?;
+        if matches!(t, Type::Tuple(_)) {
+            return Err(c.error_at(at, "a parameter is one word"));
         }
         params.push((p != "_").then(|| p.to_owned()));
+        param_types.push(t.stored());
     }
     c.expect("->")?;
-    let results = if c.eat_keyword("bool") {
+    let at = c.pos();
+    let (option, types) = match ty(c)? {
+        Type::Name(n) if n == "bool" => (false, Vec::new()),
+        Type::Option(inner) => match *inner {
+            Type::Tuple(items) => (true, items),
+            t => (true, vec![t]),
+        },
+        Type::Tuple(items) => (false, items),
+        t => (false, vec![t]),
+    };
+    let results = if types.is_empty() {
+        if option {
+            return Err(c.error_at(at, "`Option` holds a value"));
+        }
         None
     } else {
-        let option = c.eat_keyword("Option");
-        if option {
-            c.expect("<")?;
-        }
-        let n = if c.eat("(") {
-            let mut n = 0;
-            while !c.eat(")") {
-                if n > 0 {
-                    c.expect(",")?;
-                }
-                if !c.eat_keyword("i16") {
-                    return Err(c.error("results are `i16`"));
-                }
-                n += 1;
-            }
-            if n < 2 {
-                return Err(c.error("a tuple has two results or more"));
-            }
-            n
-        } else if c.eat_keyword("i16") {
-            1
-        } else {
-            return Err(c.error("expected `bool`, `i16`, a tuple or `Option`"));
-        };
-        if option {
-            c.expect(">")?;
-        }
+        let n = types.len();
         let temps = match temps.take() {
             Some((_, list)) if list.len() == n => list,
             Some((at, _)) => return Err(c.error_at(at, "`#[results(…)]` names a temp per result")),
             None if n > 8 => return Err(c.error("at most 8 results")),
             None => (0..n as u16).collect(),
         };
-        Some(Results { temps, option })
+        let types = types.into_iter().map(Type::stored).collect();
+        Some(Results { temps, option, types })
     };
     if let Some((at, _)) = temps {
         return Err(c.error_at(at, "`#[results(…)]` needs results"));
@@ -227,12 +271,15 @@ fn function(c: &mut P) -> Result<Function, AsmError> {
     c.vars.clear();
     c.results = results.clone();
     c.params = params.clone();
+    c.me_type = me_type.clone();
     let body = block(c)?;
     Ok(Function {
         header: header.unwrap_or_default(),
         name,
         me,
         params,
+        param_types,
+        me_type,
         vars: std::mem::take(&mut c.vars),
         results,
         body,
@@ -381,6 +428,7 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
                 rhs: Place::Ref(DataRef::new(LITERAL, 0)),
                 at: Origin::span(at, c.end()),
             };
+            let loop_type = if c.eat(":") { ty(c)?.stored() } else { None };
             c.expect_keyword("in")?;
             c.skip_ws();
             let at = c.pos();
@@ -398,14 +446,17 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
                 at: Origin::span(at, c.end()),
             });
             c.aliases.push(name.clone());
+            c.alias_types.push(loop_type.clone());
             let body = block(c);
             c.aliases.pop();
+            c.alias_types.pop();
             return Ok(StmtKind::For(Box::new(For {
                 name,
                 init,
                 search,
                 body: body?,
                 web: Meta(None),
+                ty: loop_type,
             })));
         }
         Some("match") => {
@@ -458,8 +509,14 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
                 .ident()
                 .ok_or_else(|| c.error("expected the variable's name"))?
                 .to_owned();
-            if c.eat(":") && !c.eat_keyword("i16") {
-                return Err(c.error("variables are `i16`"));
+            let mut var_type = None;
+            if c.eat(":") {
+                let at = c.pos();
+                let t = ty(c)?;
+                if matches!(t, Type::Tuple(_)) {
+                    return Err(c.error_at(at, "a variable is one word"));
+                }
+                var_type = t.stored();
             }
             // The value is read before the name is in scope.
             let init = if c.eat("=") { Some(place(c)?) } else { None };
@@ -468,6 +525,7 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
                 name: name.clone(),
                 mutable,
                 slot: None,
+                ty: var_type,
                 web: Meta(None),
             });
             c.scopes.last_mut().expect("a block").push((name, v));
@@ -770,6 +828,7 @@ fn let_call(c: &mut P) -> Result<Option<StmtKind>, AsmError> {
             name: name.clone(),
             mutable: *mutable,
             slot: None,
+            ty: None,
             web: Meta(None),
         });
         c.scopes.last_mut().expect("a block").push((name.clone(), v));
@@ -819,6 +878,7 @@ fn let_call(c: &mut P) -> Result<Option<StmtKind>, AsmError> {
                     name: name.clone(),
                     mutable,
                     slot: None,
+                    ty: None,
                     web: Meta(None),
                 });
                 c.scopes.last_mut().expect("a block").push((name, v));

@@ -7,7 +7,8 @@ use plumb_resources::Bhav;
 use plumb_source::{PackageSymbols, Resources};
 use sima::library::Declarations;
 use sima::print::Printed;
-use sima_decompile::{Decompiled, Env, OwnerEnv, Results};
+use sima::types::Types;
+use sima_decompile::{Annotations, Decompiled, Env, OwnerEnv, Results};
 
 /// The whole-package [`Results`] the survey decompiles with.
 pub fn package_results(resources: &dyn Resources, symbols: &PackageSymbols) -> Arc<Results> {
@@ -31,6 +32,30 @@ pub fn decompile_level(
     sima::print::printed_with(&d.function, env.context(), &extras)
 }
 
+/// What a tree is decompiled with besides its resources.
+#[derive(Default)]
+pub struct With {
+    /// Every tree's results, such as [`package_results`].
+    pub results: Option<Arc<Results>>,
+    pub declarations: Option<Arc<Declarations>>,
+    pub annotations: Annotations,
+    /// The object types, whose fields typed objects' attributes print as.
+    pub types: Option<Arc<Types>>,
+}
+
+/// The object types of a package: its semi-globals by name and the declared types.
+pub fn package_types(symbols: &PackageSymbols, declarations: Option<&Declarations>) -> Arc<Types> {
+    let semiglobals: Vec<(String, u32)> = symbols
+        .semiglobals()
+        .into_iter()
+        .filter_map(|(g, n)| Some((sima::types::group_type_name(&n)?, g)))
+        .collect();
+    let none = Declarations::default();
+    Arc::new(Types::build(declarations.unwrap_or(&none), &semiglobals, &|g| {
+        symbols.attr_labels(g)
+    }))
+}
+
 /// The round trip of a decompiled tree.
 pub struct Checks {
     /// Whether the printed Sima parses back to the same function, comments aside, with each
@@ -49,24 +74,24 @@ pub fn decompile_checked(
     key: ResourceKey,
     bhav: &Bhav,
     check: bool,
-    results: Option<Arc<Results>>,
-    declarations: Option<Arc<Declarations>>,
+    with: &With,
 ) -> (Printed, Decompiled, Checks) {
     let mut env = OwnerEnv::for_tree(resources, symbols, key.group, key.instance);
-    if let Some(r) = results {
-        env = env.with_results(r);
+    if let Some(r) = &with.results {
+        env = env.with_results(r.clone());
     }
-    if let Some(d) = declarations {
-        env = env.with_declarations(d);
+    if let Some(d) = &with.declarations {
+        env = env.with_declarations(d.clone());
     }
-    let d = sima_decompile::decompile(key.instance as u16, bhav, &env);
+    let d = sima_decompile::decompile_annotated(key.instance as u16, bhav, &env, 2, &with.annotations);
     let extras = sima::print::Extras {
         webs: d.webs.clone(),
+        types: with.types.clone(),
         ..Default::default()
     };
     let printed = sima::print::printed_with(&d.function, env.context(), &extras);
     let checks = if check {
-        round_trip(&printed, &d, &env, bhav)
+        round_trip(&printed, &d, &env, bhav, with.types.clone())
     } else {
         Checks {
             parse: Ok(()),
@@ -78,9 +103,9 @@ pub fn decompile_checked(
 }
 
 /// Parses `printed`, the printed form of `d`, compiles it and compares the result with `bhav`.
-pub fn round_trip(printed: &Printed, d: &Decompiled, env: &OwnerEnv, bhav: &Bhav) -> Checks {
+pub fn round_trip(printed: &Printed, d: &Decompiled, env: &OwnerEnv, bhav: &Bhav, types: Option<Arc<Types>>) -> Checks {
     let text = printed.text.as_str();
-    let parsed = match sima::parse::parse(text, env.names().clone()) {
+    let parsed = match sima::parse::parse_with(text, env.names().clone(), types) {
         Ok(p) => p,
         Err(e) => {
             return Checks {

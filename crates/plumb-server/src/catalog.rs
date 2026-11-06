@@ -423,6 +423,57 @@ impl std::str::FromStr for Sort {
     }
 }
 
+/// Whether the object in `scope` uses the library in `group`: its GLOB names it, or it is the
+/// global group.
+fn uses(groups: &Groups, scope: i64, group: i64) -> bool {
+    group == GLOBAL || groups.semiglobal_of(scope) == Some(group)
+}
+
+const GLOBAL: i64 = plumb_db::GLOBAL_GROUP as i64;
+
+/// The semi-global libraries, the global group first and the rest by name, with their number
+/// of trees (`trees`, by group) and of listed objects using them.
+pub fn libraries(catalog: &Catalog, trees: &HashMap<i64, u32>) -> Vec<api::LibrarySummary> {
+    let mut groups: Vec<i64> = catalog.groups.semiglobals().filter(|&g| g != GLOBAL).collect();
+    let name = |g: i64| catalog.libraries.get(&g).cloned();
+    groups.sort_by_key(|&g| (name(g).is_none(), name(g).map(|n| n.to_lowercase()), g));
+    groups.insert(0, GLOBAL);
+    groups
+        .into_iter()
+        .map(|g| api::LibrarySummary {
+            key: format!("plumb:library/{g:08X}"),
+            name: name(g),
+            global: g == GLOBAL,
+            trees: trees.get(&g).copied().unwrap_or(0),
+            users: catalog
+                .objects
+                .iter()
+                .filter(|r| uses(&catalog.groups, r.scope, g))
+                .count() as u32,
+        })
+        .collect()
+}
+
+/// The group a `library` parameter names: in hex, or as `plumb:library/<group>`.
+pub fn parse_library(text: &str) -> Result<u32> {
+    let hex = text.strip_prefix("plumb:").unwrap_or(text);
+    let hex = hex.strip_prefix("library/").unwrap_or(hex);
+    u32::from_str_radix(hex.trim_start_matches("0x"), 16).map_err(|_| {
+        anyhow::anyhow!(crate::workspace::BadRequest(format!(
+            "library {text} is not a group in hex or plumb:library/<group>"
+        )))
+    })
+}
+
+/// What a listing of objects is limited to.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Filter<'a> {
+    /// A category path; every category if empty.
+    pub category: &'a str,
+    /// The group of a library: only the objects using it.
+    pub library: Option<u32>,
+}
+
 /// A page of the objects under category `under` (a path; every object if empty).
 pub fn objects(
     catalog: &Catalog,
@@ -433,10 +484,32 @@ pub fn objects(
     limit: usize,
     lang: u8,
 ) -> api::Page<api::ObjectSummary> {
-    let under = under.trim_matches('/');
+    let filter = Filter {
+        category: under,
+        library: None,
+    };
+    objects_in(catalog, filter, sort, descending, offset, limit, lang)
+}
+
+/// A page of the objects `filter` lets through.
+pub fn objects_in(
+    catalog: &Catalog,
+    filter: Filter,
+    sort: Sort,
+    descending: bool,
+    offset: usize,
+    limit: usize,
+    lang: u8,
+) -> api::Page<api::ObjectSummary> {
+    let under = filter.category.trim_matches('/');
     let mut items: Vec<api::ObjectSummary> = catalog
         .objects
         .iter()
+        .filter(|r| {
+            filter
+                .library
+                .is_none_or(|g| uses(&catalog.groups, r.scope, i64::from(g)))
+        })
         .filter_map(|r| {
             let category = path(&category(&r.fields));
             let inside = under.is_empty()

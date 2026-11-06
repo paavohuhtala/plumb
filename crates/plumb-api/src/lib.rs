@@ -249,6 +249,30 @@ pub struct Entry {
     pub name: Option<String>,
 }
 
+/// A resource type with the number of keys of it the game loads.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ResourceType {
+    /// FourCC or hex.
+    pub type_name: String,
+    pub type_id: u32,
+    pub count: u32,
+}
+
+/// The winning copy of a key, in a listing of one type.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ResourceSummary {
+    pub key: String,
+    /// The contents' name: a tree's, an object's or a constant table's.
+    pub name: Option<String>,
+    pub layer: Layer,
+    pub package: String,
+    /// Decompressed.
+    pub size: Option<u32>,
+    pub hash: String,
+}
+
 /// Every copy of a key the game loads, the winning one first.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -351,6 +375,48 @@ pub enum Event {
     Annotated {
         tree: String,
     },
+}
+
+/// What `/api/events?agents=true` pushes besides [`Event`]s: MCP sessions coming and going and
+/// the tools they call.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export)]
+pub enum AgentEvent {
+    Agent {
+        /// The MCP session id.
+        session: String,
+        /// The name the client gave when it connected.
+        client_name: String,
+        status: AgentStatus,
+        /// The tool called.
+        tool: Option<String>,
+        /// The resource the call names: its `key`, `uri` or `address` argument.
+        uri: Option<String>,
+    },
+}
+
+/// What an agent event reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum AgentStatus {
+    /// A session started, or came back after going idle.
+    Connected,
+    /// A session called a tool.
+    Called,
+    /// A session ended, or went idle.
+    Disconnected,
+}
+
+/// A connected MCP session, with its last tool call.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Agent {
+    pub session: String,
+    pub client_name: String,
+    pub tool: Option<String>,
+    pub uri: Option<String>,
 }
 
 /// The answer to an annotation edit.
@@ -459,6 +525,16 @@ pub struct SearchHit {
     pub layer: Layer,
     pub pack: String,
     pub rel: String,
+}
+
+/// A page of the search hits of one kind.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SearchPage {
+    pub hits: Vec<SearchHit>,
+    pub offset: u32,
+    /// Whether more hits follow the page.
+    pub has_more: bool,
 }
 
 /// What a search hit matched.
@@ -615,6 +691,21 @@ pub struct Source {
     pub version: String,
     /// The tree's annotation file, if it has one.
     pub annotations: Option<SourceAnnotations>,
+    /// The library declarations the source follows: the tree's own and its callees'.
+    pub declarations: Vec<SourceDeclaration>,
+}
+
+/// A library declaration a source follows.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SourceDeclaration {
+    /// The tree it declares, `plumb:tree/<group>/<instance>`.
+    pub tree: String,
+    /// The function name it gives the tree.
+    pub name: String,
+    pub path: String,
+    /// The 1-based line its item starts on.
+    pub line: u32,
 }
 
 /// What a tree's annotation file holds.
@@ -1201,6 +1292,21 @@ pub struct Library {
     pub name: Option<String>,
     pub trees: u32,
     /// Groups whose GLOB names it.
+    pub users: u32,
+}
+
+/// A library in the list of libraries: a semi-global group, or the global group.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LibrarySummary {
+    /// `plumb:library/<group>`.
+    pub key: String,
+    pub name: Option<String>,
+    /// Whether it is the global group, which every object uses.
+    pub global: bool,
+    pub trees: u32,
+    /// The listed objects using it: those whose GLOB names it, or every object for the global
+    /// group. `/api/objects?library=` lists them.
     pub users: u32,
 }
 

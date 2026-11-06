@@ -1230,6 +1230,53 @@ fi = [\"Käytä\"]",
         assert_eq!(lib.users[0].key, "plumb:OBJD/7F000001/41A7");
         assert_eq!(lib.trees[0].name.as_deref(), Some("Use - TEST"));
 
+        let catalog = crate::catalog::Catalog::read(&index).unwrap();
+        let trees = crate::workspace::tree_counts(&index).unwrap();
+        let libraries = crate::catalog::libraries(&catalog, &trees);
+        let listed: Vec<(&str, Option<&str>, u32, u32)> = libraries
+            .iter()
+            .map(|l| (l.key.as_str(), l.name.as_deref(), l.trees, l.users))
+            .collect();
+        let lib_key = format!("plumb:library/{semiglobal:08X}");
+        assert_eq!(
+            listed,
+            [
+                ("plumb:library/7FD46CD0", None, 0, 1),
+                (lib_key.as_str(), Some("Thing Globals"), 1, 1)
+            ]
+        );
+        let filter = crate::catalog::Filter {
+            category: "",
+            library: Some(crate::catalog::parse_library(&lib_key).unwrap()),
+        };
+        let using = crate::catalog::objects_in(&catalog, filter, crate::catalog::Sort::Name, false, 0, 10, 1);
+        assert_eq!(using.items[0].key, "plumb:OBJD/7F000001/41A7");
+        let filter = crate::catalog::Filter {
+            library: Some(0x7F00_0001),
+            ..filter
+        };
+        let none = crate::catalog::objects_in(&catalog, filter, crate::catalog::Sort::Name, false, 0, 10, 1);
+        assert_eq!(none.total, 0);
+
+        let types = crate::workspace::types(&index).unwrap();
+        let bhavs = types.iter().find(|t| t.type_name == "BHAV").unwrap();
+        assert_eq!(bhavs.count, 3);
+        let page = crate::workspace::resources(&index, TypeId::BHAV, 1, 1).unwrap();
+        assert_eq!((page.total, page.items.len()), (3, 1));
+        assert_eq!(page.items[0].key, "plumb:BHAV/7F000001/1001");
+        assert_eq!(page.items[0].name.as_deref(), Some("Use"));
+
+        let trees = |offset| {
+            crate::workspace::search_kind(&index, &groups, "use", api::SearchKind::Tree, offset, 1, 1).unwrap()
+        };
+        let (first, second) = (trees(0), trees(1));
+        assert_eq!((first.hits.len(), first.has_more), (1, true));
+        assert_eq!((second.hits.len(), second.has_more), (1, false));
+        assert_ne!(first.hits[0].key, second.hits[0].key);
+        let catalog_names =
+            crate::workspace::search_kind(&index, &groups, "juttu", api::SearchKind::Catalog, 0, 5, 11).unwrap();
+        assert_eq!(catalog_names.hits[0].key, "plumb:OBJD/7F000001/41A7");
+
         let callers = calls(
             &index,
             &groups,

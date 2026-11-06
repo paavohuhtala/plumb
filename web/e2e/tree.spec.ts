@@ -289,6 +289,7 @@ test("annotations written against another copy are a problem that names their fi
       },
     ],
     annotations: { path, stale: true, variables: [], comments: [{ node: 0, text: "Old note" }] },
+    declarations: [],
     version: "0000000000000004",
   };
   await page.route("**/api/source?*", (route) => route.fulfill({ json: stale }));
@@ -321,6 +322,7 @@ test("a tree the decompiler can't structure shows as assembly, and says so", asy
     ],
     version: "0000000000000003",
     annotations: null,
+    declarations: [],
   };
   await page.route("**/api/source?*", (route) => route.fulfill({ json: failed }));
   await visit({ view: "resource", key: tree.uri });

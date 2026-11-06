@@ -74,6 +74,8 @@ pub struct LiveCopy {
     pub instance: u32,
     pub resource: u32,
     pub hash: [u8; 16],
+    /// The decompressed size.
+    pub size: Option<u32>,
 }
 
 impl Index {
@@ -83,10 +85,11 @@ impl Index {
         let mut seen = std::collections::HashSet::new();
         for &(schema, layer) in self.schemas() {
             let mut stmt = self.conn.prepare(&format!(
-                "SELECT p.path, w.idx, w.scope, e.instance, e.resource, w.hash
+                "SELECT p.path, w.idx, w.scope, e.instance, e.resource, w.hash, c.size
                  FROM {schema}.live_winner w
                  JOIN {schema}.entry e ON e.package = w.package AND e.idx = w.idx
                  JOIN {schema}.package p ON p.id = w.package
+                 LEFT JOIN {schema}.content c ON c.hash = w.hash
                  WHERE w.type = ?1"
             ))?;
             let rows = stmt.query_map([type_id.0], |r| {
@@ -98,6 +101,7 @@ impl Index {
                     instance: r.get(3)?,
                     resource: r.get(4)?,
                     hash: r.get(5)?,
+                    size: r.get(6)?,
                 })
             })?;
             for c in rows {
@@ -108,5 +112,34 @@ impl Index {
             }
         }
         Ok(out)
+    }
+}
+
+impl Index {
+    /// The number of keys of each type with a winning live copy, user content's and the game's
+    /// together, by type.
+    pub fn live_type_counts(&self) -> Result<Vec<(TypeId, usize)>> {
+        let mut counts: std::collections::BTreeMap<u32, usize> = std::collections::BTreeMap::new();
+        let mut add = |sql: &str| -> Result<()> {
+            let mut stmt = self.conn.prepare(sql)?;
+            let rows = stmt.query_map([], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, i64>(1)?)))?;
+            for row in rows {
+                let (type_id, n) = row?;
+                *counts.entry(type_id).or_default() += n as usize;
+            }
+            Ok(())
+        };
+        add("SELECT type, count(*) FROM main.live_winner GROUP BY type")?;
+        if self.game {
+            // The game's winners whose key user content doesn't override.
+            add("SELECT w.type, count(*) FROM game.live_winner w
+                 JOIN game.entry e ON e.package = w.package AND e.idx = w.idx
+                 WHERE NOT EXISTS (
+                     SELECT 1 FROM main.entry u JOIN main.package p ON p.id = u.package
+                     WHERE u.type = e.type AND u.scope = e.scope AND u.instance = e.instance
+                       AND u.resource = e.resource AND p.role = 'live' AND u.hash IS NOT NULL)
+                 GROUP BY w.type")?;
+        }
+        Ok(counts.into_iter().map(|(t, n)| (TypeId(t), n)).collect())
     }
 }
