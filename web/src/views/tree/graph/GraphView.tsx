@@ -1,6 +1,7 @@
 // A tree's control flow, as in mockup 05: blocks of .sasm lines laid out top to bottom, true exits solid, false
 // exits dashed and single exits dotted. A click on a line selects its node, which the tree's other views share; a
-// selection made elsewhere is brought into view.
+// selection made elsewhere is brought into view. Down steps to the next node, following the true or only exit, right
+// takes the false exit, up goes back, Home goes to node 0, and ; comments on the selected node.
 import { useEffect, useId, useMemo, type MouseEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Source } from "../../../api/Source";
@@ -8,6 +9,7 @@ import { requestComment } from "../../../lib/annotations";
 import { useGraph, useSource } from "../../../lib/queries";
 import { fit, useCamera, type Size } from "./camera";
 import { layoutFlow, type FlowLayout } from "./layout";
+import { step, type Step } from "./navigate";
 import styles from "./GraphView.module.css";
 
 let charWidth: Promise<number> | undefined;
@@ -107,10 +109,19 @@ export function GraphView({
       className={styles.view}
       aria-label="Graph"
       onKeyDown={(e) => {
-        // ; comments on the selected node, in the inspector: a block's size is fixed by its layout.
-        if (e.key !== ";" || !selected.length || e.ctrlKey || e.metaKey || e.altKey) return;
-        e.preventDefault();
-        requestComment(Math.min(...selected));
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const ways: Record<string, Step> = { ArrowDown: "down", ArrowRight: "false", ArrowUp: "up", Home: "start" };
+        const way = ways[e.key];
+        if (way && graph.data) {
+          e.preventDefault();
+          const from = selected.length ? Math.min(...selected) : null;
+          const to = from === null ? step(graph.data, 0, "start") : step(graph.data, from, way);
+          if (to !== null) onSelect([to]);
+        } else if (e.key === ";" && selected.length) {
+          // The comment is edited in the inspector: a block's size is fixed by its layout.
+          e.preventDefault();
+          requestComment(Math.min(...selected));
+        }
       }}
     >
       {error && <div className={styles.wait}>{error.message}</div>}
