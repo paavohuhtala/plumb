@@ -36,15 +36,10 @@
   font-size: 12px;
 }
 
-.note,
-.error {
+.note {
   margin: 0;
   padding: 8px 18px;
   color: var(--muted);
-}
-
-.error {
-  color: var(--err);
 }
 
 .scroller {

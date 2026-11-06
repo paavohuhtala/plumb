@@ -9,6 +9,7 @@ import { navigate } from "../../route";
 import styles from "./ReferencesPanel.module.css";
 import { hex } from "../../lib/format";
 import { bareKey } from "../../lib/keys";
+import { Note } from "../../ui/Note";
 
 /** Where a reference is made, in words: a node for a call or a read, an interaction, a hook. */
 function siteText(via: string, site: number, sub: number | null): string {
@@ -76,10 +77,20 @@ function Outgoing({ refs }: { refs: OutgoingRef[] }) {
 export function ReferencesPanel() {
   const key = useReferenceTarget((s) => s.key);
   const refs = useReferences(key);
-  if (!key) return <p className={styles.empty}>Press X on a name in the code to list its references.</p>;
-  if (refs.error) return <p className={styles.error}>{refs.error.message}</p>;
+  if (!key) return <Note className={styles.empty}>Press X on a name in the code to list its references.</Note>;
+  if (refs.error)
+    return (
+      <Note kind="error" className={styles.empty}>
+        {refs.error.message}
+      </Note>
+    );
   const r = refs.data;
-  if (!r) return <p className={styles.empty}>Loading</p>;
+  if (!r)
+    return (
+      <Note kind="loading" className={styles.empty}>
+        Loading
+      </Note>
+    );
   const used = r.incoming.length + r.more_incoming;
   return (
     <div className={styles.panel}>
@@ -92,11 +103,11 @@ export function ReferencesPanel() {
           Used by {used}
           {r.more_incoming > 0 && <span className={styles.dim}>, first {r.incoming.length} shown</span>}
         </h4>
-        {r.incoming.length ? <Incoming refs={r.incoming} /> : <p className={styles.empty}>Nothing</p>}
+        {r.incoming.length ? <Incoming refs={r.incoming} /> : <Note className={styles.empty}>Nothing</Note>}
       </section>
       <section aria-label="Uses">
         <h4>Uses {r.outgoing.length}</h4>
-        {r.outgoing.length ? <Outgoing refs={r.outgoing} /> : <p className={styles.empty}>Nothing</p>}
+        {r.outgoing.length ? <Outgoing refs={r.outgoing} /> : <Note className={styles.empty}>Nothing</Note>}
       </section>
     </div>
   );

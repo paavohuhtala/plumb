@@ -16,6 +16,7 @@ import styles from "./ModsPage.module.css";
 import { bareKey } from "../../lib/keys";
 import { count, num } from "../../lib/format";
 import { compareRoute } from "../diff/side";
+import { Note, QueryState } from "../../ui/Note";
 
 const FILTERS = [
   ["all", "All"],
@@ -197,7 +198,11 @@ function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: string) =
           )}
         </section>
       )}
-      {detail.error && <p className={styles.error}>{detail.error.message}</p>}
+      {detail.error && (
+        <Note kind="error" className={styles.note}>
+          {detail.error.message}
+        </Note>
+      )}
       {d && (
         <>
           <Keys title="Shared with other mods" keys={d.conflicts} more={d.more.conflicts} nameOf={nameOf} />
@@ -238,12 +243,11 @@ export function ModsPage({ path, show }: { path?: string; show?: "conflicts" }) 
         )}
       </LocationBar>
       <div className={styles.scroller}>
-        {mods.isPending && <p className={styles.note}>Reading every mod</p>}
-        {mods.error && <p className={styles.error}>{mods.error.message}</p>}
-        {mods.data && !packages.length && <p className={styles.note}>No mods installed.</p>}
+        <QueryState query={mods} loading="Reading every mod" className={styles.note} />
+        {mods.data && !packages.length && <Note className={styles.note}>No mods installed.</Note>}
         {mods.data && !path && !show && packages.length > 0 && <ModList packages={packages} />}
         {mods.data && !path && show === "conflicts" && <ConflictList nameOf={nameOf} />}
-        {path && mods.data && !mod && <p className={styles.note}>No mod at {path}</p>}
+        {path && mods.data && !mod && <Note className={styles.note}>No mod at {path}</Note>}
         {mod && <ModDetailView mod={mod} nameOf={nameOf} />}
       </div>
     </div>

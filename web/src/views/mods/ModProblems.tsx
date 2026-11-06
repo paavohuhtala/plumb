@@ -8,6 +8,7 @@ import { keyStatus, modName } from "./mods";
 import styles from "../tree/Problems.module.css";
 import { bareKey } from "../../lib/keys";
 import { count } from "../../lib/format";
+import { Note } from "../../ui/Note";
 
 type ModProblem = { key: string; label: string; detail: string; compare: Route | null };
 
@@ -59,12 +60,17 @@ export function ModProblems({ state }: { state: ModProblemState | undefined }) {
   const items = state?.items;
   if (state?.error)
     return (
-      <p className={styles.empty} role="alert">
+      <Note kind="error" className={styles.empty}>
         {state.error.message}
-      </p>
+      </Note>
     );
-  if (!items) return <p className={styles.empty}>Loading</p>;
-  if (!items.length) return <p className={styles.empty}>No conflicts</p>;
+  if (!items)
+    return (
+      <Note kind="loading" className={styles.empty}>
+        Loading
+      </Note>
+    );
+  if (!items.length) return <Note className={styles.empty}>No conflicts</Note>;
   return (
     <ul className={styles.list} aria-label="Problems">
       {items.map((p) => (

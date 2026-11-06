@@ -7,6 +7,7 @@ import { useCatalog } from "../lib/queries";
 import { navigate } from "../route";
 import styles from "../ui/Tree.module.css";
 import { num } from "../lib/format";
+import { QueryState } from "../ui/Note";
 
 /** Buy mode starts expanded, and so does every category above the one shown. */
 function openByDefault(path: string, current: string | undefined) {
@@ -72,8 +73,7 @@ export function CatalogTree() {
   const current = route?.view === "catalog" ? route.path : undefined;
   const [expanded, setExpanded] = useState(new Map<string, boolean>());
   const toggle = (path: string, open: boolean) => setExpanded((m) => new Map(m).set(path, open));
-  if (catalog.isPending) return <p className={styles.note}>Loading</p>;
-  if (catalog.error) return <p className={styles.error}>{catalog.error.message}</p>;
+  if (catalog.isPending || catalog.error) return <QueryState query={catalog} className={styles.note} />;
   return (
     <div className={styles.tree}>
       <Rows categories={catalog.data} depth={0} current={current} expanded={expanded} toggle={toggle} />

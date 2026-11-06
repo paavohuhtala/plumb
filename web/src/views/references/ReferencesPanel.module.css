@@ -57,8 +57,7 @@
   font-size: 11.5px;
 }
 
-.empty,
-.error {
+.empty {
   margin: 0;
   padding: 2px 14px;
   color: var(--muted);
@@ -67,8 +66,4 @@
 
 .panel .empty {
   padding: 0;
-}
-
-.error {
-  color: var(--err);
 }

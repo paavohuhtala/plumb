@@ -24,6 +24,7 @@ import styles from "./ObjectPage.module.css";
 import { bareKey, instanceHex, typeOf } from "../../lib/keys";
 import { count, hex } from "../../lib/format";
 import { useGridSelection } from "../../lib/grid";
+import { Note, QueryState } from "../../ui/Note";
 
 type View = ObjectPart | "overview";
 
@@ -226,7 +227,7 @@ function Interactions({ o, tabId, route }: { o: GameObject; tabId: string; route
     open: (it) => it.action.tree && navigate({ view: "resource", key: treeFor(it.action.tree.key, o.group) }),
   });
 
-  if (!rows.length) return <p className={styles.note}>No interactions.</p>;
+  if (!rows.length) return <Note className={styles.note}>No interactions.</Note>;
   return (
     <table className={styles.table} aria-label="Interactions" {...grid.grid}>
       <thead>
@@ -327,7 +328,11 @@ function Code({ o }: { o: GameObject }) {
               {count(o.library.trees, "tree")}, shared by {count(o.library.users, "group")}
             </small>
           </div>
-          {library.error && <p className={styles.error}>{library.error.message}</p>}
+          {library.error && (
+            <Note kind="error" className={styles.note}>
+              {library.error.message}
+            </Note>
+          )}
           {shown.length > 0 && <TreeTable trees={shown} owner={o.group} />}
           {shown.length < trees.length && (
             <button type="button" className={styles.more} onClick={() => setAll(true)}>
@@ -341,7 +346,7 @@ function Code({ o }: { o: GameObject }) {
 }
 
 function Tables({ tables, unit, none }: { tables: Table[]; unit: string; none: string }) {
-  if (!tables.length) return <p className={styles.note}>{none}</p>;
+  if (!tables.length) return <Note className={styles.note}>{none}</Note>;
   return (
     <div className={styles.page}>
       <table className={styles.table}>
@@ -369,7 +374,7 @@ function Tables({ tables, unit, none }: { tables: Table[]; unit: string; none: s
 }
 
 function Files({ files }: { files: Named[] }) {
-  if (!files.length) return <p className={styles.note}>No files.</p>;
+  if (!files.length) return <Note className={styles.note}>No files.</Note>;
   return (
     <div className={styles.page}>
       <table className={styles.table}>
@@ -413,8 +418,7 @@ export function ObjectPage({ tabId, uri, part }: { tabId: string; uri: string; p
         <Segmented label="View" options={VIEWS} value={view} onChange={show} />
       </LocationBar>
       <div className={styles.scroller}>
-        {object.isPending && <p className={styles.note}>Loading</p>}
-        {object.error && <p className={styles.error}>{object.error.message}</p>}
+        <QueryState query={object} className={styles.note} />
         {o && view === "overview" && <Overview o={o} show={show} />}
         {o && view === "interactions" && <Interactions o={o} tabId={tabId} route={route} />}
         {o && view === "code" && <Code o={o} />}

@@ -7,6 +7,7 @@ import { Icon } from "../ui/Icon";
 import { SearchField } from "../ui/SearchField";
 import type { Package } from "../api/Package";
 import styles from "../ui/Tree.module.css";
+import { QueryState } from "../ui/Note";
 
 type Folder = { name: string; folders: Map<string, Folder>; packages: Package[] };
 
@@ -103,8 +104,7 @@ export function PackageBrowser() {
   return (
     <>
       <SearchField label="Filter packages" value={filter} onChange={setFilter} />
-      {packages.isPending && <p className={styles.note}>Loading</p>}
-      {packages.error && <p className={styles.error}>{packages.error.message}</p>}
+      <QueryState query={packages} className={styles.note} />
       <ul className={styles.tree}>
         {groups.map(({ pack, root }) => (
           <FolderRows

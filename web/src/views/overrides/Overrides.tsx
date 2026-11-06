@@ -9,6 +9,7 @@ import styles from "./Overrides.module.css";
 import { hexDigits } from "../../lib/format";
 import { useOverrides } from "../../lib/queries";
 import { compareRoute } from "../diff/side";
+import { Note } from "../../ui/Note";
 
 /** A copy, and the game's copy it sits over if it is user content, which a diff can compare it with. */
 function Copy({
@@ -56,8 +57,8 @@ function Copy({
 
 export function Overrides({ resourceKey, fields }: { resourceKey: string; fields: boolean }) {
   const stack = useOverrides(resourceKey, fields);
-  if (stack.error) return <p className={styles.error}>{stack.error.message}</p>;
-  if (stack.data?.copies.length === 0) return <p className={styles.muted}>No loaded copy</p>;
+  if (stack.error) return <Note kind="error">{stack.error.message}</Note>;
+  if (stack.data?.copies.length === 0) return <Note className={styles.muted}>No loaded copy</Note>;
   return (
     <ol className={styles.stack} aria-label="Copies, the one in use first">
       {stack.data?.copies.map((c, i, all) => (

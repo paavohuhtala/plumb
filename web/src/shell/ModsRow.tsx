@@ -6,6 +6,7 @@ import { navigate } from "../route";
 import { differing, modName, sharedText } from "../views/mods/mods";
 import styles from "../ui/Tree.module.css";
 import { num } from "../lib/format";
+import { QueryState } from "../ui/Note";
 
 /** How many of the mods whose keys differ the Browser lists. */
 const SHOWN = 8;
@@ -14,8 +15,8 @@ export function ModsRow() {
   const mods = useMods();
   const route = useEditors((s) => s.focused?.route);
   const current = route?.view === "mods" ? (route.path ?? "") : undefined;
-  if (mods.isPending) return <p className={styles.note}>Reading every mod</p>;
-  if (mods.error) return <p className={styles.error}>{mods.error.message}</p>;
+  if (mods.isPending || mods.error)
+    return <QueryState query={mods} loading="Reading every mod" className={styles.note} />;
   // The mods with the most keys that differ from another mod's copy, among those that don't win them all.
   const shared = mods.data.packages
     .filter((p) => differing(p) > 0 && p.conflicts > p.wins)

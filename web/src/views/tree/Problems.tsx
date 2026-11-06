@@ -13,6 +13,7 @@ import { Icon } from "../../ui/Icon";
 import { ModProblems, useModProblems } from "../mods/ModProblems";
 import styles from "./Problems.module.css";
 import { count } from "../../lib/format";
+import { Note } from "../../ui/Note";
 
 /** The diagnostics as the status bar counts them: errors and warnings are problems, the rest hints. */
 export function countText(diagnostics: SourceDiagnostic[]): string {
@@ -84,8 +85,8 @@ export function Problems() {
   const diagnostics = sima?.diagnostics;
   if (route?.view === "mods") return <ModProblems state={modItems} />;
   if (!tree || !diagnostics)
-    return <p className={styles.empty}>Problems show for the tree or the mods in the focused editor.</p>;
-  if (!diagnostics.length) return <p className={styles.empty}>No problems</p>;
+    return <Note className={styles.empty}>Problems show for the tree or the mods in the focused editor.</Note>;
+  if (!diagnostics.length) return <Note className={styles.empty}>No problems</Note>;
   const select = (nodes: number[]) => {
     selectNodes(tree.tabId, tree.key, nodes);
     // Selection shows in the code views; from Calls or Overrides, go to the Sima.

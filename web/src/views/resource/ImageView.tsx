@@ -5,6 +5,7 @@ import { useImage, useTexture } from "../../lib/queries";
 import { useObjectUrl } from "../../ui/objectUrl";
 import { Segmented } from "../../ui/Segmented";
 import styles from "./ImageView.module.css";
+import { Note } from "../../ui/Note";
 
 const ZOOMS = [
   ["fit", "Fit"],
@@ -21,8 +22,18 @@ export function ImageView({ resourceKey, copy = null }: { resourceKey: string; c
   const image = useImage(resourceKey, copy, mip, !!texture.data);
   const url = useObjectUrl(image.data);
   const t = texture.data;
-  if (texture.error) return <p className={styles.error}>{texture.error.message}</p>;
-  if (!t) return <p className={styles.note}>Loading</p>;
+  if (texture.error)
+    return (
+      <Note kind="error" className={styles.note}>
+        {texture.error.message}
+      </Note>
+    );
+  if (!t)
+    return (
+      <Note kind="loading" className={styles.note}>
+        Loading
+      </Note>
+    );
   const level = t.mips[mip] ?? { width: t.width, height: t.height };
   const scale = zoom === "fit" ? undefined : Number(zoom);
   return (
@@ -50,7 +61,11 @@ export function ImageView({ resourceKey, copy = null }: { resourceKey: string; c
         )}
         <Segmented label="Zoom" options={ZOOMS} value={zoom} onChange={setZoom} />
       </div>
-      {image.error && <p className={styles.error}>{image.error.message}</p>}
+      {image.error && (
+        <Note kind="error" className={styles.note}>
+          {image.error.message}
+        </Note>
+      )}
       <div className={styles.stage} data-fit={zoom === "fit" || undefined}>
         {url ? (
           <img
@@ -61,7 +76,11 @@ export function ImageView({ resourceKey, copy = null }: { resourceKey: string; c
             className={styles.picture}
           />
         ) : (
-          !image.error && <p className={styles.note}>Decoding</p>
+          !image.error && (
+            <Note kind="loading" className={styles.note}>
+              Decoding
+            </Note>
+          )
         )}
       </div>
     </div>

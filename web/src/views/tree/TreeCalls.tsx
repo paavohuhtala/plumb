@@ -9,6 +9,7 @@ import { KeyLink } from "../object/links";
 import { CallGraphView } from "./graph/CallGraphView";
 import styles from "./TreePage.module.css";
 import { bareKey } from "../../lib/keys";
+import { Note } from "../../ui/Note";
 
 const SHOW = [
   ["graph", "Graph"],
@@ -29,7 +30,11 @@ function CallList({ tree, owner, depth }: { tree: Tree; owner: string | null; de
   return (
     <div className={styles.page}>
       <Segmented label="Direction" options={DIRECTIONS} value={direction} onChange={setDirection} />
-      {calls.error && <p className={styles.error}>{calls.error.message}</p>}
+      {calls.error && (
+        <Note kind="error" className={styles.note}>
+          {calls.error.message}
+        </Note>
+      )}
       {c && c.nodes.length === 0 && <p className={styles.dim}>None</p>}
       {c && c.nodes.length > 0 && (
         <ul className={styles.calls} aria-label={direction === "callers" ? "Callers" : "Callees"}>

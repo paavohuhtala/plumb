@@ -54,15 +54,10 @@
   font-size: 12px;
 }
 
-.note,
-.error {
+.note {
   margin: 0 12px 6px;
   font-size: 12.5px;
   color: var(--muted);
-}
-
-.error {
-  color: var(--err);
 }
 
 /* A row with its own expand button beside the row's main button. */

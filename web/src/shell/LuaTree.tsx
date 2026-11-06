@@ -6,6 +6,7 @@ import { useLua } from "../lib/queries";
 import { navigate } from "../route";
 import { ownerAnchor, ownerTitle } from "../views/lua/lua";
 import styles from "../ui/Tree.module.css";
+import { QueryState } from "../ui/Note";
 
 function Row({ owner, depth, current }: { owner: LuaOwner; depth: number; current: string | undefined }) {
   return (
@@ -60,8 +61,7 @@ export function LuaTree() {
   const lua = useLua();
   const route = useEditors((s) => s.focused?.route);
   const current = route?.view === "lua" ? route.at : undefined;
-  if (lua.isPending) return <p className={styles.note}>Loading</p>;
-  if (lua.error) return <p className={styles.error}>{lua.error.message}</p>;
+  if (lua.isPending || lua.error) return <QueryState query={lua} className={styles.note} />;
   const of = (kind: string) =>
     lua.data.owners.filter((o) => o.kind === kind).toSorted((a, b) => a.name.localeCompare(b.name));
   return (

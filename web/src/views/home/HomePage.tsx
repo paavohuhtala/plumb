@@ -6,6 +6,7 @@ import { Places, type Place } from "../../ui/Places";
 import { DOCS } from "../docs/docs";
 import styles from "./HomePage.module.css";
 import { count, num } from "../../lib/format";
+import { Note } from "../../ui/Note";
 
 function Fact({ term, children }: { term: string; children: React.ReactNode }) {
   return (
@@ -56,7 +57,7 @@ export function HomePage() {
           <h2>Your game</h2>
           {s && <div className={styles.dim}>{s.game_dir}</div>}
         </header>
-        {(status.error ?? packs.error) && <p className={styles.error}>{(status.error ?? packs.error)!.message}</p>}
+        {(status.error ?? packs.error) && <Note kind="error">{(status.error ?? packs.error)!.message}</Note>}
         {s && (
           <dl className={styles.facts}>
             <Fact term="Packs">{num(game.length)}</Fact>

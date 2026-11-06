@@ -5,14 +5,9 @@
   align-items: flex-start;
 }
 
-.note,
-.error {
+.note {
   margin: 0;
   color: var(--muted);
-}
-
-.error {
-  color: var(--err);
 }
 
 /* Rows are placed absolutely as they scroll in, so the width is set: an offset of up to eight digits, sixteen

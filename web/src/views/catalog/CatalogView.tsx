@@ -14,6 +14,7 @@ import { NEEDS, firstDesc, matches, money, packOf, rating, sortObjects, type Sor
 import styles from "./CatalogView.module.css";
 import { num } from "../../lib/format";
 import { useGridSelection } from "../../lib/grid";
+import { Note, QueryState } from "../../ui/Note";
 
 const ROW_HEIGHT = 40;
 
@@ -126,10 +127,9 @@ export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
         />
         {objects.isSuccess && <span className={styles.count}>{count}</span>}
       </div>
-      {objects.isPending && <p className={styles.note}>Loading</p>}
-      {objects.error && <p className={styles.error}>{objects.error.message}</p>}
+      <QueryState query={objects} className={styles.note} />
       {objects.isSuccess && rows.length === 0 && (
-        <p className={styles.note}>{filter ? "No objects match." : "No objects in this category."}</p>
+        <Note className={styles.note}>{filter ? "No objects match." : "No objects in this category."}</Note>
       )}
       {rows.length > 0 && (
         <div ref={scroller} className={styles.scroller}>

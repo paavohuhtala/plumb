@@ -11,15 +11,10 @@
   overflow: auto;
 }
 
-.note,
-.error {
+.note {
   margin: 0;
   padding: 18px 22px;
   color: var(--muted);
-}
-
-.error {
-  color: var(--err);
 }
 
 .dim {

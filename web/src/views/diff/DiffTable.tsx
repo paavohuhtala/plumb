@@ -5,6 +5,7 @@ import { KIND } from "../tree/CodeView";
 import { diffLines, hunks, type DiffRow } from "./lineDiff";
 import { changedSpan, markRange, type SideText } from "./side";
 import styles from "./Diff.module.css";
+import { Note } from "../../ui/Note";
 
 type Side = "left" | "right";
 
@@ -45,7 +46,7 @@ export function DiffTable({
   const rows = useMemo(() => diffLines(left.text, right.text), [left.text, right.text]);
   const [open, setOpen] = useState(new Set<string>());
   const [mark, setMark] = useState<{ side: Side; nodes: number[] } | null>(null);
-  if (!rows.some((r) => r.kind !== "same")) return <p className={styles.note}>{same}</p>;
+  if (!rows.some((r) => r.kind !== "same")) return <Note className={styles.note}>{same}</Note>;
 
   const sideOf = (side: Side) => (side === "left" ? left : right);
   const marked = (side: Side, line: number | null) =>

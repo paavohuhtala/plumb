@@ -22,6 +22,7 @@ import { TreeCalls } from "./TreeCalls";
 import styles from "./TreePage.module.css";
 import { count } from "../../lib/format";
 import { bareKey } from "../../lib/keys";
+import { Note } from "../../ui/Note";
 
 type View = TreePart | "sima";
 
@@ -66,8 +67,18 @@ function Code({
   const selected = useSelectedNodes(tabId, treeKey);
   const lit = useSelectedTarget(tabId, treeKey);
   const source = query.data;
-  if (query.error) return <p className={styles.error}>{query.error.message}</p>;
-  if (!source) return <p className={styles.note}>Loading</p>;
+  if (query.error)
+    return (
+      <Note kind="error" className={styles.note}>
+        {query.error.message}
+      </Note>
+    );
+  if (!source)
+    return (
+      <Note kind="loading" className={styles.note}>
+        Loading
+      </Note>
+    );
   const failed = source.diagnostics.find((d) => d.code === "decompile_failed");
   const hints = source.diagnostics.length - (failed ? 1 : 0);
   return (
@@ -193,7 +204,11 @@ export function TreePage({ tabId, uri, part }: { tabId: string; uri: string; par
           onClick={() => setSecond(second ? null : view === "sima" ? "assembly" : "sima")}
         />
       </LocationBar>
-      {tree.error && <p className={styles.error}>{tree.error.message}</p>}
+      {tree.error && (
+        <Note kind="error" className={styles.note}>
+          {tree.error.message}
+        </Note>
+      )}
       <div className={styles.panes}>
         <Pane {...pane} view={view} onView={show} label="First view" />
         {second && (
