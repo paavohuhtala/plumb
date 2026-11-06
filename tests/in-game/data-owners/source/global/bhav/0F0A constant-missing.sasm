@@ -1,0 +1,4 @@
+bhav 0x0F0A "Plumb Test - Constant Missing" {
+    locals 1
+    local[0] = bcon(private 0x1000, 0) -> true
+}

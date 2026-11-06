@@ -1,0 +1,9 @@
+bhav 0x0F00 "Plumb Test - Divide Truncates" {
+    locals 2
+    local[0] = -7
+    local[0] /= 2
+    call global 0x0FFF (1, local[0], -3)
+    local[1] = 7
+    local[1] /= -2
+    call global 0x0FFF (2, local[1], -3) -> true
+}

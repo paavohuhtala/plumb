@@ -1,0 +1,6 @@
+bhav 0x0F11 "Plumb Test - Array Count" {
+    locals 1
+    array_op(op: get_size, array: 1, of: me, value: local[0])
+    call global 0x0FFF (1, local[0], 0)
+    array_op(op: get_size, array: 2, of: me, value: local[0]) -> true
+}

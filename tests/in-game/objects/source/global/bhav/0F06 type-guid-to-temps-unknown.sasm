@@ -1,0 +1,3 @@
+bhav 0x0F06 "Plumb Test - Type GUID To Temps Unknown" {
+    test_object_type(object: 0, guid: 0x50C2FCFF, guid_to_temps) -> true else false
+}

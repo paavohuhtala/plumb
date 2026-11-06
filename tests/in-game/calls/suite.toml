@@ -1,0 +1,63 @@
+# Calls, tree types, exits and Run Functional Tree (on the test controller, whose OBJf
+# this suite replaces).
+name = "calls"
+
+[[test]]
+tree = 0x0F00
+name = "A switch tree starts at the node its first argument names"
+
+[[test]]
+tree = 0x0F01
+name = "A switch tree clamps its start to the last node"
+
+[[test]]
+tree = 0x0F02
+name = "A switch tree with a negative first argument starts at the last node"
+
+[[test]]
+tree = 0x0F03
+name = "A call reads only the values the callee takes"
+
+[[test]]
+tree = 0x0F04
+name = "8-bit target 0xFB raises 1104"
+expect = { error = 1104 }
+
+[[test]]
+tree = 0x0F05
+name = "8-bit target 0xFC raises 1104"
+expect = { error = 1104 }
+
+[[test]]
+tree = 0x0F06
+name = "Run Functional Tree without pass_params passes the temps"
+controller = true
+
+[[test]]
+tree = 0x0F07
+name = "Run Functional Tree passing params the caller doesn't have"
+controller = true
+
+[[test]]
+tree = 0x0F08
+name = "Run Functional Tree of a tree that doesn't exist is false"
+expect = "false"
+controller = true
+
+[[test]]
+tree = 0x0F09
+name = "Run Functional Tree check only without a guard is false"
+expect = "false"
+controller = true
+
+[[test]]
+tree = 0x0F0A
+name = "Run Functional Tree function 24 is false"
+expect = "false"
+controller = true
+
+[[test]]
+tree = 0x0F0B
+name = "Run Functional Tree passes the caller's params"
+controller = true
+args = [5, 6]

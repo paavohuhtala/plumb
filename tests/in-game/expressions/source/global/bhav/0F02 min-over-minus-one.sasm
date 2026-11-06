@@ -1,0 +1,6 @@
+bhav 0x0F02 "Plumb Test - Min Over Minus One" {
+    locals 1
+    local[0] = -32768
+    local[0] /= -1
+    call global 0x0FFF (1, local[0], -32768) -> true
+}

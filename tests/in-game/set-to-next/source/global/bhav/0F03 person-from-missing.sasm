@@ -1,0 +1,7 @@
+bhav 0x0F03 "Plumb Test - Person From Missing" {
+    stack.id = 32000
+    set_to_next(search: person) -> yes else no
+yes: call global 0x0FFF (1, 1, 0) -> done
+no: call global 0x0FFF (1, 0, 0) -> done
+done: call global 0x0FFF (2, stack.id, 0) -> true
+}

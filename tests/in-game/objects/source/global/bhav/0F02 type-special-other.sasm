@@ -1,0 +1,11 @@
+bhav 0x0F02 "Plumb Test - Type Special Other" {
+    locals 1
+    local[0] = me.data[11]
+    stack.id = 0
+    set_to_next(search: object) else false
+loop: stack.id != local[0] -> found else next
+next: set_to_next(search: object) -> loop else false
+found: test_object_type(object: stack.id, guid: 0x4C7CAB2B) -> yes else no
+yes: call global 0x0FFF (1, 1, 0) -> true
+no: call global 0x0FFF (1, 0, 0) -> true
+}

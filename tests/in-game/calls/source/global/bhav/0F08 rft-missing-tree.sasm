@@ -1,0 +1,4 @@
+bhav 0x0F08 "Plumb Test - RFT Missing Tree" {
+    stack.id = me.data[11]
+    run_functional_tree(function: 1) -> true else false
+}

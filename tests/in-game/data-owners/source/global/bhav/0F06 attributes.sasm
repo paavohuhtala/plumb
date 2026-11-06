@@ -1,0 +1,6 @@
+bhav 0x0F06 "Plumb Test - Attributes" {
+    locals 1
+    me.attr[3] = 7
+    call global 0x0FFF (1, me.attr[3], 7)
+    me.attr[3] = 0 -> true
+}

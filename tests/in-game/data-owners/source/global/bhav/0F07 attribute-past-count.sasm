@@ -1,0 +1,5 @@
+bhav 0x0F07 "Plumb Test - Attribute Past Count" {
+    locals 1
+    local[0] = me.attr[4]
+    call global 0x0FFF (1, local[0], 0) -> true
+}

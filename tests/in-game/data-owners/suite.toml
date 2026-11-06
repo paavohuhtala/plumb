@@ -1,0 +1,90 @@
+# Data owners whose behaviour the interpreter doesn't model or infers.
+name = "data-owners"
+
+[[test]]
+tree = 0x0F00
+name = "stack.attr[param] reads the attribute a param names"
+controller = true
+args = [2]
+
+[[test]]
+tree = 0x0F01
+name = "stack.attr without a stack object raises 10"
+expect = { error = 10 }
+
+[[test]]
+tree = 0x0F02
+name = "Object data 11 is the object's ID"
+
+[[test]]
+tree = 0x0F03
+name = "Writing stack object data 11 writes the object's ID field"
+controller = true
+
+[[test]]
+tree = 0x0F04
+name = "A semi-global call without a GLOB raises 17"
+expect = { error = 17 }
+controller = true
+
+[[test]]
+tree = 0x0F05
+name = "A semi-attribute without a GLOB raises 6"
+expect = { error = 6 }
+controller = true
+
+[[test]]
+tree = 0x0F06
+name = "Attributes within the OBJD's count"
+controller = true
+
+[[test]]
+tree = 0x0F07
+name = "Reading attribute 4 of 4 reads 0"
+controller = true
+
+[[test]]
+tree = 0x0F08
+name = "Attribute 4 of 4 keeps a write"
+controller = true
+
+[[test]]
+tree = 0x0F09
+name = "A type attribute past the OBJD's count raises 64"
+expect = { error = 64 }
+controller = true
+
+[[test]]
+tree = 0x0F0A
+name = "A missing private BCON raises 46"
+expect = { error = 46 }
+controller = true
+
+[[test]]
+tree = 0x0F0B
+name = "Reading attribute 1000 raises 6"
+expect = { error = 6 }
+controller = true
+
+[[test]]
+tree = 0x0F0C
+name = "Reading attribute 65535 raises 6"
+expect = { error = 6 }
+controller = true
+
+[[test]]
+tree = 0x0F0D
+name = "The object list doesn't follow an ID field write"
+controller = true
+
+[[test]]
+tree = 0x0F0E
+name = "Attributes past 8 raise 6 with a count of 4"
+expect = { error = 6 }
+controller = true
+args = [4]
+
+[[test]]
+tree = 0x0F0F
+name = "With a count of 4, attribute 8 is the first out of range"
+controller = true

@@ -1,0 +1,7 @@
+bhav 0x0F03 "Plumb Test - Abs" {
+    locals 2
+    local[0] = abs(-32768)
+    call global 0x0FFF (1, local[0], -32768)
+    local[1] = abs(-5)
+    call global 0x0FFF (2, local[1], 5) -> true
+}

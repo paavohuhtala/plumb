@@ -1,0 +1,14 @@
+bhav 0x0F13 "Plumb Test - Array Index Owners" {
+    locals 2
+    array_op(op: clear, array: 0, of: me, value: 0)
+    array_op(op: push, array: 0, of: me, value: 4)
+    array_op(op: push, array: 0, of: me, value: 9)
+    local[0] = me.array[0].index
+    call global 0x0FFF (1, local[0], -1)
+    me.array[0].index = 1
+    call global 0x0FFF (2, me.array[0].data, 9)
+    me.array[0].data = 3
+    temp[0] = 1
+    call global 0x0FFF (3, me.array[0][temp[0]], 3)
+    array_op(op: clear, array: 0, of: me, value: 0) -> true
+}

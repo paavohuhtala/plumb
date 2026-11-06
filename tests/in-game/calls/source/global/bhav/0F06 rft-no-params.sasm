@@ -1,0 +1,6 @@
+bhav 0x0F06 "Plumb Test - RFT No Params" {
+    temp[0] = 5
+    temp[1] = 6
+    stack.id = me.data[11]
+    run_functional_tree(function: 0) -> true else false
+}

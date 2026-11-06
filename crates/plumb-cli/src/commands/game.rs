@@ -400,7 +400,7 @@ impl Test {
             results
         });
         if !self.keep {
-            std::fs::remove_dir_all(&root).with_context(|| format!("deleting {}", root.display()))?;
+            remove_scratch(&root)?;
         }
         let changed = changes(&before, &snapshot(documents)?);
         if self.json {
@@ -668,6 +668,19 @@ fn keep_std_handles_private() {
         };
         for id in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
             unsafe { SetHandleInformation(GetStdHandle(id), HANDLE_FLAG_INHERIT, 0) };
+        }
+    }
+}
+
+/// Deletes the scratch user data, retrying while a game that was just ended still holds files.
+fn remove_scratch(root: &Path) -> Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        match std::fs::remove_dir_all(root) {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(500)),
+            Err(error) => return Err(error).with_context(|| format!("deleting {}", root.display())),
         }
     }
 }

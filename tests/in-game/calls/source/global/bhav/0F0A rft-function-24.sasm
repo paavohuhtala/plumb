@@ -1,0 +1,4 @@
+bhav 0x0F0A "Plumb Test - RFT Function 24" {
+    stack.id = me.data[11]
+    run_functional_tree(function: 24) -> true else false
+}

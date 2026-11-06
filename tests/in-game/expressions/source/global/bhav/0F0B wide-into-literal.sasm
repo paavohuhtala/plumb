@@ -1,0 +1,4 @@
+bhav 0x0F0B "Plumb Test - Wide Into Literal" {
+    locals 2
+    wide(5) = wide(local[0]) -> true
+}

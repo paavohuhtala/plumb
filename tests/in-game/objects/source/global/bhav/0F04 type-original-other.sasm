@@ -1,0 +1,6 @@
+bhav 0x0F04 "Plumb Test - Type Original Other" {
+    stack.id = me.data[11]
+    test_object_type(object: stack.id, guid: 0x50C2FC02, original_guid) -> yes else no
+yes: call global 0x0FFF (1, 1, 0) -> true
+no: call global 0x0FFF (1, 0, 0) -> true
+}

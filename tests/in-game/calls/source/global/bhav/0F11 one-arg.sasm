@@ -1,0 +1,4 @@
+bhav 0x0F11 "Plumb Test - Helper One Arg" {
+    args a
+    param[0] == 1 -> true else false
+}

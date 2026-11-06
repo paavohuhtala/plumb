@@ -1,0 +1,13 @@
+bhav 0x0F04 "Plumb Test - Flag Zero" {
+    locals 2
+    local[0] = 0
+    local[0].set_flag(0)
+    call global 0x0FFF (1, local[0], 0)
+    local[1] = -1
+    local[1].clear_flag(0)
+    call global 0x0FFF (2, local[1], -1)
+    local[1] = -1
+    local[1].has_flag(0) -> yes else no
+yes: call global 0x0FFF (3, 1, 1) -> true
+no: call global 0x0FFF (3, 0, 1) -> true
+}
