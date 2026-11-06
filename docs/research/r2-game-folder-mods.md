@@ -43,7 +43,7 @@ Many Maxis files ship identically in several packs; for example, every pack's `G
 
 ### Names and locations
 
-Maxis file names have no creator names, parentheses or leading `_`/`z`. Every added package in the surveyed install breaks that rule, and no Maxis package does: `CEP-EXTRA_…(byHavelock)`, `_EnableColorOptionsMMAT`, `LdDarcy_PieMenuTextStringsFix` (**verified** on this install). Replaced Maxis files keep their names, so names find additions only. A short list of known game-folder mods (CEP's files by name and key, repack tool folders) gives these a name in the UI.
+Maxis file names have no creator names, parentheses or leading `_`/`z`; they do use underscores, spaces and, under `Res/UserData`, dashes. Every added package in the surveyed install breaks that rule, and no Maxis package does: `CEP-EXTRA_…(byHavelock)`, `_EnableColorOptionsMMAT`, `LdDarcy_PieMenuTextStringsFix` (**verified** on this install). Replaced Maxis files keep their names, so names find additions only. A short list of known game-folder mods (CEP's files by name and key, repack tool folders) gives these a name in the UI.
 
 ### Package headers
 
@@ -60,24 +60,38 @@ For a replaced file the useful question is which resources differ from the Maxis
 
 ## Detection design
 
-**Record per package in the game index** (adds to the package row in [ide-design.md](../ide-design.md#index-and-queries)):
+**The game index judges every package on each update** (`plumb-db`, `provenance.rs`) and keeps the verdict on the package row ([ide-design.md](../ide-design.md#index-and-queries)):
 
-- `provenance`: `maxis`, `maxis_replaced` (Maxis path, different contents), `added`, or `unknown`;
-- `confidence`: `certain`, `high`, `medium` or `low`;
-- `evidence`: the signals that fired, e.g. `manifest_match`, `manifest_mismatch`, `not_in_manifest`, `known_mod:cep`, `date_outlier`, `sibling_mismatch`, `name_pattern`, `writer_created_date`;
-- file size, modification time and whole-file hash (the hash the manifest compares).
+- `provenance`: `maxis`, `maxis_replaced` (Maxis path, different contents), `added`, or `unknown` (signs that it isn't Maxis's, too weak to say how); user content has none;
+- `confidence`: `high`, `medium` or `low`, and `certain` once a manifest exists;
+- `evidence`: the signals that fired: `known_mod:<id>`, `sibling_mismatch`, `date_outlier`, `maxis_path`, `name_pattern`, `writer_created_date`, and with a manifest `manifest_match`, `manifest_mismatch`, `not_in_manifest`;
+- the inputs: file size, modification time, the header's created-date field and the whole file's xxh3-128 hash (the hash a manifest compares).
+
+**Signals:**
+
+- **Known mod**: a file or folder name from a table in code of mods known to install into the game folder, taken from the mods' public documentation. CEP: `_EnableColorOptionsMMAT`, `_EnableColorOptionsGMND`, `CEP-EXTRA_*`, `zCEP-EXTRA*`.
+- **Date outlier**: a modification day more than a day from its pack's dominant day, the day most of the pack's files outside the neighbourhood folders share. The dominant day is computed per pack from its own files, so no edition's build date is built in. A pack where no day covers more than half its files gives no date signal, so an install copied with reset dates loses the signal instead of flagging everything.
+- **Sibling mismatch**: a path under `TSData` that at least three packs ship, where most copies are one file, this copy differs from it and from every other copy, and an older pack has the common file. Maxis changes a file from some pack on and later packs share the change, so a unique copy in the oldest packs or a run of later copies is Maxis's own history, not a replacement.
+- **Maxis path**: a date outlier newer than its pack, at a path another pack ships with that pack's dominant date. Older outliers don't count, since Maxis's own pre-build files (`H05.bundle.package`, `Skins.package`) are older.
+- **Name pattern**: brackets, a leading `_` or `~`, a sorting `z` (`zCEP`, `zz`), a creator credit (`byName` starting a word), or the word fix, hack, mod or tweak. Maxis names use underscores, spaces and dashes (`SP5-Collection`, `0x…_Create-A-Cat` under `Res/UserData`), so those don't count. A known mod's files skip this signal.
+- **Writer created date**: a nonzero created-date field.
 
 **Decision order:**
 
-1. The manifest for the detected edition: a hash match gives `maxis`/`certain`, a mismatch at a Maxis path gives `maxis_replaced`/`certain`, and a path missing from the manifest gives `added`/`high`. The repack cleanup means missing manifest entries are normal and are not reported.
-2. Without a manifest entry, or for an edition without a manifest:
-   - a known game-folder mod by name and key gives `added`/`high` with the mod's name;
-   - a sibling copy mismatch gives `maxis_replaced`/`high`;
-   - a date outlier from its pack's dominant date combined with a name pattern or a nonzero created date gives `added`/`medium`;
-   - a date outlier alone gives `unknown`/`low`.
-3. Everything else is `maxis`/`medium` when no manifest exists.
+1. The manifest for the detected edition, when one exists (to come): a hash match gives `maxis`/`certain`, a mismatch at a Maxis path gives `maxis_replaced`/`certain`, and a path missing from the manifest gives `added`/`high`. The repack cleanup means missing manifest entries are normal and are not reported.
+2. Without a manifest entry:
+   - a known mod gives `added`/`high` with the mod's name;
+   - a sibling mismatch gives `maxis_replaced`/`high`, or `medium` when the copy carries its pack's dominant date and so may be Maxis's last change;
+   - a date outlier with a name pattern or a nonzero created date gives `added`/`medium`;
+   - a date outlier at a Maxis path gives `maxis_replaced`/`low`;
+   - a date outlier, a name pattern or a created date alone gives `unknown`/`low`.
+3. Everything else is `maxis`/`medium`.
 
-The neighbourhood folders are reported as their own group ("premade neighbourhoods replaced"), not file by file, and only from manifest mismatches or date outliers; they hold no objects. Tool folders (`TSBin/mods`, `Graphics Rules Maker`) can be listed as such but stay out of the resource index.
+**Neighbourhood folders** (`Res/UserData/Neighborhoods`, `Res/NeighborhoodTemplate`) hold no objects and are judged by date alone: an outlier is `unknown`/`low`, the rest `maxis`/`medium`, and listings report them as one group with a count per pack. The install's thumbnail caches in `Res/UserData/Thumbnails` are indexed as templates so they get a verdict too. Tool folders (`TSBin/mods`, `Graphics Rules Maker`) hold no packages and stay out of the index.
+
+**Where it shows:** the daemon's package rows (`/api/packages`) carry `provenance`, `confidence` and `evidence`, and `?provenance=` filters them. `/api/game-mods`, the MCP tool `game_mods` and `plumb resource game-mods` list the game packages that aren't Maxis's: known mods by name, then replaced Maxis files, added packages, packages that are probably not Maxis's, and the premade neighbourhoods.
+
+**On the surveyed install** this finds all 15 CEP files, the pie-menu text fix (`added`/`medium`), the replaced `CAS!.package` (`maxis_replaced`/`high`) and three other replaced Maxis files by date and path (`low`), and leaves two repack-fixed lot templates and the two 2006 base-game bundles as `unknown`/`low`. Every other package outside the neighbourhood folders is `maxis`. The clean hood templates make most of the neighbourhood packages date outliers.
 
 **How confident the UI can be:** with a UC manifest, Plumb can label every added and replaced package with certainty and say which resources a replaced file changes. Without one, it finds additions reliably on a UC install (names and dates), and replaced files where siblings exist or dates survive, and it should say "probably" for those.
 

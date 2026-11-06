@@ -122,13 +122,19 @@ pub const USER_PACK: &str = "User";
 const USER_PACK_ORDER: usize = 1000;
 
 /// Every package of the Ultimate Collection install at `game_dir`, live ones in registration
-/// order first.
+/// order first. The thumbnail caches shipped in `Res/UserData/Thumbnails` are templates too, so
+/// that the index knows every shipped package's provenance.
 pub fn scan_install(game_dir: &Path) -> Vec<Found> {
     let packs = find_uc_packs(game_dir);
     let newest = packs.last().map(|p| p.pack.code);
     let mut found = Vec::new();
     for (order, installed) in packs.iter().enumerate() {
-        for path in packages_in_scan_order(&installed.data_dir, &[]) {
+        let thumbnails = installed.data_dir.join("Res/UserData/Thumbnails");
+        let mut paths = packages_in_scan_order(&installed.data_dir, &[]);
+        if thumbnails.is_dir() {
+            paths.extend(packages_in_scan_order(&thumbnails, &[]));
+        }
+        for path in paths {
             let rel = relative(&installed.data_dir, &path);
             let role = role(installed, &rel, newest);
             found.push(Found {

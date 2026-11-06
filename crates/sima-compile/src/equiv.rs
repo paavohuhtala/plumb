@@ -13,7 +13,7 @@ use simantics_asm::operands::CallArgs;
 use simantics_asm::owner::{DataRef, LITERAL, LOCAL, STACK_ID};
 use simantics_asm::prim::{Kind, Value};
 use simantics_ir::cfg::Exit;
-use simantics_ir::dataflow::{Flow, dead_stores};
+use simantics_ir::dataflow::{Flow, copies, dead_stores};
 use simantics_ir::semantics::FalseExit;
 use simantics_ir::{Node, Op, Slot, Tree, commute, effects};
 
@@ -92,6 +92,8 @@ pub fn equivalent(original: &Bhav, compiled: &Bhav, callee_args: &dyn Fn(u16) ->
             .collect();
         Flow::new(t, &fx, |_| None)
     };
+    propagate(&mut a, callee_args);
+    propagate(&mut b, callee_args);
     reorder(&mut a);
     reorder(&mut b);
     // Stores nothing observes, which either tree may leave out.
@@ -165,6 +167,40 @@ pub fn equivalent(original: &Bhav, compiled: &Bhav, callee_args: &dyn Fn(u16) ->
         }
     }
     same_values(&a, &b, callee_args, &states, &swaps, &edges, &rename.pairs)
+}
+
+/// Reads a local that only copies another value as that value ([`copies`]), one copy at a time
+/// until none is left, so a tree that reads the value directly compares node for node. The
+/// copies nothing reads any more are dead stores, which the walk passes.
+fn propagate(t: &mut Tree, callee_args: &dyn Fn(u16) -> Option<u8>) {
+    for _ in 0..t.nodes.len() * 2 {
+        let fx: Vec<_> = t
+            .nodes
+            .iter()
+            .map(|n| {
+                let args = match n.op {
+                    Op::Call { tree, .. } => callee_args(tree),
+                    _ => None,
+                };
+                effects(n, args)
+            })
+            .collect();
+        let Some(c) = copies(t, &Flow::new(t, &fx, |_| None)).into_iter().next() else {
+            return;
+        };
+        let local = DataRef::new(LOCAL, c.local);
+        for &u in &c.uses {
+            if let Op::Expr(e) = &mut t.nodes[u as usize].op {
+                let compare = matches!(e.op, 0x00 | 0x01 | 0x02 | 0x08 | 0x0E | 0x0F | 0x10);
+                if compare && e.lhs == local {
+                    e.lhs = c.from;
+                }
+                if e.rhs == local {
+                    e.rhs = c.from;
+                }
+            }
+        }
+    }
 }
 
 /// Puts each run of assignments into one order of those that swapping adjacent nodes that

@@ -52,29 +52,29 @@ Shared by every `DO(...)` field. Names are PJSE's STR# 0x84 ("data owners (modif
 | 0x09 | Param | param index | TPRP of the BHAV | pure | |
 | 0x0A | Stack Object ID | ignored (PJSE shows it only if non-zero) | — | pure | The thread's stack-object register |
 | 0x0B | Temp [temp] | temp index *i*; operand is `temp[temp[i]]` | — | pure | Indirect |
-| 0x0C | Check tree advert: Range | result `DO(b2,w0)` (the owner is read as a word, so a non-zero `b3` raises 9); from `DO(b5,w6)` if `b4.0` else Me; to Stack Object; `b8&0x02` set = degrees, clear = eighth turns 0–7 | STR# 0x86 Motives | data | Check-tree-only advertisement data (L) |
+| 0x0C | Check tree advert: Range | motive index | STR# 0x86 Motives | data | Check-tree-only advertisement data (L) |
 | 0x0D | Stack Object's Temp | temp index | — | data | Another thread's temps (M) |
-| 0x0E | My motive | `w0` function, signed (STR# 0xC9; unknown functions are false); `b2`: 0x01 outside only, 0x02 inside only, 0x04 in the reference's room only, 0x20 not in the reference's room, 0x08 reference `DO(b3,w4)` (else Me), 0x10 in line of sight, 0x40 only in the room in Temp 0, 0x80 ignore lockout (inferred); `b6&0x01` skips objects in object array Temp 1 of the object in Temp 0 (108 if that array is missing) | STR# 0x86 | data | |
+| 0x0E | My motive | motive index | STR# 0x86 | data | |
 | 0x0F | Stack Object's motive | motive index | STR# 0x86 | data | |
-| 0x10 | Stack Object's slot | `b2&0x08`: object `DO(b4,w5)` relative to `DO(b7,w8)`; else object = Stack Object, relative to the object in local `b1` if `b2&0x01`, else Me; `b0` behaviour (STR# 0xEF; 5–8 take slot `w10`: 5 param, 6 local, 7 the reference's slot, 8 a second slot list); `b3` excluded facings (bit n skips direction n), read for every behaviour but 1; `b2`: 0x02 clear = prefer empty, 0x04 user editable, 0x10 level ground, 0x20 empty border, 0x40 begin in front of refobj, 0x80 line of sight to center | — | data | Object in that slot (M) |
+| 0x10 | Stack Object's slot | slot index | — | data | Object in that slot (M) |
 | 0x11 | Stack Object's motive [temp] | temp index holding motive index | STR# 0x86 | data | Indirect |
-| 0x12 | My person data | `w0` 0 Me, 1 Stack Object, 2 none (object ID 0), else raises 9; `b2.0` return immediately; `b2.1` clear = clean up all tiles | STR# 0xC8 PersonData (231 named) | data | |
-| 0x13 | Stack Object's person data | `b9.0` has parents: parent 1 `DO(b6,w7)` (`b9.1` = neighbor ID), parent 2 `DO(b3,w4)` (`b9.2` = NID), child count in Temp 0 (1–10, else 118), `b15.0` set = no birth message; otherwise age, gender and skin tone in locals `b1`, `b2`, `b14` (≤ 0 random; skin 0–3, else 158) and a further local `b0` passed to the new Sim; person data from GUID Temp 0,1 (`b9.3`) or temp token (`b9.4`); `b9.6` thumbnail: outfit GUID `d10`, or from Temp 2,3 (`b9.7`); `b9.5` (PJSE: from bin) is never read | STR# 0xC8 | data | |
-| 0x14 | My slot | `w0` function, signed (STR# 0xC9); `b2`: 0x01 change icon, 0x02 pass caller's params, 0x04 check tree only | — | data | |
+| 0x12 | My person data | person data field | STR# 0xC8 PersonData (231 named) | data | |
+| 0x13 | Stack Object's person data | person data field | STR# 0xC8 | data | |
+| 0x14 | My slot | slot index | — | data | |
 | 0x15 | Stack Object's definition | OBJD field | STR# 0xCC ObjectDefinition (211 named) | data | Read-only (M) |
 | 0x16 | Stack Obj attribute [param] | param index holding attribute index | — | data | Indirect |
-| 0x17 | room [Temp 0] | `w0` sound string in STR# 0x4132 (≥ 10000 global, ≥ 20000 semi-global — decimal offsets); negative: the scope by its magnitude and the entry from `DO(b6,w7)`; `b4`: 0x40 stop, 0x02 source Stack Object (else Me), and `b4` = 0xFF plays from Me; `w2` (rate), `b5` (volume) and `b4&0x10` (auto vary) are never read | STR# 0xDB Room Data | data | Room id in Temp 0 |
+| 0x17 | room [Temp 0] | room data field | STR# 0xDB Room Data | data | Room id in Temp 0 |
 | 0x18 | Neighbor in stack object | neighbor data field | STR# 0xDD NeighborData | data | Neighbor ID in stack object register (M) |
 | 0x19 | Local | local index | TPRP of the BHAV | pure | |
-| 0x1A | Const | nv 0: var `b0` (global STR# 0x102); value `DO(b4,w6)`; pair `b1` (0 Me → stack object, 1 stack object → Me, 2 stack object → object in local `b3`, 3 the reverse, other values as 0 without neighbor IDs); `b2`: 0x01 fail if too small, 0x02 use neighbor IDs, 0x04 write (set var from value, else read it). nv ≥ 1: var `b0`; objects `DO(b2,w3)` → `DO(b5,w6)`; value `DO(b8,w9)`; `b1`: 0x01 fail if too small (else grow), 0x02 neighbor IDs, 0x04 write, 0x08 don't check 2nd object | BCON + TRCN | pure | Constant read; resolves through instance ranges |
+| 0x1A | Const | packed BCON reference (below) | BCON + TRCN | pure | Constant read; resolves through instance ranges |
 | 0x1B | Unused | — | — | — | Sims 1: "Stack Object's Dynamic Sprite Flags [temp]" |
-| 0x1C | Check tree advert: Personality variance | name = STR# 0x12F entry `(b4 \| b2.6<<8) − 1` (`b2.7` and `w0` are never read); string scope `b2.0` global / `b2.1` semi / else private; search private always, semi unless `b2.3`, global unless `b2.2`; `b5` how (STR# 0xDE: run in my stack, run in stack object's stack, push onto my stack, push onto my stack by GUID in Temp 0,1; above 3 raises 44); `b2.5` pass caller's params; `b2.4` (without `b2.5`) 3 args `DO(b6,w7)`, `DO(b9,w10)`, `DO(b12,w13)` | STR# 0x86 | data | (L) |
+| 0x1C | Check tree advert: Personality variance | motive index | STR# 0x86 | data | (L) |
 | 0x1D | Check tree advert: Minimum | motive index | STR# 0x86 | data | (L) |
-| 0x1E | My person data [temp] | `w0` action, signed (STR# 0x1FE; above 3 raises 13) | STR# 0xC8 | data | Indirect |
-| 0x1F | Stack Object's person data [temp] | `b4&0x7F` search type (STR# 0xA4, 0x00–0x37); `b4.7` result into `DO(b5, b7)` (8-bit value) instead of Stack Object; GUID `d0` for types 0x04/0x07; local `b6` for types 0x09/0x22; `b8.0` include disabled objects, `b8.1` require object data field `w9` (STR# 0x8D) == `w11`, `b8.2` skip the field 0x6B (tree_table_override_data) test. Node version 0 is converted when the BHAV loads: `b8` bits 0x01, 0x02 and `w9`, `w11` are cleared ([details](r3-vm-runtime.md#data-primitives)) | STR# 0xC8 | data | Indirect |
+| 0x1E | My person data [temp] | temp index holding person data field | STR# 0xC8 | data | Indirect |
+| 0x1F | Stack Object's person data [temp] | temp index holding field | STR# 0xC8 | data | Indirect |
 | 0x20 | Neighbor's person data | person data field | STR# 0xC8 | data | Which neighbor: presumably the one in the stack object (L) |
 | 0x21 | Job data [Temp 0,1] | job data field | STR# 0xF3 Job Data | data | Job selected by Temp 0,1 (career GUID / level?) (L) |
-| 0x22 | Neighborhood data | `b0` type (STR# 0x1F0); types ≠ 8: window ID `w1` (STR# 0x96, scope `b5` 0x01 global / 0x02 semi) and effect string `w3` (scope `b5` 0x04 global / 0x08 semi), both looked up for every such type (an empty string raises 125); type 8: TNS ID `DO(b13,w11)`; types 4/8: event tree `w8`; `w6` (PJSE: start) and `b10` (scope) are never read | STR# 0xF9 | data | |
+| 0x22 | Neighborhood data | field | STR# 0xF9 | data | |
 | 0x23 | Stack Object's function | OBJf entry index | STR# 0xF5 | data | (M: whether/which tree implements that object function) |
 | 0x24 | My type attribute | attribute index | — | data | Shared by all instances of the type (Sims 1 semantics, M) |
 | 0x25 | Stack Object's type attribute | attribute index | — | data | |
@@ -82,15 +82,15 @@ Shared by every `DO(...)` field. Names are PJSE's STR# 0x84 ("data owners (modif
 | 0x27 | My temporary token | token data field | STR# 0xFC Inventory/Token Data | data | See 0x33 |
 | 0x28 | Stack Object's temporary token | token data field | STR# 0xFC | data | |
 | 0x29 | My object array [array] iterator Index | array ID | object STR# 0x118 ArrayName | data | |
-| 0x2A | Stack Object's object array [array] iterator Index | what: GUID `d0`, or `b5`: 0x04 neighbor in stack object (a Sim), 0x40 GUID from my temp token, 0x80 GUID in Temp 0,1; where `b4` (STR# 0xA7; 0x04 stack object's slot `b9`, 0x08/0x09 relative to local `b6`, 0x0A slot `b9`; above 10 places nowhere); how `b5&3` (STR# 0xA8); `b5`: 0x08 fail if tile occupied, 0x10 pass Temp 0 to main, 0x20 take the stack object's facing; `b10`: 0x01 move in a new Sim, 0x02 copy design-mode materials from object in Temp 5. New object → Stack Object (M) | STR# 0x118 | data | |
+| 0x2A | Stack Object's object array [array] iterator Index | array ID | STR# 0x118 | data | |
 | 0x2B | My object array [array] iterator Data | array ID | STR# 0x118 | data | |
 | 0x2C | Stack Object's object array [array] iterator Data | array ID | STR# 0x118 | data | |
-| 0x2D | My object array [array] element at Temp0 | if `b4.1`: slot in temp `w0`; else by `w2`: 0 param `w0`, 1 literal `w0`, 2 global slot `w0`, 3 local `w0` (else 37); `b4`: 0x01 no failure trees, 0x08 allow different altitudes, 0x10 pass `w11` (else 0); `w9` and `w11` go into the route, meanings unknown; `b4&0x04` (PJSE: ignore destination footprint) is never read. Node version 0 is converted when the BHAV loads: `w9`, `w11`, `b13` := old `w7`, `w9`, `b11` | STR# 0x118 | data | Index in Temp 0 |
-| 0x2E | Stack Object's object array [array] element at Temp0 | `w2` snap type (STR# 0xCF; 5 and above raise 36); `w0` = param index (type 0) or slot (types 3/4), Temp 0 if `b4&0x08`; `w10` == 1 Me's own position from the stack object's slot in Temp 1; `b4`: 0x02 ask Sim to move, 0x10 test only. Node version 0 is converted when the BHAV loads: `w10` := old `w8` | STR# 0x118 | data | |
+| 0x2D | My object array [array] element at Temp0 | array ID | STR# 0x118 | data | Index in Temp 0 |
+| 0x2E | Stack Object's object array [array] element at Temp0 | array ID | STR# 0x118 | data | |
 | 0x2F | Const [temp] | packed BCON reference with temp-indexed entry (below) | BCON | pure | |
 | 0x30 | My slot [temp] | temp index holding slot | — | data | |
 | 0x31 | Stack Objects slot [temp] | temp index holding slot | — | data | |
-| 0x32 | Stack Object's [semi] attribute [param] | `b9` == 0 → string mode: object STR# 0x12E entry `w14`−1, or Temp 0 if `b2&0x10`; scope `b2` 0x04 global / 0x08 semi; `b3`: 0x01 disabled (propagating), 0x02 disabled (non-propagating), 0x04/0x08 Temp 4/Temp 5 as parameters of the name, 0x10 to sub-queue. `b9` ≠ 0 → icon mode: icon index `b10` or Temp 1 (`b2&0x80`); `b2&0x20` thumbnail outfit GUID `d5` (or Temp 2,3 if `b2&0x40`), else icon object `DO(b11,w12)`; `b3&0x20` icon to sub-queue. Older node versions are converted when the BHAV loads: the index moves from `b4` to `w14` (nv < 2), and the flags a version lacks are cleared (`b3` 0x01 before 1, 0x10 before 3, 0x20 before 4) | — | data | |
+| 0x32 | Stack Object's [semi] attribute [param] | param index holding attribute index | — | data | |
 | 0x33 | Stack Object's master definition | OBJD field | STR# 0xCC | data | Master tile of a multi-tile object |
 
 PJSE's short display aliases: `03:000B` and `04:000B` are "my ID" / "stack object ID"; owners 0x12/0x13 render as "My"/"Stack Object's" + person data label; 0x20/0x26 as "Neighbor's …".
@@ -197,7 +197,7 @@ Opcodes 0x00–0x7E have names in Maxis' primitive STR# (0x8B); 60 are live prim
 | Op | Name | Operands | False exit | Yields? | World-dependent? |
 |---|---|---|---|---|---|
 | 0x00 | Sleep | param `w0` holds tick count | never (B) | yes (B): while param `w0` ≠ 0 | engine: scheduler/clock (H) |
-| 0x01 | Generic Sims Call | `w0` call ID, signed (STR# 0xDC names, 0x1F2 descriptions; 0x00–0x91 listed, some from the console game Castaways); IDs the game doesn't have, including any with a non-zero `b1`, raise 42. Inputs/outputs in temps/stack object per call, tabulated from the descriptions in `crates/simantics-ir/src/generic.rs` | per call | maybe (B): only calls 4, 0x12 and 0x1D | engine (H); a few calls are data-only |
+| 0x01 | Generic Sims Call | `w0` call ID, signed (STR# 0xDC names, 0x1F2 descriptions; 0x00–0x91 listed, some from the console game Castaways); IDs the game doesn't have, including any with a non-zero `b1`, raise 42; UC implements `0x00`–`0x54` except `0x07`–`0x09`, `0x0F`, `0x10` ([per call](#0x01-generic-sims-call-in-the-uc-handler)). Inputs/outputs in temps/stack object per call, tabulated from the descriptions in `crates/simantics-ir/src/generic.rs` | per call | maybe (B): only calls 4, 0x12 and 0x1D | engine (H); a few calls are data-only |
 | 0x02 | Expression | `DO(b6,w0)` lhs, `b5` operator, `DO(b7,w2)` rhs, `b4` unread | compare → false; assign never (B) | no (B) | pure, or data via owners (H) |
 | 0x03 | Find Best Interaction | `w0` motive bitmask (bit n = STR# 0x86 motive n); `b2` is never read (PJSE: worst-motive count and flag; the game takes the count from a global); `b3`: 0x01 after the first pass take the next worst motives, 0x02 only in room in Temp 0, 0x04 include out-of-world objects, 0x08 only nested, 0x10 only current interaction object, 0x20 use location of object in Temp 1 | none found (B) | no (B) | engine: autonomy (H) |
 | 0x07 | Refresh | `w0` who (STR# 0xD3), `w2` what (STR# 0xD4) | never (B) | no (B) | engine: render/UI; no-op stub (M) |
@@ -220,14 +220,14 @@ Opcodes 0x00–0x7E have names in Maxis' primitive STR# (0x8B); 60 are live prim
 | 0x1C | Run Tree by Name | name = STR# 0x12F entry `(b4 \| b2.6<<8) − 1` (`b2.7` and `w0` are never read); string scope `b2.0` global / `b2.1` semi / else private; search private always, semi unless `b2.3`, global unless `b2.2`; `b5` how (STR# 0xDE: run in my stack, run in stack object's stack, push onto my stack, push onto my stack by GUID in Temp 0,1; above 3 raises 44); `b2.5` pass caller's params; `b2.4` (without `b2.5`) 3 args `DO(b6,w7)`, `DO(b9,w10)`, `DO(b12,w13)` | callee's / not found (B) | call (B) in push modes (`b5` 2, 3); modes 0, 1 return at once | call; dynamic target (H) |
 | 0x1D | Set Motive Change | `b3.0` clear all; else my motive `b2` (STR# 0x86) changes by `DO(b0,w4)` per hour, stopping at `DO(b1,w6)`; `b3.1` auto clear | never (B) | no (B) | data: motive deltas (M) |
 | 0x1E | Gosub Action | `w0` action, signed (STR# 0x1FE; above 3 raises 13) | no stack object (B) | call (B): action 0 pushes the last Find Best Action's tree; actions 1–3 return an invalid status, which stalls the thread on this node | call (M) |
-| 0x1F | Set to Next | `b4&0x7F` search type (STR# 0xA4, 0x00–0x37); `b4.7` result into `DO(b5, b7)` (8-bit value) instead of Stack Object; GUID `d0` for types 0x04/0x07; local `b6` for types 0x09/0x22; `b8.0` include disabled objects, `b8.1` require object data field `w9` (STR# 0x8D) == `w11`, `b8.2` skip the field 0x6B (tree_table_override_data) test. Node version 0 is converted when the BHAV loads: `b8` bits 0x01, 0x02 and `w9`, `w11` are cleared ([details](r3-vm-runtime.md#data-primitives)) | no next found | no (B) | data/engine: object & neighbor enumeration (H) |
-| 0x20 | Test Object Type | object `DO(b6,w4)` is GUID `d0`; `b7`: 0x01 check original GUID, 0x02 incoming ID is neighbor ID, 0x04 return GUID in Temp 0,1 | not that type | no (B) | data: object registry (H) |
+| 0x1F | Set to Next | `b4&0x7F` search type (STR# 0xA4, 0x00–0x37); `b4.7` result into `DO(b5, b7)` (8-bit value) instead of Stack Object; GUID `d0` for types 0x04/0x07; local `b6` for types 0x09/0x22; Temp 0 for types 0x0C, 0x11, 0x16, 0x17, 0x19, 0x1C, 0x1F, 0x25 and 0x27, Temps 0 and 1 for types 0x12, 0x23, 0x24 and 0x26, param 0 for type 0x06 (B: `prim_1F_Set_to_Next`). Type 0x26 walks the object definitions instead of objects: the destination is an index cursor, the search takes the next definition at or after it whose selector category (OBJD `0x4B`) equals Temp 0 and sub-category (`0x4C`) equals Temp 1 (negative = any), writes the index + 1 to the destination and the definition's GUID to Temps 2 and 3, and is false when none is left (B); `b8.0` include disabled objects, `b8.1` require object data field `w9` (STR# 0x8D) == `w11`, `b8.2` skip the field 0x6B (tree_table_override_data) test. Node version 0 is converted when the BHAV loads: `b8` bits 0x01, 0x02 and `w9`, `w11` are cleared ([details](r3-vm-runtime.md#data-primitives)) | no next found | no (B) | data/engine: object & neighbor enumeration (H) |
+| 0x20 | Test Object Type | object `DO(b6,w4)` is GUID `d0`; `b7`: 0x01 check original GUID, 0x02 incoming ID is neighbor ID, 0x04 replaces the test: true if some object definition has GUID `d0`, which is then written to Temp 0 (low word) and Temp 1, false (nothing written) if none; the object is evaluated but not used. GUID `0x4C7CAB2B` is replaced by a value from Me before either test, meaning not traced (B: `prim_20_Test_Object_Type`) | not that type, or no such definition (B) | no (B) | data: object registry (H) |
 | 0x21 | Find 5 Worst Motives | Temp 0–4 := result; whose `w4` (STR# 0x99: my / stack object's / target object's); type `w6` (STR# 0xA5) | never (B) | no (B) | data: motives (M) |
 | 0x22 | UI Effect | `b0` type (STR# 0x1F0); types ≠ 8: window ID `w1` (STR# 0x96, scope `b5` 0x01 global / 0x02 semi) and effect string `w3` (scope `b5` 0x04 global / 0x08 semi), both looked up for every such type (an empty string raises 125); type 8: TNS ID `DO(b13,w11)`; types 4/8: event tree `w8`; `w6` (PJSE: start) and `b10` (scope) are never read | never (B) | no (B) | engine: UI (H) |
 | 0x23 | Camera Control | `b4`: 0x01 stack object visible, 0x08 center, 0x20 timeout from Temp 0 (else `w0`), 0x40 clear = slow down; `b3` zoom (1 far, 2 mid, 3 near) | never (B) | yes (B): two ticks, unless a camera action is already running | engine: camera (H) |
 | 0x24 | Dialog | `b5` type (STR# 0xD9, descriptions 0xDA); strings from object STR# 0x12D, 1-based (0 = none), scope `b8` 0x01 semi / 0x40 global / else private: title `b6`, button 1 `b3`, button 2 `b4`, message `b2` (nv 0) or `w13` (nv ≥ 1), button 3/cancel `b0` (nv 0) or `b0 \| b2<<8` (nv ≥ 1); `b8` take index from temp: 0x02 message, 0x04 btn 1, 0x08 btn 2, 0x10 title, 0x20 btn 3; `b7`: bit 0 set = don't wait for user, bits 1–3 icon type (STR# 0xF4; 3 → BMP 5000+`b1`, 4 → string `b1`), bits 4–6 result/TNS-ID temp, bit 7 set = don't block simulation; TNS: style `b12` (STR# 0x1F3), priority `b9`+1, timeout `b10`; `b11` first local passed through | which button (B) | yes (B): until answered, unless `b7.0` | engine: UI; scripted-answer stub (H) |
 | 0x25 | Test Sim Interacting With | none (Me vs Stack Object) | not interacting | no (B) | data: interaction state (M) |
-| 0x2A | Create New Object Instance | what: GUID `d0`, or `b5`: 0x04 neighbor in stack object (a Sim), 0x40 GUID from my temp token, 0x80 GUID in Temp 0,1; where `b4` (STR# 0xA7; 0x04 stack object's slot `b9`, 0x08/0x09 relative to local `b6`, 0x0A slot `b9`; above 10 places nowhere); how `b5&3` (STR# 0xA8); `b5`: 0x08 fail if tile occupied, 0x10 pass Temp 0 to main, 0x20 take the stack object's facing; `b10`: 0x01 move in a new Sim, 0x02 copy design-mode materials from object in Temp 5. New object → Stack Object (M) | creation failed | no (B); whether the new object's init runs inline is open | engine: object lifecycle (H) |
+| 0x2A | Create New Object Instance | what: GUID `d0`, or `b5`: 0x04 neighbor in stack object (a Sim), 0x40 GUID from my temp token, 0x80 GUID in Temp 0,1; where `b4` (STR# 0xA7; 0x04 stack object's slot `b9`, 0x08/0x09 relative to local `b6`, 0x0A slot `b9`; above 10 places nowhere); how `b5&3` (STR# 0xA8); `b5`: 0x08 fail if tile occupied, 0x10 pass Temp 0 to main, 0x20 take the stack object's facing; `b10`: 0x01 move in a new Sim, 0x02 copy design-mode materials from object in Temp 5. On success the new object becomes the caller's Stack Object, set just before the true return; a failure leaves it unchanged (B) | creation failed | no (B); whether the new object's init runs inline is open | engine: object lifecycle (H) |
 | 0x2D | Go To Routing Slot | if `b4.1`: slot in temp `w0`; else by `w2`: 0 param `w0`, 1 literal `w0`, 2 global slot `w0`, 3 local `w0` (else 37); `b4`: 0x01 no failure trees, 0x08 allow different altitudes, 0x10 pass `w11` (else 0); `w9` and `w11` go into the route, meanings unknown; `b4&0x04` (PJSE: ignore destination footprint) is never read. Node version 0 is converted when the BHAV loads: `w9`, `w11`, `b13` := old `w7`, `w9`, `b11` | route failed (B) | yes (B): every tick until the route ends; failure trees run as calls | engine: routing (H) |
 | 0x2E | Snap | `w2` snap type (STR# 0xCF; 5 and above raise 36); `w0` = param index (type 0) or slot (types 3/4), Temp 0 if `b4&0x08`; `w10` == 1 Me's own position from the stack object's slot in Temp 1; `b4`: 0x02 ask Sim to move, 0x10 test only. Node version 0 is converted when the BHAV loads: `w10` := old `w8` | failed (B) | no (B) | engine: placement (H) |
 | 0x30 | Stop ALL Sounds | `w0` 0 = Me, else Stack Object | never (B) | no (B) | engine: audio; no-op stub (H) |
@@ -238,7 +238,7 @@ Opcodes 0x00–0x7E have names in Maxis' primitive STR# (0x8B); 60 are live prim
 | 0x6A | Animate Sim | anim `w0` in the object STR# named by `b6` (any *Anims table; 0x80 = global AdultAnims) or param `w0` if `b2&0x04` (error 8 out of range); **speed `b3`** as 0x69; event tree `w4`; `b7` scope, not read by the game; `b2` as 0x69 except 0x20, which the game doesn't read (PJSE/Edith: transition to idle); `b8`: 0x01 flip from Temp 3, 0x02 sync to last anim, **0x04 rotation Temp 4 × −45°**, **0x08 align to the second stored time (as 0x69's align blend-out)**, 0x10 controller is anim source, 0x20 not hurryable; 0x40/0x80 not read; IK object `DO(b9,w10)` (none if both 0); priority `b12` signed, clamped 0–3 (0 low, 1 medium, 2 high, 3 is valid too); **weight `b13`**, signed percent, 0/negative/above 100 = 100% (so 0xFF = default); `b14`, `b15` not read | interrupted, or the animation request was lost (B) | yes (B): until the animation completes | engine: animation (H) |
 | 0x6B | Animate Overlay | object `DO(b6,w7)`; table `b9` (as 0x6A), anim `w0`/param; **speed `b3`** as 0x69; **weight `b10`** as 0x6A's `b13` (0xFF in every Maxis node); event tree `w4`; `b14` scope, not read; `b2` as 0x69; `b15`: 0x01 flip from Temp 3, **0x02 rotation Temp 4, 0x04 Temp 5 Sim for the age variant, 0x08 IK object from Temp 6**, 0x10 sync, 0x20 align blend, 0x40 tree owner's animation list, **0x80 controller is anim source**; priority `b11` clamped 0–4, `b12.0` not hurryable. Node version 0 is converted when the BHAV loads: `b11` := old `b12` (priority), `b12` and `b13` := 0 | never (B) | no (B) | engine: animation (H) |
 | 0x6C | Animate Stop | object `DO(b3,w4)`; `b7` == 0: anim `w0` in table `b6` (or param), else stop type `b7` (STR# 0x1ED); `b2`: 0x02 blend out, 0x01 flip / 0x08 flip from Temp 3, **0x10 Temp 5 Sim for the age variant**, 0x20 short blend out (0.3 × blend time), 0x40 both normal and flipped; priority `b8`, 0 = any. Node version not read | never (B) | no (B) | engine: animation (H) |
-| 0x6D | Change Material | target `DO(b5,w6)`; material `w0` in object STR# 0x88 (scope `b2` 0x02 global / 0x04 semi), Temp 0 if `b2&0x10`, from source object if `b2&0x08`; mesh group `w3` in STR# 0x87 (scope `b2` 0x40 global / 0x80 semi), Temp 1 if `b2&0x20`, −1 = whole model; `b2.0` mesh from source; source `DO(b8,w9)`; `b13`: 0x01 moving texture, 0x02 screenshot, 0x20 screenshot with success in Temp 2, and pictures from temps: 0x04 portrait (Temps 0–2), 0x08 painting (Temps 4,5), 0x10 composite (Temps 0–3); the screenshot and portrait modes skip the material. Node versions below 3 are converted when the BHAV loads by clearing the picture bits they lack (0x04 before 1, 0x08 before 2, 0x10 before 3) | never (B) | maybe (B): screenshot modes (`b13` 0x02, 0x20) until the capture finishes | engine: render (H) |
+| 0x6D | Change Material | target `DO(b5,w6)`; material `w0` in object STR# 0x88 (scope `b2` 0x02 global / 0x04 semi), Temp 0 if `b2&0x10`, from source object if `b2&0x08`; mesh group `w3` in STR# 0x87 (scope `b2` 0x40 global / 0x80 semi), Temp 1 if `b2&0x20`, −1 = whole model; `b2.0` mesh from source; source `DO(b8,w9)`; `b13`: 0x01 moving texture, 0x02 screenshot, 0x20 screenshot with success in Temp 2, and pictures from temps: 0x04 portrait (Temps 0–2), 0x08 painting (Temps 4,5), 0x10 composite (Temps 0–3); the screenshot and portrait modes skip the material. The screenshot, portrait and composite modes (`b13` 0x02, 0x20, 0x04, 0x10) write the new picture's ID to Temp 4 (low word) and Temp 5 (B). Node versions below 3 are converted when the BHAV loads by clearing the picture bits they lack (0x04 before 1, 0x08 before 2, 0x10 before 3) | never (B) | maybe (B): screenshot modes (`b13` 0x02, 0x20) until the capture finishes | engine: render (H) |
 | 0x6E | Look At | target `DO(b1,w2)` unless `b0&0x80` (camera); slot type `b14`, slot `b8`; `b0.0` stop; duration `w6` (−1 no limit) or Temp 0 (`b0&0x10`); event tree `w9`; `b11` scope is never read; `b0`: 0x02 clear = allow early exit, 0x04 include spine, 0x08 toward speed from Temp 1, 0x20 ignore room, 0x40 ignore frustum; speeds toward 2×`b4`, away 2×`b5` (Temp 1 if `b15&0x02`, else Temp 2 if `b15&0x01`), `b15&0x04` not hurryable. Node version 0 is converted when the BHAV loads: its single speed `w4` is halved into both, and `b0&0x08` sets `b15&0x02` | other room, out of view or missing bone (B) | no (B) | engine: animation/IK (H) |
 | 0x6F | Change Light | target `DO(b2,w3)`; light `b8` (object STR# 0x8E; 0xFF = all on object); fade ticks `w5` or Temp 1 (`b1&0x01`); intensity `b7`% or Temp 0 (`b1&0x02`) | never (B) | no (B) | engine: render (H) |
 | 0x70 | Effect Stop/Start | `b0` type (STR# 0x1EC); target `DO(b1,w2)`; slot type `b9`, slot `b6`; effect `w4`, signed, in object STR# 0x8F (−1 = default), or Temp 0 if `b10&0x08`, scope `b10` 0x01 global / 0x02 semi; effect ID Temp 1 if `b10&0x40`; icon: `b10` 0x04/0x10/0x20 → `DO(b12,w13)` (object / neighbor ID / conversation, sheet `b15` in STR# 0x95), `b11` 0x04 GUID Temp 4,5, 0x10 Temp 6, 0x20 want/fear balloon of the Sim `DO(b12,w13)` from Temps 4,5; `b11` 0x01 and 0x02 also go to the icon, meanings unknown; `b10&0x80` priority; `b11&0x08` model Temp 6 | never (B) | no (B) | engine: effects (H) |
@@ -251,7 +251,7 @@ Opcodes 0x00–0x7E have names in Maxis' primitive STR# (0x8B); 60 are live prim
 | 0x77 | Message | message `DO(b15,w1)`; target `DO(b5,w6)` if `b4&0x02`, else group `b3` (0 selectable Sims, 1 +neighbors, 2 +NPCs, 3 neighbors, 4 NPCs, 5 all Sims, 6 objects, 7 everything); area `b0` (0 room: same or `DO(b5,w6)` if `b4&0x01`; 1 same level; 2 lot; 3 inside; 4 outside); priority `b8`; user data `DO(b9,w10)`, `DO(b12,w13)` | no recipient matched (without `b4&4`) (B) | no (B) | engine: runs other objects' message handlers (M) |
 | 0x78 | RayTrace | from `DO(b1,w2)` slot type `b4` slot `b5`; `b0` 0: to `DO(b8,w9)` slot type `b11` slot `b12`, 1: straight up, above 1: false without tracing; `b15.0` ignore windows; result Temp 0 | blocked (B) | no (B) | engine: world geometry (H) |
 | 0x79 | Change Outfit | target `DO(b9,w10)`; source `b0`: 0x01 stack object, 0x02 GUID `d4`, 0x40 GUID Temp 0,1, else own outfits; outfit `b8` (STR# 0xFA) or index `DO(b1,w2)` if `b0&0x04`; `b0`: 0x10 rebuild current, 0x20 clear GUID pointers in person data, 0x08 save | never (B) | no (B) | engine: render + Sim data (M) |
-| 0x7A | On Timer | `b15` 0 start / 1 modify / 2 delete; ticks `w0` or Temp 1 (`b5&0x08`); event tree `w3`; start: args `b5.0` caller's params, else `DO(b6,w7)`, `DO(b9,w10)`, `DO(b12,w13)`; `b5`: 0x02 looping, 0x04 reset ticks (modify). `b14` is no scope (PJSE): it is read only as part of the third argument | never (B) | no (B) | engine: timers (H) |
+| 0x7A | On Timer | `b15` 0 start (writes the new timer's ID to Temp 0, B) / 1 modify / 2 delete; ticks `w0` or Temp 1 (`b5&0x08`); event tree `w3`; start: args `b5.0` caller's params, else `DO(b6,w7)`, `DO(b9,w10)`, `DO(b12,w13)`; `b5`: 0x02 looping, 0x04 reset ticks (modify). `b14` is no scope (PJSE): it is read only as part of the third argument | never (B) | no (B) | engine: timers (H) |
 | 0x7B | Cinematic | scene `w0` in object STR# 0x97 (scope `b5` 0x20 global / 0x40 semi) or `DO(b6,w7)` if `b5&0x10`; array `DO(b9,w10)`; flip `b5.0` / Temp 0 if `b5&0x02`; `b5`: 0x04 start animations now, 0x08 show entire house, 0x80 a fourth flag, meaning unknown | start failed (B) | no (B): does not wait for the cinematic | engine: camera (H) |
 | 0x7C | Want Satisfy | Sim `DO(b0,w1)` (a neighbor ID if `b13.0`); want GUID `d3`; argument `DO(b7,w8)` by want type: a parameter, a target Sim (neighbor ID if `b13.1`), an object, or a raw value; level `DO(b10,w11)` | want system says no (B) | no (B) | data: wants (M) |
 | 0x7D | Follow Sim (PJSE/disaSim also call it "Influence (Uni)") | none: the handler reads no operand (PJSE: target `DO(b0,w1)`, result into my (`b5` = 0) / stack object's object array `w3`) | always (B): handler is a `return 0` stub | no (B) | engine (L) |
@@ -272,6 +272,100 @@ The most irregular layout; PJSE has the only decoder.
 - Index `DO(b10,w11)`; second index `DO(b6,w7)` (overlaps the GUID; only for ops that don't use a GUID); property number `DO(b10,w11)`; value/count `DO(b13,w14)`; "from inventory" type `b6&7` with ID `DO(b13,w14)` for copy ops.
 
 Operand meaning depends on (`b0` bit 3, `b4`); the disassembler needs a per-operation table (see `WizPrim0x0033` and `BhavOperandWiz0x0033.cs`).
+
+### 0x01 Generic Sims Call in the UC handler
+
+The UC handler (`prim_01_Generic_Sims_Call`) switches on the call ID directly and implements `0x00`–`0x54` except `0x07`–`0x09`, `0x0F` and `0x10`; those and every ID above `0x54` raise 42, so the higher IDs Maxis' tables name (from the console game) never run on PC. `0x1A` and `0x50` share one implementation. Per call, from the handler's own code (B):
+
+- **Temps read / written**: the temps the handler reads and writes itself. The helper functions it calls (last column) receive Me and may use more temps, so a temp missing here is not proof that the call ignores it.
+- **Stack object**: the handler reads the frame's stack object.
+- **False**: whether the call can take the false exit (`never`: it only returns true or yields, so its false target is dead).
+- **Yields**: the call can return yield.
+
+| Call | Name | Temps read | Temps written | Stack object | False | Yields | Helpers |
+|---|---|---|---|---|---|---|---|
+| `0x00` | exit lot | 0 | — |  | never |  | 6 |
+| `0x01` | center view on stack object | — | — |  | never |  | 0 |
+| `0x02` | set action icon to stack object | — | — | yes | never |  | 1 |
+| `0x03` | uncenter view | — | — |  | never |  | 0 |
+| `0x04` | add to family | 0, 1 | 0 | yes | yes | yes | 9 |
+| `0x05` | combine assets of family in temp | 0 | — |  | yes |  | 0 |
+| `0x06` | remove from family | — | — | yes | yes |  | 2 |
+| `0x0A` | disable build and buy | — | — |  | never |  | 0 |
+| `0x0B` | enable build and buy | — | — |  | never |  | 0 |
+| `0x0C` | get distance to camera in temp | — | 0 | yes | never |  | 4 |
+| `0x0D` | abort interactions | — | — | yes | never |  | 1 |
+| `0x0E` | set house radio station | 0 | — |  | never |  | 0 |
+| `0x11` | swap lot | 0 | 2 |  | never |  | 1 |
+| `0x12` | set simulator speed | 0 | — |  | never | yes | 1 |
+| `0x13` | swap lot to lot of family | 0 | 2 |  | never |  | 3 |
+| `0x14` | swap lot via family in temp | 0 | 2 |  | never |  | 3 |
+| `0x15` | add child to family relationship array | 0, 1 | — |  | never |  | 1 |
+| `0x16` | add spouse to family relationship array | 0, 1 | — |  | never |  | 1 |
+| `0x17` | remove from family relationship array | 0, 1 | — |  | never |  | 1 |
+| `0x18` | preload new sim age | 0 | — |  | never |  | 2 |
+| `0x19` | set selected sim | 0 | — |  | never |  | 5 |
+| `0x1A` | start lot transition | 0, 1 | 2 |  | never |  | 4 |
+| `0x1B` | get number of community lots in | — | 0 |  | never |  | 1 |
+| `0x1C` | perform money effect | 0, 1, 2 | — |  | never |  | 6 |
+| `0x1D` | preload visitor | 0, 1 | — |  | never | yes | 3 |
+| `0x1E` | preload clothing | 0 | — |  | never |  | 2 |
+| `0x1F` | preload object | 0, 1 | — |  | never |  | 9 |
+| `0x20` | get outfits information | 0, 1, 2, 3 | 1 |  | never |  | 9 |
+| `0x21` | update footprint | — | — | yes | never |  | 1 |
+| `0x22` | get distance between lots | 0, 1 | 2 |  | never |  | 5 |
+| `0x23` | get zoning type | 0 | 1 |  | never |  | 1 |
+| `0x24` | get id of family in lot | 0 | 1 |  | never |  | 1 |
+| `0x25` | lot transition done | — | — |  | never |  | 6 |
+| `0x26` | unlink character | 0 | — |  | never |  | 1 |
+| `0x27` | force recalc of wants | 0, 1, 2 | — |  | never |  | 9 |
+| `0x28` | game state transition control | 0 | — |  | never |  | 6 |
+| `0x29` | facial overlay zits toggle | 0 | — | yes | yes |  | 4 |
+| `0x2A` | sim fitness update | — | — | yes | never |  | 9 |
+| `0x2B` | is it ok to idle here | 0 | — |  | yes |  | 17 |
+| `0x2C` | hide unhide puck | 0 | — |  | never |  | 6 |
+| `0x2D` | copy last name | 0 | — | yes | never |  | 9 |
+| `0x2E` | set sim hair override | 0, 1, 3 | — | yes | yes |  | 16 |
+| `0x2F` | clear sim hair override | — | — |  | yes |  | 8 |
+| `0x30` | get remapped neighbor id | 0 | 1 |  | never |  | 7 |
+| `0x31` | can change footprint | 0 | — | yes | yes |  | 5 |
+| `0x32` | extract money from other lot | 0, 1, 2, 5 | 3, 4 |  | never |  | 10 |
+| `0x33` | show info on lot loading screen | 0 | — |  | never |  | 6 |
+| `0x34` | wall in front | 0 | 1 |  | yes |  | 17 |
+| `0x35` | set facial overlay state | 0, 1, 2, 3, 4 | — | yes | yes |  | 10 |
+| `0x36` | add want slot | 0 | — |  | never |  | 2 |
+| `0x37` | add fear slot | 0 | — |  | never |  | 2 |
+| `0x38` | add want lock | 0 | — |  | never |  | 2 |
+| `0x39` | reset num want and fear slots | 0 | — |  | never |  | 2 |
+| `0x3A` | get num want and fear slots | 0 | 1, 2, 3 |  | never |  | 2 |
+| `0x3B` | apply face geometry override | — | — |  | yes |  | 23 |
+| `0x3C` | set skin tone | 0, 1, 3 | — | yes | yes |  | 26 |
+| `0x3D` | add external outfit to family clothing | 0, 1, 2 | — |  | yes |  | 12 |
+| `0x3E` | manipulate available family funds | 0, 1, 2, 3, 4 | 2, 3 |  | never |  | 2 |
+| `0x3F` | disable screen rendering | 0 | — |  | never |  | 1 |
+| `0x40` | set time | 0, 1, 2, 3, 4, 5 | — |  | never |  | 0 |
+| `0x41` | node consolidation init object | — | — |  | never |  | 0 |
+| `0x42` | node consolidation motive decay in range | — | — |  | never |  | 5 |
+| `0x43` | pause router and call tree | 0, 1, 2, 3 | — |  | yes |  | 5 |
+| `0x44` | check stack objects placement | — | — | yes | yes |  | 3 |
+| `0x45` | vampirism | — | — |  | yes |  | 1 |
+| `0x46` | add shopping clothing to family | 0, 1 | — | yes | yes |  | 18 |
+| `0x47` | override tree table | 0, 1, 2 | — |  | yes |  | 1 |
+| `0x48` | perform money div mod effect | 0, 1, 2 | — |  | never |  | 6 |
+| `0x49` | update wall adjacency flags | 0 | — |  | never |  | 1 |
+| `0x4A` | get remapped lot id | 0 | 1 |  | never |  | 6 |
+| `0x4B` | get remapped family id | 0 | 1 |  | never |  | 7 |
+| `0x4C` | is work outfit id valid | 0, 1 | — |  | yes |  | 8 |
+| `0x4D` | lycanthropy | — | — |  | yes |  | 1 |
+| `0x4E` | apply special outfit | 0, 1, 2 | — |  | yes |  | 7 |
+| `0x4F` | reset object | 0 | — |  | never |  | 3 |
+| `0x50` | save lot | 0, 1 | 2 |  | never |  | 4 |
+| `0x51` | reload lot | 0, 1, 2 | — |  | always |  | 11 |
+| `0x52` | unlock story reward object | 1, 2, 3, 4, 5, 6, 7 | — |  | yes |  | 2 |
+| `0x53` | display splash screen | 1, 2, 3, 4, 5, 6, 7 | — |  | yes |  | 2 |
+| `0x54` | swap lot no save | 2, 3, 4, 5, 6, 7 | — |  | yes |  | 5 |
+
+The calls that write Temp 2 as a status (`0x11`, `0x13`, `0x14`, `0x1A`, `0x50`) first set it to −1 and then to 1 on success, so Temp 2 is always written. `0x51` (reload lot) always takes the false exit.
 
 ### Node-version-dependent primitives
 

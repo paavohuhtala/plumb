@@ -171,7 +171,6 @@ fn find() -> bool {
         if o.attr[0] == 0 || !bhav(0x0123)(o.id) {
             continue;
         }
-        let local0 = o.id;
         return true;
     }
     false

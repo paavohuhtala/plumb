@@ -14,12 +14,15 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::scan::Found;
 
 /// Bump when the schema or what is stored changes; an index of another version is rebuilt.
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 -- Every package of the set. position: the place in registration order among live packages,
--- the last registered winning.
+-- the last registered winning. mtime: seconds since the Unix epoch. created: the DBPF header's
+-- created-date field, NULL if the header can't be read. file_hash: the whole file's xxh3-128.
+-- provenance, confidence, evidence (signal names, space-separated): where a game package comes
+-- from (provenance.rs); NULL for user content.
 CREATE TABLE package (
     id INTEGER PRIMARY KEY,
     path TEXT NOT NULL UNIQUE,
@@ -30,6 +33,11 @@ CREATE TABLE package (
     position INTEGER,
     size INTEGER NOT NULL,
     mtime INTEGER NOT NULL,
+    created INTEGER,
+    file_hash BLOB,
+    provenance TEXT,
+    confidence TEXT,
+    evidence TEXT,
     error TEXT
 );
 -- File stems that local-group (0xFFFFFFFF) resources are keyed by.
@@ -80,6 +88,8 @@ pub struct Index {
     pub(crate) conn: Connection,
     /// Whether a game index is attached as schema `game`, the layer beneath this one.
     pub(crate) game: bool,
+    /// Packages opened by [`Index::contents`], kept until [`Index::close_packages`].
+    pub(crate) open: crate::xref::OpenPackages,
 }
 
 /// What [`Index::update`] did.
@@ -113,6 +123,13 @@ struct ReadPackage {
     mtime: i64,
     /// Whether its local-group resources keep 0xFFFFFFFF.
     keeps_local: bool,
+    file: ReadFile,
+}
+
+/// A package file as read: its hash, its header's created date and its entries.
+struct ReadFile {
+    hash: Option<[u8; 16]>,
+    created: Option<u32>,
     rows: Result<Vec<Row>, String>,
 }
 
@@ -148,12 +165,20 @@ impl Index {
             conn.execute_batch(LATER_INDEXES)?;
             crate::derive::ensure_schema(&conn)?;
             crate::live::ensure(&conn, "main")?;
-            return Ok(Self { conn, game: false });
+            return Ok(Self {
+                conn,
+                game: false,
+                open: Default::default(),
+            });
         }
         conn.execute_batch(LATER_INDEXES)?;
         crate::derive::ensure_schema(&conn)?;
         crate::live::ensure(&conn, "main")?;
-        Ok(Self { conn, game: false })
+        Ok(Self {
+            conn,
+            game: false,
+            open: Default::default(),
+        })
     }
 
     /// Attaches the game index at `path` beneath this one, a user-content index: copies and
@@ -170,7 +195,8 @@ impl Index {
     }
 
     /// Makes the index hold exactly `found`: reads new and changed packages (by size and
-    /// modification time), drops removed ones, and refreshes every package's role and position.
+    /// modification time), drops removed ones, refreshes every package's role and position, and
+    /// judges where each game package comes from.
     pub fn update(&mut self, found: &[Found]) -> Result<Updated> {
         let start = Instant::now();
         let mut out = Updated::default();
@@ -237,13 +263,13 @@ impl Index {
                         size,
                         mtime,
                         keeps_local,
-                        rows: read_package(&f.path),
+                        file: read_package(&f.path),
                     });
                 });
             });
             let mut add_package = tx.prepare(
-                "INSERT INTO package (path, pack, pack_order, rel, role, position, size, mtime, error)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                "INSERT INTO package (path, pack, pack_order, rel, role, position, size, mtime, created, file_hash, error)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             )?;
             let mut add_entry = tx.prepare(
                 "INSERT INTO entry (package, idx, type, grp, instance, resource, scope, offset, stored, hash)
@@ -253,7 +279,7 @@ impl Index {
             let mut add_local = tx.prepare("INSERT OR IGNORE INTO local_group (scope, stem) VALUES (?1, ?2)")?;
             for read in receive {
                 let f = &found[read.found];
-                let error = read.rows.as_ref().err();
+                let error = read.file.rows.as_ref().err();
                 add_package.execute(params![
                     path_key(&f.path),
                     f.pack,
@@ -263,11 +289,13 @@ impl Index {
                     f.position,
                     read.size,
                     read.mtime,
+                    read.file.created,
+                    read.file.hash,
                     error
                 ])?;
                 let package = tx.last_insert_rowid();
                 out.read += 1;
-                let rows = match read.rows {
+                let rows = match read.file.rows {
                     Ok(rows) => rows,
                     Err(e) => {
                         out.errors.push(format!("{}: {e}", f.path.display()));
@@ -313,16 +341,42 @@ impl Index {
             Ok(())
         })?;
         tx.commit()?;
+        self.classify_provenance()?;
         out.seconds = start.elapsed().as_secs_f64();
         Ok(out)
     }
 }
 
-/// A package's entries, every one decompressed and hashed. The compression directory is left
-/// out: it describes the package, not a resource.
-fn read_package(path: &Path) -> Result<Vec<Row>, String> {
-    let package = Package::open(path).map_err(|e| e.to_string())?;
-    Ok(package
+/// A package file's hash and header, and its entries, every one decompressed and hashed. The
+/// compression directory is left out: it describes the package, not a resource.
+fn read_package(path: &Path) -> ReadFile {
+    let data = match std::fs::read(path) {
+        Ok(data) => data,
+        Err(e) => {
+            return ReadFile {
+                hash: None,
+                created: None,
+                rows: Err(e.to_string()),
+            };
+        }
+    };
+    let hash = Some(xxhash_rust::xxh3::xxh3_128(&data).to_le_bytes());
+    match Package::parse(data) {
+        Ok(package) => ReadFile {
+            hash,
+            created: Some(package.header.created),
+            rows: Ok(entry_rows(&package)),
+        },
+        Err(e) => ReadFile {
+            hash,
+            created: None,
+            rows: Err(e.to_string()),
+        },
+    }
+}
+
+fn entry_rows(package: &Package) -> Vec<Row> {
+    package
         .entries
         .iter()
         .enumerate()
@@ -340,7 +394,7 @@ fn read_package(path: &Path) -> Result<Vec<Row>, String> {
                 .ok()
                 .map(|d| (xxhash_rust::xxh3::xxh3_128(&d).to_le_bytes(), d.len() as u32)),
         })
-        .collect())
+        .collect()
 }
 
 /// The scope of the local group of packages with file stem `stem`: 2^32 plus a hash of the stem,

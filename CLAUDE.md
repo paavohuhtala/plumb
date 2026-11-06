@@ -52,5 +52,6 @@ core crates → analysis database → CLI / daemon (HTTP API, MCP, LSP) → web 
 - **Parallel agents** work in worktrees under `.claude/`. Leave it alone, stage commits by explicit path (never `git add -A`), and expect master to move.
 - **Organize parallel work to avoid conflicts and duplicate work.** Split it by area of code rather than by feature, keep changes to shared crates additive, and put CLI commands in their own modules under `crates/plumb-cli/src/commands/` so `main.rs` changes stay small ([cli-design.md](docs/cli-design.md)).
 - Every MCP read tool has a `plumb resource` command of the same name (a test enforces it). Options every command needs are global on `Cli` and read through `Context`.
+- `tools/gate.ps1` runs the default gates (fmt, clippy, tests, generated API types, web checks; `-E2e` adds Playwright); work merges only when it passes.
 - A running daemon locks `target/release/plumb.exe`: `plumb daemon stop` before `cargo build --release`.
 - `external/` (gitignored) holds reference sources such as SimPE and PJSE (the primary source for primitive operand layouts).

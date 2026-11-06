@@ -49,6 +49,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/mods", get(mods))
         .route("/api/mods/package", get(mod_package))
         .route("/api/conflicts", get(conflicts))
+        .route("/api/game-mods", get(game_mods))
         .route("/api/annotate", post(annotate))
         .route("/api/open", post(open_file))
         .route("/api/search", get(search))
@@ -159,6 +160,7 @@ struct PackagesQuery {
     pack: Option<String>,
     layer: Option<api::Layer>,
     role: Option<api::Role>,
+    provenance: Option<api::Provenance>,
     offset: Option<usize>,
     limit: Option<usize>,
 }
@@ -174,6 +176,7 @@ async fn packages(
         .filter(|p| q.pack.as_ref().is_none_or(|pack| &p.pack == pack))
         .filter(|p| q.layer.is_none_or(|l| p.layer == l))
         .filter(|p| q.role.is_none_or(|r| p.role == r))
+        .filter(|p| q.provenance.is_none_or(|v| p.provenance == Some(v)))
         .collect();
     let offset = q.offset.unwrap_or(0);
     let limit = q.limit.unwrap_or(1000).min(10_000);
@@ -182,6 +185,11 @@ async fn packages(
         offset: offset as u32,
         items: matching.into_iter().skip(offset).take(limit).collect(),
     }))
+}
+
+async fn game_mods(State(state): State<Shared>) -> Result<Json<api::GameMods>, Failure> {
+    let rows = blocking(&state, |ws| ws.package_rows()).await?;
+    Ok(Json(crate::game_mods::game_mods(&rows)))
 }
 
 #[derive(Deserialize)]
@@ -849,6 +857,7 @@ mod tests {
                 "objects",
                 "lua",
                 "annotate",
+                "game_mods",
                 "history"
             ]
         );

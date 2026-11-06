@@ -16,6 +16,10 @@ use crate::query::{GroupQuery, KeyQuery, Layer};
 /// The group of global trees, constants and strings.
 pub use plumb_core::GLOBAL_GROUP;
 
+/// Packages an [`Index`] keeps open between reads.
+#[derive(Default)]
+pub(crate) struct OpenPackages(pub(crate) std::sync::Mutex<HashMap<String, std::sync::Arc<Package>>>);
+
 /// Which groups use which semi-global libraries, from the loaded GLOBs.
 #[derive(Debug, Default)]
 pub struct Groups {
@@ -164,14 +168,36 @@ impl Index {
         )
     }
 
-    /// The decompressed contents of a winning copy, read from its package.
+    /// The decompressed contents of a winning copy, read from its package. The package stays
+    /// open for later reads until [`close_packages`](Self::close_packages).
     pub fn contents(&self, winner: &Winner) -> Result<Vec<u8>> {
-        let package = Package::open_mapped(&winner.path)?;
+        let package = self.package(&winner.path)?;
         let entry = package
             .entries
             .get(winner.idx)
             .ok_or_else(|| anyhow::anyhow!("{} has no entry {}", winner.path, winner.idx))?;
         Ok(package.read(entry)?.into_owned())
+    }
+
+    /// The package at `path`, opened once until [`close_packages`](Self::close_packages).
+    pub fn package(&self, path: &str) -> Result<std::sync::Arc<Package>> {
+        let mut open = self.open.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(p) = open.get(path) {
+            return Ok(p.clone());
+        }
+        let p = std::sync::Arc::new(Package::open_mapped(path)?);
+        open.insert(path.to_owned(), p.clone());
+        Ok(p)
+    }
+
+    /// Closes the packages [`contents`](Self::contents) opened. A mapped file can't be replaced
+    /// or deleted on Windows, so a long-lived connection closes them after each request.
+    pub fn close_packages(&self) {
+        self.open
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
     }
 
     /// The names of every semi-global library, by group.

@@ -7,6 +7,7 @@ use plumb_core::TypeId;
 use rusqlite::{OptionalExtension, params};
 
 use crate::index::{Index, local_scope};
+use crate::provenance::{Confidence, Provenance};
 use crate::scan::Role;
 
 /// A key to look up: `BHAV/7FD46CD0/2042`, optionally with a resource word
@@ -146,6 +147,16 @@ pub struct PackageRow {
     pub role: Role,
     pub position: Option<usize>,
     pub size: u64,
+    /// The file's modification time, in seconds since the Unix epoch.
+    pub mtime: i64,
+    /// The DBPF header's created-date field: 0 in Maxis packages, set by some tools.
+    pub created: Option<u32>,
+    /// Where a game package comes from; `None` for user content.
+    pub provenance: Option<Provenance>,
+    pub confidence: Option<Confidence>,
+    /// The signals behind the provenance (`known_mod:cep`, `sibling_mismatch`, `date_outlier`,
+    /// `maxis_path`, `name_pattern`, `writer_created_date`).
+    pub evidence: Vec<String>,
     pub entries: usize,
     /// Why it couldn't be read.
     pub error: Option<String>,
@@ -290,7 +301,8 @@ impl Index {
         };
         for &(schema, layer) in schemas {
             let mut stmt = self.conn.prepare(&format!(
-                "SELECT p.path, p.pack, p.pack_order, p.rel, p.role, p.position, p.size, p.error, COALESCE(n.entries, 0)
+                "SELECT p.path, p.pack, p.pack_order, p.rel, p.role, p.position, p.size, p.error, COALESCE(n.entries, 0),
+                        p.mtime, p.created, p.provenance, p.confidence, p.evidence
                  FROM {schema}.package p
                  LEFT JOIN (SELECT package, COUNT(*) AS entries FROM {schema}.entry GROUP BY package) n
                      ON n.package = p.id
@@ -308,6 +320,16 @@ impl Index {
                     size: r.get(6)?,
                     error: r.get(7)?,
                     entries: r.get(8)?,
+                    mtime: r.get(9)?,
+                    created: r.get(10)?,
+                    provenance: r.get::<_, Option<String>>(11)?.as_deref().and_then(Provenance::parse),
+                    confidence: r.get::<_, Option<String>>(12)?.as_deref().and_then(Confidence::parse),
+                    evidence: r
+                        .get::<_, Option<String>>(13)?
+                        .unwrap_or_default()
+                        .split_whitespace()
+                        .map(str::to_owned)
+                        .collect(),
                 })
             })?;
             out.extend(rows.collect::<rusqlite::Result<Vec<_>>>()?);

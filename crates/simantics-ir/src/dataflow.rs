@@ -604,7 +604,8 @@ pub fn webs(tree: &Tree, flow: &Flow, keep: impl Fn(Slot) -> bool) -> Webs {
 }
 
 /// Stores nothing can observe: `local[k] = v` nodes whose local nothing reads again, where `v`
-/// is a literal or an in-range temp, param or local, so reading it raises no error. Locals
+/// is a literal, an in-range temp, param or local, or the stack object, so reading it raises no
+/// error. Locals
 /// belong to the frame, so leaving such a node out changes nothing but the node count. Reads by
 /// dead stores don't count, so a chain of them is dead as a whole.
 pub fn dead_stores(tree: &Tree, flow: &Flow) -> Vec<bool> {
@@ -627,7 +628,7 @@ pub fn dead_stores(tree: &Tree, flow: &Flow) -> Vec<bool> {
 }
 
 fn dead_once(tree: &Tree, flow: &Flow) -> Vec<bool> {
-    use simantics_asm::owner::{LITERAL, LOCAL, PARAM, TEMP};
+    use simantics_asm::owner::{LITERAL, LOCAL, PARAM, STACK_ID, TEMP};
     let live = liveness(flow, SlotSet::EMPTY);
     let reachable = flow.reachable();
     tree.nodes
@@ -640,6 +641,7 @@ fn dead_once(tree: &Tree, flow: &Flow) -> Vec<bool> {
                 TEMP => e.rhs.value < 8,
                 PARAM => e.rhs.value < u16::from(tree.args),
                 LOCAL => e.rhs.value < u16::from(tree.locals),
+                STACK_ID => true,
                 _ => false,
             };
             reachable[i]
@@ -650,6 +652,138 @@ fn dead_once(tree: &Tree, flow: &Flow) -> Vec<bool> {
                 && !live.live_out(flow, i).contains(Slot::Local(e.lhs.value))
         })
         .collect()
+}
+
+/// Copies into a local whose reads can take the value from where it came instead.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Copy {
+    /// The `local[l] = x` nodes, which between them are every write of the local its reads see.
+    pub nodes: Vec<u32>,
+    pub local: u16,
+    pub from: simantics_asm::owner::DataRef,
+    /// The Expression nodes reading the local as an operand.
+    pub uses: Vec<u32>,
+}
+
+/// Copies `local[l] = x`, with `x` an in-range param or the stack object, grouped so that each
+/// read of the local in the group sees only the group's copies, every read is an Expression
+/// operand, and no path from a copy to a read writes `x` first. Each read can take `x` instead,
+/// after which nothing reads the copies.
+pub fn copies(tree: &Tree, flow: &Flow) -> Vec<Copy> {
+    use crate::ir::Op;
+    use simantics_asm::owner::{DataRef, LOCAL, PARAM, STACK_ID};
+    let n = tree.nodes.len();
+    let reach = reaching(tree, flow);
+    let reachable = flow.reachable();
+    // The copy at a node: its local and where its value comes from.
+    let copy = |d: usize| -> Option<(u16, DataRef, Slot)> {
+        let Op::Expr(e) = tree.nodes[d].op else { return None };
+        if !reachable[d] || e.op != 0x05 || e.lhs.owner != LOCAL || e.lhs.value >= u16::from(tree.locals) {
+            return None;
+        }
+        let from = match e.rhs.owner {
+            PARAM if e.rhs.value < u16::from(tree.args) => Slot::Param(e.rhs.value),
+            STACK_ID => Slot::StackObject,
+            _ => return None,
+        };
+        Some((e.lhs.value, e.rhs, from))
+    };
+    let succ = |m: usize| {
+        let f = &flow.nodes[m];
+        [f.on_true, f.on_false].into_iter().filter_map(move |t| match t {
+            Some(crate::cfg::Succ::Node(k)) if (k as usize) < n => Some(k as usize),
+            _ => None,
+        })
+    };
+    let mut done = vec![false; n];
+    let mut out = Vec::new();
+    for d in 0..n {
+        if done[d] {
+            continue;
+        }
+        let Some((l, rhs, x)) = copy(d) else { continue };
+        let r = DataRef::new(LOCAL, l);
+        // Grow the group: the copies the group's reads see, until it is closed.
+        let mut group = vec![d];
+        let mut uses: Vec<usize> = Vec::new();
+        let mut ok = true;
+        let mut changed = true;
+        while ok && changed {
+            changed = false;
+            for u in (0..n).filter(|&u| reachable[u] && flow.nodes[u].uses.contains(Slot::Local(l))) {
+                let sites: Vec<Site> = reach.of(u, Slot::Local(l)).map(|x| x.site).collect();
+                if !sites
+                    .iter()
+                    .any(|s| matches!(s, Site::Node(k) if group.contains(&(*k as usize))))
+                {
+                    continue;
+                }
+                let operand = match tree.nodes[u].op {
+                    // Comparisons read both sides; the rest write the left one.
+                    Op::Expr(e) if matches!(e.op, 0x00 | 0x01 | 0x02 | 0x08 | 0x0E | 0x0F | 0x10) => {
+                        e.lhs == r || e.rhs == r
+                    }
+                    // `local[l] = local[l]` included: it can copy `x` as well.
+                    Op::Expr(e) => e.op != 0x15 && e.rhs == r && (e.lhs != r || e.op == 0x05),
+                    _ => false,
+                };
+                if !operand {
+                    ok = false;
+                    break;
+                }
+                for s in sites {
+                    match s {
+                        Site::Node(k) if group.contains(&(k as usize)) => {}
+                        Site::Node(k) if copy(k as usize).is_some_and(|(cl, crhs, _)| cl == l && crhs == rhs) => {
+                            group.push(k as usize);
+                            changed = true;
+                        }
+                        _ => ok = false,
+                    }
+                }
+                if !uses.contains(&u) {
+                    uses.push(u);
+                }
+            }
+        }
+        for &k in &group {
+            done[k] = true;
+        }
+        if !ok || uses.is_empty() {
+            continue;
+        }
+        // No path from a copy to a read writes `x` first; another copy starts afresh.
+        let kills = |m: usize| {
+            let f = &flow.nodes[m];
+            (f.defs | f.defs_on_true | f.may_defs).contains(x)
+        };
+        'copies: for &c in &group {
+            let mut seen = vec![[false; 2]; n];
+            let mut work: Vec<(usize, bool)> = succ(c).map(|m| (m, false)).collect();
+            while let Some((m, written)) = work.pop() {
+                if group.contains(&m) || std::mem::replace(&mut seen[m][usize::from(written)], true) {
+                    continue;
+                }
+                if written && uses.contains(&m) {
+                    ok = false;
+                    break 'copies;
+                }
+                let after = written || kills(m);
+                work.extend(succ(m).map(|k| (k, after)));
+            }
+        }
+        if ok {
+            group.sort_unstable();
+            uses.sort_unstable();
+            out.push(Copy {
+                nodes: group.into_iter().map(|k| k as u32).collect(),
+                local: l,
+                from: rhs,
+                uses: uses.into_iter().map(|u| u as u32).collect(),
+            });
+        }
+    }
+    out
 }
 
 #[cfg(test)]

@@ -130,6 +130,7 @@ impl Workspace {
             None => self.setup.paths.open()?,
         };
         let out = f(&index);
+        index.close_packages();
         if self.generation() == generation {
             lock(&self.pool).push((generation, index));
         }
@@ -441,6 +442,9 @@ pub fn package(row: &PackageRow) -> api::Package {
         size: row.size as u32,
         entries: row.entries as u32,
         error: row.error.clone(),
+        provenance: row.provenance.map(crate::game_mods::provenance),
+        confidence: row.confidence.map(crate::game_mods::confidence),
+        evidence: row.evidence.clone(),
     }
 }
 
@@ -768,7 +772,7 @@ pub fn copy_contents(index: &Index, query: &KeyQuery, hash: &str) -> Result<(Str
     let Some(found) = found else {
         bail!(BadRequest(format!("{query} has no copy {hash}")));
     };
-    let package = plumb_core::Package::open_mapped(&found.path)?;
+    let package = index.package(&found.path)?;
     let Some(entry) = package.entries.get(found.idx as usize) else {
         bail!("{} has no entry {}", found.path, found.idx);
     };
