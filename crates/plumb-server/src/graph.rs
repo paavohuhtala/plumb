@@ -29,7 +29,7 @@ pub fn graph(
     }
     let view = index.group_view(&reach.scopes)?;
     let symbols = PackageSymbols::new(&view);
-    let env = reach.env(&view, &symbols);
+    let env = reach.env(&view, &symbols, None);
     let bhav = reach.bhav(&view)?;
     let never_false = |tree: u16| env.summary(tree).is_some_and(|s| !s.can_false);
     let frame = symbols.frame(u32::try_from(reach.tree_group).unwrap_or(u32::MAX), reach.instance);

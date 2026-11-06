@@ -216,7 +216,8 @@ pub fn declare(
     reach.declarations = Some(snapshot.declarations.clone());
     let view = index.group_view(&reach.scopes)?;
     let symbols = plumb_source::PackageSymbols::new(&view);
-    let env = reach.env(&view, &symbols);
+    let types = crate::source::types(index, &symbols, Some(&snapshot.declarations))?;
+    let env = reach.env(&view, &symbols, Some(types.clone()));
     let tree = reach.instance as u16;
     let binding = || env.owner.binding(tree);
     let current = env.owner.declared(tree).cloned();
@@ -237,7 +238,6 @@ pub fn declare(
             )))
         }
     };
-    let types = crate::source::types(index, &symbols, Some(&snapshot.declarations))?;
     let ty = |t: Option<&str>| -> Result<sima::ast::Type> {
         match t {
             Some(t) => crate::source::known_type(&types, t),
