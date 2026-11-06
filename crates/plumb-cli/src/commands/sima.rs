@@ -18,7 +18,7 @@ use simantics_ir::{Tree, effects, summary};
 const SUMMARY_TREES: usize = 2000;
 
 /// The global group, whose trees every object's tree table holds.
-const GLOBAL_GROUP: u32 = 0x7FD46CD0;
+use plumb_core::GLOBAL_GROUP;
 
 /// A tree's surroundings in a set of resources: names, and the trees its calls reach. Calls
 /// resolve as the running object's tree table would: global trees from the global group,

@@ -367,7 +367,7 @@ fn role(r: Role) -> api::Role {
 }
 
 pub fn hex(hash: &[u8; 16]) -> String {
-    hash.iter().map(|b| format!("{b:02x}")).collect()
+    plumb_core::hash::to_hex(hash)
 }
 
 /// The packs of the install and the user folder, in pack order, with their packages per role.
@@ -726,19 +726,17 @@ fn is_tile(index: &Index, key: &KeyQuery) -> Result<bool> {
     let Ok(objd) = plumb_resources::Objd::parse(&index.contents(&winner)?) else {
         return Ok(false);
     };
-    let field = |f: usize| objd.fields.get(f).copied().unwrap_or(0);
-    Ok(field(plumb_resources::objd::field::MULTI_TILE_MASTER_ID) != 0
-        && field(plumb_resources::objd::field::MULTI_TILE_SUB_INDEX) != 0xFFFF)
+    Ok(plumb_resources::objd::is_secondary_tile(&objd.fields))
 }
 
 /// The contents of the copy of `query` whose content hash is `hash` (32 hex digits), from the
 /// override stack or pack history: its package path, its hash and its contents.
 pub fn copy_contents(index: &Index, query: &KeyQuery, hash: &str) -> Result<(String, [u8; 16], Vec<u8>)> {
-    let hex = |h: &[u8; 16]| h.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let want = plumb_core::hash::parse_hex::<16>(hash);
     let found = index
         .copies(query)?
         .into_iter()
-        .find(|c| c.hash.is_some_and(|h| hex(&h).eq_ignore_ascii_case(hash)));
+        .find(|c| want.is_some() && c.hash == want);
     let Some(found) = found else {
         bail!(BadRequest(format!("{query} has no copy {hash}")));
     };

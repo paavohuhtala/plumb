@@ -12,10 +12,7 @@ use plumb_db::{Groups, Index, Layer, ObjectRow};
 
 use crate::workspace::layer;
 
-const MULTI_TILE_MASTER_ID: usize = 0x0A;
-const MULTI_TILE_SUB_INDEX: usize = 0x0B;
-const PRICE: usize = 0x12;
-const GUID: usize = 0x0E;
+const PRICE: usize = plumb_resources::objd::field::PRICE;
 const FUNCTION_SORT: usize = 0x28;
 const BUILD_MODE_TYPE: usize = 0x45;
 const BUILD_MODE_SUBSORT: usize = 0x4A;
@@ -248,7 +245,7 @@ impl Catalog {
 }
 
 fn guid(row: &ObjectRow) -> u32 {
-    u32::from(row.field(GUID)) | u32::from(row.field(GUID + 1)) << 16
+    plumb_resources::objd::guid_of(&row.fields).unwrap_or(0)
 }
 
 /// The game finds objects by GUID, so of the OBJDs sharing one only the copy loaded last is
@@ -272,7 +269,7 @@ fn is_override(row: &ObjectRow) -> bool {
 }
 
 fn is_tile(row: &ObjectRow) -> bool {
-    row.field(MULTI_TILE_MASTER_ID) != 0 && row.field(MULTI_TILE_SUB_INDEX) != 0xFFFF
+    plumb_resources::objd::is_secondary_tile(&row.fields)
 }
 
 /// The path segments and names of the category an OBJD with `fields` is listed under, outermost first; empty
@@ -512,6 +509,7 @@ fn summary(
 #[cfg(test)]
 mod tests {
     use plumb_db::{Layer, ObjectRow};
+    use plumb_resources::objd::field::{GUID, MULTI_TILE_MASTER_ID};
 
     use super::*;
 

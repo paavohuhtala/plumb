@@ -17,7 +17,7 @@ fn key(e: &UserEntry) -> Key {
 }
 
 fn hex(h: &Option<[u8; 16]>) -> Option<String> {
-    h.map(|h| h.iter().map(|b| format!("{b:02x}")).collect())
+    h.map(|h| plumb_core::hash::to_hex(&h))
 }
 
 /// The user entries, each package's first copy of a key only, and the copies of each key,

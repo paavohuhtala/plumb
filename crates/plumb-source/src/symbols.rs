@@ -18,7 +18,7 @@ use plumb_resources::{Bcon, Glob, Objd, StrTable, Tprp, Trcn};
 use simantics_asm::{Frame, Layer, Scope, Symbols, Table};
 
 /// Group of the global BHAVs in `objects.package`.
-pub const GLOBAL_GROUP: u32 = 0x7FD4_6CD0;
+pub use plumb_core::GLOBAL_GROUP;
 const ENGLISH: u8 = 1;
 /// Attribute labels.
 const ATTR_LABELS: u32 = 0x100;

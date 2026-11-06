@@ -33,7 +33,7 @@ use simantics_ir::summary::{self, EngineSet, Summary, Unit};
 use super::flow_cfg as cfg;
 use crate::config::Config;
 
-const GLOBAL_GROUP: u32 = 0x7FD4_6CD0;
+use plumb_core::GLOBAL_GROUP;
 const STACK: u128 = 1 << 127;
 const TEMPS: u128 = !STACK;
 const MAX_EXAMPLES: usize = 8;
