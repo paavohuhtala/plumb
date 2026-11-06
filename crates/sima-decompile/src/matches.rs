@@ -30,6 +30,7 @@ pub fn introduce(b: &mut Block) -> usize {
                 Some((y, pats, leave)) if y == x && rest <= REST => {
                     let after: Vec<Stmt> = b.stmts.drain(i + n + 1..).collect();
                     let body = Block {
+                        comments: Default::default(),
                         stmts: after,
                         tail: b.tail.take(),
                     };
@@ -95,6 +96,7 @@ fn else_chain(s: &Stmt) -> Option<StmtKind> {
                     Stmt {
                         label: None,
                         kind: StmtKind::If(c, then, next),
+                        ..
                     },
                 ],
                 None,

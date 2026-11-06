@@ -155,6 +155,9 @@ pub struct Extras {
     pub names: BTreeMap<(SlotKind, u16, DefSite), String>,
     /// The object types, whose fields typed objects' attributes print as.
     pub types: Option<std::sync::Arc<crate::types::Types>>,
+    /// Leaves out the notes the printer adds after statements, such as the names of trees and
+    /// constants: a formatter's printout, which keeps only what the source says.
+    pub without_notes: bool,
 }
 
 /// The text a node's expression occupies.
@@ -166,12 +169,29 @@ pub struct Span {
 }
 
 pub fn file(f: &File, cx: Context) -> String {
+    file_with(f, cx, &Extras::default())
+}
+
+/// [`file`], with `extras` for each function.
+pub fn file_with(f: &File, cx: Context, extras: &Extras) -> String {
     let mut out = String::new();
     for (i, func) in f.functions.iter().enumerate() {
         if i > 0 {
             out.push('\n');
         }
-        out.push_str(&function(func, cx));
+        out.push_str(&printed_with(func, cx, extras).text);
+    }
+    let mut end = f
+        .comments
+        .0
+        .iter()
+        .skip_while(|l| l.is_empty() && f.functions.is_empty())
+        .peekable();
+    while let Some(line) = end.next() {
+        if !line.is_empty() || end.peek().is_some() {
+            out.push_str(line);
+            out.push('\n');
+        }
     }
     out
 }
@@ -203,10 +223,16 @@ pub fn printed_with(f: &Function, cx: Context, extras: &Extras) -> Printed {
             node: Cell::new(None),
             option: f.results.as_ref().is_some_and(|r| r.option),
         },
-        out: Text::default(),
+        out: Text {
+            quiet: extras.without_notes,
+            ..Text::default()
+        },
         comments: &extras.comments,
+        open_written: Vec::new(),
     };
+    p.lines("", &f.comments.before, true);
     p.e.header(&mut p.out, &f.header);
+    p.trail(&f.comments.attribute);
     if let Some(r) = f.results.as_ref().filter(|r| !r.in_order()) {
         p.out.plain("#[").kw("results").plain("(");
         for (i, &t) in r.temps.iter().enumerate() {
@@ -273,7 +299,8 @@ pub fn printed_with(f: &Function, cx: Context, extras: &Extras) -> Printed {
     o.plain(" ");
     p.block_body(&f.body, 0, Vec::new());
     p.out.plain("\n");
-    let Text { s, tokens, spans } = p.out;
+    p.trail(&f.comments.after);
+    let Text { s, tokens, spans, .. } = p.out;
     Printed { text: s, tokens, spans }
 }
 
@@ -283,6 +310,8 @@ struct Text {
     s: String,
     tokens: Vec<Token>,
     spans: Vec<Span>,
+    /// Leaves notes out.
+    quiet: bool,
 }
 
 impl Text {
@@ -384,7 +413,7 @@ impl Text {
 
     /// A trailing comment.
     fn notes(&mut self, n: &[String]) -> &mut Self {
-        if !n.is_empty() {
+        if !n.is_empty() && !self.quiet {
             self.plain("  ")
                 .tok(TokenKind::Comment, &format!("// {}", n.join("; ")), None);
         }
@@ -408,6 +437,8 @@ struct Printer<'a> {
     e: Exprs<'a>,
     out: Text,
     comments: &'a BTreeMap<u16, String>,
+    /// Comments on a condition printed on one line, which go after the `{` that follows it.
+    open_written: Vec<String>,
 }
 
 /// Prints expressions; separate from [`Printer`] so it can write into the printer's text.
@@ -454,19 +485,53 @@ impl Printer<'_> {
     /// `{` with `open_notes`, the block's lines one level deeper than `depth`, and `}`
     /// (without a newline).
     fn block_body(&mut self, b: &Block, depth: usize, open_notes: Vec<String>) {
+        let comments = &*b.comments;
         self.out.plain("{").notes(&open_notes).plain("\n");
-        for s in &b.stmts {
-            self.stmt(s, depth + 1);
+        for c in std::mem::take(&mut self.open_written) {
+            self.trail(&Some(c));
+        }
+        self.trail(&comments.open);
+        let indent = INDENT.repeat(depth + 1);
+        for (i, s) in b.stmts.iter().enumerate() {
+            self.stmt(s, depth + 1, i == 0);
         }
         if let Some(c) = &b.tail {
-            let indent = INDENT.repeat(depth + 1);
+            self.lines(&indent, &comments.tail.before, b.stmts.is_empty());
             let mut nodes = Vec::new();
             c.origins(&mut nodes);
             self.comment_lines(&indent, &nodes);
             self.out.plain(&indent);
-            self.cond_line(indent.len(), &indent, "", c, "");
+            self.cond_line(indent.len(), &indent, "", c, "", &comments.tail.pieces);
+            self.trail(&comments.tail.after);
         }
+        let end = comments.end.iter().rposition(|l| !l.is_empty()).map_or(0, |n| n + 1);
+        self.lines(&indent, &comments.end[..end], b.is_empty());
         self.out.plain(&INDENT.repeat(depth)).plain("}");
+    }
+
+    /// Written lines at `indent`: comments, and blank lines but at the start of a block.
+    fn lines(&mut self, indent: &str, lines: &[String], first: bool) {
+        let skip = if first {
+            lines.iter().take_while(|l| l.is_empty()).count()
+        } else {
+            0
+        };
+        for line in &lines[skip..] {
+            if !line.is_empty() {
+                self.out.plain(indent).tok(TokenKind::Comment, line, None);
+            }
+            self.out.plain("\n");
+        }
+    }
+
+    /// A written comment at the end of the line just printed.
+    fn trail(&mut self, comment: &Option<String>) {
+        if let Some(c) = comment
+            && self.out.s.ends_with('\n')
+        {
+            self.out.s.pop();
+            self.out.plain("  ").tok(TokenKind::Comment, c, None).plain("\n");
+        }
     }
 
     /// The comments on `nodes`, one `//` line each, at `indent`.
@@ -483,15 +548,20 @@ impl Printer<'_> {
         }
     }
 
-    fn stmt(&mut self, s: &Stmt, depth: usize) {
+    fn stmt(&mut self, s: &Stmt, depth: usize, first: bool) {
         let indent = INDENT.repeat(depth);
+        self.lines(&indent, &s.comments.before, first);
         if !self.comments.is_empty() {
             let mut nodes = Vec::new();
             match &s.kind {
                 StmtKind::Assign(a) => nodes.push(a.at.0),
                 StmtKind::Eval(e, _) => nodes.push(e.origin()),
                 StmtKind::LetPrim(_, i) => nodes.push(i.at.0),
-                StmtKind::LetCall(l) => nodes.push(l.call.origin()),
+                StmtKind::Let(_, Some(a)) => nodes.push(a.at.0),
+                StmtKind::LetCall(l) => {
+                    nodes.push(l.call.origin());
+                    nodes.extend(l.binds.iter().map(|b| b.at.0));
+                }
                 StmtKind::Assert(c) | StmtKind::Return(c) | StmtKind::While(c, _) => c.origins(&mut nodes),
                 StmtKind::Match(_, arms, _) => nodes.extend(arms.iter().flat_map(|a| a.pats.iter().map(|p| p.at.0))),
                 StmtKind::For(f) => nodes.extend([f.init.at.0, f.search.origin()]),
@@ -655,10 +725,10 @@ impl Printer<'_> {
                     }
                 }
             }
-            StmtKind::Assert(c) => self.cond_line(column, &indent, "assert", c, ";"),
-            StmtKind::Return(c) => self.cond_line(column, &indent, "return", c, ";"),
+            StmtKind::Assert(c) => self.cond_line(column, &indent, "assert", c, ";", &s.comments.pieces),
+            StmtKind::Return(c) => self.cond_line(column, &indent, "return", c, ";", &s.comments.pieces),
             StmtKind::If(c, then, otherwise) => {
-                let n = self.cond_open(column, &indent, "if", c);
+                let n = self.cond_open(column, &indent, "if", c, &s.comments.pieces);
                 self.block_body(then, depth, n);
                 let mut otherwise = otherwise.as_ref();
                 while let Some(b) = otherwise {
@@ -666,7 +736,7 @@ impl Printer<'_> {
                     match else_if(b) {
                         Some((c, then, rest)) => {
                             // It continues the line of the closing brace.
-                            let n = self.cond_open(indent.len() + "} else ".len(), &indent, "if", c);
+                            let n = self.cond_open(indent.len() + "} else ".len(), &indent, "if", c, &[]);
                             self.block_body(then, depth, n);
                             otherwise = rest;
                         }
@@ -743,6 +813,7 @@ impl Printer<'_> {
                 self.e.node.set(outer);
                 self.out.plain(" {\n");
                 for a in arms {
+                    self.lines(&inner, &a.body.comments.head, false);
                     self.out.plain(&inner);
                     for (i, p) in a.pats.iter().enumerate() {
                         if i > 0 {
@@ -759,16 +830,19 @@ impl Printer<'_> {
                     let notes = self.e.constant_notes(&rhs);
                     self.block_body(&a.body, depth + 1, notes);
                     self.out.plain("\n");
+                    self.trail(&a.body.comments.close);
                 }
                 if let Some(b) = other {
+                    self.lines(&inner, &b.comments.head, false);
                     self.out.plain(&inner).kw("_").plain(" ").op("=>").plain(" ");
                     self.block_body(b, depth + 1, Vec::new());
                     self.out.plain("\n");
+                    self.trail(&b.comments.close);
                 }
                 self.out.plain(&indent).plain("}\n");
             }
             StmtKind::While(c, b) => {
-                let n = self.cond_open(column, &indent, "while", c);
+                let n = self.cond_open(column, &indent, "while", c, &s.comments.pieces);
                 self.block_body(b, depth, n);
                 self.out.plain("\n");
             }
@@ -793,15 +867,26 @@ impl Printer<'_> {
                 self.out.kw("fall_off_end").plain("();\n");
             }
         }
+        self.trail(&s.comments.after);
     }
 
     /// `keyword cond suffix` from `column`, broken before each top-level `||` or `&&` when too
     /// long, with continuation lines indented from `indent`.
-    fn cond_line(&mut self, column: usize, indent: &str, keyword: &str, c: &Cond, suffix: &str) {
+    /// The comments in `written` go after their pieces, which print a line each.
+    fn cond_line(
+        &mut self,
+        column: usize,
+        indent: &str,
+        keyword: &str,
+        c: &Cond,
+        suffix: &str,
+        written: &[(usize, String)],
+    ) {
         let pieces = self.e.pieces(c);
         let flat = pieces.flat();
         let kw = if keyword.is_empty() { 0 } else { keyword.len() + 1 };
-        if column + kw + flat.len() + suffix.len() <= WIDTH || pieces.items.len() < 2 {
+        let fits = column + kw + flat.len() + suffix.len() <= WIDTH && written.is_empty();
+        if fits || pieces.items.len() < 2 {
             let notes = pieces.notes();
             self.out
                 .keyword(keyword)
@@ -809,6 +894,7 @@ impl Printer<'_> {
                 .plain(suffix)
                 .notes(&notes)
                 .plain("\n");
+            self.piece_comments(written, |_| true);
             return;
         }
         let last = pieces.items.len() - 1;
@@ -820,18 +906,38 @@ impl Printer<'_> {
                 self.out.plain(indent).plain(INDENT).op(pieces.op).plain(" ");
             }
             self.out.append(text).plain(end).notes(n).plain("\n");
+            self.piece_comments(written, |p| p == i || (i == last && p > last));
+        }
+    }
+
+    /// The comments of `written` whose pieces `on` takes, at the end of the line just printed.
+    fn piece_comments(&mut self, written: &[(usize, String)], on: impl Fn(usize) -> bool) {
+        for (_, c) in written.iter().filter(|(p, _)| on(*p)) {
+            self.trail(&Some(c.clone()));
         }
     }
 
     /// `keyword cond ` before a block's `{`, or the broken form with `{` on a line of its
     /// own. Returns the notes that go after the `{`.
-    fn cond_open(&mut self, column: usize, indent: &str, keyword: &str, c: &Cond) -> Vec<String> {
+    /// The comments in `written` go after their pieces, which print a line each, or with one
+    /// piece, after the `{`.
+    fn cond_open(
+        &mut self,
+        column: usize,
+        indent: &str,
+        keyword: &str,
+        c: &Cond,
+        written: &[(usize, String)],
+    ) -> Vec<String> {
         let pieces = self.e.pieces(c);
         let flat = pieces.flat();
-        if column + keyword.len() + 1 + flat.len() + 2 <= WIDTH || pieces.items.len() < 2 {
+        let fits = column + keyword.len() + 1 + flat.len() + 2 <= WIDTH && written.is_empty();
+        if fits || pieces.items.len() < 2 {
             self.out.keyword(keyword).append(&flat).plain(" ");
+            self.open_written = written.iter().map(|(_, c)| c.clone()).collect();
             return pieces.notes();
         }
+        let last = pieces.items.len() - 1;
         for (i, (text, n)) in pieces.items.iter().enumerate() {
             if i == 0 {
                 self.out.keyword(keyword);
@@ -839,6 +945,7 @@ impl Printer<'_> {
                 self.out.plain(indent).plain(INDENT).op(pieces.op).plain(" ");
             }
             self.out.append(text).notes(n).plain("\n");
+            self.piece_comments(written, |p| p == i || (i == last && p > last));
         }
         self.out.plain(indent);
         Vec::new()
@@ -1445,10 +1552,11 @@ fn else_if(b: &Block) -> Option<(&Cond, &Block, Option<&Block>)> {
                 Stmt {
                     label: None,
                     kind: StmtKind::If(c, then, otherwise),
+                    comments,
                 },
             ],
             None,
-        ) => Some((c, then, otherwise.as_ref())),
+        ) if comments.is_empty() && *b.comments == BlockComments::default() => Some((c, then, otherwise.as_ref())),
         _ => None,
     }
 }

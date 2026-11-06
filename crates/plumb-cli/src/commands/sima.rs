@@ -63,8 +63,14 @@ pub struct Checks {
     pub parse: Result<(), String>,
     /// Whether that compiles to a tree that does what the original does.
     pub compile: Result<(), String>,
+    /// Whether the parsed function formats to text with the printout's comments, notes
+    /// included, which formats to itself.
+    pub format: Result<(), String>,
     /// The compiled tree's node count.
     pub nodes: usize,
+    /// The nodes whose comments no statement can show, which keep a tree with comments on them
+    /// `.sasm` when it converts.
+    pub uncommented: usize,
 }
 
 /// [`decompile`], and with `check` the round trip through the parser and the compiler.
@@ -94,12 +100,19 @@ pub fn decompile_checked(
     };
     let printed = sima::print::printed_with(&d.function, env.context(), &extras);
     let checks = if check {
-        round_trip(&printed, &d, &env, bhav, with.types.clone())
+        let mut checks = round_trip(&printed, &d, &env, bhav, with.types.clone());
+        let every = (0..bhav.nodes.len() as u16).map(|n| (n, "c".to_owned())).collect();
+        checks.uncommented = sima_source::place_comments(&d.function, env.context(), &extras, bhav, every)
+            .1
+            .len();
+        checks
     } else {
         Checks {
             parse: Ok(()),
             compile: Ok(()),
+            format: Ok(()),
             nodes: 0,
+            uncommented: 0,
         }
     };
     (printed, d, checks)
@@ -108,16 +121,19 @@ pub fn decompile_checked(
 /// Parses `printed`, the printed form of `d`, compiles it and compares the result with `bhav`.
 pub fn round_trip(printed: &Printed, d: &Decompiled, env: &OwnerEnv, bhav: &Bhav, types: Option<Arc<Types>>) -> Checks {
     let text = printed.text.as_str();
-    let parsed = match sima::parse::parse_with(text, env.names().clone(), types) {
+    let parsed = match sima::parse::parse_with(text, env.names().clone(), types.clone()) {
         Ok(p) => p,
         Err(e) => {
             return Checks {
                 parse: Err(e.to_string()),
                 compile: Err("doesn't parse".to_owned()),
+                format: Err("doesn't parse".to_owned()),
                 nodes: 0,
+                uncommented: 0,
             };
         }
     };
+    let format = formats(&parsed, text, env, types);
     let printed_spans: Vec<(u32, u32)> = printed.spans.iter().map(|s| (s.start, s.end)).collect();
     let parse = match &parsed.functions[..] {
         [f] if *f == d.function => {
@@ -162,7 +178,42 @@ pub fn round_trip(printed: &Printed, d: &Decompiled, env: &OwnerEnv, bhav: &Bhav
                 sima_compile::equiv::equivalent(bhav, &c.bhav, &|t| env.callee_args(t))
             }),
     };
-    Checks { parse, compile, nodes }
+    Checks {
+        parse,
+        compile,
+        format,
+        nodes,
+        uncommented: 0,
+    }
+}
+
+/// Whether `parsed`, read from `text`, formats to text with `text`'s comments, which parses to
+/// the same function and formats to itself.
+fn formats(parsed: &sima::ast::File, text: &str, env: &OwnerEnv, types: Option<Arc<Types>>) -> Result<(), String> {
+    let extras = sima::print::Extras {
+        types: types.clone(),
+        without_notes: true,
+        ..Default::default()
+    };
+    let once = sima::print::file_with(parsed, env.context(), &extras);
+    let again = sima::parse::parse_with(&once, env.names().clone(), types)
+        .map_err(|e| format!("the formatted text doesn't parse: {e}"))?;
+    if again != *parsed {
+        return Err("the formatted text parses to another function".to_owned());
+    }
+    let twice = sima::print::file_with(&again, env.context(), &extras);
+    if twice != once {
+        return Err(format!("formatting again changes {}", first_difference(&twice, &once)));
+    }
+    let sorted = |t: &str| {
+        let mut c = sima::parse::comments(t);
+        c.sort();
+        c
+    };
+    if sorted(text) != sorted(&once) {
+        return Err("formatting loses a comment".to_owned());
+    }
+    Ok(())
 }
 
 /// The trees and results the compiler takes from an environment.

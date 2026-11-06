@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
-use crate::commands::{browse, daemon, game, index, lua, package, project, resource, survey, workshop};
+use crate::commands::{browse, daemon, fmt, game, index, lua, package, project, resource, survey, workshop};
 use crate::context::Context;
 
 #[derive(Parser)]
@@ -33,6 +33,7 @@ enum Command {
     Build(project::Build),
     Check(project::Check),
     Convert(project::Convert),
+    Fmt(fmt::Fmt),
     Set(project::Set),
     Extract(workshop::Extract),
     Clone(workshop::CloneObject),
@@ -76,6 +77,7 @@ fn main() -> Result<()> {
         Command::Build(c) => c.run(&cx),
         Command::Check(c) => c.run(&cx),
         Command::Convert(c) => c.run(&cx),
+        Command::Fmt(c) => c.run(&cx),
         Command::Set(c) => c.run(),
         Command::Extract(c) => c.run(&cx),
         Command::Clone(c) => c.run(&cx),

@@ -11,6 +11,8 @@ pub use simantics_asm::owner::DataRef;
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct File {
     pub functions: Vec<Function>,
+    /// The lines after the last function: comments, and empty strings for blank lines.
+    pub comments: Meta<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +32,18 @@ pub struct Function {
     /// `-> T` or `-> Option<T>` with the results in temps; `None` is `-> bool`.
     pub results: Option<Results>,
     pub body: Block,
+    pub comments: Aside<FunctionComments>,
+}
+
+/// The comments written around a function.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FunctionComments {
+    /// The lines above its attributes.
+    pub before: Vec<String>,
+    /// A comment after its `#[bhav(…)]`.
+    pub attribute: Option<String>,
+    /// A comment after its `}`.
+    pub after: Option<String>,
 }
 
 /// A type as written: `i16`, `Channel`, `Option<Channel>`, `(Like, Channel)`.
@@ -147,6 +161,75 @@ impl<T> PartialEq for Meta<T> {
 }
 
 impl<T> Eq for Meta<T> {}
+
+/// Comments a tree carries: equality ignores them, like [`Meta`], and a tree without them holds
+/// no more than a pointer for them. They read as empty until written to.
+#[derive(Debug, Clone, Default)]
+pub struct Aside<T>(Option<Box<T>>);
+
+impl<T> Aside<T> {
+    pub fn new(t: T) -> Self {
+        Self(Some(Box::new(t)))
+    }
+}
+
+impl<T> PartialEq for Aside<T> {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl<T> Eq for Aside<T> {}
+
+macro_rules! aside {
+    ($t:ty, $empty:expr) => {
+        impl std::ops::Deref for Aside<$t> {
+            type Target = $t;
+
+            fn deref(&self) -> &$t {
+                static EMPTY: $t = $empty;
+                self.0.as_deref().unwrap_or(&EMPTY)
+            }
+        }
+
+        impl std::ops::DerefMut for Aside<$t> {
+            fn deref_mut(&mut self) -> &mut $t {
+                self.0.get_or_insert_with(Default::default)
+            }
+        }
+    };
+}
+
+aside!(
+    Comments,
+    Comments {
+        before: Vec::new(),
+        after: None,
+        pieces: Vec::new(),
+    }
+);
+aside!(
+    BlockComments,
+    BlockComments {
+        head: Vec::new(),
+        open: None,
+        tail: Comments {
+            before: Vec::new(),
+            after: None,
+            pieces: Vec::new(),
+        },
+        end: Vec::new(),
+        close: None,
+    }
+);
+aside!(
+    FunctionComments,
+    FunctionComments {
+        before: Vec::new(),
+        attribute: None,
+        after: None,
+    }
+);
 
 /// Where a node expression comes from: the node it decompiles, or the source text it was parsed
 /// from, as byte offsets.
@@ -388,11 +471,25 @@ pub struct Header {
 pub struct Block {
     pub stmts: Vec<Stmt>,
     pub tail: Option<Cond>,
+    pub comments: Aside<BlockComments>,
 }
 
 impl Block {
     pub fn new(stmts: Vec<Stmt>) -> Self {
-        Self { stmts, tail: None }
+        Self {
+            stmts,
+            tail: None,
+            comments: Aside::default(),
+        }
+    }
+
+    /// A block of `stmts` and `tail`, without comments.
+    pub fn with_tail(stmts: Vec<Stmt>, tail: Option<Cond>) -> Self {
+        Self {
+            stmts,
+            tail,
+            comments: Aside::default(),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -405,12 +502,56 @@ pub struct Stmt {
     /// `'name:`, without the quote.
     pub label: Option<String>,
     pub kind: StmtKind,
+    pub comments: Aside<Comments>,
 }
 
 impl Stmt {
     pub fn new(kind: StmtKind) -> Self {
-        Self { label: None, kind }
+        Self::labelled(None, kind)
     }
+
+    pub fn labelled(label: Option<String>, kind: StmtKind) -> Self {
+        Self {
+            label,
+            kind,
+            comments: Aside::default(),
+        }
+    }
+}
+
+/// The comments written around a statement or function, which a printout keeps where they
+/// were.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Comments {
+    /// The lines above it: each a comment as written, from its `//` or `/*`, or an empty string
+    /// for a blank line.
+    pub before: Vec<String>,
+    /// A comment after it on its last line.
+    pub after: Option<String>,
+    /// Comments after pieces of its condition, which print a piece a line: the piece's index
+    /// among those its top-level `||` or `&&` joins, and the comment.
+    pub pieces: Vec<(usize, String)>,
+}
+
+impl Comments {
+    pub fn is_empty(&self) -> bool {
+        self.before.is_empty() && self.after.is_none() && self.pieces.is_empty()
+    }
+}
+
+/// The comments written inside a block.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BlockComments {
+    /// A `match` arm's: the lines above the arm.
+    pub head: Vec<String>,
+    /// A comment after its `{`.
+    pub open: Option<String>,
+    /// Around its tail condition.
+    pub tail: Comments,
+    /// The lines above its `}`.
+    pub end: Vec<String>,
+    /// A `match` arm's: a comment after the arm.
+    pub close: Option<String>,
 }
 
 impl From<StmtKind> for Stmt {

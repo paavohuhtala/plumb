@@ -29,6 +29,7 @@ fn push(out: &mut Vec<Stmt>, s: Stmt) {
             Stmt {
                 label: None,
                 kind: StmtKind::Return(x),
+                ..
             },
         ] = &then.stmts[..]
     {
@@ -52,7 +53,7 @@ fn push(out: &mut Vec<Stmt>, s: Stmt) {
 
 /// One statement, simplified; an `if` or a loop may become several.
 fn stmt(s: Stmt) -> Vec<Stmt> {
-    let Stmt { label, kind } = s;
+    let Stmt { label, kind, .. } = s;
     match kind {
         StmtKind::If(c, then, otherwise) => {
             let then = Block::new(block(then.stmts));
@@ -71,6 +72,7 @@ fn stmt(s: Stmt) -> Vec<Stmt> {
                 (true, true) => (c, then, otherwise),
                 (false, false) => {
                     return vec![Stmt {
+                        comments: Default::default(),
                         label,
                         kind: StmtKind::If(c, then, Some(otherwise)),
                     }];
@@ -82,14 +84,20 @@ fn stmt(s: Stmt) -> Vec<Stmt> {
         }
         StmtKind::Loop(body) => looped(label, block(body.stmts)),
         StmtKind::While(c, body) => vec![Stmt {
+            comments: Default::default(),
             label,
             kind: StmtKind::While(c, Block::new(block(body.stmts))),
         }],
         StmtKind::Block(body) => vec![Stmt {
+            comments: Default::default(),
             label,
             kind: StmtKind::Block(Block::new(block(body.stmts))),
         }],
-        kind => vec![Stmt { label, kind }],
+        kind => vec![Stmt {
+            comments: Default::default(),
+            label,
+            kind,
+        }],
     }
 }
 
@@ -107,12 +115,14 @@ fn guard(label: Option<String>, c: Cond, then: Block) -> Vec<Stmt> {
             items
                 .into_iter()
                 .map(|c| Stmt {
+                    comments: Default::default(),
                     label: label.take(),
                     kind: StmtKind::If(c, Block::new(vec![jump.clone()]), None),
                 })
                 .collect()
         }
         (c, _) => vec![Stmt {
+            comments: Default::default(),
             label,
             kind: StmtKind::If(c, then, None),
         }],
@@ -139,6 +149,7 @@ fn looped(label: Option<String>, body: Vec<Stmt>) -> Vec<Stmt> {
     if let Some(Stmt {
         label: None,
         kind: StmtKind::If(c, then, None),
+        ..
     }) = body.first()
         && then.tail.is_none()
     {
@@ -147,6 +158,7 @@ fn looped(label: Option<String>, body: Vec<Stmt>) -> Vec<Stmt> {
             Stmt {
                 label: None,
                 kind: StmtKind::Break(l),
+                ..
             },
         ] = &then.stmts[..]
             && (l.is_none() || l.as_deref() == own)
@@ -154,6 +166,7 @@ fn looped(label: Option<String>, body: Vec<Stmt>) -> Vec<Stmt> {
             let c = c.clone().negate();
             body.remove(0);
             return vec![Stmt {
+                comments: Default::default(),
                 label,
                 kind: StmtKind::While(c, Block::new(body)),
             }];
@@ -165,6 +178,7 @@ fn looped(label: Option<String>, body: Vec<Stmt>) -> Vec<Stmt> {
                 unreachable!()
             };
             let mut out = vec![Stmt {
+                comments: Default::default(),
                 label,
                 kind: StmtKind::While(c.negate(), Block::new(body)),
             }];
@@ -173,6 +187,7 @@ fn looped(label: Option<String>, body: Vec<Stmt>) -> Vec<Stmt> {
         }
     }
     vec![Stmt {
+        comments: Default::default(),
         label,
         kind: StmtKind::Loop(Block::new(body)),
     }]
@@ -183,6 +198,7 @@ fn trailing_guards(mut body: Vec<Stmt>) -> Vec<Stmt> {
     while let Some(Stmt {
         label: None,
         kind: StmtKind::If(_, then, None),
+        ..
     }) = body.last()
         && then.tail.is_none()
         && size(then) >= 2
@@ -256,11 +272,16 @@ pub fn body(stmts: Vec<Stmt>) -> Block {
         Some(Stmt {
             label: None,
             kind: StmtKind::Return(_),
+            ..
         }) => match stmts.pop().map(|s| s.kind) {
             Some(StmtKind::Return(c)) => Some(c),
             _ => unreachable!(),
         },
         _ => None,
     };
-    Block { stmts, tail }
+    Block {
+        comments: Default::default(),
+        stmts,
+        tail,
+    }
 }

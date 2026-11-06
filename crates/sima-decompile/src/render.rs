@@ -100,6 +100,7 @@ impl<'a> Render<'a> {
     fn visit(&mut self, s: &S, f: Option<u32>, loops: &mut Vec<Frame>, out: &mut Vec<Stmt>) {
         match s {
             S::Stmt(x) => out.push(Stmt {
+                comments: Default::default(),
                 label: Self::origin(*x),
                 kind: (self.stmt)(*x),
             }),
@@ -107,6 +108,7 @@ impl<'a> Render<'a> {
                 let then = Block::new(self.seq(a, f, loops));
                 let otherwise = Block::new(self.seq(b, f, loops));
                 out.push(Stmt {
+                    comments: Default::default(),
                     label: Self::origin(*x),
                     kind: StmtKind::If((self.cond)(*x), then, Some(otherwise)),
                 });
@@ -124,6 +126,7 @@ impl<'a> Render<'a> {
                         let label = self.label(y);
                         self.blocks.push((label.clone(), y));
                         out.push(Stmt {
+                            comments: Default::default(),
                             label: Some(label),
                             kind: StmtKind::Block(Block::new(inner)),
                         });
@@ -144,6 +147,7 @@ impl<'a> Render<'a> {
                 self.inside.pop();
                 loops.pop();
                 out.push(Stmt {
+                    comments: Default::default(),
                     label: Self::origin(*h),
                     kind: StmtKind::Loop(body),
                 });

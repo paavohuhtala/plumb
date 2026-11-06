@@ -351,6 +351,7 @@ pub fn decompile_annotated(
     let mut body = body;
     let me = uses_me(&mut body);
     let function = Function {
+        comments: Default::default(),
         header: Header {
             id: Some(instance),
             name: (name_bytes != fn_name.as_bytes()).then(|| name_bytes.to_vec()),

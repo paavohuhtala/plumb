@@ -41,6 +41,12 @@ pub struct Stats {
     pub mismatches: usize,
     /// Trees whose printed Sima doesn't parse back to the same function.
     pub parse_errors: usize,
+    /// Trees whose printed Sima formats to text without its comments, or that formats again
+    /// to other text.
+    pub format_errors: usize,
+    /// Nodes whose comments no statement can show, and the trees with any.
+    pub uncommented: usize,
+    pub trees_uncommented: usize,
     /// Variables: def–use webs of temps and locals.
     pub variables: usize,
     /// Locals declared with `let`, and the trees with any.
@@ -142,6 +148,9 @@ impl Stats {
         self.panics += o.panics;
         self.mismatches += o.mismatches;
         self.parse_errors += o.parse_errors;
+        self.format_errors += o.format_errors;
+        self.uncommented += o.uncommented;
+        self.trees_uncommented += o.trees_uncommented;
         self.map_errors += o.map_errors;
         self.variables += o.variables;
         self.lets += o.lets;
@@ -324,6 +333,14 @@ fn survey_package(
         if let Err(e) = checks.parse {
             stats.parse_errors += 1;
             stats.examples.push(format!("parse: {}: {e}", at()));
+        }
+        stats.uncommented += checks.uncommented;
+        stats.trees_uncommented += usize::from(checks.uncommented > 0);
+        if let Err(e) = checks.format {
+            stats.format_errors += 1;
+            if stats.format_errors <= 3 {
+                stats.examples.push(format!("format: {}: {e}", at()));
+            }
         }
         if let Err(e) = map_check(&text, &d) {
             stats.map_errors += 1;
@@ -813,7 +830,7 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     writeln!(w, "Every BHAV decompiled to Sima: structured code checked against the tree's live edges, then locals as variables, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 56] = [
+    let rows: [(&str, String, String); 58] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
         (
             "Declarations followed",
@@ -901,6 +918,16 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             "Source-map failures",
             install.map_errors.to_string(),
             downloads.map_errors.to_string(),
+        ),
+        (
+            "Format failures",
+            install.format_errors.to_string(),
+            downloads.format_errors.to_string(),
+        ),
+        (
+            "Nodes whose comments no statement can show (trees)",
+            format!("{} ({})", install.uncommented, install.trees_uncommented),
+            format!("{} ({})", downloads.uncommented, downloads.trees_uncommented),
         ),
         (
             "Nodes after the round trip",

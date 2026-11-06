@@ -28,6 +28,8 @@ pub struct AsmError {
 pub struct Assembled {
     pub instance: u32,
     pub bhav: Bhav,
+    /// Where each node's instruction starts in the source.
+    pub nodes_at: Vec<usize>,
 }
 
 /// Assembles source that uses only the engine's fixed names.
@@ -200,6 +202,7 @@ fn block<'a>(
 
     let mut labels = HashMap::new();
     let mut pending = Vec::new();
+    let mut nodes_at = Vec::new();
     while !c.eat("}") {
         if c.at_end() {
             return Err(c.error("expected `}`"));
@@ -217,6 +220,8 @@ fn block<'a>(
                 c.set_pos(start);
             }
         }
+        c.skip_ws();
+        nodes_at.push(c.pos());
         pending.push(node(c, format, layout)?);
     }
 
@@ -288,6 +293,7 @@ fn block<'a>(
             nodes,
             trailing,
         },
+        nodes_at,
     })
 }
 
@@ -497,7 +503,7 @@ extra:
     #[test]
     fn assembles_and_round_trips() {
         let out = assemble(SAMPLE).unwrap();
-        let Assembled { instance, bhav } = &out[0];
+        let Assembled { instance, bhav, .. } = &out[0];
         assert_eq!(*instance, 0x1003);
         assert_eq!(bhav.name(), "Juggle - Can Juggle");
         assert_eq!(bhav.format, 0x8009);
