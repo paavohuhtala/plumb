@@ -30,6 +30,121 @@ struct P<'a> {
     alias_types: Vec<Option<Type>>,
     /// Reading an `#[inline]` wrapper, whose parameters may stand for numbers too.
     wrapper: bool,
+    /// The source with block comments blank, which the cursor reads.
+    text: &'a str,
+    /// The comments and blank lines of the source, in order, and the first not yet placed.
+    written: Vec<Written>,
+    next: usize,
+    /// Per statement being read, the comments before its blocks' `{`s, which go above it or
+    /// after pieces of its condition.
+    held: Vec<Vec<Written>>,
+    /// Per statement being read, where the pieces of its first condition end, as the printer
+    /// breaks it: at its top-level `||`s, or with none, its `&&`s.
+    pieces: Vec<Option<Vec<usize>>>,
+    /// How deep the condition being read is, and where its top-level `&&` pieces end.
+    cond_depth: usize,
+    and_ends: Vec<usize>,
+}
+
+/// A comment as written, or a blank line (empty text).
+#[derive(Debug, Clone)]
+struct Written {
+    start: usize,
+    text: String,
+}
+
+impl<'a> P<'a> {
+    fn new(text: &'a str, written: Vec<Written>, wrapper: bool) -> Self {
+        Self {
+            c: Cursor::new(text),
+            vars: Vec::new(),
+            scopes: Vec::new(),
+            results: None,
+            params: Vec::new(),
+            types: None,
+            me_type: None,
+            alias_types: Vec::new(),
+            wrapper,
+            text,
+            written,
+            next: 0,
+            held: vec![Vec::new()],
+            pieces: vec![None],
+            cond_depth: 0,
+            and_ends: Vec::new(),
+        }
+    }
+
+    /// Starts reading a statement or function.
+    fn open(&mut self) {
+        self.held.push(Vec::new());
+        self.pieces.push(None);
+    }
+
+    /// Ends reading one, with the comments before it: its comments.
+    fn close(&mut self, mut before: Vec<String>) -> Comments {
+        let mut inner = self.held.pop().unwrap_or_default();
+        let pieces = self.pieces.pop().flatten().unwrap_or_default();
+        let end = self.c.end();
+        inner.extend(self.take_written(end));
+        inner.sort_by_key(|w| w.start);
+        let mut written = Vec::new();
+        for w in &inner {
+            // A comment ending the line of a piece of the condition stays there.
+            let piece = pieces
+                .iter()
+                .rposition(|&e| e <= w.start)
+                .filter(|&i| self.text[pieces[i]..w.start].chars().all(|ch| ch == ' ' || ch == '\t'));
+            match piece {
+                Some(i) => written.push((i, w.text.clone())),
+                None => before.push(w.text.clone()),
+            }
+        }
+        Comments {
+            before,
+            after: self.take_after(end),
+            pieces: written,
+        }
+    }
+
+    /// The comments and blank lines before `pos` not yet placed, with runs of blank lines as
+    /// one.
+    fn take_before(&mut self, pos: usize) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        while let Some(w) = self.written.get(self.next).filter(|w| w.start < pos) {
+            if !(w.text.is_empty() && out.last().is_some_and(String::is_empty)) {
+                out.push(w.text.clone());
+            }
+            self.next += 1;
+        }
+        if out.last().is_some_and(String::is_empty) && pos == usize::MAX {
+            out.pop();
+        }
+        out
+    }
+
+    /// The comments before `pos` not yet placed, without the blank lines.
+    fn take_written(&mut self, pos: usize) -> Vec<Written> {
+        let mut out = Vec::new();
+        while let Some(w) = self.written.get(self.next).filter(|w| w.start < pos) {
+            if !w.text.is_empty() {
+                out.push(w.clone());
+            }
+            self.next += 1;
+        }
+        out
+    }
+
+    /// The comment after `end` on the same line, if there is one.
+    fn take_after(&mut self, end: usize) -> Option<String> {
+        let w = self.written.get(self.next)?;
+        let between = self.text.get(end..w.start)?;
+        if w.text.is_empty() || !between.chars().all(|ch| ch == ' ' || ch == '\t') {
+            return None;
+        }
+        self.next += 1;
+        Some(w.text.clone())
+    }
 }
 
 impl<'a> Deref for P<'a> {
@@ -223,42 +338,32 @@ pub fn parse_with(
     symbols: Symbols,
     types: Option<std::sync::Arc<crate::types::Types>>,
 ) -> Result<File, AsmError> {
-    let src = blank_block_comments(src);
-    let mut c = P {
-        c: Cursor::new(&src),
-        vars: Vec::new(),
-        scopes: Vec::new(),
-        results: None,
-        params: Vec::new(),
-        types,
-        me_type: None,
-        alias_types: Vec::new(),
-        wrapper: false,
-    };
+    let (src, written) = scan(src);
+    let mut c = P::new(&src, written, false);
+    c.types = types;
     c.symbols = symbols;
     let mut functions = Vec::new();
     while !c.at_end() {
-        functions.push(function(&mut c)?);
+        let at = c.pos();
+        let before = c.take_before(at);
+        c.open();
+        let mut f = function(&mut c)?;
+        let Comments { before, after, .. } = c.close(before);
+        (f.comments.before, f.comments.after) = (before, after);
+        functions.push(f);
     }
-    Ok(File { functions })
+    Ok(File {
+        functions,
+        comments: Meta(c.take_before(usize::MAX)),
+    })
 }
 
 /// An `#[inline]` wrapper's function, from `fn` to its closing `}`, and whether it returns
 /// `bool`. A wrapper returns nothing or `bool`, and a parameter can stand for a number where a
 /// primitive takes one.
 pub fn wrapper(src: &str) -> Result<(Function, bool), AsmError> {
-    let src = blank_block_comments(src);
-    let mut c = P {
-        c: Cursor::new(&src),
-        vars: Vec::new(),
-        scopes: Vec::new(),
-        results: None,
-        params: Vec::new(),
-        types: None,
-        me_type: None,
-        alias_types: Vec::new(),
-        wrapper: true,
-    };
+    let (src, written) = scan(src);
+    let mut c = P::new(&src, written, true);
     c.skip_ws();
     let returns = {
         let at = c.pos();
@@ -279,17 +384,7 @@ pub fn wrapper(src: &str) -> Result<(Function, bool), AsmError> {
 /// `#[bhav(…)]` gives one, and its BHAV name.
 pub fn declared(src: &str) -> Result<Vec<simantics_asm::asm::Declared>, AsmError> {
     let src = blank_block_comments(src);
-    let mut c = P {
-        c: Cursor::new(&src),
-        vars: Vec::new(),
-        scopes: Vec::new(),
-        results: None,
-        params: Vec::new(),
-        types: None,
-        me_type: None,
-        alias_types: Vec::new(),
-        wrapper: false,
-    };
+    let mut c = P::new(&src, Vec::new(), false);
     let mut out = Vec::new();
     while !c.at_end() {
         let mut header = Header::default();
@@ -335,15 +430,60 @@ fn skip_to(c: &mut P, close: char, open: char) -> Result<(), AsmError> {
     }
 }
 
+/// The comments of `src` as written, in order.
+pub fn comments(src: &str) -> Vec<String> {
+    scan(src)
+        .1
+        .into_iter()
+        .map(|w| w.text)
+        .filter(|t| !t.is_empty())
+        .collect()
+}
+
+/// [`comments`], each with where it starts.
+pub fn comments_at(src: &str) -> Vec<(usize, String)> {
+    scan(src)
+        .1
+        .into_iter()
+        .filter(|w| !w.text.is_empty())
+        .map(|w| (w.start, w.text))
+        .collect()
+}
+
 /// `/* … */` comments, which nest, as spaces, so positions stay where they are.
 pub(crate) fn blank_block_comments(src: &str) -> String {
+    scan(src).0
+}
+
+/// [`blank_block_comments`], and the comments and blank lines of `src` in order.
+fn scan(src: &str) -> (String, Vec<Written>) {
     let b = src.as_bytes();
     let mut out = String::with_capacity(src.len());
+    let mut written = Vec::new();
     let (mut depth, mut i, mut line_comment, mut string) = (0usize, 0, false, false);
+    // Where the open comment and the line started, and whether the line has anything yet.
+    let (mut comment, mut line, mut blank) = (0, 0, true);
     while i < b.len() {
         let two = &b[i..(i + 2).min(b.len())];
+        if b[i] == b'\n' && depth == 0 {
+            if line_comment {
+                written.push(Written {
+                    start: comment,
+                    text: src[comment..i].trim_end().to_owned(),
+                });
+            } else if blank && line > 0 {
+                written.push(Written {
+                    start: line,
+                    text: String::new(),
+                });
+            }
+            (line, blank) = (i + 1, true);
+        } else if !b[i].is_ascii_whitespace() {
+            blank = false;
+        }
         if depth == 0 && !line_comment && !string && two == b"//" {
             line_comment = true;
+            comment = i;
         } else if line_comment && b[i] == b'\n' {
             line_comment = false;
         } else if depth == 0 && !line_comment && b[i] == b'"' {
@@ -353,6 +493,9 @@ pub(crate) fn blank_block_comments(src: &str) -> String {
             i += 2;
             continue;
         } else if !line_comment && !string && two == b"/*" {
+            if depth == 0 {
+                comment = i;
+            }
             depth += 1;
             out.push_str("  ");
             i += 2;
@@ -361,6 +504,12 @@ pub(crate) fn blank_block_comments(src: &str) -> String {
             depth -= 1;
             out.push_str("  ");
             i += 2;
+            if depth == 0 {
+                written.push(Written {
+                    start: comment,
+                    text: src[comment..i].to_owned(),
+                });
+            }
             continue;
         }
         if depth > 0 {
@@ -372,16 +521,28 @@ pub(crate) fn blank_block_comments(src: &str) -> String {
             i += ch.len_utf8();
         }
     }
-    out
+    if line_comment {
+        written.push(Written {
+            start: comment,
+            text: src[comment..].trim_end().to_owned(),
+        });
+    }
+    (out, written)
 }
 
 fn function(c: &mut P) -> Result<Function, AsmError> {
-    let mut header = None;
+    let (mut header, mut attribute) = (None, None);
     let mut temps: Option<(usize, Vec<u16>)> = None;
     while c.eat("#[") {
         let at = c.pos();
         match c.ident() {
-            Some("bhav") => header = Some(bhav_attr(c)?),
+            Some("bhav") => {
+                header = Some(bhav_attr(c)?);
+                c.expect("]")?;
+                let end = c.end();
+                attribute = c.take_after(end);
+                continue;
+            }
             Some("results") => {
                 c.expect("(")?;
                 let mut list = Vec::new();
@@ -451,6 +612,10 @@ fn function(c: &mut P) -> Result<Function, AsmError> {
             vars: std::mem::take(&mut c.vars),
             results: None,
             body,
+            comments: Aside::new(FunctionComments {
+                attribute,
+                ..Default::default()
+            }),
         });
     }
     if !c.wrapper {
@@ -500,6 +665,10 @@ fn function(c: &mut P) -> Result<Function, AsmError> {
         vars: std::mem::take(&mut c.vars),
         results,
         body,
+        comments: Aside::new(FunctionComments {
+            attribute,
+            ..Default::default()
+        }),
     })
 }
 
@@ -538,21 +707,49 @@ fn bhav_attr(c: &mut P) -> Result<Header, AsmError> {
     Ok(h)
 }
 
+/// A block, with the comments inside it. Those before its `{` go above the statement it is in.
 fn block(c: &mut P) -> Result<Block, AsmError> {
+    c.skip_ws();
+    let brace = c.pos();
+    let head = c.take_written(brace);
+    c.held.last_mut().expect("a statement being read").extend(head);
     c.expect("{")?;
     let mut b = Block::default();
+    if let Some(open) = c.take_after(brace + 1) {
+        b.comments.open = Some(open);
+    }
     c.scopes.push(Vec::new());
     loop {
+        c.skip_ws();
+        let at = c.pos();
         if c.eat("}") {
+            let end = c.take_before(at);
+            if !end.is_empty() {
+                b.comments.end = end;
+            }
             c.scopes.pop();
             return Ok(b);
         }
         if b.tail.is_some() {
             return Err(c.error("expected `}` after the block's condition"));
         }
-        match item(c)? {
-            Item::Stmt(s) => b.stmts.push(*s),
-            Item::Tail(t) => b.tail = Some(t),
+        let before = c.take_before(at);
+        c.open();
+        let item = item(c)?;
+        let comments = c.close(before);
+        match item {
+            Item::Stmt(mut s) => {
+                if !comments.is_empty() {
+                    s.comments = Aside::new(comments);
+                }
+                b.stmts.push(*s);
+            }
+            Item::Tail(t) => {
+                b.tail = Some(t);
+                if !comments.is_empty() {
+                    b.comments.tail = comments;
+                }
+            }
         }
     }
 }
@@ -585,10 +782,7 @@ fn item(c: &mut P) -> Result<Item, AsmError> {
         let label = c.ident().ok_or_else(|| c.error("expected a label"))?.to_owned();
         c.expect(":")?;
         let kind = stmt(c)?;
-        return Ok(Item::Stmt(Box::new(Stmt {
-            label: Some(label),
-            kind,
-        })));
+        return Ok(Item::Stmt(Box::new(Stmt::labelled(Some(label), kind))));
     }
     // A condition followed by `}` is the block's tail.
     let at = c.pos();
@@ -616,6 +810,7 @@ fn item(c: &mut P) -> Result<Item, AsmError> {
         return Ok(Item::Tail(cond));
     }
     c.set_pos(at);
+    *c.pieces.last_mut().expect("a statement being read") = None;
     Ok(Item::Stmt(Box::new(Stmt::new(stmt(c)?))))
 }
 
@@ -681,13 +876,21 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
             let x = place(c)?;
             c.expect("{")?;
             let (mut arms, mut other) = (Vec::new(), None);
-            while !c.eat("}") {
+            loop {
+                c.skip_ws();
+                let at = c.pos();
+                if c.eat("}") {
+                    break;
+                }
+                let head = c.take_before(at);
                 if other.is_some() {
                     return Err(c.error("`_` is the last arm"));
                 }
                 if c.eat_keyword("_") {
                     c.expect("=>")?;
-                    other = Some(block(c)?);
+                    let mut b = block(c)?;
+                    b.comments.head = head;
+                    other = Some(b);
                 } else {
                     let mut pats = Vec::new();
                     loop {
@@ -705,9 +908,20 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
                         }
                     }
                     c.expect("=>")?;
-                    arms.push(Arm { pats, body: block(c)? });
+                    let mut body = block(c)?;
+                    body.comments.head = head;
+                    arms.push(Arm { pats, body });
                 }
                 c.eat(",");
+                let end = c.end();
+                let close = c.take_after(end);
+                let last = arms
+                    .last_mut()
+                    .map(|a| &mut a.body)
+                    .into_iter()
+                    .chain(other.as_mut())
+                    .last();
+                last.expect("an arm").comments.close = close;
             }
             if arms.is_empty() {
                 return Err(c.error("a `match` needs an arm with a pattern"));
@@ -985,16 +1199,43 @@ fn flag_arg(c: &mut P, lhs: &Place) -> Result<Place, AsmError> {
     Ok(r)
 }
 
+/// A condition. The statement's first top-level one keeps where its pieces end.
 fn condition(c: &mut P) -> Result<Cond, AsmError> {
+    let top = c.cond_depth == 0;
+    if top {
+        c.and_ends.clear();
+    }
+    c.cond_depth += 1;
+    let items = or_items(c);
+    c.cond_depth -= 1;
+    let (items, ends) = items?;
+    if top && let Some(slot @ None) = c.pieces.last_mut() {
+        *slot = Some(if ends.len() > 1 {
+            ends
+        } else {
+            std::mem::take(&mut c.and_ends)
+        });
+    }
+    Ok(or(items))
+}
+
+/// The pieces of a condition joined by `||`, and where they end.
+fn or_items(c: &mut P) -> Result<(Vec<Cond>, Vec<usize>), AsmError> {
     let mut items = vec![and_cond(c)?];
+    let mut ends = vec![c.end()];
     while c.eat("||") {
         items.push(and_cond(c)?);
+        ends.push(c.end());
     }
-    Ok(if items.len() == 1 {
+    Ok((items, ends))
+}
+
+fn or(mut items: Vec<Cond>) -> Cond {
+    if items.len() == 1 {
         items.pop().unwrap()
     } else {
         Cond::Or(items)
-    })
+    }
 }
 
 /// `let (x, _) = f(…);`, `let x = f(…)?;` or `let Some(x) = f(…) else { … };` after `let`,
@@ -1193,8 +1434,15 @@ fn exit(c: &mut P) -> Result<Cond, AsmError> {
 
 fn and_cond(c: &mut P) -> Result<Cond, AsmError> {
     let mut items = vec![unary(c)?];
+    let top = c.cond_depth == 1;
+    if top {
+        c.and_ends.push(c.end());
+    }
     while c.eat("&&") {
         items.push(unary(c)?);
+        if top {
+            c.and_ends.push(c.end());
+        }
     }
     Ok(if items.len() == 1 {
         items.pop().unwrap()

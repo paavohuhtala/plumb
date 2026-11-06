@@ -26,6 +26,7 @@ fn rewrite(b: &mut Block) -> usize {
             StmtKind::If(c, ..) | StmtKind::Assert(c) | StmtKind::Return(c) => {
                 if let Some(step) = split(c) {
                     out.push(Stmt {
+                        comments: Default::default(),
                         label: s.label.take(),
                         kind: StmtKind::Assign(step),
                     });
@@ -46,7 +47,11 @@ fn rewrite(b: &mut Block) -> usize {
                         )),
                     ];
                     stmts.extend(body.stmts);
-                    s.kind = StmtKind::Loop(Block { stmts, tail: body.tail });
+                    s.kind = StmtKind::Loop(Block {
+                        comments: Default::default(),
+                        stmts,
+                        tail: body.tail,
+                    });
                     count += 1;
                 }
             }

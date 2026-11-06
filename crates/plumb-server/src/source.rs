@@ -385,6 +385,7 @@ fn make(
         comments,
         names,
         types: Some(types),
+        ..Default::default()
     };
     let printed = sima::print::printed_with(&d.function, env.context(), &extras);
     let lines = Lines::new(&printed.text);

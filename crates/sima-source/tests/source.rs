@@ -157,3 +157,25 @@ fn guards_that_can_yield_are_found() {
         [(1, 0x1003)]
     );
 }
+
+#[test]
+fn converting_keeps_the_comments_of_the_sasm() {
+    let mut tree = sasm_tree();
+    tree.files.insert(
+        "o/bhav/1000 a.sasm".to_owned(),
+        b"// Reads what B leaves.\nbhav 0x1000 \"A\" {\n    locals 1\n\n    // Ask B first.\n    call private 0x1001 () -> n1 else false\nn1:\n    local[0] = temp[0]  // the answer\n    me.attr[0] = local[0] -> true\n    // The end.\n}\n"
+            .to_vec(),
+    );
+    let converted = sima_source::convert(&mut tree, None, None).unwrap();
+    assert_eq!(converted.sima.len(), 2, "{:?}", converted.kept);
+    let text = String::from_utf8_lossy(&tree.files["o/bhav/1000 a.sima"]).into_owned();
+    for comment in [
+        "// Reads what B leaves.\n#[bhav",
+        "// Ask B first.\n",
+        "// the answer\n",
+        "    // The end.\n}",
+    ] {
+        assert!(text.contains(comment), "{comment:?} in\n{text}");
+    }
+    plumb_source::build_resources_with(&tree, None, Some(&Compiler)).unwrap();
+}

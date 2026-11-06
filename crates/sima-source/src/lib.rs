@@ -1,6 +1,6 @@
 //! Sima files in source trees: [`Compiler`], the [`Sima`] hook through which plumb-source builds
-//! and unpacks `.sima` files, and [`convert`], which turns a tree's `.sasm` files into Sima
-//! where the trees build back to equivalent ones.
+//! and unpacks `.sima` files, [`convert`], which turns a tree's `.sasm` files into Sima where
+//! the trees build back to equivalent ones, and [`format()`], which formats `.sima` files.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -15,6 +15,12 @@ use sima::ast::{Block, Callee, Function, NodeExpr, StmtKind};
 use sima::types::Types;
 use sima_decompile::{Annotations, Env, OwnerEnv, Results};
 use simantics_asm::Scope;
+
+mod carry;
+mod format;
+
+pub use carry::place as place_comments;
+pub use format::{Formatted, format, format_text};
 
 /// How many times a build compiles its Sima trees at most before their callees' results settle.
 const PASSES: usize = 8;
@@ -52,12 +58,7 @@ impl Sima for Compiler {
         let mut units: Vec<(usize, Function, u32)> = Vec::new();
         for (i, f) in files.iter().enumerate() {
             let instance = |id: Option<u32>, name: &[u8]| id.or_else(|| f.allocated.get(name).copied());
-            // A file's trees resolve names as its first tree does.
-            let first = sima::parse::declared(f.text)
-                .ok()
-                .and_then(|d| d.into_iter().next())
-                .and_then(|(id, name)| instance(id, &name));
-            let Some(first) = first else {
+            let Some(first) = first_tree(f) else {
                 problems[i].push(Diagnostic::file(f.path, "declares no tree"));
                 continue;
             };
@@ -166,26 +167,7 @@ impl Sima for Compiler {
         symbols: &PackageSymbols,
         keys: &[ResourceKey],
     ) -> Vec<Result<String, String>> {
-        let results = results(resources, symbols);
-        let types = types(symbols);
-        keys.iter()
-            .map(|key| {
-                let data = resources.get(key).ok_or("missing")?;
-                let bhav = Bhav::parse(&data).map_err(|e| e.to_string())?;
-                let env = OwnerEnv::for_tree(resources, symbols, key.group, key.instance)
-                    .with_results(results.clone())
-                    .with_types(types.clone());
-                let d =
-                    sima_decompile::decompile_annotated(key.instance as u16, &bhav, &env, 2, &Annotations::default());
-                d.check.clone()?;
-                let extras = sima::print::Extras {
-                    webs: d.webs.clone(),
-                    types: Some(types.clone()),
-                    ..Default::default()
-                };
-                Ok(sima::print::printed_with(&d.function, env.context(), &extras).text)
-            })
-            .collect()
+        decompile(resources, symbols, keys, &|_| None)
     }
 
     fn equivalent(
@@ -204,6 +186,50 @@ impl Sima for Compiler {
 }
 
 /// A problem with the function `name` of `f`, at its name.
+/// The BHAVs `keys` of `resources` as Sima files' text, with the comments `written` gives each,
+/// or why one can't be.
+fn decompile<'w>(
+    resources: &dyn Resources,
+    symbols: &PackageSymbols,
+    keys: &[ResourceKey],
+    written: &dyn Fn(ResourceKey) -> Option<&'w carry::Written>,
+) -> Vec<Result<String, String>> {
+    let results = results(resources, symbols);
+    let types = types(symbols);
+    keys.iter()
+        .map(|key| {
+            let data = resources.get(key).ok_or("missing")?;
+            let bhav = Bhav::parse(&data).map_err(|e| e.to_string())?;
+            let env = OwnerEnv::for_tree(resources, symbols, key.group, key.instance)
+                .with_results(results.clone())
+                .with_types(types.clone());
+            let mut d =
+                sima_decompile::decompile_annotated(key.instance as u16, &bhav, &env, 2, &Annotations::default());
+            d.check.clone()?;
+            let w = written(*key).cloned().unwrap_or_default();
+            d.function.comments.before = w.before;
+            d.function.body.comments.end = w.end;
+            let mut extras = sima::print::Extras {
+                webs: d.webs.clone(),
+                types: Some(types.clone()),
+                ..Default::default()
+            };
+            let (comments, nowhere) = carry::place(&d.function, env.context(), &extras, &bhav, w.nodes);
+            if let Some(n) = nowhere.first() {
+                return Err(format!("the comment on node {n} has no statement to go on"));
+            }
+            extras.comments = comments;
+            Ok(sima::print::printed_with(&d.function, env.context(), &extras).text)
+        })
+        .collect()
+}
+
+/// The instance of a file's first tree, whose names its trees resolve with.
+fn first_tree(f: &SimaFile) -> Option<u32> {
+    let (id, name) = sima::parse::declared(f.text).ok()?.into_iter().next()?;
+    id.or_else(|| f.allocated.get(&name).copied())
+}
+
 fn at_function(f: &SimaFile, name: &str, message: &str) -> Diagnostic {
     let at = f.text.find(&format!("fn {name}(")).map(|i| i + 3);
     match at {
@@ -400,7 +426,16 @@ pub fn convert(tree: &mut SourceTree, base: Option<&PackageSymbols>, paths: Opti
     }
     let map = Map(&resources);
     let symbols = PackageSymbols::layered(&map, base);
-    let conversion = plumb_source::to_sima(tree, &map, &symbols, base, &Compiler, trees)?;
+    let written = trees
+        .iter()
+        .filter_map(|(key, path)| {
+            let text = std::str::from_utf8(tree.files.get(path)?).ok()?;
+            let w = carry::written(text, *key, &map, &symbols);
+            (!w.is_empty()).then_some((*key, w))
+        })
+        .collect();
+    let carrying = carry::Carrying { written };
+    let conversion = plumb_source::to_sima(tree, &map, &symbols, base, &carrying, trees)?;
     out.kept.extend(conversion.kept);
     out.sima = conversion
         .sima

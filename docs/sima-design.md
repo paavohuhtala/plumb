@@ -228,7 +228,7 @@ What the decompiler must not do: fold through calls (a mod may override "Satelli
 - **Checked two ways:**
   - Statically: translation validation over the two node graphs. A simulation relation over decoded nodes, modulo renaming of locals and rewriting of pure Expression sequences. Decidable for loop-free regions, and with loop correspondences from the structurer for the rest.
   - Dynamically: differential runs in the interpreter with randomised mock worlds.
-- `plumb survey decompile` runs decompile → compile → validate over the corpus. Like the `.sasm` round trip, it is a gate.
+- `plumb survey decompile` runs decompile → compile → validate over the corpus. Like the `.sasm` round trip, it is a gate. It also formats each printout as `plumb fmt` would, which must keep its comments and format to itself, and places a comment on every node as `plumb convert` would.
 
 ## Interpreter
 

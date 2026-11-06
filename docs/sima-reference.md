@@ -10,6 +10,8 @@ Source files are UTF-8 and use the `.sima` extension. Whitespace and line breaks
 
 **Comments.** `//` runs to the end of the line. `/* … */` nests. `///` is a doc comment on the item that follows, `//!` a doc comment on the file.
 
+Comments are part of the source, not of the tree: `plumb fmt` and every printout keep them where they were written. A comment goes above a statement or function, after one on its last line, after a `{`, above a `}`, above or after a `match` arm, or after a piece of a condition broken a piece a line. One written elsewhere, inside an expression, moves above its statement. Blank lines between statements stay, at most one in a row.
+
 **Identifiers.** `[A-Za-z_][A-Za-z0-9_]*`, other than keywords. `_` alone is a placeholder, not an identifier.
 
 **Keywords.** Reserved for the whole language, including constructs the core doesn't have yet:
