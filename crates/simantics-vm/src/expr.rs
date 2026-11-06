@@ -1,7 +1,8 @@
 //! Expression (`0x02`), as confirmed in `docs/research/r3-vm-runtime.md`, "Values":
 //! arithmetic in 32 bits truncated to 16 on store, `mod=` of absolute values, division by zero
-//! raising 38, flag numbers 1–16 (13 beyond), absolute value, the 32-bit word-pair copy, and
-//! operators above `0x15` raising 1. Motives on the left are computed and stored as floats.
+//! raising 38, flag numbers 0–16 (13 beyond), absolute value, the 32-bit word-pair copy, and
+//! operators above `0x15` raising 1. Motives on the left are computed and stored as floats;
+//! the bitwise operators, `mod=`, absolute value and the 32-bit copy raise 19 on them.
 
 use simantics_asm::operands::Expr;
 
@@ -31,10 +32,12 @@ const XOR: u8 = 0x13;
 const ABS: u8 = 0x14;
 const WIDE: u8 = 0x15;
 
-/// A flag operand's bit mask. Bit numbers outside 1–16 raise 13; that 0 does too is
-/// **inferred**.
+/// A flag operand's bit mask. Bit numbers above 16 raise 13. Flag 0 raises nothing and acts on
+/// bit 31, outside the stored word, as `1 << (0 - 1)` does on x86 (**inferred** from set, clear
+/// and test of flag 0 in game); that negative numbers raise 13 is **inferred**.
 fn flag(bit: i16) -> Result<i32, Error> {
     match bit {
+        0 => Ok(i32::MIN),
         1..=16 => Ok(1 << (bit - 1)),
         _ => Err(Error::Vm(13)),
     }
@@ -81,10 +84,12 @@ pub(crate) fn run(cx: &mut Cx, e: &Expr) -> Result<bool, Error> {
             Ok(true)
         }
         WIDE => {
-            let (lhs2, rhs2) = (Cx::next_word(lhs)?, Cx::next_word(rhs)?);
-            if cx.motive(lhs)?.is_some() || cx.motive(lhs2)?.is_some() {
-                return Err(Error::unmodelled("32-bit copy into motives"));
+            // A side that isn't two words raises 19 on the left and 120 on the right.
+            let lhs2 = Cx::next_word(lhs).ok_or(Error::Vm(19))?;
+            if cx.motive(lhs)?.is_some() {
+                return Err(Error::Vm(19));
             }
+            let rhs2 = Cx::next_word(rhs).ok_or(Error::Vm(120))?;
             let (a, b) = (cx.read(rhs)?, cx.read(rhs2)?);
             cx.write(lhs, a)?;
             cx.write(lhs2, b)?;
@@ -101,7 +106,7 @@ pub(crate) fn run(cx: &mut Cx, e: &Expr) -> Result<bool, Error> {
                     MUL => m * r,
                     DIV if r == 0.0 => return Err(Error::Vm(38)),
                     DIV => m / r,
-                    _ => return Err(Error::unmodelled(format!("operator {:#04X} on a motive", e.op))),
+                    _ => return Err(Error::Vm(19)),
                 };
                 cx.set_motive(id, i, v);
                 return Ok(true);

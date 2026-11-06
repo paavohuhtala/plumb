@@ -30,10 +30,14 @@ pub struct Def {
     /// match; presumably a multi-tile object's master (**inferred**). `None` is the
     /// definition itself.
     pub master: Option<DefId>,
-    /// Attribute and object array counts (OBJD fields `0x3A` and `0x3B`), which size a new
-    /// object's arrays (**inferred**).
+    /// The definition's original GUID (OBJD field `0x46`); with flag `0x01` Test Object Type
+    /// compares the definition it names first. 0 is none.
+    pub original_guid: u32,
+    /// Attribute, object array and type attribute counts (OBJD fields `0x3A`, `0x3B` and
+    /// `0x5A`). The first two size a new object's attributes (at least 8) and arrays.
     pub attributes: usize,
     pub arrays: usize,
+    pub type_attributes: usize,
 }
 
 impl Def {
@@ -45,8 +49,10 @@ impl Def {
             semi,
             functions: Vec::new(),
             master: None,
+            original_guid: 0,
             attributes: 0,
             arrays: 0,
+            type_attributes: 0,
         }
     }
 }
@@ -118,8 +124,7 @@ impl Program {
     }
 
     /// The tree a call of `id` runs through `table`. A missing tree, an ID outside the call
-    /// ranges and a semi-global ID without a GLOB all raise 17 (the last **inferred**: the
-    /// lookup then asks for group 0, which holds no BHAVs).
+    /// ranges and a semi-global ID without a GLOB all raise 17.
     pub fn resolve(&self, table: DefId, id: u16) -> Result<Arc<Tree>, Error> {
         let scope = match id {
             0x0100..=0x0FFF => Scope::Global,

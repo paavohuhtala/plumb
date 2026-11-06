@@ -94,6 +94,8 @@ impl Program {
             def.functions = objfs.get(&(group, instance)).cloned().unwrap_or_default();
             def.attributes = objd.fields[field::NUM_ATTRIBUTES] as usize;
             def.arrays = objd.fields[field::NUM_OBJECT_ARRAYS] as usize;
+            def.type_attributes = objd.fields.get(field::NUM_TYPE_ATTRIBUTES).map_or(0, |&n| n as usize);
+            def.original_guid = objd.field_u32(field::ORIGINAL_GUID);
             program.add_def(def);
             report.defs += 1;
         }

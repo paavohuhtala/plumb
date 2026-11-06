@@ -237,14 +237,9 @@ impl Effects {
             LOCAL => self.write_slot(Slot::Local(r.value), write),
             STACK_ID => self.write_slot(Slot::StackObject, write),
             0x0B => self.write_slot(Slot::AnyTemp, Write::May),
-            _ => {
-                // Whether writing Stack Object's object data 0x0B moves the stack object is
-                // not known; assume it may.
-                if r.owner == 0x04 && r.value == 0x0B {
-                    self.write_slot(Slot::StackObject, Write::May);
-                }
-                self.world_writes.push((r, write));
-            }
+            // Writing object data 0x0B, the ID, stores the field and doesn't move the stack
+            // object.
+            _ => self.world_writes.push((r, write)),
         }
     }
 
@@ -498,12 +493,12 @@ fn implicit(e: &mut Effects, p: &Prim, ops: &[u8; 16]) {
         }
         0x14 => {
             e.read_slot(stack);
-            // Without `pass_params` the callee's arguments are the temps.
-            e.read_slot(if flag("pass_params") {
-                Slot::AnyParam
-            } else {
-                Slot::AnyTemp
-            });
+            // Without `pass_params`, or from a caller without params, the callee's arguments are
+            // the temps.
+            if flag("pass_params") {
+                e.read_slot(Slot::AnyParam);
+            }
+            e.read_slot(Slot::AnyTemp);
         }
         0x17 | 0x79 if flag("from_stack_object") => e.read_slot(stack),
         0x19 => temps.extend([("amount_in_temps", &[2, 3][..]), ("multiplier_in_temp2", &[2])]),
