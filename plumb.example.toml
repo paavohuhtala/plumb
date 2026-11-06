@@ -15,3 +15,6 @@ user_dir = 'C:\Users\you\Documents\EA Games\The Sims 2 Ultimate Collection'
 # Where annotations on decompiled code are written without an active project (default:
 # Plumb/annotations in the user's data folder).
 # annotations_dir = 'D:/plumb/annotations'
+
+# The command line the IDE opens files with (default: the system's handler for the file).
+# editor = 'code --goto {path}:{line}'

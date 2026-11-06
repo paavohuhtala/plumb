@@ -41,6 +41,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/graph", get(graph))
         .route("/api/lua", get(lua_api))
         .route("/api/annotate", post(annotate))
+        .route("/api/open", post(open_file))
         .route("/api/search", get(search))
         .route("/api/catalog", get(catalog_tree))
         .route("/api/languages", get(languages))
@@ -510,6 +511,19 @@ async fn annotate(
     Ok(Json(done))
 }
 
+async fn open_file(State(state): State<Shared>, Json(req): Json<api::OpenFile>) -> Result<StatusCode, Failure> {
+    blocking(&state, move |ws| {
+        crate::open::open(
+            &ws.setup.annotations,
+            ws.setup.editor.as_deref(),
+            std::path::Path::new(&req.path),
+            req.line,
+        )
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn shutdown(State(state): State<Shared>) -> StatusCode {
     state.shutdown.notify_one();
     StatusCode::NO_CONTENT
@@ -594,6 +608,7 @@ mod tests {
             game_language: None,
             languages: Vec::new(),
             annotations: vec![dir.join("annotations")],
+            editor: None,
         };
         router(Arc::new(AppState {
             ws: Arc::new(Workspace::new(setup).unwrap()),

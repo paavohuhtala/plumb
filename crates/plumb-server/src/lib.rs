@@ -11,6 +11,7 @@ mod http;
 pub mod language;
 pub mod lua;
 mod mcp;
+pub mod open;
 pub mod source;
 pub mod text;
 pub mod workspace;

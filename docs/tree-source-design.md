@@ -20,7 +20,7 @@ What it reads, in order:
 | `sima` | that source | the decompiled project tree | the decompiled effective copy |
 | `sasm`, `sasm_exact` | the compiled tree, disassembled | that file (reprinted, for `sasm`) | the disassembled effective copy |
 
-A project file opens in the configured editor. Shown text with no file behind it (decompiled, disassembled) has a `plumb-game:` URI for VS Code ([Clients](#clients)). *Convert to Sima*, which writes decompiled source into the project, comes after the compile round trip gates every build.
+A project file opens in the configured editor (`POST /api/open` with `{ path, line }`, the `editor` setting's command line or the system's handler; only files under the annotation folders, and the project's once projects exist). Shown text with no file behind it (decompiled, disassembled) has a `plumb-game:` URI for VS Code ([Clients](#clients)). *Convert to Sima*, which writes decompiled source into the project, comes after the compile round trip gates every build.
 
 ## Owner context
 

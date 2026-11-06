@@ -29,6 +29,9 @@ pub struct Setup {
     pub languages: Vec<u8>,
     /// Annotation folders in reading order; edits go to the first.
     pub annotations: Vec<PathBuf>,
+    /// The command line files open with, `{path}` and `{line}` replaced; the system's handler
+    /// without one.
+    pub editor: Option<String>,
 }
 
 /// Field changes listed per copy or version.

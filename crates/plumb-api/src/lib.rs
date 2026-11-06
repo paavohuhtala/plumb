@@ -231,6 +231,16 @@ pub struct Annotated {
     pub path: String,
 }
 
+/// A file to open in the user's editor: an annotation file now, project files later.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct OpenFile {
+    /// Absolute, as the API gives it (`SourceAnnotations.path`).
+    pub path: String,
+    /// 1-based.
+    pub line: Option<u32>,
+}
+
 /// An annotation edit: `field` at `address` set to `value`, or removed without one.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]

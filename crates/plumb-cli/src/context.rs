@@ -55,6 +55,7 @@ impl Context {
             game_language,
             languages,
             annotations: annotation_folders(config),
+            editor: config.editor.clone(),
         };
         Ok(self.setup.get_or_init(|| setup))
     }
