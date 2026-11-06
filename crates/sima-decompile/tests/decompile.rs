@@ -351,7 +351,7 @@ fn hand(me, count: i16) -> bool {
         "fn f() -> bool { temp[0] == 1; }",
         "fn f() -> bool { !temp[0] > 1 }",
         "fn f() -> bool { random(into: temp[0], nope: 1); true }",
-        "fn f(x: bool) -> bool { true }",
+        "fn f(x: (i16, i16)) -> bool { true }",
     ] {
         assert!(sima::parse::parse(bad, Default::default()).is_err(), "{bad}");
     }

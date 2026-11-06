@@ -31,6 +31,15 @@ pub fn decompile_level(
     sima::print::printed_with(&d.function, env.context(), &extras)
 }
 
+/// What a tree is decompiled with besides its resources.
+#[derive(Default)]
+pub struct With {
+    /// Every tree's results, such as [`package_results`].
+    pub results: Option<Arc<Results>>,
+    pub declarations: Option<Arc<Declarations>>,
+    pub annotations: Annotations,
+}
+
 /// The round trip of a decompiled tree.
 pub struct Checks {
     /// Whether the printed Sima parses back to the same function, comments aside, with each
@@ -49,18 +58,16 @@ pub fn decompile_checked(
     key: ResourceKey,
     bhav: &Bhav,
     check: bool,
-    results: Option<Arc<Results>>,
-    declarations: Option<Arc<Declarations>>,
-    annotations: &Annotations,
+    with: &With,
 ) -> (Printed, Decompiled, Checks) {
     let mut env = OwnerEnv::for_tree(resources, symbols, key.group, key.instance);
-    if let Some(r) = results {
-        env = env.with_results(r);
+    if let Some(r) = &with.results {
+        env = env.with_results(r.clone());
     }
-    if let Some(d) = declarations {
-        env = env.with_declarations(d);
+    if let Some(d) = &with.declarations {
+        env = env.with_declarations(d.clone());
     }
-    let d = sima_decompile::decompile_annotated(key.instance as u16, bhav, &env, 2, annotations);
+    let d = sima_decompile::decompile_annotated(key.instance as u16, bhav, &env, 2, &with.annotations);
     let extras = sima::print::Extras {
         webs: d.webs.clone(),
         ..Default::default()

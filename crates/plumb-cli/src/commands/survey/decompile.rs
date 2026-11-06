@@ -243,23 +243,16 @@ fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats
         stats.trees += 1;
         stats.nodes += bhav.nodes.len();
         let result = catch_unwind(AssertUnwindSafe(|| {
-            let decompile = |check: bool, annotations: &sima_decompile::Annotations| {
-                sima::decompile_checked(
-                    &package,
-                    &symbols,
-                    entry.key,
-                    &bhav,
-                    check,
-                    Some(results.clone()),
-                    declarations.clone(),
-                    annotations,
-                )
+            let mut with = sima::With {
+                results: Some(results.clone()),
+                declarations: declarations.clone(),
+                annotations: Default::default(),
             };
-            let annotations = match annotations {
-                Some(Annotations::Synthetic) => synthetic_types(&decompile(false, &Default::default()).1),
-                None => Default::default(),
-            };
-            decompile(true, &annotations)
+            if annotations == Some(Annotations::Synthetic) {
+                let first = sima::decompile_checked(&package, &symbols, entry.key, &bhav, false, &with);
+                with.annotations = synthetic_types(&first.1);
+            }
+            sima::decompile_checked(&package, &symbols, entry.key, &bhav, true, &with)
         }));
         let Ok((text, d, checks)) = result else {
             stats.panics += 1;
