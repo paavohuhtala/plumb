@@ -134,7 +134,7 @@ Every change is additive.
 - `annotate(address, field, value)` is unchanged for variables and nodes. `type` is now validated.
 - **Declaration targets**:
   - addresses: `plumb:tree/G/I#fn` (field `name`), `#param[1]` (`name`, `type`) and `#result[0]` (`type`);
-  - each edit writes the tree's `extern fn` in the first root's library file for the group, creating it from the generated binding if it is missing;
+  - each edit writes the tree's `extern fn` in the first root: in place where that root declares it, and otherwise after the group's last declaration in `global.sima`, `semiglobals/<Name>.sima` or `groups/<GROUP>.sima`, starting from the declaration in force or the generated binding;
   - the edit replaces only that item's text, using the parser's spans, so doc comments and the other declarations stay as they are.
 - Enums, tables, fields and interfaces are edited as files, by people, agents and the LSP. No `annotate` field covers them.
 - `Source` gains `declarations`: the library files applied, with their paths, as `annotations` lists the sidecar. Tokens of declared names target their tree, BCON entry or field as now.

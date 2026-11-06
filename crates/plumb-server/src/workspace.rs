@@ -104,6 +104,15 @@ impl Workspace {
         Ok(ws)
     }
 
+    /// Where annotations and declarations are written.
+    pub fn stores(&self) -> crate::annotations::Stores<'_> {
+        crate::annotations::Stores {
+            annotations: &self.annotations,
+            library: &self.library,
+            generation: self.generation(),
+        }
+    }
+
     /// What tree sources are read with besides the indexes.
     pub fn sources(&self) -> crate::source::Sources<'_> {
         let generation = self.generation();

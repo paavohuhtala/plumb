@@ -757,10 +757,11 @@ async fn annotate(
     Json(edit): Json<api::Annotate>,
 ) -> Result<Json<api::Annotated>, Failure> {
     let done = blocking(&state, move |ws| {
-        let done = ws.with_index(|index| {
+        let done = ws.with_groups(|index, groups| {
             crate::annotations::annotate(
                 index,
-                &ws.annotations,
+                groups,
+                ws.stores(),
                 &edit.address,
                 &edit.field,
                 edit.value.as_deref(),

@@ -326,16 +326,31 @@ impl Store {
     }
 }
 
+/// Where annotations and declarations are written.
+#[derive(Clone, Copy)]
+pub struct Stores<'a> {
+    pub annotations: &'a Store,
+    pub library: &'a crate::library::Store,
+    /// The index generation, which the library's declarations are resolved at.
+    pub generation: u64,
+}
+
 /// Annotates the effective copy of the tree an address names: sets `field` to `text`, or
-/// removes it without. A new file goes where the tree's `.sasm` goes in a source tree, without
-/// the `bhav` folder.
+/// removes it without. A declaration address (`#fn`, `#param[i]`, `#result[i]`) edits the
+/// tree's library declaration ([`crate::library::declare`]). A new annotation file goes where
+/// the tree's `.sasm` goes in a source tree, without the `bhav` folder.
 pub fn annotate(
     index: &plumb_db::Index,
-    store: &Store,
+    groups: &plumb_db::Groups,
+    stores: Stores,
     address: &str,
     field: &str,
     text: Option<&str>,
 ) -> Result<plumb_api::Annotated> {
+    if crate::library::parse_address(address).is_some() {
+        return crate::library::declare(index, groups, stores.library, stores.generation, address, field, text);
+    }
+    let store = stores.annotations;
     let (tree, _) = parse_address(address)?;
     let key = tree.replacen("plumb:tree/", "plumb:BHAV/", 1);
     let query = crate::workspace::parse_key(&key)?;

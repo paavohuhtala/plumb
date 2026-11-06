@@ -256,7 +256,12 @@ impl Command {
             Self::Annotate { address, field, value } => {
                 let done = plumb_server::annotations::annotate(
                     &index,
-                    &cx.annotations()?,
+                    &index.groups()?,
+                    plumb_server::annotations::Stores {
+                        annotations: &cx.annotations()?,
+                        library: &cx.library()?,
+                        generation: 0,
+                    },
                     &address,
                     &field,
                     value.as_deref(),

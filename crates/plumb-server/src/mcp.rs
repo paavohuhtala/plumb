@@ -163,7 +163,7 @@ fn tools() -> Value {
         },
         {
             "name": "annotate",
-            "description": "Annotates decompiled code: a comment on a node, or a name or type for a variable, written to the tree's annotation file. Comments print above their nodes in Sima. An empty value removes the annotation. Same as `plumb resource annotate`.",
+            "description": "Annotates decompiled code: a comment on a node (#n15), or a name or type for a variable (#local[0]@n4), written to the tree's annotation file; or the tree's function name (#fn, field name), a parameter's name or type (#param[0]) or a result's type (#result[0]), written to its library declaration. Comments print above their nodes in Sima. An empty value removes the annotation. Same as `plumb resource annotate`.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -277,8 +277,8 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
             let address = args.get("address").and_then(Value::as_str).unwrap_or_default();
             let field = args.get("field").and_then(Value::as_str).unwrap_or_default();
             let value = args.get("value").and_then(Value::as_str);
-            ws.with_index(|index| {
-                let done = crate::annotations::annotate(index, &ws.annotations, address, field, value)?;
+            ws.with_groups(|index, groups| {
+                let done = crate::annotations::annotate(index, groups, ws.stores(), address, field, value)?;
                 let _ = ws.events.send(plumb_api::Event::Annotated {
                     tree: done.tree.clone(),
                 });
