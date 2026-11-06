@@ -442,6 +442,9 @@ pub fn package(row: &PackageRow) -> api::Package {
         size: row.size as u32,
         entries: row.entries as u32,
         error: row.error.clone(),
+        provenance: row.provenance.map(crate::game_mods::provenance),
+        confidence: row.confidence.map(crate::game_mods::confidence),
+        evidence: row.evidence.clone(),
     }
 }
 

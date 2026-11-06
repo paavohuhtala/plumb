@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
-use thiserror::Error;
 use plumb_resources::bhav::{Bhav, FILENAME_LEN, Layout, Node};
+use thiserror::Error;
 
 use crate::cursor::Cursor;
 use crate::disasm::scope_name;

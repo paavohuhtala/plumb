@@ -116,6 +116,10 @@ pub enum Command {
         #[arg(long, default_value_t = 100)]
         limit: usize,
     },
+    /// The mods installed in the game folder: the game packages that aren't Maxis's, by mod
+    /// where it is known, with the signals behind each verdict.
+    #[command(alias = "game_mods")]
+    GameMods,
     /// A texture (TXTR) as a PNG file.
     Image {
         /// A TXTR key, e.g. `TXTR/1C0532FA/FF9696D7/D14C2A38`.
@@ -225,6 +229,7 @@ impl Command {
                 format!("{} annotated in {}\n", done.tree, done.path)
             }
             Self::Catalog => text::catalog(&catalog::categories(&Catalog::read(&index)?)),
+            Self::GameMods => text::game_mods(&plumb_server::game_mods::game_mods(&index.packages()?)),
             Self::Objects {
                 category,
                 sort,

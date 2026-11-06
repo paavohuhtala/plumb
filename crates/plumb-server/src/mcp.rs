@@ -166,6 +166,11 @@ fn tools() -> Value {
             }
         },
         {
+            "name": "game_mods",
+            "description": "The mods installed in the game folder: every game package that isn't Maxis's, as known mods by name, replaced Maxis files, added packages, packages that are probably not Maxis's, and premade neighbourhoods, each with the signals behind the verdict and how sure it is. Same as `plumb resource game-mods`.",
+            "inputSchema": {"type": "object", "properties": {}}
+        },
+        {
             "name": "history",
             "description": "A resource's versions across the expansion and stuff packs' copies of the files the game reads from the newest pack only (objects.package and others). Same as `plumb resource history`.",
             "inputSchema": {
@@ -281,6 +286,9 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
             })
         }
         "catalog" => ws.catalog().map(|c| text::catalog(&catalog::categories(&c))),
+        "game_mods" => ws
+            .package_rows()
+            .map(|rows| text::game_mods(&crate::game_mods::game_mods(&rows))),
         "objects" => (|| -> anyhow::Result<String> {
             let category = args.get("category").and_then(Value::as_str).unwrap_or_default();
             let sort = args.get("sort").and_then(Value::as_str).unwrap_or("name").parse()?;

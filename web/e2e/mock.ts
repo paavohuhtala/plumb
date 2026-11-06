@@ -759,6 +759,9 @@ const packageList: ApiPage<Package> = {
       size: 1000,
       entries: 26,
       error: null,
+      provenance: "maxis",
+      confidence: "medium",
+      evidence: [],
     },
     {
       path: FIX,
@@ -770,6 +773,9 @@ const packageList: ApiPage<Package> = {
       size: 300,
       entries: 3,
       error: null,
+      provenance: null,
+      confidence: null,
+      evidence: [],
     },
   ],
 };

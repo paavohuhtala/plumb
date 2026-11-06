@@ -158,3 +158,18 @@ fn seed_of(index: &Index, seeds: &Seeds, query: &KeyQuery) -> Result<Option<(Pat
     let instance = crc32_mpeg2(&input.to_ascii_lowercase());
     Ok(seeds.get(instance, group).cloned())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn entries_without_a_resource_word_match_by_instance() {
+        let mut seeds = Seeds::default();
+        seeds.by_key.insert((1, 0x7F00_0001), (PathBuf::from("sp9"), 0));
+        seeds.by_instance.insert(2, (PathBuf::from("base"), 5));
+        assert_eq!(seeds.get(1, 0x7F00_0001).map(|s| s.1), Some(0));
+        assert_eq!(seeds.get(1, 0x7F00_0002), None);
+        assert_eq!(seeds.get(2, 0x7F00_0003).map(|s| s.1), Some(5));
+    }
+}

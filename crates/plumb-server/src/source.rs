@@ -972,3 +972,91 @@ impl SourceCache {
         lock(&self.entries).sources.clear();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use sima::print::{DefSite, Ref, SlotKind};
+
+    use super::*;
+
+    #[test]
+    fn positions_count_utf16_columns() {
+        let lines = Lines::new("ab\nä😀c\n");
+        let at = |o| {
+            let p = lines.position(o);
+            (p.line, p.column)
+        };
+        assert_eq!(at(0), (0, 0));
+        assert_eq!(at(3), (1, 0));
+        // ä is 2 bytes and one UTF-16 unit; 😀 is 4 bytes and two.
+        assert_eq!(at(5), (1, 1));
+        assert_eq!(at(9), (1, 3));
+        // Past the end clamps to it.
+        assert_eq!(at(99), (2, 0));
+    }
+
+    #[test]
+    fn variable_addresses_parse() {
+        assert_eq!(
+            web_key("local[2]@n4"),
+            Some((SlotKind::Local, 2, sima::ast::DefSite::Node(4)))
+        );
+        assert_eq!(
+            web_key("temp[0]@entry"),
+            Some((SlotKind::Temp, 0, sima::ast::DefSite::Entry))
+        );
+        assert_eq!(
+            web_key("stack@n7"),
+            Some((SlotKind::Stack, 0, sima::ast::DefSite::Node(7)))
+        );
+        assert_eq!(web_key("local[2]"), None);
+        assert_eq!(web_key("attr[1]@n0"), None);
+        assert_eq!(web_key("local[x]@n0"), None);
+    }
+
+    fn targets(own: &str, scope: Option<Scope>, owner: Option<&str>) -> Targets {
+        Targets {
+            tree: format!("plumb:tree/{own}/1001"),
+            own: own.to_owned(),
+            scope,
+            object: owner.map(str::to_owned),
+            semiglobal: Some("7F92832C".to_owned()),
+            owner: owner.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn local_trees_link_within_their_package() {
+        let t = targets("local:foo", Some(Scope::Private), None);
+        let tree = |instance| Ref::Tree { instance, scope: None };
+        assert_eq!(t.of(&tree(0x1002)).as_deref(), Some("plumb:tree/local:foo/1002"));
+        assert_eq!(t.of(&tree(0x2002)).as_deref(), Some("plumb:tree/7F92832C/2002"));
+        assert_eq!(t.of(&tree(0x0105)).as_deref(), Some("plumb:tree/7FD46CD0/105"));
+        let node = Ref::Slot {
+            kind: SlotKind::Local,
+            index: 1,
+            def: Some(DefSite::Node(3)),
+        };
+        assert_eq!(t.of(&node).as_deref(), Some("plumb:tree/local:foo/1001#local[1]@n3"));
+    }
+
+    #[test]
+    fn shared_trees_link_for_their_owner() {
+        let t = targets("7F92832C", Some(Scope::Semiglobal), Some("7F2785FB"));
+        let tree = |instance| Ref::Tree { instance, scope: None };
+        assert_eq!(
+            t.of(&tree(0x2003)).as_deref(),
+            Some("plumb:tree/7F92832C/2003?owner=7F2785FB")
+        );
+        assert_eq!(t.of(&tree(0x1003)).as_deref(), Some("plumb:tree/7F2785FB/1003"));
+        // Read for all users, private calls have no single group.
+        let all = targets("7F92832C", Some(Scope::Semiglobal), None);
+        assert_eq!(all.of(&tree(0x1003)), None);
+    }
+
+    #[test]
+    fn syntaxes_parse() {
+        assert_eq!("sasm_exact".parse::<Syntax>().ok(), Some(Syntax::SasmExact));
+        assert!("sasm-exact".parse::<Syntax>().is_err());
+    }
+}

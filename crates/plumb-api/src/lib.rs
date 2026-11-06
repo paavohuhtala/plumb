@@ -150,6 +150,71 @@ pub struct Package {
     pub entries: u32,
     /// Why it couldn't be read.
     pub error: Option<String>,
+    /// Where a game package comes from; `None` for user content.
+    pub provenance: Option<Provenance>,
+    pub confidence: Option<Confidence>,
+    /// The signals behind the provenance: `known_mod:<id>`, `sibling_mismatch`, `date_outlier`,
+    /// `maxis_path`, `name_pattern`, `writer_created_date`.
+    pub evidence: Vec<String>,
+}
+
+/// Where a game package comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Provenance {
+    Maxis,
+    /// A Maxis path whose contents differ from Maxis's.
+    MaxisReplaced,
+    /// A package Maxis didn't ship.
+    Added,
+    /// Signs that it isn't Maxis's, too weak to say how.
+    Unknown,
+}
+
+/// How sure a provenance is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum Confidence {
+    High,
+    Medium,
+    Low,
+}
+
+/// The mods installed in the game folder: every game package that isn't Maxis's, grouped.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct GameMods {
+    /// Known mods by name, then replaced Maxis files, added packages, packages that are probably
+    /// not Maxis's, and premade neighbourhoods.
+    pub groups: Vec<GameModGroup>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct GameModGroup {
+    pub kind: GameModKind,
+    /// The mod's name, for a known mod.
+    pub name: Option<String>,
+    /// In pack order, then by path.
+    pub packages: Vec<Package>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GameModKind {
+    /// A mod recognised by its file names.
+    Known,
+    /// Maxis files with other contents.
+    Replaced,
+    /// Packages Maxis didn't ship.
+    Added,
+    /// Packages with signs of not being Maxis's.
+    Unknown,
+    /// Premade-neighbourhood templates whose dates differ from their pack's.
+    Neighbourhoods,
 }
 
 /// One page of a list.
