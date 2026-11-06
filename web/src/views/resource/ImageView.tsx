@@ -14,7 +14,7 @@ const ZOOMS = [
 type Zoom = (typeof ZOOMS)[number][0];
 
 /** An object URL for PNG bytes, revoked when the bytes change or the view goes. */
-function useObjectUrl(bytes: ArrayBuffer | undefined): string | undefined {
+export function useObjectUrl(bytes: ArrayBuffer | undefined): string | undefined {
   const url = useMemo(
     () => (bytes ? URL.createObjectURL(new Blob([bytes], { type: "image/png" })) : undefined),
     [bytes],

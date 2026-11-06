@@ -9,6 +9,7 @@ import type { Conflicts } from "../api/Conflicts";
 import type { Graph } from "../api/Graph";
 import type { LibraryEntity } from "../api/LibraryEntity";
 import type { LuaApi } from "../api/LuaApi";
+import type { Material } from "../api/Material";
 import type { ModDetail } from "../api/ModDetail";
 import type { Mods } from "../api/Mods";
 import type { Object as GameObject } from "../api/Object";
@@ -89,6 +90,14 @@ export const useTexture = (key: string, copy: string | null = null, enabled = tr
     queryKey: ["texture", key, copy],
     queryFn: () => get<Texture>("texture", { key, copy: copy ?? undefined }),
     enabled,
+    staleTime: Infinity,
+  });
+
+/** A material definition (TXMT): its shader family, properties and the textures it samples. */
+export const useMaterial = (key: string, copy: string | null = null) =>
+  useQuery({
+    queryKey: ["material", key, copy],
+    queryFn: () => get<Material>("material", { key, copy: copy ?? undefined }),
     staleTime: Infinity,
   });
 

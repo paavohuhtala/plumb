@@ -9,6 +9,7 @@ import type { Languages } from "../src/api/Languages";
 import type { LibraryEntity } from "../src/api/LibraryEntity";
 import type { LuaApi } from "../src/api/LuaApi";
 import type { LuaFunction } from "../src/api/LuaFunction";
+import type { Material } from "../src/api/Material";
 import type { ModDetail } from "../src/api/ModDetail";
 import type { ModKey } from "../src/api/ModKey";
 import type { Mods } from "../src/api/Mods";
@@ -743,6 +744,24 @@ const PNG = Buffer.from(
 );
 
 /** Any texture's size, format and mips. */
+/** The key of the television screen's texture. */
+export const SCREEN = "plumb:TXTR/1C0532FA/FF9696D7/D14C2A38";
+
+/** Any material: the television screen, its base texture loaded and its normal map composed at run time. */
+export const material: Material = {
+  name: "tv_screen_txmt",
+  description: "tv screen",
+  kind: "StandardMaterial",
+  properties: [
+    { name: "stdMatDiffCoef", value: "1,0.5,0,1" },
+    { name: "stdMatAlphaBlendMode", value: "none" },
+  ],
+  textures: [
+    { property: "stdMatBaseTextureName", name: "tv-screen", key: SCREEN },
+    { property: "stdMatNormalMapTextureName", name: "tv-normal", key: null },
+  ],
+};
+
 export const texture: Texture = {
   name: "tv-screen",
   width: 64,
@@ -830,6 +849,7 @@ export async function mockDaemon(page: Page) {
       languages,
       lua,
       texture,
+      material,
       mods,
       conflicts,
       "mods/package": modDetail(url.searchParams.get("path") ?? ""),

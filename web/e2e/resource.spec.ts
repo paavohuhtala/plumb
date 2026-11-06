@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mockDaemon } from "./mock";
+import { SCREEN, mockDaemon } from "./mock";
 
 test.beforeEach(async ({ page }) => {
   await mockDaemon(page);
@@ -17,6 +17,20 @@ test("a texture opens on its image, with its size, format and mip levels", async
   await expect.poll(() => asked.some((u) => u.includes("mip=1"))).toBe(true);
   await contents.getByRole("button", { name: "2×" }).click();
   await expect(contents.getByRole("img", { name: "tv-screen" })).toHaveAttribute("width", "64");
+});
+
+test("a material shows its textures as thumbnails that open them, and its properties", async ({ page }) => {
+  await page.goto(`/resource?key=${encodeURIComponent("plumb:TXMT/1C0532FA/FF9696D7/1")}#token=test`);
+  const contents = page.getByRole("region", { name: "Contents" });
+  await expect(contents.getByRole("button", { name: "Material" })).toHaveAttribute("aria-pressed", "true");
+  await expect(contents).toContainText("StandardMaterial");
+  const textures = contents.getByRole("region", { name: "Textures" });
+  await expect(textures).toContainText("Base");
+  await expect(textures).toContainText("Normal map");
+  await expect(textures).toContainText("No resource");
+  await expect(contents.getByRole("region", { name: "Properties" })).toContainText("1,0.5,0,1");
+  await textures.getByRole("img", { name: "tv-screen" }).click();
+  await expect(page).toHaveURL(new RegExp(encodeURIComponent(SCREEN)));
 });
 
 test("a resource shows its text form, or its bytes with the values at the cursor", async ({ page }) => {
