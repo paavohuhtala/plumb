@@ -151,6 +151,13 @@ impl Block {
                     b.origins(out);
                 }
                 StmtKind::Loop(b) => b.origins(out),
+                StmtKind::LetCall(l) => {
+                    out.push(l.call.origin());
+                    out.extend(l.binds.iter().filter(|b| b.var.is_some()).map(|b| b.at.0));
+                    if let Otherwise::Else(b) = &l.otherwise {
+                        b.origins(out);
+                    }
+                }
                 StmtKind::For(f) => {
                     out.push(f.init.at.0);
                     out.push(f.search.origin());
@@ -194,6 +201,21 @@ impl Block {
                     b.visit_places(f);
                 }
                 StmtKind::Loop(b) => b.visit_places(f),
+                StmtKind::LetCall(l) => {
+                    l.call.visit_places(f);
+                    for b in &mut l.binds {
+                        if let Some(v) = &mut b.var {
+                            let mut p = Place::Var(*v);
+                            f(b.at.0, &mut p);
+                            if let Place::Var(n) = p {
+                                *v = n;
+                            }
+                        }
+                    }
+                    if let Otherwise::Else(b) = &mut l.otherwise {
+                        b.visit_places(f);
+                    }
+                }
                 StmtKind::For(fr) => {
                     fr.init.visit_places(f);
                     fr.search.visit_places(f);
@@ -345,6 +367,8 @@ pub enum StmtKind {
     Assign(Assign),
     /// `let x = v;` or `let mut x;`: the variable, and the assignment of `v` to it.
     Let(u16, Option<Assign>),
+    /// `let (x, _) = f(…);`, `let x = f(…)?;` or `let Some(x) = f(…) else { … };`.
+    LetCall(Box<LetCall>),
     /// A call or primitive as a statement.
     Eval(NodeExpr, OnFalse),
     Assert(Cond),
@@ -363,6 +387,38 @@ pub enum StmtKind {
     Error,
     /// `fall_off_end();`: a branch past the last node.
     FallOffEnd,
+}
+
+/// A call of a function with results whose results go to new variables: the call, then on its
+/// true exit a copy of each result into its variable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LetCall {
+    /// One per result, in order.
+    pub binds: Vec<Bind>,
+    /// The call.
+    pub call: NodeExpr,
+    pub otherwise: Otherwise,
+}
+
+/// A variable a result goes to, or `_`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bind {
+    pub var: Option<u16>,
+    /// The result's temp, when the producer knows it; the compiler takes it from the callee.
+    pub temp: Meta<u16>,
+    /// The copy node's origin.
+    pub at: Meta<Origin>,
+}
+
+/// What a [`LetCall`] does when the call exits false.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Otherwise {
+    /// `let x = f(…);`: the Error exit.
+    Error,
+    /// `let x = f(…)?;`: returns false.
+    Return,
+    /// `let Some(x) = f(…) else { … };`: the block, which has to leave.
+    Else(Block),
 }
 
 /// `for o in objects(search: …) { … }`: `stack.id = 0`, then the body for each object
@@ -395,6 +451,10 @@ impl StmtKind {
             Self::Loop(b) | Self::While(_, b) => vec![b],
             Self::Match(_, arms, other) => arms.iter().map(|a| &a.body).chain(other).collect(),
             Self::For(f) => vec![&f.body],
+            Self::LetCall(l) => match &l.otherwise {
+                Otherwise::Else(b) => vec![b],
+                _ => Vec::new(),
+            },
             _ => Vec::new(),
         }
     }
@@ -405,6 +465,10 @@ impl StmtKind {
             Self::Loop(b) | Self::While(_, b) => vec![b],
             Self::Match(_, arms, other) => arms.iter_mut().map(|a| &mut a.body).chain(other).collect(),
             Self::For(f) => vec![&mut f.body],
+            Self::LetCall(l) => match &mut l.otherwise {
+                Otherwise::Else(b) => vec![b],
+                _ => Vec::new(),
+            },
             _ => Vec::new(),
         }
     }

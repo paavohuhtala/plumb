@@ -434,6 +434,9 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
         }
         Some("let") => {
             c.ident();
+            if let Some(kind) = let_call(c)? {
+                return Ok(kind);
+            }
             let mutable = c.eat_keyword("mut");
             c.skip_ws();
             let at = c.pos();
@@ -660,6 +663,111 @@ fn condition(c: &mut P) -> Result<Cond, AsmError> {
     } else {
         Cond::Or(items)
     })
+}
+
+/// `let (x, _) = f(…);`, `let x = f(…)?;` or `let Some(x) = f(…) else { … };` after `let`,
+/// or `None` (back where it started) for a plain `let`.
+fn let_call(c: &mut P) -> Result<Option<StmtKind>, AsmError> {
+    c.skip_ws();
+    let save = c.pos();
+    let some = c.eat_keyword("Some");
+    if some {
+        c.expect("(")?;
+    }
+    let tuple = c.eat("(");
+    // (mutable, name, start, end); `None` for `_`.
+    let mut names: Vec<Option<(bool, String, usize, usize)>> = Vec::new();
+    loop {
+        if !names.is_empty() && !(tuple && c.eat(",")) {
+            break;
+        }
+        c.skip_ws();
+        if c.eat_keyword("_") {
+            names.push(None);
+            continue;
+        }
+        let mutable = c.eat_keyword("mut");
+        c.skip_ws();
+        let start = c.pos();
+        let Some(name) = c.ident() else {
+            if some || tuple {
+                return Err(c.error("expected a variable or `_`"));
+            }
+            c.set_pos(save);
+            return Ok(None);
+        };
+        let name = name.to_owned();
+        names.push(Some((mutable, name, start, c.end())));
+    }
+    if tuple {
+        c.expect(")")?;
+    }
+    if some {
+        c.expect(")")?;
+    }
+    let call = c.eat("=") && starts_call(c);
+    if !call {
+        if some || tuple {
+            return Err(c.error("expected `=` and a call"));
+        }
+        c.set_pos(save);
+        return Ok(None);
+    }
+    let call = node_expr(c)?;
+    if !matches!(call, NodeExpr::Call(_)) {
+        return Err(c.error("results come from a call of a function"));
+    }
+    let otherwise = if some {
+        c.expect_keyword("else")?;
+        let b = block(c)?;
+        let leaves = b.tail.is_some()
+            || matches!(
+                b.stmts.last().map(|s| &s.kind),
+                Some(
+                    StmtKind::Return(_)
+                        | StmtKind::Break(_)
+                        | StmtKind::Continue(_)
+                        | StmtKind::Goto(_)
+                        | StmtKind::Error
+                        | StmtKind::FallOffEnd
+                )
+            );
+        if !leaves {
+            return Err(c.error("the `else` block of a `let` has to leave"));
+        }
+        Otherwise::Else(b)
+    } else if c.eat("?") {
+        Otherwise::Return
+    } else {
+        Otherwise::Error
+    };
+    c.expect(";")?;
+    let binds = names
+        .into_iter()
+        .map(|n| match n {
+            None => Bind {
+                var: None,
+                temp: Meta::default(),
+                at: Meta::default(),
+            },
+            Some((mutable, name, start, end)) => {
+                let v = c.vars.len() as u16;
+                c.vars.push(Var {
+                    name: name.clone(),
+                    mutable,
+                    slot: None,
+                    web: Meta(None),
+                });
+                c.scopes.last_mut().expect("a block").push((name, v));
+                Bind {
+                    var: Some(v),
+                    temp: Meta::default(),
+                    at: Origin::span(start, end),
+                }
+            }
+        })
+        .collect();
+    Ok(Some(StmtKind::LetCall(Box::new(LetCall { binds, call, otherwise }))))
 }
 
 /// What an exit returns: a condition, or the function's results.

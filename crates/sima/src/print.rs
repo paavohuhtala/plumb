@@ -441,6 +441,7 @@ impl Printer<'_> {
             match &s.kind {
                 StmtKind::Assign(a) => nodes.push(a.at.0),
                 StmtKind::Eval(e, _) => nodes.push(e.origin()),
+                StmtKind::LetCall(l) => nodes.push(l.call.origin()),
                 StmtKind::Assert(c) | StmtKind::Return(c) | StmtKind::While(c, _) => c.origins(&mut nodes),
                 StmtKind::Match(_, arms, _) => nodes.extend(arms.iter().flat_map(|a| a.pats.iter().map(|p| p.at.0))),
                 StmtKind::For(f) => nodes.extend([f.init.at.0, f.search.origin()]),
@@ -510,6 +511,68 @@ impl Printer<'_> {
                 }
                 let notes = self.e.notes(e);
                 self.out.plain(";").notes(&notes).plain("\n");
+            }
+            StmtKind::LetCall(l) => {
+                self.out.kw("let").plain(" ");
+                let some = matches!(l.otherwise, Otherwise::Else(_));
+                if some {
+                    self.out.kw("Some").plain("(");
+                }
+                let tuple = l.binds.len() > 1;
+                if tuple {
+                    self.out.plain("(");
+                }
+                for (i, b) in l.binds.iter().enumerate() {
+                    if i > 0 {
+                        self.out.plain(", ");
+                    }
+                    match b.var {
+                        None => {
+                            self.out.kw("_");
+                        }
+                        Some(v) => {
+                            if self.e.vars[v as usize].mutable {
+                                self.out.kw("mut").plain(" ");
+                            }
+                            let start = self.out.len();
+                            let outer = self.e.node.replace(b.at.0.node);
+                            self.e.value(&mut self.out, &Place::Var(v));
+                            self.out.span(b.at.0, start);
+                            self.e.node.set(outer);
+                        }
+                    }
+                }
+                if tuple {
+                    self.out.plain(")");
+                }
+                if some {
+                    self.out.plain(")");
+                }
+                self.out.plain(" ").op("=").plain(" ");
+                self.e.node_expr(&mut self.out, &l.call);
+                let notes = self.e.notes(&l.call);
+                match &l.otherwise {
+                    Otherwise::Error => {
+                        self.out.plain(";").notes(&notes).plain(
+                            "
+",
+                        );
+                    }
+                    Otherwise::Return => {
+                        self.out.op("?").plain(";").notes(&notes).plain(
+                            "
+",
+                        );
+                    }
+                    Otherwise::Else(b) => {
+                        self.out.plain(" ").kw("else").plain(" ");
+                        self.block_body(b, depth, notes);
+                        self.out.plain(
+                            ";
+",
+                        );
+                    }
+                }
             }
             StmtKind::Assert(c) => self.cond_line(column, &indent, "assert", c, ";"),
             StmtKind::Return(c) => self.cond_line(column, &indent, "return", c, ";"),
