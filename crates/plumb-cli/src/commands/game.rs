@@ -7,7 +7,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command as Process;
+use std::process::{Command as Process, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail, ensure};
@@ -190,6 +190,10 @@ impl Run {
         deploy_plugin(&plugin, &bin.join("mods"))?;
 
         let mut launch = Process::new(bin.join(LAUNCHER));
+        // The launcher lives as long as the game, so it must not keep this command's output open:
+        // it gets null standard handles and inherits none of ours.
+        keep_std_handles_private();
+        launch.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         launch.current_dir(&bin).args([
             format!("-activeUserDataDir:{}\\", root.display()),
             "-propsNoSave".to_owned(),
@@ -288,6 +292,21 @@ fn set_speed(client: &mut Client, speed: Speed, timeout: Duration) -> Result<()>
         _ => eprintln!("paused"),
     }
     Ok(())
+}
+
+/// Stops child processes from inheriting this process's standard handles, which a spawned
+/// process otherwise gets along with every other inheritable handle.
+fn keep_std_handles_private() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+        use windows_sys::Win32::System::Console::{
+            GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+        };
+        for id in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            unsafe { SetHandleInformation(GetStdHandle(id), HANDLE_FLAG_INHERIT, 0) };
+        }
+    }
 }
 
 fn stop(mut client: Client) -> Result<()> {

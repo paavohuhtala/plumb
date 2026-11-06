@@ -12,7 +12,7 @@ How to log values from the running game without elevation or an injected plugin:
 
 Break-ins don't reach the debugger: `DebugBreakProcess`, Ctrl+Break and a remote client's break request all create the usual break-in thread, which exits without stopping, and the game keeps running. Presumably the game or its launcher clears the PEB debugger flag that the break-in thread checks (**Inferred**). Breakpoint events still arrive, so a session that is armed and running can only end from inside a breakpoint command.
 
-So every script includes a watchdog: a breakpoint on a function called once per frame (`d3d9!CBaseDevice::Present` and `d3d9!CSwapChain::Present`) that counts frames and, past a limit, runs `bc *; .logclose; qd`. The capture breakpoints also count their hits, and the watchdog ends the session early once enough are logged.
+So every script includes a watchdog: a breakpoint on a function called once per frame (`d3d9!CBaseDevice::Present` and `d3d9!CSwapChain::Present`) that counts frames and, past a limit, runs `bc *; .logclose; qd`. The capture breakpoints also count their hits, and the watchdog ends the session early once enough are logged. A game window without focus presents only one or two frames a second, so for long captures the hit count is the limit that matters.
 
 ```
 bp d3d9!CD3DBase::SetVertexShaderConstantF_FP ".if (@$t3 < 0n24) { r $t3 = @$t3 + 1; kb 4; df poi(@esp+c) L(dwo(@esp+10)*4) }; gc"
