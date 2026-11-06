@@ -9,12 +9,11 @@ use plumb_db::{GroupQuery, Index, KeyQuery};
 use plumb_resources::txmt::Txmt;
 use plumb_resources::txtr::{self, Level, Lifo, Txtr};
 
-use crate::workspace::{BadRequest, bytes, parse_key};
+use crate::workspace::{BadRequest, NotFound, bytes, parse_key};
 
-const LIFO: TypeId = TypeId(0xED53_4136);
-const TXTR: TypeId = TypeId(0x1C4A_276C);
-/// The group most scenegraph resources are in.
-const SCENEGRAPH: u32 = 0x1C05_32FA;
+const LIFO: TypeId = TypeId::LIFO;
+const TXTR: TypeId = TypeId::TXTR;
+const SCENEGRAPH: u32 = plumb_core::SCENEGRAPH_GROUP;
 
 fn texture(index: &Index, key: &str, copy: Option<&str>) -> Result<(KeyQuery, Txtr)> {
     let query = parse_key(key)?;
@@ -70,7 +69,7 @@ fn lifo(index: &Index, texture: &KeyQuery, name: &str) -> Result<Lifo> {
         Lifo::parse(d).ok().map(|l| l.name)
     })? {
         Some((_, data)) => Lifo::parse(&data).with_context(|| format!("reading {name}")),
-        None => bail!("{texture} names {name}, which isn't loaded"),
+        None => bail!(NotFound(format!("{texture} names {name}, which isn't loaded"))),
     }
 }
 
@@ -129,7 +128,7 @@ pub(crate) fn find_named(
 /// A material: its shader, parameters and the textures it samples, found by name.
 pub fn material(index: &Index, key: &str, copy: Option<&str>) -> Result<api::Material> {
     let query = parse_key(key)?;
-    if query.type_id != TypeId(0x4959_6978) {
+    if query.type_id != TypeId::TXMT {
         bail!(BadRequest(format!("{query} is not a material")));
     }
     let m = Txmt::parse(&bytes(index, key, copy)?).with_context(|| format!("reading {query}"))?;

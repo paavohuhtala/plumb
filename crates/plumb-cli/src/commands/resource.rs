@@ -186,12 +186,15 @@ impl Command {
             } => text::source(&source::source(
                 &index,
                 &index.groups()?,
-                &cx.annotations()?,
-                &source::SourceCache::default(),
-                &key,
-                syntax.parse()?,
-                owner.as_deref(),
-                None,
+                source::Sources {
+                    annotations: &cx.annotations()?,
+                    cache: &source::SourceCache::default(),
+                    generation: 0,
+                },
+                source::SourceRequest {
+                    owner: owner.as_deref(),
+                    ..source::SourceRequest::new(&key, syntax.parse()?)
+                },
             )?),
             Self::References { key, limit } => text::references(&workspace::references(&index, &key, limit)?),
             Self::Overrides { key, fields } => text::overrides(&workspace::overrides(&index, &key, fields)?),

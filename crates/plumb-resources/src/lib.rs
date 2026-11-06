@@ -20,6 +20,7 @@ pub mod objf;
 pub mod rcol;
 pub mod slot;
 pub mod str;
+pub mod thumbnail;
 pub mod tprp;
 pub mod trcn;
 pub mod ttab;

@@ -20,7 +20,7 @@ use simantics_asm::forms::str::decode;
 use simantics_asm::forms::ttab::{flag_names, group_name, inverts_ages, motive_name};
 
 use crate::catalog;
-use crate::workspace::{BadRequest, layer, parse_key};
+use crate::workspace::{BadRequest, NotFound, layer, parse_key};
 
 const GLOBAL: i64 = GLOBAL_GROUP as i64;
 
@@ -403,7 +403,7 @@ fn adverts(format: u32, motives: &Motives) -> Vec<api::Advert> {
 pub fn object(index: &Index, groups: &Groups, address: ObjectAddress, lang: u8) -> Result<api::Object> {
     let key = objd_key(index, address)?;
     let Some(winner) = index.winner_of(&key)? else {
-        bail!(BadRequest(format!("{key} is not loaded")));
+        bail!(NotFound(format!("{key} is not loaded")));
     };
     let objd = Objd::parse(&index.contents(&winner)?)?;
     let scope = key.scope();
@@ -650,7 +650,7 @@ pub fn tree(
     owner: Option<u32>,
 ) -> Result<api::Tree> {
     let Some(winner) = index.winner_of(&key)? else {
-        bail!(BadRequest(format!("{key} is not loaded")));
+        bail!(NotFound(format!("{key} is not loaded")));
     };
     let bhav = Bhav::parse(&index.contents(&winner)?)?;
     let scope = key.scope();
@@ -955,7 +955,7 @@ pub fn calls(
         _ => bail!(BadRequest(format!("{key} is not a tree"))),
     };
     if index.winner_of(&key)?.is_none() {
-        bail!(BadRequest(format!("{key} is not loaded")));
+        bail!(NotFound(format!("{key} is not loaded")));
     }
     let mut calls = Calls {
         index,
@@ -1004,7 +1004,7 @@ pub fn resolve(index: &Index, groups: &Groups, uri: &str, limit: usize, lang: u8
 
 fn summary(index: &Index, groups: &Groups, key: &KeyQuery) -> Result<api::Summary> {
     let Some(winner) = index.winner_of(key)? else {
-        bail!(BadRequest(format!("{key} is not loaded")));
+        bail!(NotFound(format!("{key} is not loaded")));
     };
     let copies = index.copies(key)?.iter().filter(|c| c.role == Role::Live).count();
     Ok(api::Summary {

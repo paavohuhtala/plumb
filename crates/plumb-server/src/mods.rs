@@ -1,13 +1,14 @@
 //! Installed mods as packages: what each adds and overrides, and where they collide.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use anyhow::{Result, bail};
 use plumb_api as api;
 use plumb_db::{Index, UserEntry};
 
-use crate::workspace::BadRequest;
+use crate::cache::At;
+use crate::workspace::NotFound;
 
 type Key = (u32, i64, u32, u32);
 
@@ -21,25 +22,15 @@ fn hex(h: &Option<[u8; 16]>) -> Option<String> {
 
 /// The user entries, each package's first copy of a key only, and the copies of each key,
 /// the one in use first.
-struct Copies {
+pub struct Copies {
     entries: Vec<UserEntry>,
     by_key: HashMap<Key, Vec<usize>>,
 }
 
-/// The last scan, by the index generation it was made at.
-static SCAN: Mutex<Option<(u64, Arc<Copies>)>> = Mutex::new(None);
-
 impl Copies {
-    /// The scan for index generation `generation`, made once.
-    fn at(index: &Index, generation: u64) -> Result<Arc<Self>> {
-        if let Some((g, scan)) = SCAN.lock().unwrap().as_ref()
-            && *g == generation
-        {
-            return Ok(scan.clone());
-        }
-        let scan = Arc::new(Self::read(index)?);
-        *SCAN.lock().unwrap() = Some((generation, scan.clone()));
-        Ok(scan)
+    /// The scan in `scan`, made once per index generation.
+    fn at(index: &Index, scan: &At<Self>) -> Result<Arc<Self>> {
+        scan.get(|| Self::read(index))
     }
 
     fn read(index: &Index) -> Result<Self> {
@@ -64,10 +55,9 @@ impl Copies {
     }
 }
 
-/// One row per user package, in load order, from the scan made at index generation
-/// `generation`.
-pub fn mods(index: &Index, generation: u64) -> Result<api::Mods> {
-    let c = Copies::at(index, generation)?;
+/// One row per user package, in load order.
+pub fn mods(index: &Index, scan: &At<Copies>) -> Result<api::Mods> {
+    let c = Copies::at(index, scan)?;
     let mut order: Vec<String> = Vec::new();
     let mut rows: HashMap<String, api::ModPackage> = HashMap::new();
     let mut types: HashMap<String, BTreeMap<String, u32>> = HashMap::new();
@@ -146,8 +136,8 @@ pub fn mods(index: &Index, generation: u64) -> Result<api::Mods> {
 
 /// What the package at `path` adds, overrides in the game and shares with other mods, at most
 /// `limit` keys of each.
-pub fn package(index: &Index, generation: u64, path: &str, limit: usize) -> Result<api::ModDetail> {
-    let c = Copies::at(index, generation)?;
+pub fn package(index: &Index, scan: &At<Copies>, path: &str, limit: usize) -> Result<api::ModDetail> {
+    let c = Copies::at(index, scan)?;
     let mut out = api::ModDetail {
         path: path.to_owned(),
         adds: Vec::new(),
@@ -200,14 +190,14 @@ pub fn package(index: &Index, generation: u64, path: &str, limit: usize) -> Resu
         });
     }
     if !found {
-        bail!(BadRequest(format!("no user package {path} is loaded")));
+        bail!(NotFound(format!("no user package {path} is loaded")));
     }
     Ok(out)
 }
 
 /// The keys two or more mods carry, the ones whose copies differ first, at most `limit`.
-pub fn conflicts(index: &Index, generation: u64, limit: usize) -> Result<api::Conflicts> {
-    let c = Copies::at(index, generation)?;
+pub fn conflicts(index: &Index, scan: &At<Copies>, limit: usize) -> Result<api::Conflicts> {
+    let c = Copies::at(index, scan)?;
     let mut shared: Vec<(&Key, &Vec<usize>, bool)> = c
         .by_key
         .iter()

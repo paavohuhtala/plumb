@@ -2,7 +2,6 @@
 //! swatches by family. See `docs/research/r5-previews.md#from-object-to-resources`.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex};
 
 use anyhow::{Result, bail};
 use plumb_api as api;
@@ -11,11 +10,12 @@ use plumb_db::Index;
 use plumb_resources::Objd;
 use plumb_resources::cpf::Cpf;
 
-use crate::workspace::{BadRequest, parse_key};
+use crate::cache::At;
+use crate::workspace::{BadRequest, NotFound, parse_key};
 
 /// One MMAT: a material for a subset of a model, for an object.
 #[derive(Debug, Clone)]
-struct Option_ {
+pub struct Mmat {
     key: String,
     model: String,
     subset: String,
@@ -25,9 +25,7 @@ struct Option_ {
 }
 
 /// Every MMAT by the object GUID it names, scanned once per index generation.
-type ByObject = HashMap<u32, Vec<Option_>>;
-
-static SCAN: Mutex<Option<(u64, Arc<ByObject>)>> = Mutex::new(None);
+pub type ByObject = HashMap<u32, Vec<Mmat>>;
 
 /// A text property, binary or XML (bundles store MMATs as XML property sets).
 fn text(cpf: &Cpf, name: &str) -> String {
@@ -36,12 +34,7 @@ fn text(cpf: &Cpf, name: &str) -> String {
         .unwrap_or_default()
 }
 
-fn scan(index: &Index, generation: u64) -> Result<Arc<ByObject>> {
-    if let Some((g, s)) = SCAN.lock().unwrap().as_ref()
-        && *g == generation
-    {
-        return Ok(s.clone());
-    }
+fn scan(index: &Index) -> Result<ByObject> {
     let mut out = ByObject::new();
     let mut packages: HashMap<String, Package> = HashMap::new();
     for c in index.live_of_type(TypeId::MMAT)? {
@@ -59,7 +52,7 @@ fn scan(index: &Index, generation: u64) -> Result<Arc<ByObject>> {
             continue;
         };
         let key = index.key_of(TypeId::MMAT, c.scope, c.instance, c.resource)?;
-        out.entry(guid).or_default().push(Option_ {
+        out.entry(guid).or_default().push(Mmat {
             key: key.to_string(),
             model: text(&cpf, "modelName"),
             subset: text(&cpf, "subsetName"),
@@ -68,24 +61,22 @@ fn scan(index: &Index, generation: u64) -> Result<Arc<ByObject>> {
             default: cpf.get_bool("defaultMaterial").unwrap_or(false),
         });
     }
-    let out = Arc::new(out);
-    *SCAN.lock().unwrap() = Some((generation, out.clone()));
     Ok(out)
 }
 
 /// The colour options of the object whose OBJD is `key`: its MMATs grouped by family, the
 /// default swatch first.
-pub fn colours(index: &Index, generation: u64, key: &str) -> Result<api::ColourOptions> {
+pub fn colours(index: &Index, mmats: &At<ByObject>, key: &str) -> Result<api::ColourOptions> {
     let query = parse_key(key)?;
     if query.type_id != TypeId::OBJD {
         bail!(BadRequest(format!("{query} is not an object definition")));
     }
     let Some(winner) = index.winner_of(&query)? else {
-        bail!(BadRequest(format!("{query} is not loaded")));
+        bail!(NotFound(format!("{query} is not loaded")));
     };
     let guid = Objd::parse(&index.contents(&winner)?)?.guid();
-    let all = scan(index, generation)?;
-    let mut families: BTreeMap<String, Vec<&Option_>> = BTreeMap::new();
+    let all = mmats.get(|| scan(index))?;
+    let mut families: BTreeMap<String, Vec<&Mmat>> = BTreeMap::new();
     for o in all.get(&guid).into_iter().flatten() {
         families.entry(o.family.clone()).or_default().push(o);
     }
@@ -104,8 +95,8 @@ pub fn colours(index: &Index, generation: u64, key: &str) -> Result<api::ColourO
                         } else {
                             crate::image::find_named(
                                 index,
-                                TypeId(0x4959_6978),
-                                &plumb_db::GroupQuery::Group(0x1C05_32FA),
+                                TypeId::TXMT,
+                                &plumb_db::GroupQuery::Group(plumb_core::SCENEGRAPH_GROUP),
                                 &material,
                                 |d| plumb_resources::txmt::Txmt::parse(d).ok().map(|m| m.name),
                             )?

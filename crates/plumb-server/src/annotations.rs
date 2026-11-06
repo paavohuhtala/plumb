@@ -14,13 +14,13 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use toml_edit::{DocumentMut, InlineTable, Item, Table, value};
 
-use crate::workspace::BadRequest;
+use crate::workspace::{BadRequest, NotFound};
 
 /// One tree's annotations, as read from its file.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -155,8 +155,13 @@ pub struct Store {
     /// Read in order, the first holding a tree's file winning; edits go to the first.
     folders: Vec<PathBuf>,
     /// The files by tree, and when the folders were scanned for them.
-    files: RwLock<Option<(HashMap<String, PathBuf>, Instant)>>,
+    files: RwLock<Option<(Arc<Files>, Instant)>>,
+    /// Held while a file is read, edited and written, so concurrent edits don't lose one.
+    writing: Mutex<()>,
 }
+
+/// Annotation files by tree.
+type Files = HashMap<String, PathBuf>;
 
 /// A tree without a file is looked for again after this long, so files that people and agents
 /// create show up without a restart. Edits to existing files are read on every request.
@@ -167,6 +172,7 @@ impl Store {
         Self {
             folders,
             files: RwLock::new(None),
+            writing: Mutex::new(()),
         }
     }
 
@@ -176,11 +182,11 @@ impl Store {
 
     /// Forgets the file index, so the next read scans the folders again.
     pub fn invalidate(&self) {
-        *self.files.write().unwrap() = None;
+        *self.files.write().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
-    fn index(&self) -> HashMap<String, PathBuf> {
-        if let Some((files, _)) = self.files.read().unwrap().as_ref() {
+    fn index(&self) -> Arc<Files> {
+        if let Some((files, _)) = self.files.read().unwrap_or_else(PoisonError::into_inner).as_ref() {
             return files.clone();
         }
         let mut files = HashMap::new();
@@ -196,7 +202,8 @@ impl Store {
                 }
             }
         }
-        *self.files.write().unwrap() = Some((files.clone(), Instant::now()));
+        let files = Arc::new(files);
+        *self.files.write().unwrap_or_else(PoisonError::into_inner) = Some((files.clone(), Instant::now()));
         files
     }
 
@@ -204,7 +211,14 @@ impl Store {
     pub fn get(&self, tree: &str) -> Option<TreeAnnotations> {
         let mut path = self.index().get(tree).cloned();
         let stale = |at: &Instant| at.elapsed() > RESCAN;
-        if path.is_none() && self.files.read().unwrap().as_ref().is_some_and(|(_, at)| stale(at)) {
+        if path.is_none()
+            && self
+                .files
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+                .is_some_and(|(_, at)| stale(at))
+        {
             self.invalidate();
             path = self.index().get(tree).cloned();
         }
@@ -227,6 +241,7 @@ impl Store {
         let Some(first) = self.folders.first() else {
             bail!("no annotation folder is configured");
         };
+        let _writing = crate::cache::lock(&self.writing);
         let existing = self.index().get(&tree).cloned();
         // A file found in a later folder is copied into the first before it changes.
         let path = match &existing {
@@ -325,7 +340,7 @@ pub fn annotate(
     let key = tree.replacen("plumb:tree/", "plumb:BHAV/", 1);
     let query = crate::workspace::parse_key(&key)?;
     let Some(winner) = index.winner_of(&query)? else {
-        bail!(BadRequest(format!("{tree} is not loaded")));
+        bail!(NotFound(format!("{tree} is not loaded")));
     };
     let hash: String = winner.hash.iter().map(|b| format!("{b:02x}")).collect();
     let sasm = crate::workspace::read(index, &key)?.path;

@@ -13,9 +13,19 @@ use crate::source::Reach;
 /// The basic blocks of the tree `key` (a BHAV key or `plumb:tree/<group>/<instance>`) run by the
 /// object in group `owner`: runs of nodes with one way in and one way out, over the edges each
 /// node can take. A call's false edge is left out where every tree it can reach never returns
-/// false.
-pub fn graph(index: &Index, groups: &plumb_db::Groups, key: &str, owner: Option<&str>) -> Result<api::Graph> {
-    let reach = Reach::new(index, groups, key, owner)?;
+/// false. `copy` picks a copy other than the winning one by its content hash.
+pub fn graph(
+    index: &Index,
+    groups: &plumb_db::Groups,
+    key: &str,
+    owner: Option<&str>,
+    copy: Option<&str>,
+) -> Result<api::Graph> {
+    let mut reach = Reach::new(index, groups, key, owner)?;
+    if let Some(want) = copy {
+        let (_, _, data) = crate::workspace::copy_contents(index, &reach.query, want)?;
+        reach.copy = Some(Bhav::parse(&data)?);
+    }
     let view = index.group_view(&reach.scopes)?;
     let symbols = PackageSymbols::new(&view);
     let env = reach.env(&view, &symbols);
