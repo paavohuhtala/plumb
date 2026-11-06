@@ -138,9 +138,9 @@ The game reads `flags` and `flags2` as one 32-bit word and names its bits in Edi
 | 0 | `0x0001` | visitor | Required when the Sim is a visitor |
 | 1 | `0x0002` | can join | Other Sims get a join entry running the active item's join index |
 | 2 | `0x0004` | run immediately | Push Interaction skips its queue limits |
-| 3 | `0x0008` | | No reader found (PJSE: "consecutive?") |
+| 3 | `0x0008` | | No reader found (PJSE: "consecutive?"); doesn't change availability (confirmed in game) |
 | 4 | `0x0010` | children | Who may use it (below) |
-| 5 | `0x0020` | | Set on the receiving halves of socials in UC; its use is not found (PJSE: "2-way?") |
+| 5 | `0x0020` | | Set on the receiving halves of socials in UC; no reader found, and it doesn't change availability (confirmed in game; PJSE: "2-way?") |
 | 6 | `0x0040` | adults | Adults and young adults |
 | 7 | `0x0080` | debug only | Never offered autonomously; in the pie menu only in a debug mode |
 | 8 | `0x0100` | auto first select | Copied onto the queue entry |
@@ -161,7 +161,7 @@ The game reads `flags` and `flags2` as one 32-bit word and names its bits in Edi
 | 2 | `0x0004` | affects ownership | Raises the Sim's ownership of the target object |
 | 3 | `0x0008` | reset motive decay | A sub-queue interaction clears the Sim's Set Motive Change deltas when it starts. Main-queue interactions always clear them |
 | 4 | `0x0010` | allow on self | Autonomy considers an interaction whose target is the Sim itself only with this bit |
-| 5 | `0x0020` | override disable | Has a getter; no user found |
+| 5 | `0x0020` | override disable | Has a getter that nothing was seen calling; doesn't change availability (confirmed in game) |
 | 6 | `0x0040` | custom icon | The icon GUID and icon table index apply |
 | 7 | `0x0080` | preferred by furious | Scores higher for a furious Sim |
 | 8 | `0x0100` | puppies | |

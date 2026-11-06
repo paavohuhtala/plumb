@@ -1,0 +1,15 @@
+bhav 0x0F03 "Plumb Test - override-disable" {
+    locals 2
+    stack.id = 0
+find: set_to_next(search: person) -> check else false
+check: stack.person[32] != 0 -> find else found
+found: local[1] = stack.id
+    create_object(guid: 0x50C2FC10, place: out_of_world, how: normal) else false
+    local[0] = stack.id
+    stack.id = local[1]
+    me.data[52] = 0
+    push_interaction(interaction: 3, owner: local[0], priority: user, run_immediately) -> yes else no
+yes: call global 0x0FFF (1, 1, 1) -> reason
+no: call global 0x0FFF (1, 0, 1) -> reason
+reason: call global 0x0FFF (2, me.data[52], 0) -> true
+}

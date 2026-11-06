@@ -1,0 +1,85 @@
+instance = 0x0081
+name = "Plumb Test Interactions"
+format = 0x54
+
+[[interaction]]  # 0
+action = 0x1001
+string = 0
+flags = ["children", "adults", "toddlers", "elders", "teens"]
+flags2 = ["babies"]
+attenuation = "moderate"
+autonomy = 100
+
+[[interaction]]  # 1
+action = 0x1001
+string = 1
+flags = ["children", "toddlers", "elders", "teens"]
+flags2 = ["babies"]
+attenuation = "moderate"
+autonomy = 100
+
+[[interaction]]  # 2
+action = 0x1001
+string = 2
+flags = ["children", "adults", "toddlers", "elders", "teens", "two_way"]
+flags2 = ["babies"]
+attenuation = "moderate"
+autonomy = 100
+
+[[interaction]]  # 3
+action = 0x1001
+string = 3
+flags = ["children", "adults", "toddlers", "elders", "teens"]
+flags2 = ["babies", "override_disable"]
+attenuation = "moderate"
+autonomy = 100
+
+[[interaction]]  # 4
+action = 0x1001
+string = 4
+flags = ["children", "adults", "toddlers", "elders", "teens", "debug_only"]
+flags2 = ["babies"]
+attenuation = "moderate"
+autonomy = 100
+
+[[interaction]]  # 5
+action = 0x1001
+string = 5
+flags = ["children", "adults", "toddlers", "elders", "teens"]
+flags2 = ["babies", "parental_control"]
+attenuation = "moderate"
+autonomy = 100
+
+[[interaction]]  # 6
+action = 0x1001
+guard = 0x1002
+string = 6
+flags = ["children", "adults", "toddlers", "elders", "teens"]
+flags2 = ["babies"]
+attenuation = "moderate"
+autonomy = 100
+
+[[interaction]]  # 7
+action = 0x1001
+string = 7
+flags = ["children", "adults", "toddlers", "elders", "teens", "bit_3"]
+flags2 = ["babies"]
+attenuation = "moderate"
+autonomy = 100
+
+[[interaction]]  # 8
+action = 0x1001
+guard = 0x1003
+string = 8
+flags = ["children", "adults", "toddlers", "elders", "teens"]
+flags2 = ["babies"]
+attenuation = "moderate"
+autonomy = 100
+
+[[interaction]]  # 9
+action = 0x1001
+string = 9
+flags = ["children", "adults", "toddlers", "elders", "teens", "visitor"]
+flags2 = ["babies"]
+attenuation = "moderate"
+autonomy = 100

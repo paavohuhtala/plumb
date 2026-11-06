@@ -22,6 +22,7 @@ A suite is a folder with `suite.toml` and the test package's [source tree](forma
 | `set-to-next` | Set to Next searches, starts and ends |
 | `calls` | Switch trees, argument reads, 8-bit targets, Run Functional Tree |
 | `objects` | Test Object Type, Array Operation and the array owners |
+| `ttab` | TTAB flags, through Push Interaction's availability check |
 | `timed` | Timed tests, the controller, Sleep |
 
 ```toml

@@ -1,0 +1,73 @@
+# TTAB flags, read through Push Interaction: it evaluates an item's availability as the pie menu
+# and autonomy do, and leaves the reason it refused in Me's object data 0x34 (2: not available).
+# Each test creates a test object out of the world and pushes one of its items onto the lot's
+# first resident Sim (an adult or young adult), or for the visitor tests the first visitor.
+name = "ttab"
+
+[[test]]
+tree = 0x0F00
+name = "An item with every human who-bit is pushed"
+
+[[test]]
+tree = 0x0F01
+name = "Without the adults bit an adult can't take it"
+
+[[test]]
+tree = 0x0F02
+name = "Bit 5 doesn't change availability"
+
+[[test]]
+tree = 0x0F03
+name = "Override Disable doesn't change availability"
+
+[[test]]
+tree = 0x0F04
+name = "A debug-only item isn't pushed"
+
+[[test]]
+tree = 0x0F05
+name = "Parental Control while it is off"
+
+[[test]]
+tree = 0x0F06
+name = "A false guard doesn't stop a push"
+
+[[test]]
+tree = 0x0F07
+name = "A false guard stops a push with force_check_tree"
+
+[[test]]
+tree = 0x0F08
+name = "Bit 3 doesn't change availability"
+
+[[test]]
+tree = 0x0F09
+name = "A true guard passes with force_check_tree"
+
+[[test]]
+tree = 0x0F0A
+name = "In format 0x51 clear inverted bits allow adults"
+
+[[test]]
+tree = 0x0F0B
+name = "In format 0x51 not_adults keeps adults out"
+
+[[test]]
+tree = 0x0F0C
+name = "In format 0x53 without the adults bit adults can't"
+
+[[test]]
+tree = 0x0F0D
+name = "Parental Control while it is on"
+
+[[test]]
+tree = 0x0F0F
+name = "An item of a normal object is pushed"
+
+[[test]]
+tree = 0x0F10
+name = "A visitor can't take an item without the visitor bit"
+
+[[test]]
+tree = 0x0F11
+name = "A visitor can take an item with the visitor bit"

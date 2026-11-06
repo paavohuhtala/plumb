@@ -85,6 +85,15 @@ One evaluator decides whether an interaction is available. It is used for the pi
 
 Autonomy adds one condition before evaluating: the Sim's person data `0x24` (autonomy level) must be at least the interaction's autonomy threshold. **Verified.**
 
+**Confirmed** in game (suite `ttab`, which reads availability through Push Interaction (`0x0D`): it runs this evaluator and, when the item isn't available, takes its false exit with reason 2 in Me's object data `0x34`):
+
+- An item with the Sim's who-bit is available; without it, it isn't. Formats `0x44`–`0x51` invert bits 4 and 6: there an item with neither stored bit is available to an adult and one with `not_adults` isn't; in `0x53` an item with neither bit isn't.
+- A visitor (person type, person data `0x20`, non-zero) needs bit 0; a resident doesn't.
+- With simulator global `0x23` set, a Parental Control item isn't available; with it clear it is.
+- A Debug Only item isn't available to a push of priority "user" with testing cheats off.
+- Push Interaction runs the guard only with its operand flag `force_check_tree` (`b3&0x20`): without it a guard that returns false doesn't stop the push; with it, a false guard does and a true one doesn't.
+- The target object can be out of the world, and of type `normal` or `sim_type`.
+
 ## Other flags
 
 | Bit | Mask | Label | What the engine does | Status |
@@ -92,8 +101,8 @@ Autonomy adds one condition before evaluating: the Sim's person data `0x24` (aut
 | 0 | `flags` `0x0001` | Visitors | Required when the Sim is a visitor | **Verified** |
 | 1 | `0x0002` | Can Join | When a Sim's active interaction has it, other Sims get a join entry (pie menu and autonomy) running the item at that interaction's join index. In group autonomy it also multiplies the score by the leader or member joinable tuning | **Verified** |
 | 2 | `0x0004` | Run Immediate | Push Interaction skips its queue-limit checks for it. Push Interaction's operand bit `b3&0x04` has the same effect and also lets Idle for Input start the interaction at once; this TTAB bit doesn't | **Verified**; other effects open |
-| 3 | `0x0008` | — | No getter, not in Edith's export, no test found | open; likely unused |
-| 5 | `0x0020` | — | Has a getter; not in Edith's export. No virtual call through its slot on a TTAB item and no inlined test of the bit was found. UC sets it on receiving or joining halves of socials ("Be Called Over", "Answer", "Join …", "Watch …") | open; possibly unused by the engine |
+| 3 | `0x0008` | — | No getter, not in Edith's export, no test found. Doesn't change availability (**confirmed**, suite `ttab`) | likely unused |
+| 5 | `0x0020` | — | Has a getter (`ttabItem_GetFlagBit5` `0x874E10`); not in Edith's export. No virtual call through its slot on a TTAB item and no inlined test of the bit was found. UC sets it on receiving or joining halves of socials ("Be Called Over", "Answer", "Join …", "Watch …"). Doesn't change availability (**confirmed**, suite `ttab`), and its getter wasn't called once in about 600 frames of autonomy at ultra speed with two Sims, while the Allow On Self getter ran 40,756 times (**confirmed**, breakpoint count) | likely unused |
 | 7 | `0x0080` | Debug Only | See step 5 | **Verified** |
 | 8 | `0x0100` | Auto First Select | Copied onto the queue entry; use not traced | partly |
 | 14 | `0x4000` | Allow SubQueue | Copied onto the queue entry. Nested interactions are offered only while the Sim's active interaction has it | **Verified** |
@@ -102,7 +111,7 @@ Autonomy adds one condition before evaluating: the Sim's person data `0x24` (aut
 | 18 | `flags2` `0x0004` | Affects Ownership | When the interaction runs on a non-Sim object whose OBJD field `0x19` (ownership flags) has bit 0, the Sim's ownership of the object goes up by 1, to at most 100 | **Verified** |
 | 19 | `flags2` `0x0008` | Reset Motive Decay | Starting an interaction from the main queue always empties the Sim's list of motive changes, the per-hour deltas that Set Motive Change (`0x1D`) adds (`person_StartMainInteraction`). Starting one from the sub-queue empties it only when the item has this bit (`person_StartSubQueueInteraction`) | **Verified** |
 | 20 | `flags2` `0x0010` | Allow On Self | Autonomy skips a candidate whose target object is the Sim itself unless the item has it (`autonomy_EvaluateCandidates`). Whether the pie menu checks it too was not traced | **Verified** for autonomy |
-| 21 | `flags2` `0x0020` | Override Disable | Getter exists; no virtual call through its slot on a TTAB item and no inlined test of the bit was found | open |
+| 21 | `flags2` `0x0020` | Override Disable | Getter exists (`ttabItem_GetOverrideDisable` `0x874F70`); no virtual call through its slot on a TTAB item and no inlined test of the bit was found. Doesn't change availability, and the getter wasn't called during the same autonomy run as bit 5 (**confirmed**) | likely unused |
 | 22 | `flags2` `0x0040` | — | The icon GUID and icon table index apply only when it is set | **Verified** |
 | 23 | `flags2` `0x0080` | Preferred by Furious | If the Sim is furious, autonomy multiplies the score by "autonomy preferred furious interaction tuning" (default 2) | **Verified** |
 | 30–31 | `flags2` `0x4000`, `0x8000` | — | No getter, outside the who mask | open; likely unused |
@@ -124,8 +133,7 @@ UC has 68 such resources, four per pack: the tree tables of `Controller - Light`
 
 ## Next steps
 
-- Bit 5 and `flags2` bit 5 (Override Disable): no user found through the item's virtual getters or inlined bit tests. A runtime check (breakpoint on the getters `ttabItem_GetFlagBit5`, `ttabItem_GetOverrideDisable`) would settle whether anything reads them.
+- Bit 5 and Override Disable: no reader in autonomy or Push Interaction. The pie menu itself (a user click) wasn't exercised, since the harness can't click.
 - Whether the pie menu checks Allow On Self.
 - The queue-entry use of Auto First Select and UI display type.
 - What the target-object checks in the evaluator test, and whether the debug switch is the testing-cheats mode.
-- In-game test: a `0x51` item with neither bit 4 nor 6 is offered to adults and children; the same item saved as `0x53` is offered to neither.
