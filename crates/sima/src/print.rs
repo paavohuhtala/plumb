@@ -191,6 +191,8 @@ pub fn printed_with(f: &Function, cx: Context, extras: &Extras) -> Printed {
             me_type: f.me_type.as_ref(),
             vars: &f.vars,
             params: &f.params,
+            param_types: &f.param_types,
+            result_types: f.results.as_ref().map_or(&[], |r| r.types.as_slice()),
             names: &extras.names,
             webs: &extras.webs,
             node: Cell::new(None),
@@ -415,6 +417,9 @@ struct Exprs<'a> {
     vars: &'a [Var],
     /// The parameters' names, which `param[i]` prints as.
     params: &'a [Option<String>],
+    param_types: &'a [Option<Type>],
+    /// The types of the function's results.
+    result_types: &'a [Option<Type>],
     names: &'a BTreeMap<(SlotKind, u16, DefSite), String>,
     webs: &'a BTreeMap<(u16, SlotKind, u16), DefSite>,
     /// The node whose expression is being printed.
@@ -536,7 +541,7 @@ impl Printer<'_> {
                             self.out.plain(": ").ty(var_type);
                         }
                         self.out.plain(" ").op("=").plain(" ");
-                        self.e.value(&mut self.out, &a.rhs);
+                        self.e.typed(&mut self.out, &a.rhs, var_type, true);
                         self.out.span(a.at.0, start);
                         self.e.node.set(outer);
                         notes = self.e.constant_notes(&[a.rhs]);
@@ -717,6 +722,7 @@ impl Printer<'_> {
                 let outer = self.e.node.replace(first);
                 self.out.kw("match").plain(" ");
                 self.e.value(&mut self.out, x);
+                let ty = self.e.place_type(x);
                 self.e.node.set(outer);
                 self.out.plain(" {\n");
                 for a in arms {
@@ -727,7 +733,7 @@ impl Printer<'_> {
                         }
                         let start = self.out.len();
                         let outer = self.e.node.replace(p.at.0.node);
-                        self.e.value(&mut self.out, &p.rhs);
+                        self.e.typed(&mut self.out, &p.rhs, ty.as_ref(), true);
                         self.out.span(p.at.0, start);
                         self.e.node.set(outer);
                     }
@@ -947,7 +953,8 @@ impl Exprs<'_> {
                     let start = t.len();
                     // A value with no node of its own is what the true exit reads.
                     let outer = self.node.replace(a.at.0.node.or(Some(EXIT)));
-                    self.value(&mut t, &a.rhs);
+                    let ty = self.result_types.get(i).and_then(Option::as_ref);
+                    self.typed(&mut t, &a.rhs, ty, true);
                     t.span(a.at.0, start);
                     self.node.set(outer);
                 }
@@ -1068,10 +1075,39 @@ impl Exprs<'_> {
         t.tok(kind, &shown, refers);
     }
 
-    /// An attribute of a typed object by its field: `me.power`, `channel.fun_inc_mod`. `me`
-    /// with a type that names no field for it prints the attribute by index, since the code
-    /// owner's labels don't describe it.
-    fn field(&self, r: &DataRef) -> Option<String> {
+    /// The type of a place where the text says it: a variable's, a parameter's, or a typed
+    /// object's field's.
+    fn place_type(&self, p: &Place) -> Option<Type> {
+        match p {
+            Place::Var(v) => self.vars[*v as usize].ty.clone(),
+            Place::Ref(r) if r.owner == PARAM => self.param_types.get(usize::from(r.value)).cloned().flatten(),
+            Place::Ref(r) => {
+                let (_, ty, attrs) = self.object_of(r)?;
+                self.types?.object(&ty)?.ty(attrs, r.value).cloned()
+            }
+        }
+    }
+
+    /// `p` where a place of type `ty` takes it: a literal as an enum's variant, or as `true`
+    /// or `false` for `bool` where `truth` allows.
+    fn typed(&self, t: &mut Text, p: &Place, ty: Option<&Type>, truth: bool) {
+        if let (Some(ty), Some(r)) = (ty, p.data_ref().filter(|r| r.owner == LITERAL)) {
+            if truth && ty.is_bool() && r.value <= 1 {
+                t.kw(if r.value == 1 { "true" } else { "false" });
+                return;
+            }
+            if let Some((name, e)) = self.types.and_then(|ts| ts.enumeration(ty))
+                && let Some(v) = e.variant(r.value as i16)
+            {
+                t.tok(TokenKind::Constant, &format!("{name}::{v}"), None);
+                return;
+            }
+        }
+        self.value(t, p);
+    }
+
+    /// The typed object an attribute place is of: its name, its type and which attributes.
+    fn object_of(&self, r: &DataRef) -> Option<(String, Type, crate::types::Attrs)> {
         use crate::types::Attrs;
         let (object, attrs) = match r.owner {
             0x00 => ("me".to_owned(), Attrs::Own),
@@ -1085,6 +1121,14 @@ impl Exprs<'_> {
         } else {
             self.alias_type.borrow().clone()?
         };
+        Some((object, ty, attrs))
+    }
+
+    /// An attribute of a typed object by its field: `me.power`, `channel.fun_inc_mod`. `me`
+    /// with a type that names no field for it prints the attribute by index, since the code
+    /// owner's labels don't describe it.
+    fn field(&self, r: &DataRef) -> Option<String> {
+        let (object, ty, attrs) = self.object_of(r)?;
         let name = self
             .types
             .and_then(|ts| ts.object(&ty))
@@ -1136,6 +1180,11 @@ impl Exprs<'_> {
             _ => "",
         };
         match a.op {
+            0x05 => {
+                self.value(t, &a.lhs);
+                t.plain(" ").op("=").plain(" ");
+                self.typed(t, &a.rhs, self.place_type(&a.lhs).as_ref(), true);
+            }
             _ if !infix.is_empty() => {
                 self.value(t, &a.lhs);
                 t.plain(" ").op(infix).plain(" ");
@@ -1177,9 +1226,20 @@ impl Exprs<'_> {
         let outer = self.node.replace(e.origin().node);
         match e {
             NodeExpr::Compare(c) => {
-                self.value(t, &c.lhs);
-                t.plain(" ").op(c.op.symbol()).plain(" ");
-                self.value(t, &c.rhs);
+                let lhs = self.place_type(&c.lhs);
+                let zero = c.rhs.data_ref().is_some_and(|r| r.owner == LITERAL && r.value == 0);
+                let truth = matches!(c.op, CmpOp::Eq | CmpOp::Ne);
+                if zero && truth && lhs.as_ref().is_some_and(Type::is_bool) {
+                    if c.op == CmpOp::Eq {
+                        t.op("!");
+                    }
+                    self.value(t, &c.lhs);
+                } else {
+                    let rhs = self.place_type(&c.rhs);
+                    self.typed(t, &c.lhs, rhs.as_ref(), truth);
+                    t.plain(" ").op(c.op.symbol()).plain(" ");
+                    self.typed(t, &c.rhs, lhs.as_ref(), truth);
+                }
             }
             NodeExpr::Method(m) => match m.op {
                 0x08 => self.method(t, &m.lhs, "has_flag", |t| self.flag(t, &m.lhs, &m.rhs)),
@@ -1209,7 +1269,7 @@ impl Exprs<'_> {
                             if i > 0 {
                                 t.plain(", ");
                             }
-                            self.value(t, r);
+                            self.typed(t, r, c.params.0.get(i).and_then(Option::as_ref), true);
                         }
                     }
                 }

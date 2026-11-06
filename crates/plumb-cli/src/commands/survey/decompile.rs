@@ -105,6 +105,8 @@ pub struct Stats {
     pub type_conflicts: usize,
     /// Attributes of typed objects printed by field name.
     pub fields: usize,
+    /// Literals printed as enum variants.
+    pub variants: usize,
     /// The trees with the most gotos.
     pub most_gotos: Vec<(usize, String)>,
     /// Gotos into irreducible regions, out of loops, and forward.
@@ -179,6 +181,7 @@ impl Stats {
         self.typed_variables += o.typed_variables;
         self.type_conflicts += o.type_conflicts;
         self.fields += o.fields;
+        self.variants += o.variants;
         for (h, t) in o.goto_trees {
             self.goto_trees.entry(h).or_insert(t);
         }
@@ -334,6 +337,14 @@ fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats
                 ) && !text.text[t.start as usize..t.end as usize].contains("attr")
             })
             .count();
+        stats.variants += text
+            .tokens
+            .iter()
+            .filter(|t| {
+                t.kind == ::sima::print::TokenKind::Constant
+                    && text.text[t.start as usize..t.end as usize].contains("::")
+            })
+            .count();
         for (tree, decl) in &d.declarations {
             match decl {
                 Ok(_) => stats.declarations += 1,
@@ -396,8 +407,8 @@ fn synthetic_object(symbols: &PackageSymbols, group: u32, instance: u32) -> Opti
     }
 }
 
-/// Types for the variables of a decompiled tree, made for the test: `L<slot>` for the locals of
-/// even slots and `T<temp>` for every temp web, each by its highest node rather than its
+/// Types for the variables of a decompiled tree, made for the test: `L<slot>`, `bool` and `E`
+/// in turn for the locals of even slots and `T<temp>` for every temp web, each by its highest node rather than its
 /// lowest, so addresses resolve; and `object` for every loop's object.
 fn synthetic_types(d: &sima_decompile::Decompiled, object: Option<String>) -> sima_decompile::Annotations {
     use ::sima::ast::{DefSite, Type};
@@ -413,7 +424,9 @@ fn synthetic_types(d: &sima_decompile::Decompiled, object: Option<String>) -> si
     let mut a = sima_decompile::Annotations::default();
     for ((kind, index, _), n) in highest {
         let t = match kind {
-            SlotKind::Local if index % 2 == 0 => format!("L{index}"),
+            SlotKind::Local if index % 6 == 0 => format!("L{index}"),
+            SlotKind::Local if index % 6 == 2 => "bool".to_owned(),
+            SlotKind::Local if index % 6 == 4 => "E".to_owned(),
             SlotKind::Temp => format!("T{index}"),
             _ => continue,
         };
@@ -440,8 +453,9 @@ fn synthetic_types(d: &sima_decompile::Decompiled, object: Option<String>) -> si
 
 /// A library declaring every tree of `package`: each tree's generated binding
 /// ([`sima_decompile::OwnerEnv::binding`]), renamed after its group and ID, with parameters
-/// `o`, `local0`, `p2`, `_`, `p4`, … (the first two clash with names the decompiler makes up)
-/// and `me: Person` on even IDs, printed as declarations.
+/// `o: Object`, `local0`, `p2: bool`, `_`, `p4: E`, `p6`, … (the first two clash with names
+/// the decompiler makes up) and `me` typed on even IDs, printed as declarations; an object type
+/// for each object, its attribute 0 `flag0: bool`; and the literal enum `E`.
 fn synthetic_library(package: &Package, symbols: &PackageSymbols, results: &Arc<sima_decompile::Results>) -> String {
     let mut groups: BTreeMap<u32, Vec<u16>> = BTreeMap::new();
     for entry in package.entries_of_type(TypeId::BHAV) {
@@ -453,7 +467,7 @@ fn synthetic_library(package: &Package, symbols: &PackageSymbols, results: &Arc<
         }
         groups.entry(group).or_default().push(id);
     }
-    let mut out = String::new();
+    let mut out = String::from("enum E { A, B, C, D, Minus = -1 }\n");
     for (&group, trees) in &groups {
         if trees
             .iter()
@@ -464,7 +478,11 @@ fn synthetic_library(package: &Package, symbols: &PackageSymbols, results: &Arc<
                 .and_then(|g| symbols.semiglobal_name(g))
                 .and_then(::sima::types::group_type_name)
                 .map_or(String::new(), |b| format!(": {b}"));
-            writeln!(out, "#[group(0x{group:08X})]\nobject O{group:08X}{base};").unwrap();
+            writeln!(
+                out,
+                "#[group(0x{group:08X})]\nobject O{group:08X}{base} {{ flag0: bool }}"
+            )
+            .unwrap();
         }
     }
     for (group, mut trees) in groups {
@@ -482,8 +500,11 @@ fn synthetic_library(package: &Package, symbols: &PackageSymbols, results: &Arc<
             d.name = format!("d{group:08x}_{id:04x}");
             d.doc = Some(format!("Tree 0x{id:04X}."));
             for (i, p) in d.params.iter_mut().enumerate() {
-                if i == 0 {
-                    p.ty = ::sima::ast::Type::Name("Object".to_owned());
+                match i {
+                    0 => p.ty = ::sima::ast::Type::Name("Object".to_owned()),
+                    2 => p.ty = ::sima::ast::Type::Name("bool".to_owned()),
+                    4 => p.ty = ::sima::ast::Type::Name("E".to_owned()),
+                    _ => {}
                 }
                 p.name = match i {
                     0 => Some("o".to_owned()),
@@ -543,7 +564,7 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     writeln!(w, "Every BHAV decompiled to Sima: structured code checked against the tree's live edges, then locals as variables, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 48] = [
+    let rows: [(&str, String, String); 49] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
         (
             "Declarations followed",
@@ -574,6 +595,11 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             "Attributes of typed objects by field name",
             install.fields.to_string(),
             downloads.fields.to_string(),
+        ),
+        (
+            "Literals as enum variants",
+            install.variants.to_string(),
+            downloads.variants.to_string(),
         ),
         ("Nodes", install.nodes.to_string(), downloads.nodes.to_string()),
         ("Panics", install.panics.to_string(), downloads.panics.to_string()),

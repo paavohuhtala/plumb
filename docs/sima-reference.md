@@ -67,6 +67,9 @@ fn channel_get_fun(_: i16) -> (i16, i16) {
 
 **Types** are `i16`, `bool`, `Object`, `Person`, `NeighborId`, the names declarations give (objects, semi-globals, interfaces, enums), and `Option<T>` and tuples in results. A type changes no node: every value is a word, and the type says what the word is. Parameters, `me`, results and variables take one; without one a value is an `i16`.
 
+- **`bool`:** a place alone is a condition, `x` for `x != 0` and `!x` for `x == 0`, and `true` and `false` are the values 1 and 0. The decompiler writes them for `bool` places.
+- **Enums:** `Like::Love` is its variant's value. The decompiler writes a literal as a variant where the other side has the enum's type: a comparison, an assignment, an argument, a result or a `match` arm. Where two variants share a value, the first one prints; a value no variant has stays a number.
+
 **Declarations.** A library file ([annotated-decompile.md](annotated-decompile.md)) declares existing trees without bodies. Calls use the declared names, and the decompiler names the tree, its parameters and its results by them:
 
 ```sima
@@ -83,6 +86,7 @@ extern fn get_motive(sim: Person, motive: Motive) -> i16;
 - A private or semi-global tree goes in the `impl` block of its group, named by type or with `#[group(0x…)]`; a global tree goes outside `impl` blocks.
 - `self` first says the tree reads the stack object it starts with; `me` takes no slot.
 - Object types name attributes: `semiglobal TelevisionChannelGlobals { requires_satellite_dish: bool, … }`, `#[group(0x…)] object Television: TVGlobals { power: bool @ 2 }`, `interface Channel: TelevisionChannelGlobals {}`. A field is the attribute after the one before, or `@ n`. Attributes a declaration leaves out keep their labels. A semi-global type is the group its name resolves to, or `#[group(0x…)]`; an object type needs `#[group(0x…)]`. Every semi-global has a type named by its GLOB's name, letters and digits only.
+- A literal enum names values: `enum Like { Hate, Dislike, Neutral, Enjoy, Love }`, each variant the value after the one before, from 0, or `= n`.
 - A declaration that doesn't describe the tree is left out: another parameter count, a name another tree has, results the tree doesn't write on every path that returns true, or a missing `Option` where the tree can return false.
 
 ## Values
@@ -283,7 +287,7 @@ assign_op    = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" ;
 
 condition    = and_cond { "||" and_cond } ;
 and_cond     = unary { "&&" unary } ;
-unary        = "!" negatable | negatable | comparison | "true" | "false" ;
+unary        = "!" negatable | "!" place | negatable | comparison | place | "true" | "false" ;
 negatable    = "(" condition ")" | chance | node_call | method_test | "!" negatable ;
 chance       = "chance" "(" value "%" ")" ;
 node_expr    = node_call | method_test | comparison ;
@@ -304,7 +308,7 @@ arg_value    = value | DECIMAL | "(" [ value { "," value } ] ")" ;
 binds        = bind | "(" bind "," bind { "," bind } ")" ;
 bind         = [ "mut" ] IDENT | "_" ;
 
-value        = INT | place ;
+value        = INT | "true" | "false" | IDENT "::" IDENT | place ;
 place        = root { "." IDENT | "[" value "]" } ;
 root         = "me" | IDENT
              | "owner" "(" INT "," value ")"

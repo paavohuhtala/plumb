@@ -76,7 +76,55 @@ fn place(c: &mut P) -> Result<Place, AsmError> {
         return Ok(Place::Ref(r));
     }
     c.set_pos(at);
+    let literal = |v: u16| Ok(Place::Ref(DataRef::new(LITERAL, v)));
+    if c.eat_keyword("true") {
+        return literal(1);
+    }
+    if c.eat_keyword("false") {
+        return literal(0);
+    }
+    if let Some(name) = c.ident()
+        && c.eat_here("::")
+    {
+        let types = c.types.clone();
+        let e = types
+            .as_deref()
+            .and_then(|ts| ts.enum_named(name))
+            .ok_or_else(|| c.error_at(at, format!("no enum is named `{name}`")))?;
+        let v_at = c.pos();
+        let variant = c.ident().ok_or_else(|| c.error("expected a variant"))?;
+        let value = e
+            .value(variant)
+            .ok_or_else(|| c.error_at(v_at, format!("`{name}` has no variant `{variant}`")))?;
+        return literal(value as u16);
+    }
+    c.set_pos(at);
     Ok(Place::Ref(DataRef::parse(&mut c.c)?))
+}
+
+/// A place standing alone as a condition, as `bool`: `x` for `x != 0`. `None`, with nothing
+/// read, where a comparison, a method test or a call starts here instead.
+fn bare_place(c: &mut P) -> Option<Place> {
+    c.skip_ws();
+    let at = c.pos();
+    if starts_call(c) {
+        return None;
+    }
+    let p = place(c).ok();
+    let after = c.pos();
+    let alone = p.is_some() && !c.eat_here(".") && !COMPARE.iter().any(|(s, _)| c.eat(s));
+    c.set_pos(if alone { after } else { at });
+    p.filter(|_| alone)
+}
+
+/// `p != 0`, or `p == 0` for `!p`, spanning from `start`.
+fn truth(c: &P, p: Place, op: CmpOp, start: usize) -> NodeExpr {
+    NodeExpr::Compare(Compare {
+        lhs: p,
+        op,
+        rhs: Place::Ref(DataRef::new(LITERAL, 0)),
+        at: Origin::span(start, c.end()),
+    })
 }
 
 /// `me.power` or `channel.fun_inc_mod`: an attribute of a typed object by its field.
@@ -585,7 +633,16 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
         Some("_") => {
             c.ident();
             c.expect("=")?;
-            StmtKind::Eval(node_expr(c)?, OnFalse::Ignore)
+            c.skip_ws();
+            let bang = c.pos();
+            let e = match c.eat("!").then(|| bare_place(c)).flatten() {
+                Some(p) => truth(c, p, CmpOp::Eq, bang),
+                None => {
+                    c.set_pos(bang);
+                    node_expr(c)?
+                }
+            };
+            StmtKind::Eval(e, OnFalse::Ignore)
         }
         Some("error") if followed_by_call(c) => {
             c.ident();
@@ -950,12 +1007,16 @@ fn and_cond(c: &mut P) -> Result<Cond, AsmError> {
 
 fn unary(c: &mut P) -> Result<Cond, AsmError> {
     c.skip_ws();
+    let bang = c.pos();
     if c.eat("!") {
-        // `!` binds to a call, a method test, a parenthesised condition or another `!`.
+        // `!` binds to a call, a method test, a parenthesised condition, another `!` or a
+        // `bool` place.
         let inner = if c.peek() == Some('(') || c.peek() == Some('!') {
             unary(c)?
         } else if let Some(ch) = chance(c)? {
             ch
+        } else if let Some(p) = bare_place(c) {
+            return Ok(Cond::Node(truth(c, p, CmpOp::Eq, bang)));
         } else {
             let e = node_expr(c)?;
             if matches!(e, NodeExpr::Compare(_)) {
@@ -1051,10 +1112,15 @@ fn bare_node_expr(c: &mut P) -> Result<NodeExpr, AsmError> {
             at: Meta::default(),
         }));
     }
-    let (_, op) = COMPARE
-        .iter()
-        .find(|(s, _)| c.eat(s))
-        .ok_or_else(|| c.error("expected a comparison"))?;
+    let Some((_, op)) = COMPARE.iter().find(|(s, _)| c.eat(s)) else {
+        // A `bool` place: `x` is `x != 0`.
+        return Ok(NodeExpr::Compare(Compare {
+            lhs,
+            op: CmpOp::Ne,
+            rhs: Place::Ref(DataRef::new(LITERAL, 0)),
+            at: Meta::default(),
+        }));
+    };
     Ok(NodeExpr::Compare(Compare {
         lhs,
         op: *op,
@@ -1112,6 +1178,7 @@ fn node_call(c: &mut P) -> Result<NodeExpr, AsmError> {
             args: call_args(c)?,
             note: Meta(None),
             tree: Meta(None),
+            params: Meta::default(),
             at: Meta::default(),
         }));
     }
@@ -1150,6 +1217,7 @@ fn node_call(c: &mut P) -> Result<NodeExpr, AsmError> {
         args: call_args(c)?,
         note: Meta(None),
         tree: Meta(None),
+        params: Meta::default(),
         at: Meta::default(),
     }))
 }

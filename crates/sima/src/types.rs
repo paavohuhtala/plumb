@@ -115,10 +115,29 @@ impl Fields {
     }
 }
 
-/// The object types a program knows, by name.
+/// A literal enum's variants.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Enum {
+    variants: Vec<(String, i16)>,
+}
+
+impl Enum {
+    /// The first variant with `value`.
+    pub fn variant(&self, value: i16) -> Option<&str> {
+        self.variants.iter().find(|(_, v)| *v == value).map(|(n, _)| n.as_str())
+    }
+
+    /// The value of the variant named `name`.
+    pub fn value(&self, name: &str) -> Option<i16> {
+        self.variants.iter().find(|(n, _)| n == name).map(|&(_, v)| v)
+    }
+}
+
+/// The object types and enums a program knows, by name.
 #[derive(Debug, Clone, Default)]
 pub struct Types {
     objects: HashMap<String, Fields>,
+    enums: HashMap<String, Enum>,
 }
 
 impl Types {
@@ -163,7 +182,32 @@ impl Types {
             }
             objects.insert(t.name.clone(), f);
         }
-        Self { objects }
+        let enums = declarations
+            .enums()
+            .map(|e| {
+                objects.remove(&e.name);
+                (
+                    e.name.clone(),
+                    Enum {
+                        variants: e.variants.clone(),
+                    },
+                )
+            })
+            .collect();
+        Self { objects, enums }
+    }
+
+    /// The enum named `name`.
+    pub fn enum_named(&self, name: &str) -> Option<&Enum> {
+        self.enums.get(name)
+    }
+
+    /// The enum a type is, with its name.
+    pub fn enumeration<'t>(&self, t: &'t Type) -> Option<(&'t str, &Enum)> {
+        match t {
+            Type::Name(n) => Some((n.as_str(), self.enums.get(n)?)),
+            _ => None,
+        }
     }
 
     /// The fields of an object type, or of the object type an `Option` holds.
@@ -178,7 +222,11 @@ impl Types {
     /// Whether every name in `t` is a type: built in or an object type.
     pub fn knows(&self, t: &Type) -> bool {
         match t {
-            Type::Name(n) => BUILT_IN.contains(&n.as_str()) && n != "Option" || self.objects.contains_key(n),
+            Type::Name(n) => {
+                BUILT_IN.contains(&n.as_str()) && n != "Option"
+                    || self.objects.contains_key(n)
+                    || self.enums.contains_key(n)
+            }
             Type::Option(inner) => self.knows(inner),
             Type::Tuple(items) => items.iter().all(|t| self.knows(t)),
         }

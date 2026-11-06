@@ -34,7 +34,9 @@
 //! interface Channel: TelevisionChannelGlobals {}
 //! ```
 //!
-//! Declarations of enums and tables are read past.
+//! A literal enum names values: `enum Like { Hate, Dislike, Neutral, Enjoy, Love }`, each
+//! variant the value after the one before, from 0, or `= n`. Enums over a BCON
+//! (`#[bcon(…)]`) and tables are read past.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -212,6 +214,15 @@ pub struct FieldDecl {
     pub index: u16,
 }
 
+/// A literal enum's declaration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnumDecl {
+    pub name: String,
+    pub variants: Vec<(String, i16)>,
+    pub doc: Option<String>,
+    pub at: Location,
+}
+
 /// One library file, parsed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LibraryFile {
@@ -220,6 +231,7 @@ pub struct LibraryFile {
     pub root: usize,
     pub trees: Vec<TreeDecl>,
     pub types: Vec<TypeDecl>,
+    pub enums: Vec<EnumDecl>,
     pub problems: Vec<Problem>,
 }
 
@@ -234,6 +246,7 @@ impl LibraryFile {
             root,
             trees: Vec::new(),
             types: Vec::new(),
+            enums: Vec::new(),
             problems: Vec::new(),
         };
         let mut reader = Reader {
@@ -269,6 +282,7 @@ impl Library {
                         root,
                         trees: Vec::new(),
                         types: Vec::new(),
+                        enums: Vec::new(),
                         problems: vec![Problem {
                             path: Arc::from(path.as_path()),
                             line: 0,
@@ -323,8 +337,25 @@ impl Library {
                 }
             }
         }
+        // Object types and enums share one namespace.
         let mut type_root: HashMap<String, usize> = HashMap::new();
+        let mut claim = |name: &str, root: usize, at: &Location, d: &mut Declarations| match type_root.get(name) {
+            Some(&r) if r == root => {
+                d.problems.push(problem_at(at, format!("`{name}` is declared twice")));
+                false
+            }
+            Some(_) => false,
+            None => {
+                type_root.insert(name.to_owned(), root);
+                true
+            }
+        };
         for f in &self.files {
+            for e in &f.enums {
+                if claim(&e.name, f.root, &e.at, &mut d) {
+                    d.enums.insert(e.name.clone(), Arc::new(e.clone()));
+                }
+            }
             for t in &f.types {
                 let group = match (t.kind, t.group) {
                     (_, Some(g)) => Some(g),
@@ -343,16 +374,8 @@ impl Library {
                     }
                     (TypeKind::Interface, None) => None,
                 };
-                match type_root.get(&t.name) {
-                    Some(&r) if r == f.root => {
-                        d.problems
-                            .push(problem_at(&t.at, format!("`{}` is declared twice", t.name)));
-                    }
-                    Some(_) => {}
-                    None => {
-                        type_root.insert(t.name.clone(), f.root);
-                        d.types.insert(t.name.clone(), (Arc::new(t.clone()), group));
-                    }
+                if claim(&t.name, f.root, &t.at, &mut d) {
+                    d.types.insert(t.name.clone(), (Arc::new(t.clone()), group));
                 }
             }
         }
@@ -370,6 +393,7 @@ pub struct Declarations {
     by_name: HashMap<String, Vec<(u32, u16)>>,
     /// Object types by name, with the group each is of.
     types: BTreeMap<String, (Arc<TypeDecl>, Option<u32>)>,
+    enums: BTreeMap<String, Arc<EnumDecl>>,
     /// Declarations left out: a group name nothing resolves, a tree declared twice.
     pub problems: Vec<Problem>,
 }
@@ -389,8 +413,13 @@ impl Declarations {
         self.types.values().map(|(t, g)| (t, *g))
     }
 
+    /// The literal enums, by name.
+    pub fn enums(&self) -> impl Iterator<Item = &Arc<EnumDecl>> {
+        self.enums.values()
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.trees.is_empty() && self.types.is_empty()
+        self.trees.is_empty() && self.types.is_empty() && self.enums.is_empty()
     }
 
     pub fn len(&self) -> usize {
@@ -518,6 +547,7 @@ impl Reader<'_, '_> {
         let mut id = None;
         let mut temps = None;
         let mut by_number = None;
+        let mut bcon = false;
         while c.eat("#[") {
             let at = c.pos();
             match c.ident() {
@@ -548,7 +578,8 @@ impl Reader<'_, '_> {
                     temps = Some((at, list));
                 }
                 // Attributes of the declarations read past.
-                Some(_) => {
+                Some(name) => {
+                    bcon |= name == "bcon";
                     let mut depth = 1;
                     while depth > 0 {
                         c.skip_ws();
@@ -608,6 +639,16 @@ impl Reader<'_, '_> {
             }
             c.ident();
             return self.type_decl(c, kind, by_number, doc, start);
+        }
+        if !bcon && c.peek_ident() == Some("enum") {
+            if group.is_some() {
+                return Err((at, "an enum goes outside `impl` blocks".to_owned()));
+            }
+            if id.is_some() || temps.is_some() || by_number.is_some() {
+                return Err((at, "an enum takes no attributes".to_owned()));
+            }
+            c.ident();
+            return self.enum_decl(c, doc, start);
         }
         if by_number.is_some() {
             return Err((at, "`#[group(…)]` goes on an `impl` block or a type".to_owned()));
@@ -817,6 +858,60 @@ impl Reader<'_, '_> {
             group,
             base,
             fields,
+            doc,
+            at: Location {
+                path: self.path.clone(),
+                start,
+                end: c.end(),
+                line,
+            },
+        });
+        Ok(())
+    }
+
+    /// A literal enum after its keyword.
+    fn enum_decl(&mut self, c: &mut Cursor, doc: Option<String>, start: usize) -> Result<(), Fail> {
+        let name_at = c.pos();
+        let name = c
+            .ident()
+            .ok_or_else(|| (c.pos(), "expected the enum's name".to_owned()))?
+            .to_owned();
+        if RESERVED.contains(&name.as_str()) || crate::types::BUILT_IN.contains(&name.as_str()) {
+            return Err((name_at, format!("`{name}` is reserved")));
+        }
+        c.expect("{").map_err(fail)?;
+        let mut variants: Vec<(String, i16)> = Vec::new();
+        let mut next = 0i64;
+        while !c.eat("}") {
+            if !variants.is_empty() {
+                c.expect(",").map_err(fail)?;
+                if c.eat("}") {
+                    break;
+                }
+            }
+            let at = c.pos();
+            let v = c.ident().ok_or_else(|| (c.pos(), "expected a variant".to_owned()))?;
+            if RESERVED.contains(&v) {
+                return Err((at, format!("`{v}` is reserved")));
+            }
+            if variants.iter().any(|(w, _)| w == v) {
+                return Err((at, format!("two variants are named `{v}`")));
+            }
+            let value = if c.eat("=") {
+                c.int_in(-0x8000, 0xFFFF).map_err(fail)?
+            } else if next > 0x7FFF {
+                return Err((at, format!("`{v}` would be {next}, past `i16`")));
+            } else {
+                next
+            };
+            let value = value as u16 as i16;
+            next = i64::from(value) + 1;
+            variants.push((v.to_owned(), value));
+        }
+        let line = self.src[..start].matches('\n').count() + 1;
+        self.file.enums.push(EnumDecl {
+            name,
+            variants,
             doc,
             at: Location {
                 path: self.path.clone(),
@@ -1058,5 +1153,33 @@ extern fn get_motive(sim: Person, motive: Motive) -> i16;
         assert_eq!(names, ["c"]);
         assert_eq!(f.problems.len(), 2, "{:?}", f.problems);
         assert_eq!(f.problems[1].line, 2);
+    }
+
+    #[test]
+    fn enums_count_on_from_the_variant_before() {
+        let f = LibraryFile::parse(
+            Path::new("x.sima"),
+            0,
+            "/// Moods.
+enum Mood { Sad, Glum = 5, Happy, Low = -2, Lower, Top = 0xFFFF, }
+#[bcon(TVGlobals, 0x2002)]
+enum Like { Hate }
+enum Over { A = 0x7FFF, B }
+enum Twice { A, A }",
+        );
+        assert_eq!(f.enums.len(), 1, "{:?}", f.problems);
+        let e = &f.enums[0];
+        assert_eq!(e.doc.as_deref(), Some("Moods."));
+        let values: Vec<i16> = e.variants.iter().map(|(_, v)| *v).collect();
+        assert_eq!(values, [0, 5, 6, -2, -1, -1]);
+        let messages: Vec<&str> = f.problems.iter().map(|p| p.message.as_str()).collect();
+        assert_eq!(
+            messages,
+            ["`B` would be 32768, past `i16`", "two variants are named `A`"]
+        );
+        let d = Library { files: vec![f] }.resolve(&|_| None);
+        let types = crate::types::Types::build(&d, &[], &|_| Vec::new());
+        let mood = types.enum_named("Mood").unwrap();
+        assert_eq!((mood.variant(-1), mood.value("Happy")), (Some("Lower"), Some(6)));
     }
 }
