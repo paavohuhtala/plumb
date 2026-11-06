@@ -95,6 +95,13 @@ pub struct Run {
     /// Seconds to wait for each step.
     #[arg(long, default_value_t = 300)]
     timeout: u64,
+    /// Record a load profile and write it here as JSON once the run is done: the game states with
+    /// their times, and the game's file reads and sleeps (`docs/research/load-times.md`).
+    #[arg(long)]
+    profile: Option<PathBuf>,
+    /// With `--profile`, also time this game function: `<hex address>[=name]`; repeatable.
+    #[arg(long = "profile-function", requires = "profile")]
+    profile_functions: Vec<String>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -183,8 +190,16 @@ impl Run {
             "the scratch folder must not be inside the documents folder"
         );
         prepare_user_data(documents, &root, &self.hood, self.fresh)?;
+        let profile = self.profile.clone();
         let mut client = self.start(&root, &bin)?;
         println!("{}", client.request(json!({ "cmd": "state" }))?);
+        if let Some(path) = profile {
+            let report = client.request(json!({ "cmd": "profile" }))?;
+            print_phases(&report);
+            std::fs::write(&path, serde_json::to_string_pretty(&report)?)
+                .with_context(|| format!("writing {}", path.display()))?;
+            eprintln!("wrote the profile to {}", path.display());
+        }
         Ok(())
     }
 
@@ -218,6 +233,12 @@ impl Run {
         if !self.notice {
             launch.env("PLUMB_GAME_SKIP_NOTICE", "1");
         }
+        if self.profile.is_some() {
+            launch.env("PLUMB_GAME_PROFILE", "1");
+        }
+        if !self.profile_functions.is_empty() {
+            launch.env("PLUMB_GAME_PROFILE_FUNCTIONS", self.profile_functions.join(","));
+        }
         launch.spawn().with_context(|| format!("starting {LAUNCHER}"))?;
         eprintln!("started the game on {}", root.display());
 
@@ -241,6 +262,48 @@ impl Run {
             set_speed(&mut client, speed, timeout)?;
         }
         Ok(client)
+    }
+}
+
+/// Prints the profile's timeline: each change of game state and lot mode, with the time since the
+/// process started and the main thread's CPU time and file reads since the previous change.
+fn print_phases(report: &Value) {
+    let Some(timeline) = report["timeline"].as_array() else {
+        return;
+    };
+    let number = |v: &Value| v.as_u64().unwrap_or(0) as f64;
+    let mut previous: Option<&Value> = None;
+    println!(
+        "{:>8} {:>8} {:>8} {:>9} {:>8} {:>6}  screen",
+        "at s", "wall s", "main cpu", "read MB", "read s", "sys %"
+    );
+    // Entries recorded on other threads (the report, timer requests) have no main-thread CPU time.
+    for entry in timeline.iter().filter(|e| e["main_cpu_us"].is_u64()) {
+        let t = number(&entry["t_us"]) / 1e6;
+        let system = previous.map_or(0.0, |p| {
+            let busy = number(&entry["system_busy_us"]) - number(&p["system_busy_us"]);
+            let total = number(&entry["system_total_us"]) - number(&p["system_total_us"]);
+            if total > 0.0 { 100.0 * busy / total } else { 0.0 }
+        });
+        let (wall, cpu, mb, read) = match previous {
+            Some(p) => (
+                t - number(&p["t_us"]) / 1e6,
+                (number(&entry["main_cpu_us"]) - number(&p["main_cpu_us"])) / 1e6,
+                (number(&entry["counters"]["main"]["read_bytes"]) + number(&entry["counters"]["other"]["read_bytes"])
+                    - number(&p["counters"]["main"]["read_bytes"])
+                    - number(&p["counters"]["other"]["read_bytes"]))
+                    / 1e6,
+                (number(&entry["counters"]["main"]["read_ns"]) - number(&p["counters"]["main"]["read_ns"])) / 1e9,
+            ),
+            None => (t, number(&entry["main_cpu_us"]) / 1e6, 0.0, 0.0),
+        };
+        let screen = match (entry["state"].as_u64(), entry["lot_mode"].as_u64()) {
+            (Some(state), Some(mode)) => format!("{state:#010x} mode {mode}"),
+            (Some(state), None) => format!("{state:#010x}"),
+            _ => entry["event"].as_str().unwrap_or("").to_owned(),
+        };
+        println!("{t:>8.2} {wall:>8.2} {cpu:>8.2} {mb:>9.1} {read:>8.2} {system:>6.0}  {screen}");
+        previous = Some(entry);
     }
 }
 
@@ -406,6 +469,8 @@ impl Test {
             notice: false,
             plugin: self.plugin.clone(),
             timeout: self.timeout,
+            profile: None,
+            profile_functions: Vec::new(),
         };
         let options = RunOptions {
             filter: self.filter.as_deref(),

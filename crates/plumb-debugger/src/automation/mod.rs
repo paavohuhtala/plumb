@@ -145,6 +145,21 @@ pub fn state() -> Result<State, String> {
     })
 }
 
+/// The game's main thread.
+pub fn main_thread() -> u32 {
+    main_thread::id()
+}
+
+/// The game state (0 before the state machine exists) and the last lot mode set, for the load
+/// profile's timeline. Main thread.
+pub fn screen() -> (u32, Option<u32>) {
+    let state = engine::game_state_if_created().unwrap_or(0);
+    if state != 0 {
+        hook_mode_manager();
+    }
+    (state, LOT_MODE.load(Ordering::Relaxed).checked_sub(1))
+}
+
 /// Runs `job` on the game's main thread, between frames.
 pub fn on_main_thread<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     main_thread::run(MAIN_THREAD_TIMEOUT, job)

@@ -14,7 +14,7 @@ use windows_sys::Win32::System::Pipes::{
 };
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 
-use crate::{automation, capture, log, testing};
+use crate::{automation, capture, log, profile, testing};
 
 const BUFFER: u32 = 64 * 1024;
 
@@ -28,6 +28,7 @@ pub fn pipe_name(process: u32) -> String {
 }
 
 fn serve() {
+    profile::own_thread();
     let name: Vec<u16> = pipe_name(unsafe { GetCurrentProcessId() })
         .encode_utf16()
         .chain([0])
@@ -135,6 +136,15 @@ enum Request {
         #[serde(default)]
         abort: bool,
     },
+    /// The load profile so far, with the `files` files the game spent most time opening and reading.
+    Profile {
+        #[serde(default = "default_profile_files")]
+        files: usize,
+    },
+}
+
+fn default_profile_files() -> usize {
+    200
 }
 
 fn handle(line: &str) -> Value {
@@ -173,6 +183,7 @@ fn handle(line: &str) -> Value {
                 .and_then(|me| me)
                 .map(|me| json!({ "me": me }))
         }
+        Request::Profile { files } => profile::report(files),
         Request::TimedStatus { abort } => automation::on_main_thread(move || testing::timed_status(abort))
             .and_then(|status| status)
             .map(|status| serde_json::to_value(status).unwrap_or(Value::Null)),
