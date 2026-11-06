@@ -156,6 +156,7 @@ impl Command {
             } => text::source(&source::source(
                 &index,
                 &cx.annotations()?,
+                &source::SourceCache::default(),
                 &key,
                 syntax.parse()?,
                 owner.as_deref(),

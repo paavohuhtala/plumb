@@ -46,6 +46,7 @@ pub struct Workspace {
     indexing: Mutex<usize>,
     pub events: broadcast::Sender<api::Event>,
     pub annotations: crate::annotations::Store,
+    pub sources: crate::source::SourceCache,
 }
 
 impl Workspace {
@@ -67,6 +68,7 @@ impl Workspace {
             indexing: Mutex::new(0),
             events: broadcast::channel(64).0,
             annotations,
+            sources: crate::source::SourceCache::default(),
         };
         ws.refresh_info()?;
         Ok(ws)
@@ -203,6 +205,7 @@ impl Workspace {
         match refresh_game(&self.setup) {
             Ok(game) => {
                 self.invalidate();
+                self.sources.bump();
                 send(api::Event::Indexed {
                     layer: api::Layer::Game,
                     read: game.updated.read as u32,
@@ -222,6 +225,7 @@ impl Workspace {
                 Ok(user) => {
                     self.invalidate();
                     let updated = user.map(|u| u.updated).unwrap_or_default();
+                    self.sources.bump();
                     send(api::Event::Indexed {
                         layer: api::Layer::User,
                         read: updated.read as u32,

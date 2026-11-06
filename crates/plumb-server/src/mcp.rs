@@ -223,6 +223,7 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
                     Ok(text::source(&source::source(
                         index,
                         &ws.annotations,
+                        &ws.sources,
                         key,
                         syntax.parse()?,
                         owner,

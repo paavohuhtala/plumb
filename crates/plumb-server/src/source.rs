@@ -4,6 +4,8 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Result, bail};
 use plumb_api as api;
@@ -61,22 +63,20 @@ impl std::str::FromStr for Syntax {
 pub fn source(
     index: &Index,
     store: &crate::annotations::Store,
+    cache: &SourceCache,
     key: &str,
     syntax: Syntax,
     owner: Option<&str>,
 ) -> Result<api::Source> {
     let reach = Reach::new(index, key, owner)?;
     let Reach {
-        query,
         winner,
         instance,
-        scope,
         tree_group,
         owner,
-        semiglobal,
         ..
     } = &reach;
-    let (instance, scope, tree_group, owner, semiglobal) = (*instance, *scope, *tree_group, *owner, *semiglobal);
+    let (instance, tree_group, owner) = (*instance, *tree_group, *owner);
     let owner_hex = owner.map(|g| format!("{g:08X}"));
     let tree_uri = format!(
         "plumb:tree/{:X}/{instance:X}",
@@ -122,9 +122,52 @@ pub fn source(
             .collect(),
     });
     let mut version = std::collections::hash_map::DefaultHasher::new();
-    (winner.hash, &owner_hex, syntax, env!("CARGO_PKG_VERSION")).hash(&mut version);
+    let generation = cache.generation.load(Ordering::Relaxed);
+    (
+        &tree_uri,
+        winner.hash,
+        &owner_hex,
+        syntax,
+        generation,
+        env!("CARGO_PKG_VERSION"),
+    )
+        .hash(&mut version);
     annotations.as_ref().map(|a| &a.text).hash(&mut version);
     let version = format!("{:016x}", version.finish());
+    if let Some(hit) = cache.entries.lock().unwrap().get(&version) {
+        return Ok(hit.clone());
+    }
+    let made = make(index, &reach, syntax, &owner_hex, notes, comments, applied, &version)?;
+    let mut entries = cache.entries.lock().unwrap();
+    if entries.len() >= SOURCE_CACHE {
+        entries.clear();
+    }
+    entries.insert(version, made.clone());
+    Ok(made)
+}
+
+/// The source of the tree `reach` names, for [`source`] to cache.
+#[allow(clippy::too_many_arguments)]
+fn make(
+    index: &Index,
+    reach: &Reach,
+    syntax: Syntax,
+    owner_hex: &Option<String>,
+    mut notes: Vec<api::SourceDiagnostic>,
+    comments: std::collections::BTreeMap<u16, String>,
+    applied: Option<api::SourceAnnotations>,
+    version: &str,
+) -> Result<api::Source> {
+    let Reach {
+        query,
+        instance,
+        scope,
+        tree_group,
+        owner,
+        semiglobal,
+        ..
+    } = reach;
+    let (instance, scope, tree_group, owner, semiglobal) = (*instance, *scope, *tree_group, *owner, *semiglobal);
 
     let object = owner;
     let view = index.group_view(&reach.scopes)?;
@@ -167,7 +210,7 @@ pub fn source(
             tokens: Vec::new(),
             map,
             diagnostics,
-            version: version.clone(),
+            version: version.to_owned(),
             annotations: applied.clone(),
         }
     };
@@ -267,13 +310,13 @@ pub fn source(
         syntax: Syntax::Sima.name().to_owned(),
         origin: "decompiled".to_owned(),
         path: None,
-        owner: owner_hex,
+        owner: owner_hex.clone(),
         partial: None,
         text,
         tokens,
         map,
         diagnostics,
-        version,
+        version: version.to_owned(),
         annotations: applied,
     })
 }
@@ -788,5 +831,24 @@ impl Env for OwnerEnv<'_> {
 
     fn callee_summary(&self, tree: u16) -> Option<simantics_ir::dataflow::CallSummary> {
         self.summary(tree).map(|s| s.call())
+    }
+}
+
+/// Results kept: entries are dropped all at once past this.
+const SOURCE_CACHE: usize = 512;
+
+/// Sources already made, by version. The generation goes up with every index update, so the
+/// names and callees a source was made with can't outlive the index they came from.
+#[derive(Default)]
+pub struct SourceCache {
+    pub generation: AtomicU64,
+    entries: Mutex<HashMap<String, api::Source>>,
+}
+
+impl SourceCache {
+    /// Forgets every source made from an older index.
+    pub fn bump(&self) {
+        self.generation.fetch_add(1, Ordering::Relaxed);
+        self.entries.lock().unwrap().clear();
     }
 }

@@ -297,7 +297,9 @@ async fn source(State(state): State<Shared>, Query(q): Query<SourceQuery>) -> Re
         .parse()
         .map_err(|e: BadRequest| Failure(e.into()))?;
     let source = blocking(&state, move |ws| {
-        ws.with_index(|index| crate::source::source(index, &ws.annotations, &q.key, syntax, q.owner.as_deref()))
+        ws.with_index(|index| {
+            crate::source::source(index, &ws.annotations, &ws.sources, &q.key, syntax, q.owner.as_deref())
+        })
     })
     .await?;
     Ok(Json(source))

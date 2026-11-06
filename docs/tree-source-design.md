@@ -157,7 +157,7 @@ Clients don't choose a decompiler level: `source` returns the most complete outp
 
 Decompiling is cheap (about 0.7 ms a tree, the corpus in 25 s on 16 threads), so the daemon keeps results in memory only:
 
-- **Key**: BHAV content hash, owner, syntax, decompiler version, and the generation of the symbols the output depends on: the index generation (bumped by every index update) and the annotation and library versions.
+- **Key**: the tree, its BHAV content hash, owner, syntax, Plumb's version, the index generation (bumped by every index update), and the annotation file's text.
 - **Value**: the `Source`, LRU-bounded. Symbol environments (a group view for owner, library and globals) are cached per owner beside it, since building one costs more than decompiling.
 - **Invalidation** by generation, not by dependency tracking: an index update or an annotation edit bumps it, and entries of older generations miss. Open views refetch through the usual invalidation events.
 - `version` is the hash of the key, used as the ETag, and as the TanStack Query key next to the URI.
