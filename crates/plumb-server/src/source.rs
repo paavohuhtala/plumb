@@ -644,6 +644,7 @@ impl Targets {
             Ref::Primitive { opcode } => format!("plumb:primitive/{opcode:X}"),
             Ref::Label(label) => format!("{}#'{label}", self.tree),
             Ref::Node(node) => format!("{}#n{node}", self.tree),
+            Ref::Variant { .. } => return None,
         })
     }
 }

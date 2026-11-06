@@ -229,6 +229,21 @@ impl DataRef {
         Some((scope, r.instance, (self.owner == CONST).then_some(r.entry)))
     }
 
+    /// `bcon(scope instance, entry)`, if an operand can hold it.
+    pub fn constant_entry(scope: Scope, instance: u16, entry: u16) -> Option<Self> {
+        let s = scope as usize;
+        let base = CONST_SCOPES[s].1;
+        if !(base..base + 0x80).contains(&instance) || entry >= 0x80 {
+            return None;
+        }
+        let r = ConstRef {
+            scope: s,
+            instance,
+            entry,
+        };
+        Some(Self::new(CONST, r.pack(CONST)))
+    }
+
     pub fn parse(c: &mut Cursor) -> Result<Self, AsmError> {
         if matches!(c.peek(), Some(ch) if ch == '-' || ch.is_ascii_digit()) {
             return Ok(Self::new(LITERAL, c.word()?));

@@ -208,6 +208,7 @@ impl<'a> PackageSymbols<'a> {
             return l.clone();
         }
         let mut layer = Layer::default();
+        layer.group = Some(group);
         if let Some(labels) = self.strings(group, ATTR_LABELS) {
             layer.attrs = Table::from_labels(&labels);
         }

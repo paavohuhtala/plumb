@@ -113,6 +113,11 @@ pub enum Ref {
     Label(String),
     /// A node index, as an anchor gives it.
     Node(u16),
+    /// A literal enum's variant, by the enum's name and the variant's value.
+    Variant {
+        enum_name: String,
+        value: i16,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -879,6 +884,10 @@ impl Exprs<'_> {
             let Some((Some(scope), instance, Some(entry))) = r.constant() else {
                 continue;
             };
+            // A variant or field keeps its value for the hover.
+            if self.claimed(&r).is_some() {
+                continue;
+            }
             let Some(v) = self.cx.symbols.constant_value(scope, instance, entry) else {
                 continue;
             };
@@ -1061,6 +1070,10 @@ impl Exprs<'_> {
             ),
             owner => (TokenKind::Name, Some(Ref::Field { owner, value: r.value })),
         };
+        if let Some(c) = self.claimed(r) {
+            t.tok(kind, &c, refers);
+            return;
+        }
         if let Some(field) = self.field(r) {
             t.tok(kind, &field, refers);
             return;
@@ -1073,6 +1086,19 @@ impl Exprs<'_> {
             shown = format!("{alias}{rest}");
         }
         t.tok(kind, &shown, refers);
+    }
+
+    /// A constant reference as the BCON entry's variant or table field, where the declarations
+    /// name it and the parser can read it back to the same scope.
+    fn claimed(&self, r: &DataRef) -> Option<String> {
+        let (Some(scope), instance, Some(entry)) = r.constant()? else {
+            return None;
+        };
+        let group = self.cx.symbols.group(scope)?;
+        if self.cx.symbols.scope_of_group(group) != Some(scope) {
+            return None;
+        }
+        self.types?.constant(group, instance, entry)
     }
 
     /// The type of a place where the text says it: a variable's, a parameter's, or a typed
@@ -1099,7 +1125,11 @@ impl Exprs<'_> {
             if let Some((name, e)) = self.types.and_then(|ts| ts.enumeration(ty))
                 && let Some(v) = e.variant(r.value as i16)
             {
-                t.tok(TokenKind::Constant, &format!("{name}::{v}"), None);
+                let refers = Ref::Variant {
+                    enum_name: name.to_owned(),
+                    value: r.value as i16,
+                };
+                t.tok(TokenKind::Constant, &format!("{name}::{v}"), Some(refers));
                 return;
             }
         }

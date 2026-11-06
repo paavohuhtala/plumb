@@ -96,10 +96,66 @@ fn place(c: &mut P) -> Result<Place, AsmError> {
         let value = e
             .value(variant)
             .ok_or_else(|| c.error_at(v_at, format!("`{name}` has no variant `{variant}`")))?;
-        return literal(value as u16);
+        return match e.bcon() {
+            Some(bcon) => constant(c, at, bcon, value as u16),
+            None => literal(value as u16),
+        };
+    }
+    c.set_pos(at);
+    let types = c.types.clone();
+    if let Some(name) = c.ident()
+        && let Some(table) = types.as_deref().and_then(|ts| ts.table_named(name))
+        && c.eat_here(".")
+    {
+        let f_at = c.pos();
+        let field = c.ident().ok_or_else(|| c.error("expected a field"))?;
+        let f = table
+            .field(field)
+            .ok_or_else(|| c.error_at(f_at, format!("`{name}` has no field `{field}`")))?;
+        let entry = match f.len {
+            None => f.start,
+            Some(len) => {
+                c.expect("[")?;
+                c.skip_ws();
+                let i_at = c.pos();
+                let index = if matches!(c.peek(), Some(ch) if ch.is_ascii_digit()) {
+                    c.u16()?
+                } else {
+                    let e = c.ident().unwrap_or_default();
+                    if f.index.as_deref() != Some(e) || !c.eat_here("::") {
+                        return Err(c.error_at(i_at, format!("`{field}` is indexed by a number or its enum's variant")));
+                    }
+                    let v = c.ident().unwrap_or_default();
+                    types
+                        .as_deref()
+                        .and_then(|ts| ts.enum_named(e)?.position(v))
+                        .ok_or_else(|| c.error_at(i_at, format!("`{e}` has no variant `{v}`")))?
+                };
+                c.expect("]")?;
+                if index >= len {
+                    return Err(c.error_at(i_at, format!("`{field}` has {len} entries")));
+                }
+                f.start + index
+            }
+        };
+        return constant(c, at, table.bcon(), entry);
     }
     c.set_pos(at);
     Ok(Place::Ref(DataRef::parse(&mut c.c)?))
+}
+
+/// Entry `entry` of a BCON, by group and instance, as a reference from this tree.
+fn constant(c: &P, at: usize, (group, instance): (u32, u16), entry: u16) -> Result<Place, AsmError> {
+    c.symbols
+        .scope_of_group(group)
+        .and_then(|scope| DataRef::constant_entry(scope, instance, entry))
+        .map(Place::Ref)
+        .ok_or_else(|| {
+            c.error_at(
+                at,
+                format!("entry {entry} of BCON 0x{instance:04X} in group 0x{group:08X} isn't reachable from here"),
+            )
+        })
 }
 
 /// A place standing alone as a condition, as `bool`: `x` for `x != 0`. `None`, with nothing

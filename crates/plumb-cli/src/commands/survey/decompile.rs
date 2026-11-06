@@ -107,6 +107,8 @@ pub struct Stats {
     pub fields: usize,
     /// Literals printed as enum variants.
     pub variants: usize,
+    /// BCON entries printed as an enum's variants or a table's fields.
+    pub bcon_names: usize,
     /// The trees with the most gotos.
     pub most_gotos: Vec<(usize, String)>,
     /// Gotos into irreducible regions, out of loops, and forward.
@@ -182,6 +184,7 @@ impl Stats {
         self.type_conflicts += o.type_conflicts;
         self.fields += o.fields;
         self.variants += o.variants;
+        self.bcon_names += o.bcon_names;
         for (h, t) in o.goto_trees {
             self.goto_trees.entry(h).or_insert(t);
         }
@@ -231,8 +234,10 @@ fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats
             files: vec![LibraryFile::parse(Path::new("synthetic.sima"), 0, &text)],
         };
         let d = library.resolve(&|_| None);
-        stats.library_problems += library.problems().count() + d.problems.len();
-        for p in library.problems().chain(&d.problems).take(3) {
+        let lens = bcon_lens(&package);
+        let stale = d.stale_bcons(&|g, i| lens.get(&(g, i)).copied());
+        stats.library_problems += library.problems().count() + d.problems.len() + stale.len();
+        for p in library.problems().chain(&d.problems).chain(&stale).take(3) {
             stats.examples.push(format!(
                 "library: {} line {}: {}",
                 file.relative_path(),
@@ -340,9 +345,16 @@ fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats
         stats.variants += text
             .tokens
             .iter()
+            .filter(|t| matches!(t.refers, Some(::sima::print::Ref::Variant { .. })))
+            .count();
+        stats.bcon_names += text
+            .tokens
+            .iter()
             .filter(|t| {
-                t.kind == ::sima::print::TokenKind::Constant
-                    && text.text[t.start as usize..t.end as usize].contains("::")
+                matches!(t.refers, Some(::sima::print::Ref::Bcon { .. }))
+                    && ["Bcon", "Tab"]
+                        .iter()
+                        .any(|p| text.text[t.start as usize..t.end as usize].starts_with(p))
             })
             .count();
         for (tree, decl) in &d.declarations {
@@ -456,6 +468,48 @@ fn synthetic_types(d: &sima_decompile::Decompiled, object: Option<String>) -> si
 /// `o: Object`, `local0`, `p2: bool`, `_`, `p4: E`, `p6`, … (the first two clash with names
 /// the decompiler makes up) and `me` typed on even IDs, printed as declarations; an object type
 /// for each object, its attribute 0 `flag0: bool`; and the literal enum `E`.
+/// The entry count of every BCON of `package`, by group and instance.
+fn bcon_lens(package: &Package) -> HashMap<(u32, u16), usize> {
+    package
+        .entries_of_type(TypeId::BCON)
+        .filter_map(|e| {
+            let instance = u16::try_from(e.key.instance).ok()?;
+            let bcon = plumb_resources::Bcon::parse(&package.read(e).ok()?).ok()?;
+            Some(((e.key.group, instance), bcon.values.len()))
+        })
+        .collect()
+}
+
+/// An enum and a table over every BCON of `package`: the enum names the first half of its
+/// entries, every third with `@ n`, and the table has a column indexed by the enum over the
+/// second half and a field for an odd entry left.
+fn synthetic_bcons(package: &Package, out: &mut String) {
+    let mut lens: Vec<_> = bcon_lens(package).into_iter().collect();
+    lens.sort_unstable();
+    for ((group, instance), n) in lens {
+        let n = n.min(0x7FFF);
+        let name = format!("{group:08X}_{instance:04X}");
+        let k = n / 2;
+        let attr = format!("#[bcon(0x{group:08X}, 0x{instance:04X})]");
+        if k > 0 {
+            let variants: Vec<String> = (0..k)
+                .map(|e| {
+                    if e % 3 == 0 {
+                        format!("V{e} @ {e}")
+                    } else {
+                        format!("V{e}")
+                    }
+                })
+                .collect();
+            writeln!(out, "{attr}\nenum Bcon{name} {{ {} }}", variants.join(", ")).unwrap();
+            let last = if n % 2 == 1 { ", last: i16" } else { "" };
+            writeln!(out, "{attr}\ntable Tab{name} {{ col: [i16; Bcon{name}] @ {k}{last} }}").unwrap();
+        } else if n == 1 {
+            writeln!(out, "{attr}\ntable Tab{name} {{ only: i16 }}").unwrap();
+        }
+    }
+}
+
 fn synthetic_library(package: &Package, symbols: &PackageSymbols, results: &Arc<sima_decompile::Results>) -> String {
     let mut groups: BTreeMap<u32, Vec<u16>> = BTreeMap::new();
     for entry in package.entries_of_type(TypeId::BHAV) {
@@ -468,6 +522,7 @@ fn synthetic_library(package: &Package, symbols: &PackageSymbols, results: &Arc<
         groups.entry(group).or_default().push(id);
     }
     let mut out = String::from("enum E { A, B, C, D, Minus = -1 }\n");
+    synthetic_bcons(package, &mut out);
     for (&group, trees) in &groups {
         if trees
             .iter()
@@ -564,7 +619,7 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     writeln!(w, "Every BHAV decompiled to Sima: structured code checked against the tree's live edges, then locals as variables, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 49] = [
+    let rows: [(&str, String, String); 50] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
         (
             "Declarations followed",
@@ -600,6 +655,11 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             "Literals as enum variants",
             install.variants.to_string(),
             downloads.variants.to_string(),
+        ),
+        (
+            "Constants as variants or table fields",
+            install.bcon_names.to_string(),
+            downloads.bcon_names.to_string(),
         ),
         ("Nodes", install.nodes.to_string(), downloads.nodes.to_string()),
         ("Panics", install.panics.to_string(), downloads.panics.to_string()),
