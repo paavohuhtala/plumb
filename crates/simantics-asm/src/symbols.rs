@@ -378,6 +378,11 @@ impl Symbols {
             .find_map(|(&i, c)| (c.name.as_deref() == Some(name)).then_some((i, &c.labels)))
     }
 
+    /// A string table of a scope.
+    pub fn strings(&self, scope: Scope, instance: u16) -> Option<&[String]> {
+        self.layer(scope)?.strings.get(&instance).map(Vec::as_slice)
+    }
+
     pub fn string(&self, scope: Scope, instance: u16, index: usize) -> Option<&str> {
         self.layer(scope)?
             .strings

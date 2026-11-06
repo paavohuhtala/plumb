@@ -582,8 +582,11 @@ impl Printer<'_> {
                 self.out.plain(";").notes(&notes).plain("\n");
             }
             StmtKind::LetCall(l) => {
+                if matches!(l.otherwise, Otherwise::IfLet(..)) {
+                    self.out.kw("if").plain(" ");
+                }
                 self.out.kw("let").plain(" ");
-                let some = matches!(l.otherwise, Otherwise::Else(_));
+                let some = matches!(l.otherwise, Otherwise::Else(_) | Otherwise::IfLet(..));
                 if some {
                     self.out.kw("Some").plain("(");
                 }
@@ -640,6 +643,15 @@ impl Printer<'_> {
                             ";
 ",
                         );
+                    }
+                    Otherwise::IfLet(then, otherwise) => {
+                        self.out.plain(" ");
+                        self.block_body(then, depth, notes);
+                        if let Some(b) = otherwise {
+                            self.out.plain(" ").kw("else").plain(" ");
+                            self.block_body(b, depth, Vec::new());
+                        }
+                        self.out.plain("\n");
                     }
                 }
             }
@@ -1285,6 +1297,29 @@ impl Exprs<'_> {
                 match &c.callee {
                     Callee::Name(n) => t.tok(TokenKind::Call, n, c.tree.0.map(tree)),
                     Callee::Id(id) => t.tok(TokenKind::Call, &format!("bhav(0x{id:04X})"), Some(tree(*id))),
+                    Callee::Method { name, me } => {
+                        let receiver = self.alias.borrow().clone().unwrap_or_else(|| "stack".to_owned());
+                        let def = self
+                            .node
+                            .get()
+                            .and_then(|n| self.webs.get(&(n, SlotKind::Stack, 0)).copied());
+                        let refers = Ref::Slot {
+                            kind: SlotKind::Stack,
+                            index: 0,
+                            def,
+                        };
+                        t.tok(TokenKind::Name, &receiver, Some(refers))
+                            .plain(".")
+                            .tok(TokenKind::Call, name, None)
+                            .plain("(");
+                        if *me {
+                            t.kw("me");
+                        }
+                        t.plain(")");
+                        t.span(e.origin(), start);
+                        self.node.set(outer);
+                        return;
+                    }
                 };
                 t.plain("(");
                 match &c.args {

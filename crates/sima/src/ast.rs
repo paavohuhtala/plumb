@@ -205,8 +205,13 @@ impl Block {
                 StmtKind::LetCall(l) => {
                     out.push(l.call.origin());
                     out.extend(l.binds.iter().filter(|b| b.var.is_some()).map(|b| b.at.0));
-                    if let Otherwise::Else(b) = &l.otherwise {
-                        b.origins(out);
+                    match &l.otherwise {
+                        Otherwise::Else(b) | Otherwise::IfLet(b, None) => b.origins(out),
+                        Otherwise::IfLet(a, Some(b)) => {
+                            a.origins(out);
+                            b.origins(out);
+                        }
+                        Otherwise::Error | Otherwise::Return => {}
                     }
                 }
                 StmtKind::For(f) => {
@@ -264,8 +269,13 @@ impl Block {
                             }
                         }
                     }
-                    if let Otherwise::Else(b) = &mut l.otherwise {
-                        b.visit_places(f);
+                    match &mut l.otherwise {
+                        Otherwise::Else(b) | Otherwise::IfLet(b, None) => b.visit_places(f),
+                        Otherwise::IfLet(a, Some(b)) => {
+                            a.visit_places(f);
+                            b.visit_places(f);
+                        }
+                        Otherwise::Error | Otherwise::Return => {}
                     }
                 }
                 StmtKind::For(fr) => {
@@ -471,6 +481,9 @@ pub enum Otherwise {
     Return,
     /// `let Some(x) = f(…) else { … };`: the block, which has to leave.
     Else(Block),
+    /// `if let Some(x) = f(…) { … } else { … }`: the first block after the copies, the second
+    /// on the false exit; the variables are the first block's.
+    IfLet(Block, Option<Block>),
 }
 
 /// `for o in objects(search: …) { … }`: `stack.id = 0`, then the body for each object
@@ -507,6 +520,7 @@ impl StmtKind {
             Self::For(f) => vec![&f.body],
             Self::LetCall(l) => match &l.otherwise {
                 Otherwise::Else(b) => vec![b],
+                Otherwise::IfLet(a, b) => std::iter::once(a).chain(b).collect(),
                 _ => Vec::new(),
             },
             _ => Vec::new(),
@@ -521,6 +535,7 @@ impl StmtKind {
             Self::For(f) => vec![&mut f.body],
             Self::LetCall(l) => match &mut l.otherwise {
                 Otherwise::Else(b) => vec![b],
+                Otherwise::IfLet(a, b) => std::iter::once(a).chain(b).collect(),
                 _ => Vec::new(),
             },
             _ => Vec::new(),
@@ -764,7 +779,19 @@ pub struct Call {
     pub tree: Meta<Option<u16>>,
     /// The callee's declared parameter types, when the producer knows them; `None` is `i16`.
     pub params: Meta<Vec<Option<Type>>>,
+    /// What a method call is, which the producer resolves: the decompiler from the node, the
+    /// parser from the declarations.
+    pub dynamic: Meta<Option<std::sync::Arc<Dynamic>>>,
     pub at: Meta<Origin>,
+}
+
+/// A method call as the game runs it: the Run Tree by Name node, and the temps its results
+/// are in with their types (`None` is `i16`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dynamic {
+    pub node: Intrinsic,
+    pub results: Vec<u16>,
+    pub types: Vec<Option<Type>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -772,6 +799,12 @@ pub enum Callee {
     Name(String),
     /// `bhav(0x2016)`.
     Id(u16),
+    /// `channel.like_value(me)`: an interface's method on the stack object, run by name. `me`
+    /// says whether the method declares `me`, which the call then passes.
+    Method {
+        name: String,
+        me: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

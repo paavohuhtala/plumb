@@ -808,6 +808,126 @@ table Tuning { fun_max: [i16; Like], fun_inc: [i16; Like], extra: i16 @ 12 }
     assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
 }
 
+/// A Run Tree by Name node whose tree name and search an interface's method declares is a
+/// call of that method on the stack object, and its results bind with `let`.
+#[test]
+fn run_tree_by_name_calls_interface_methods() {
+    use std::sync::Arc;
+
+    use sima::library::{Library, LibraryFile};
+    use sima::types::Types;
+    use simantics_asm::symbols::{Frame, Layer, Symbols};
+    struct Typed(Symbols, Frame, Arc<Types>);
+    impl Env for Typed {
+        fn context(&self) -> Context<'_> {
+            Context {
+                symbols: &self.0,
+                frame: &self.1,
+            }
+        }
+        fn types(&self) -> Option<&Types> {
+            Some(&self.2)
+        }
+    }
+    const FIND: &str = r#"
+bhav 0x1006 "Find" {
+    format 0x8009
+    args 0
+    locals 1
+
+    run_tree_by_name(name: 1, strings: semiglobal, how: run, skip_global, skip_semiglobal) -> n1 else n3
+n1:
+    local[0] = temp[0]
+    me.attr[0] = local[0]                        -> true
+n3:
+    run_tree_by_name(name: 2, strings: semiglobal, how: run) -> n4 else false
+n4:
+    run_tree_by_name(name: 0, strings: semiglobal, how: run) -> true else false
+}
+"#;
+    let library = r#"
+enum Mood { Sad, Happy }
+interface Channel {
+    #[tree_name("CT - Get Like Value", private)]
+    fn like_value(me: Person) -> Mood;
+    #[tree_name("CT - Ping")]
+    fn ping() -> bool;
+    #[tree_name("Dup")]
+    fn dup() -> bool;
+}
+"#;
+    let file = LibraryFile::parse(std::path::Path::new("channel.sima"), 0, library);
+    assert!(file.problems.is_empty(), "{:?}", file.problems);
+    let decls = Library { files: vec![file] }.resolve(&|_| None);
+    let types = Arc::new(Types::build(&decls, &[], &|_| Vec::new()));
+    let mut layer = Layer::default();
+    layer.group = Some(0x7F00_0002);
+    layer.add_strings(
+        0x12F,
+        ["CT - Ping", "CT - Get Like Value", "Dup", "Dup"]
+            .map(str::to_owned)
+            .to_vec(),
+    );
+    let symbols = Symbols {
+        layers: [None, Some(Arc::new(layer)), None],
+        objects: None,
+    };
+    let env = Typed(symbols.clone(), Frame::new(), types.clone());
+    let a = assemble(FIND).unwrap_or_else(|e| panic!("{e}"));
+    let d = sima_decompile::decompile(0x1006, &a[0].bhav, &env);
+    let extras = sima::print::Extras {
+        types: Some(types.clone()),
+        ..Default::default()
+    };
+    let text = sima::print::printed_with(&d.function, env.context(), &extras).text;
+    for want in [
+        "let Some(local0) = stack.like_value(me) else {",
+        "run_tree_by_name(name: 2, strings: semiglobal, how: run)",
+        "stack.ping()",
+    ] {
+        assert!(text.contains(want), "{want}\n{text}");
+    }
+    let parsed =
+        sima::parse::parse_with(&text, symbols.clone(), Some(types.clone())).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(parsed.functions[0], d.function);
+    let c = compile(&parsed.functions[0], &|_: &str| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
+
+    const MAYBE: &str = r#"
+bhav 0x1007 "Maybe" {
+    format 0x8009
+    args 0
+    locals 1
+
+    run_tree_by_name(name: 1, strings: semiglobal, how: run, skip_global, skip_semiglobal) -> n1 else n4
+n1:
+    local[0] = temp[0]
+    me.attr[0] = local[0]
+    me.attr[2] = local[0]                        -> n5
+n4:
+    me.attr[3] = 2
+n5:
+    me.attr[1] = 1
+    me.attr[4] = 1
+    me.attr[5] = 1
+    me.attr[6] = 1
+    me.attr[7] = 1
+    me.attr[8] = 1                               -> true
+}
+"#;
+    let a = assemble(MAYBE).unwrap_or_else(|e| panic!("{e}"));
+    let d = sima_decompile::decompile(0x1007, &a[0].bhav, &env);
+    let text = sima::print::printed_with(&d.function, env.context(), &extras).text;
+    assert!(
+        text.contains("if let Some(local0) = stack.like_value(me) {") && text.contains("} else {"),
+        "{text}"
+    );
+    let parsed = sima::parse::parse_with(&text, symbols, Some(types)).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(parsed.functions[0], d.function);
+    let c = compile(&parsed.functions[0], &|_: &str| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
+}
+
 /// A loop object with an object type prints its attributes by the type's fields, and the
 /// parser reads them back to the same attributes.
 #[test]

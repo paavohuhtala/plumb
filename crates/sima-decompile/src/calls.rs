@@ -2,7 +2,8 @@
 //! results whose true exit goes straight on to `let`s copying its result temps, in the results'
 //! order, binds them: `f(…); let x = temp[0];` is `let x = f(…);`, `f(…)?;` before them is
 //! `let x = f(…)?;`, and `if !f(…) { … }` with a block that leaves is
-//! `let Some(x) = f(…) else { … };`.
+//! `let Some(x) = f(…) else { … };`, and `if f(…) { let x = temp[0]; … }` is
+//! `if let Some(x) = f(…) { … }`.
 
 use sima::ast::{
     Bind, Block, Callee, Cond, DataRef, Function, LetCall, Meta, NodeExpr, OnFalse, Otherwise, Place, Stmt, StmtKind,
@@ -30,6 +31,9 @@ fn rewrite(b: &mut Block, env: &dyn Env, slotted: &[bool]) -> usize {
             b.stmts[i].kind = StmtKind::LetCall(Box::new(l));
             b.stmts.drain(i + 1..i + 1 + n);
             count += 1;
+        } else if let Some(l) = if_let(&b.stmts[i], env, slotted) {
+            b.stmts[i].kind = StmtKind::LetCall(Box::new(l));
+            count += 1;
         }
         i += 1;
     }
@@ -51,13 +55,62 @@ fn let_call(stmts: &[Stmt], i: usize, env: &dyn Env, slotted: &[bool]) -> Option
         },
         _ => return None,
     };
-    let NodeExpr::Call(c) = call else { return None };
-    let id = match c.callee {
-        Callee::Id(id) => id,
-        Callee::Name(_) => c.tree.0?,
+    let temps = result_temps(call, env)?;
+    let (binds, n) = bind(&temps, &stmts[i + 1..], slotted);
+    (n > 0).then(|| {
+        (
+            LetCall {
+                binds,
+                call: call.clone(),
+                otherwise,
+            },
+            n,
+        )
+    })
+}
+
+/// `if f(…) { let x = temp[0]; … } else { … }` as `if let`.
+fn if_let(s: &Stmt, env: &dyn Env, slotted: &[bool]) -> Option<LetCall> {
+    let StmtKind::If(Cond::Node(call), then, otherwise) = &s.kind else {
+        return None;
     };
-    let mask = env.result_temps(id)?;
-    let temps: Vec<u16> = (0..8).filter(|k| mask & (1 << k) != 0).collect();
+    if s.label.is_some() {
+        return None;
+    }
+    let temps = result_temps(call, env)?;
+    let (binds, n) = bind(&temps, &then.stmts, slotted);
+    if n == 0 {
+        return None;
+    }
+    let mut then = then.clone();
+    then.stmts.drain(..n);
+    Some(LetCall {
+        binds,
+        call: call.clone(),
+        otherwise: Otherwise::IfLet(then, otherwise.clone()),
+    })
+}
+
+/// The temps a call's results are in.
+fn result_temps(call: &NodeExpr, env: &dyn Env) -> Option<Vec<u16>> {
+    let NodeExpr::Call(c) = call else { return None };
+    let temps: Vec<u16> = match &c.callee {
+        Callee::Method { .. } => c.dynamic.0.as_ref()?.results.clone(),
+        callee => {
+            let id = match callee {
+                Callee::Id(id) => *id,
+                _ => c.tree.0?,
+            };
+            let mask = env.result_temps(id)?;
+            (0..8).filter(|k| mask & (1 << k) != 0).collect()
+        }
+    };
+    Some(temps)
+}
+
+/// The binds of results in `temps` that the `let`s starting `following` copy, and how many
+/// those are.
+fn bind(temps: &[u16], following: &[Stmt], slotted: &[bool]) -> (Vec<Bind>, usize) {
     let mut binds: Vec<Bind> = temps
         .iter()
         .map(|&t| Bind {
@@ -69,7 +122,7 @@ fn let_call(stmts: &[Stmt], i: usize, env: &dyn Env, slotted: &[bool]) -> Option
     // The next result a copy may take.
     let mut next = 0;
     let mut n = 0;
-    for s in &stmts[i + 1..] {
+    for s in following {
         let StmtKind::Let(k, Some(a)) = s.kind else { break };
         let Place::Ref(r) = a.rhs else { break };
         let Some(p) = temps.iter().position(|&t| r == DataRef::new(TEMP, t)) else {
@@ -83,16 +136,7 @@ fn let_call(stmts: &[Stmt], i: usize, env: &dyn Env, slotted: &[bool]) -> Option
         next = p + 1;
         n += 1;
     }
-    (n > 0).then(|| {
-        (
-            LetCall {
-                binds,
-                call: call.clone(),
-                otherwise,
-            },
-            n,
-        )
-    })
+    (binds, n)
 }
 
 /// Whether a block always leaves: it ends in a jump or an exit.

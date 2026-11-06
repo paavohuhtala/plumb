@@ -179,19 +179,27 @@ impl Walk<'_> {
                 }
                 StmtKind::Assign(a) => self.assign(a, stack, edges),
                 StmtKind::LetCall(l) => {
-                    let tree = match &l.call {
-                        NodeExpr::Call(c) => match c.callee {
-                            sima::ast::Callee::Id(id) => Some(id),
-                            sima::ast::Callee::Name(_) => c.tree.0,
-                        },
-                        _ => None,
-                    };
-                    let decl = tree.and_then(|t| self.env.declaration(t)).and_then(Result::ok);
-                    if let Some(r) = decl.as_ref().and_then(|d| d.results.as_ref()) {
-                        for (b, t) in l.binds.iter().zip(&r.types) {
-                            if let (Some(v), Some(t)) = (b.var, t.clone().stored()) {
-                                edges.push((v, Source::Type(DECLARED, t)));
+                    let types: Vec<Option<Type>> = match &l.call {
+                        NodeExpr::Call(c) => match &c.callee {
+                            sima::ast::Callee::Method { .. } => {
+                                c.dynamic.0.as_ref().map_or(Vec::new(), |d| d.types.clone())
                             }
+                            callee => {
+                                let tree = match callee {
+                                    sima::ast::Callee::Id(id) => Some(*id),
+                                    _ => c.tree.0,
+                                };
+                                let decl = tree.and_then(|t| self.env.declaration(t)).and_then(Result::ok);
+                                decl.as_ref()
+                                    .and_then(|d| d.results.as_ref())
+                                    .map_or(Vec::new(), |r| r.types.iter().map(|t| t.clone().stored()).collect())
+                            }
+                        },
+                        _ => Vec::new(),
+                    };
+                    for (b, t) in l.binds.iter().zip(types) {
+                        if let (Some(v), Some(t)) = (b.var, t) {
+                            edges.push((v, Source::Type(DECLARED, t)));
                         }
                     }
                 }

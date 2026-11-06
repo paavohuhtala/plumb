@@ -275,7 +275,7 @@ semiglobal TelevisionChannelGlobals {
 /// Trees every channel object provides under fixed names, found with Run Tree by Name
 /// in the channel's private trees. They run synchronously in the caller's thread.
 interface Channel: TelevisionChannelGlobals {
-    #[tree_name("CT - Get Like Value")]
+    #[tree_name("CT - Get Like Value", private)]
     fn like_value(me: Person) -> Like;
 }
 

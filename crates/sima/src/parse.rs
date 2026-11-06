@@ -603,7 +603,7 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
         }
         Some("let") => {
             c.ident();
-            if let Some(kind) = let_call(c)? {
+            if let Some(kind) = let_call(c, false)? {
                 return Ok(kind);
             }
             let mutable = c.eat_keyword("mut");
@@ -644,6 +644,9 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
         }
         Some("if") => {
             c.ident();
+            if c.eat_keyword("let") {
+                return Ok(let_call(c, true)?.expect("an `if let`"));
+            }
             let cond = condition(c)?;
             let then = block(c)?;
             let otherwise = if c.eat_keyword("else") {
@@ -883,10 +886,13 @@ fn condition(c: &mut P) -> Result<Cond, AsmError> {
 
 /// `let (x, _) = f(…);`, `let x = f(…)?;` or `let Some(x) = f(…) else { … };` after `let`,
 /// or `None` (back where it started) for a plain `let`.
-fn let_call(c: &mut P) -> Result<Option<StmtKind>, AsmError> {
+fn let_call(c: &mut P, if_let: bool) -> Result<Option<StmtKind>, AsmError> {
     c.skip_ws();
     let save = c.pos();
     let some = c.eat_keyword("Some");
+    if if_let && !some {
+        return Err(c.error("expected `Some(…)`"));
+    }
     if some {
         c.expect("(")?;
     }
@@ -952,6 +958,24 @@ fn let_call(c: &mut P) -> Result<Option<StmtKind>, AsmError> {
     if !matches!(call, NodeExpr::Call(_)) {
         return Err(c.error("results come from a call of a function"));
     }
+    if if_let {
+        // The variables are the `if` block's.
+        c.scopes.push(Vec::new());
+        let binds = binds(c, names);
+        let then = block(c)?;
+        c.scopes.pop();
+        let otherwise = if c.eat_keyword("else") {
+            Some(if c.peek_ident() == Some("if") {
+                Block::new(vec![Stmt::new(stmt(c)?)])
+            } else {
+                block(c)?
+            })
+        } else {
+            None
+        };
+        let otherwise = Otherwise::IfLet(then, otherwise);
+        return Ok(Some(StmtKind::LetCall(Box::new(LetCall { binds, call, otherwise }))));
+    }
     let otherwise = if some {
         c.expect_keyword("else")?;
         let b = block(c)?;
@@ -977,7 +1001,13 @@ fn let_call(c: &mut P) -> Result<Option<StmtKind>, AsmError> {
         Otherwise::Error
     };
     c.expect(";")?;
-    let binds = names
+    let binds = binds(c, names);
+    Ok(Some(StmtKind::LetCall(Box::new(LetCall { binds, call, otherwise }))))
+}
+
+/// The variables a call's results go to, declared in the innermost scope; `None` for `_`.
+fn binds(c: &mut P, names: Vec<Option<(bool, String, usize, usize)>>) -> Vec<Bind> {
+    names
         .into_iter()
         .map(|n| match n {
             None => Bind {
@@ -1002,8 +1032,7 @@ fn let_call(c: &mut P) -> Result<Option<StmtKind>, AsmError> {
                 }
             }
         })
-        .collect();
-    Ok(Some(StmtKind::LetCall(Box::new(LetCall { binds, call, otherwise }))))
+        .collect()
 }
 
 /// What an exit returns: a condition, or the function's results.
@@ -1204,9 +1233,66 @@ fn starts_call(c: &mut P) -> bool {
     match c.peek_ident() {
         Some("await") => true,
         Some("bcon" | "owner") => false,
-        Some(_) => followed_by_call(c),
+        Some(_) => followed_by_call(c) || method_ahead(c).is_some(),
         None => false,
     }
+}
+
+/// `stack.name(`, or `o.name(` for the innermost loop's object `o`, where `name` is a
+/// declared method: its name, with nothing read.
+fn method_ahead(c: &mut P) -> Option<String> {
+    fn ahead(c: &mut P) -> Option<String> {
+        let recv = c.ident()?;
+        if recv != "stack" && c.aliases.last().map(String::as_str) != Some(recv) {
+            return None;
+        }
+        if !c.eat_here(".") {
+            return None;
+        }
+        let name = c.ident()?.to_owned();
+        if !c.eat_here("(") {
+            return None;
+        }
+        c.types.as_ref()?.method_named(&name)?;
+        Some(name)
+    }
+    let at = c.pos();
+    let found = ahead(c);
+    c.set_pos(at);
+    found
+}
+
+/// A method call after its marks: `channel.like_value(me)`.
+fn method_call(c: &mut P, marks: Marks, name: String) -> Result<NodeExpr, AsmError> {
+    c.ident();
+    c.eat_here(".");
+    let at = c.pos();
+    c.ident();
+    c.eat_here("(");
+    let me = c.eat_keyword("me");
+    c.expect(")")?;
+    let types = c.types.clone().expect("a method has types");
+    let m = types.method_named(&name).expect("a declared method");
+    if me != m.me {
+        let wants = if m.me { "takes `me`" } else { "takes nothing" };
+        return Err(c.error_at(at, format!("`{name}` {wants}")));
+    }
+    let d = types.dynamic(m, &c.symbols).ok_or_else(|| {
+        c.error_at(
+            at,
+            format!("\"{}\" isn't once in a table of tree names here", m.tree_name),
+        )
+    })?;
+    Ok(NodeExpr::Call(Call {
+        marks,
+        callee: Callee::Method { name, me },
+        args: CallArgs::List(Vec::new()),
+        note: Meta(None),
+        tree: Meta(None),
+        params: Meta::default(),
+        dynamic: Meta(Some(std::sync::Arc::new(d))),
+        at: Meta::default(),
+    }))
 }
 
 fn node_call(c: &mut P) -> Result<NodeExpr, AsmError> {
@@ -1222,6 +1308,10 @@ fn node_call(c: &mut P) -> Result<NodeExpr, AsmError> {
     if c.eat_keyword("await") {
         marks.awaits = true;
     }
+    c.skip_ws();
+    if let Some(name) = method_ahead(c) {
+        return method_call(c, marks, name);
+    }
     let at = c.pos();
     let name = c.ident().ok_or_else(|| c.error("expected a call"))?;
     if name == "bhav" {
@@ -1235,6 +1325,7 @@ fn node_call(c: &mut P) -> Result<NodeExpr, AsmError> {
             note: Meta(None),
             tree: Meta(None),
             params: Meta::default(),
+            dynamic: Meta(None),
             at: Meta::default(),
         }));
     }
@@ -1274,6 +1365,7 @@ fn node_call(c: &mut P) -> Result<NodeExpr, AsmError> {
         note: Meta(None),
         tree: Meta(None),
         params: Meta::default(),
+        dynamic: Meta(None),
         at: Meta::default(),
     }))
 }

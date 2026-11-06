@@ -360,17 +360,19 @@ impl Lower<'_> {
                 let NodeExpr::Call(call) = &l.call else {
                     return Err("results come from a call of a function".to_owned());
                 };
-                let id = match &call.callee {
-                    Callee::Id(id) => Some(*id),
-                    Callee::Name(n) => self.tree.tree(n),
-                };
-                let temps = id
-                    .and_then(|id| self.tree.results(id))
-                    .ok_or_else(|| "the callee's results aren't known".to_owned())?;
+                let temps = match &call.callee {
+                    Callee::Method { .. } => call.dynamic.0.as_ref().map(|d| d.results.clone()),
+                    Callee::Id(id) => self.tree.results(*id),
+                    Callee::Name(n) => self.tree.tree(n).and_then(|id| self.tree.results(id)),
+                }
+                .ok_or_else(|| "the callee's results aren't known".to_owned())?;
                 if temps.len() != l.binds.len() {
                     return Err(format!("the callee returns {} results", temps.len()));
                 }
-                let mut copies = next;
+                let mut copies = match &l.otherwise {
+                    Otherwise::IfLet(then, _) => self.block(then, next)?,
+                    _ => next,
+                };
                 for (b, &t) in l.binds.iter().zip(&temps).rev() {
                     let Some(v) = b.var else { continue };
                     let a = Assign {
@@ -390,7 +392,8 @@ impl Lower<'_> {
                 let f = match &l.otherwise {
                     Otherwise::Error => ERROR,
                     Otherwise::Return => FALSE,
-                    Otherwise::Else(b) => self.block(b, next)?,
+                    Otherwise::Else(b) | Otherwise::IfLet(_, Some(b)) => self.block(b, next)?,
+                    Otherwise::IfLet(_, None) => next,
                 };
                 self.node(&l.call, copies, f)?
             }

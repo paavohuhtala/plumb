@@ -173,7 +173,7 @@ fn lets(b: &Block, init: &mut [bool]) {
                 for v in l.binds.iter().filter_map(|b| b.var) {
                     init[v as usize] = true;
                 }
-                if let sima::ast::Otherwise::Else(b) = &l.otherwise {
+                for b in s.kind.blocks() {
                     lets(b, init);
                 }
             }

@@ -215,6 +215,24 @@ pub struct TypeDecl {
     pub base: Option<String>,
     /// The attributes it names: the object's for an object, the semi-global's otherwise.
     pub fields: Vec<FieldDecl>,
+    /// An interface's methods.
+    pub methods: Vec<MethodDecl>,
+    pub doc: Option<String>,
+    pub at: Location,
+}
+
+/// An interface's method: the tree Run Tree by Name finds by `tree_name` in the stack
+/// object's tree table, searching its private trees and, unless the search leaves them out,
+/// its semi-global and global ones.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MethodDecl {
+    pub name: String,
+    pub tree_name: String,
+    pub semiglobal: bool,
+    pub global: bool,
+    /// `me`, with its type; the tree runs in the caller's thread, with the caller's `me`.
+    pub me: Option<Option<Type>>,
+    pub results: Option<ResultsDecl>,
     pub doc: Option<String>,
     pub at: Location,
 }
@@ -822,22 +840,7 @@ impl Reader<'_, '_> {
                     by_number = Some(c.u32().map_err(fail)?);
                     c.expect(")").map_err(fail)?;
                 }
-                Some("results") => {
-                    c.expect("(").map_err(fail)?;
-                    let mut list = Vec::new();
-                    while !c.eat(")") {
-                        if !list.is_empty() {
-                            c.expect(",").map_err(fail)?;
-                        }
-                        c.skip_ws();
-                        let r = DataRef::parse(c).map_err(fail)?;
-                        if r.owner != TEMP || r.value >= 8 {
-                            return Err((at, "results are temps 0 to 7".to_owned()));
-                        }
-                        list.push(r.value);
-                    }
-                    temps = Some((at, list));
-                }
+                Some("results") => temps = Some((at, results_attr(c, at)?)),
                 Some("bcon") => {
                     c.expect("(").map_err(fail)?;
                     c.skip_ws();
@@ -973,78 +976,12 @@ impl Reader<'_, '_> {
             }
             (Some(g), _) => g.clone(),
         };
-        c.expect("(").map_err(fail)?;
-        let (mut me, mut receiver, mut params) = (None, false, Vec::new());
-        let mut first = true;
-        while !c.eat(")") {
-            if !first {
-                c.expect(",").map_err(fail)?;
-                if c.eat(")") {
-                    break;
-                }
-            }
-            let at = c.pos();
-            first = false;
-            if c.eat_keyword("self") {
-                if receiver || me.is_some() || !params.is_empty() {
-                    return Err((at, "`self` comes first".to_owned()));
-                }
-                receiver = true;
-                continue;
-            }
-            if c.eat_keyword("me") {
-                if !params.is_empty() || me.is_some() {
-                    return Err((at, "`me` comes before the parameters".to_owned()));
-                }
-                me = Some(if c.eat(":") { Some(ty(c)?) } else { None });
-                continue;
-            }
-            let p = c.ident().ok_or_else(|| (c.pos(), "expected a parameter".to_owned()))?;
-            if p != "_" && RESERVED.contains(&p) {
-                return Err((at, format!("`{p}` is reserved")));
-            }
-            if p != "_" && params.iter().any(|q: &ParamDecl| q.name.as_deref() == Some(p)) {
-                return Err((at, format!("two parameters are named `{p}`")));
-            }
-            c.expect(":").map_err(fail)?;
-            let t = ty(c)?;
-            params.push(ParamDecl {
-                name: (p != "_").then(|| p.to_owned()),
-                ty: t,
-            });
-        }
-        c.expect("->").map_err(fail)?;
-        let rt_at = c.pos();
-        let rt = ty(c)?;
-        let (option, types) = match rt {
-            Type::Name(n) if n == "bool" => (false, Vec::new()),
-            Type::Option(inner) => match *inner {
-                Type::Tuple(items) => (true, items),
-                t => (true, vec![t]),
-            },
-            Type::Tuple(items) => (false, items),
-            t => (false, vec![t]),
-        };
-        let results = if types.is_empty() {
-            if option {
-                return Err((rt_at, "`Option` holds a value".to_owned()));
-            }
-            if let Some((at, _)) = temps {
-                return Err((at, "`#[results(…)]` needs results".to_owned()));
-            }
-            None
-        } else {
-            let temps = match temps {
-                Some((_, list)) if list.len() == types.len() => list,
-                Some((at, _)) => return Err((at, "`#[results(…)]` names a temp per result".to_owned())),
-                None if types.len() > 8 => return Err((rt_at, "at most 8 results".to_owned())),
-                None => (0..types.len() as u16).collect(),
-            };
-            if temps.windows(2).any(|w| w[0] >= w[1]) {
-                return Err((rt_at, "results are in increasing temps".to_owned()));
-            }
-            Some(ResultsDecl { types, temps, option })
-        };
+        let Signature {
+            me,
+            receiver,
+            params,
+            results,
+        } = signature(c, temps)?;
         c.expect(";").map_err(fail)?;
         let end = c.end();
         let line = self.src[..start].matches('\n').count() + 1;
@@ -1097,12 +1034,21 @@ impl Reader<'_, '_> {
             None
         };
         let mut fields = Vec::new();
+        let mut methods = Vec::new();
         if kind == TypeKind::Interface {
-            // Methods come with interfaces' calls; their bodies are read past.
             if !c.eat(";") {
                 c.expect("{").map_err(fail)?;
-                let open = c.pos() - 1;
-                c.set_pos(skip_item(self.src, open));
+                loop {
+                    let doc = self.doc(c);
+                    if c.eat("}") {
+                        break;
+                    }
+                    let m = self.method(c, doc)?;
+                    if methods.iter().any(|n: &MethodDecl| n.name == m.name) {
+                        return Err((m.at.start, format!("two methods are named `{}`", m.name)));
+                    }
+                    methods.push(m);
+                }
             }
         } else if !c.eat(";") {
             c.expect("{").map_err(fail)?;
@@ -1143,6 +1089,7 @@ impl Reader<'_, '_> {
             group,
             base,
             fields,
+            methods,
             doc,
             at: Location {
                 path: self.path.clone(),
@@ -1217,6 +1164,78 @@ impl Reader<'_, '_> {
             },
         });
         Ok(())
+    }
+
+    /// An interface's method, from its attributes to its `;`.
+    fn method(&mut self, c: &mut Cursor, doc: Option<String>) -> Result<MethodDecl, Fail> {
+        let start = c.pos();
+        let (mut tree_name, mut temps) = (None, None);
+        let (mut semiglobal, mut global) = (true, true);
+        while c.eat("#[") {
+            let at = c.pos();
+            match c.ident() {
+                Some("tree_name") => {
+                    c.expect("(").map_err(fail)?;
+                    c.skip_ws();
+                    let name = c.string().map_err(fail)?;
+                    tree_name = Some(String::from_utf8_lossy(&name).into_owned());
+                    let mut scopes = Vec::new();
+                    while c.eat(",") {
+                        let s_at = c.pos();
+                        match c.ident() {
+                            Some(s @ ("private" | "semiglobal" | "global")) if !scopes.contains(&s) => scopes.push(s),
+                            _ => return Err((s_at, "expected `private`, `semiglobal` or `global` once".to_owned())),
+                        }
+                    }
+                    c.expect(")").map_err(fail)?;
+                    if !scopes.is_empty() {
+                        if !scopes.contains(&"private") {
+                            return Err((at, "the search always takes the private trees".to_owned()));
+                        }
+                        semiglobal = scopes.contains(&"semiglobal");
+                        global = scopes.contains(&"global");
+                    }
+                }
+                Some("results") => temps = Some((at, results_attr(c, at)?)),
+                _ => return Err((at, "a method takes `#[tree_name(…)]` and `#[results(…)]`".to_owned())),
+            }
+            c.expect("]").map_err(fail)?;
+        }
+        let at = c.pos();
+        c.expect_keyword("fn").map_err(fail)?;
+        let name_at = c.pos();
+        let name = c
+            .ident()
+            .ok_or_else(|| (c.pos(), "expected the method's name".to_owned()))?
+            .to_owned();
+        if RESERVED.contains(&name.as_str()) || crate::types::is_member(&name) {
+            return Err((name_at, format!("`{name}` is reserved")));
+        }
+        let tree_name = tree_name.ok_or_else(|| (at, "a method needs `#[tree_name(\"…\")]`".to_owned()))?;
+        let sig = signature(c, temps)?;
+        if sig.receiver || !sig.params.is_empty() {
+            return Err((
+                at,
+                "a method takes only `me` until Run Tree by Name's arguments are known".to_owned(),
+            ));
+        }
+        c.expect(";").map_err(fail)?;
+        let line = self.src[..start].matches('\n').count() + 1;
+        Ok(MethodDecl {
+            name,
+            tree_name,
+            semiglobal,
+            global,
+            me: sig.me,
+            results: sig.results,
+            doc,
+            at: Location {
+                path: self.path.clone(),
+                start,
+                end: c.end(),
+                line,
+            },
+        })
     }
 
     /// A table after its keyword.
@@ -1325,6 +1344,113 @@ impl Reader<'_, '_> {
             message,
         });
     }
+}
+
+/// A function's parameters and results, from `(`, with `temps` from `#[results(…)]`.
+struct Signature {
+    me: Option<Option<Type>>,
+    receiver: bool,
+    params: Vec<ParamDecl>,
+    results: Option<ResultsDecl>,
+}
+
+fn signature(c: &mut Cursor, temps: Option<(usize, Vec<u16>)>) -> Result<Signature, Fail> {
+    c.expect("(").map_err(fail)?;
+    let (mut me, mut receiver, mut params) = (None, false, Vec::new());
+    let mut first = true;
+    while !c.eat(")") {
+        if !first {
+            c.expect(",").map_err(fail)?;
+            if c.eat(")") {
+                break;
+            }
+        }
+        let at = c.pos();
+        first = false;
+        if c.eat_keyword("self") {
+            if receiver || me.is_some() || !params.is_empty() {
+                return Err((at, "`self` comes first".to_owned()));
+            }
+            receiver = true;
+            continue;
+        }
+        if c.eat_keyword("me") {
+            if !params.is_empty() || me.is_some() {
+                return Err((at, "`me` comes before the parameters".to_owned()));
+            }
+            me = Some(if c.eat(":") { Some(ty(c)?) } else { None });
+            continue;
+        }
+        let p = c.ident().ok_or_else(|| (c.pos(), "expected a parameter".to_owned()))?;
+        if p != "_" && RESERVED.contains(&p) {
+            return Err((at, format!("`{p}` is reserved")));
+        }
+        if p != "_" && params.iter().any(|q: &ParamDecl| q.name.as_deref() == Some(p)) {
+            return Err((at, format!("two parameters are named `{p}`")));
+        }
+        c.expect(":").map_err(fail)?;
+        let t = ty(c)?;
+        params.push(ParamDecl {
+            name: (p != "_").then(|| p.to_owned()),
+            ty: t,
+        });
+    }
+    c.expect("->").map_err(fail)?;
+    let rt_at = c.pos();
+    let rt = ty(c)?;
+    let (option, types) = match rt {
+        Type::Name(n) if n == "bool" => (false, Vec::new()),
+        Type::Option(inner) => match *inner {
+            Type::Tuple(items) => (true, items),
+            t => (true, vec![t]),
+        },
+        Type::Tuple(items) => (false, items),
+        t => (false, vec![t]),
+    };
+    let results = if types.is_empty() {
+        if option {
+            return Err((rt_at, "`Option` holds a value".to_owned()));
+        }
+        if let Some((at, _)) = temps {
+            return Err((at, "`#[results(…)]` needs results".to_owned()));
+        }
+        None
+    } else {
+        let temps = match temps {
+            Some((_, list)) if list.len() == types.len() => list,
+            Some((at, _)) => return Err((at, "`#[results(…)]` names a temp per result".to_owned())),
+            None if types.len() > 8 => return Err((rt_at, "at most 8 results".to_owned())),
+            None => (0..types.len() as u16).collect(),
+        };
+        if temps.windows(2).any(|w| w[0] >= w[1]) {
+            return Err((rt_at, "results are in increasing temps".to_owned()));
+        }
+        Some(ResultsDecl { types, temps, option })
+    };
+    Ok(Signature {
+        me,
+        receiver,
+        params,
+        results,
+    })
+}
+
+/// The temps of `#[results(…)]`, after its name.
+fn results_attr(c: &mut Cursor, at: usize) -> Result<Vec<u16>, Fail> {
+    c.expect("(").map_err(fail)?;
+    let mut list = Vec::new();
+    while !c.eat(")") {
+        if !list.is_empty() {
+            c.expect(",").map_err(fail)?;
+        }
+        c.skip_ws();
+        let r = DataRef::parse(c).map_err(fail)?;
+        if r.owner != TEMP || r.value >= 8 {
+            return Err((at, "results are temps 0 to 7".to_owned()));
+        }
+        list.push(r.value);
+    }
+    Ok(list)
 }
 
 fn fail(e: simantics_asm::AsmError) -> Fail {

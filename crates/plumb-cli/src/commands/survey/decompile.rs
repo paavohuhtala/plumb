@@ -109,6 +109,10 @@ pub struct Stats {
     pub variants: usize,
     /// BCON entries printed as an enum's variants or a table's fields.
     pub bcon_names: usize,
+    /// Run Tree by Name nodes printed as method calls.
+    pub methods: usize,
+    /// Calls whose results bind in `if let`.
+    pub if_lets: usize,
     /// The trees with the most gotos.
     pub most_gotos: Vec<(usize, String)>,
     /// Gotos into irreducible regions, out of loops, and forward.
@@ -185,6 +189,8 @@ impl Stats {
         self.fields += o.fields;
         self.variants += o.variants;
         self.bcon_names += o.bcon_names;
+        self.methods += o.methods;
+        self.if_lets += o.if_lets;
         for (h, t) in o.goto_trees {
             self.goto_trees.entry(h).or_insert(t);
         }
@@ -347,6 +353,12 @@ fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats
             .iter()
             .filter(|t| matches!(t.refers, Some(::sima::print::Ref::Variant { .. })))
             .count();
+        stats.methods += text
+            .tokens
+            .iter()
+            .filter(|t| t.kind == ::sima::print::TokenKind::Call && text.text[..t.start as usize].ends_with('.'))
+            .count();
+        stats.if_lets += text.text.matches("if let Some(").count();
         stats.bcon_names += text
             .tokens
             .iter()
@@ -468,6 +480,64 @@ fn synthetic_types(d: &sima_decompile::Decompiled, object: Option<String>) -> si
 /// `o: Object`, `local0`, `p2: bool`, `_`, `p4: E`, `p6`, … (the first two clash with names
 /// the decompiler makes up) and `me` typed on even IDs, printed as declarations; an object type
 /// for each object, its attribute 0 `flag0: bool`; and the literal enum `E`.
+/// An interface with a method for each tree name and search that Run Tree by Name nodes of
+/// `package` run in the caller's thread without arguments. Every other method has a result in
+/// temp 0, and every third declares `me`.
+fn synthetic_methods(package: &Package, symbols: &PackageSymbols, out: &mut String) {
+    use simantics_asm::prim::Value;
+    let mut found: std::collections::BTreeSet<(String, bool, bool)> = std::collections::BTreeSet::new();
+    for entry in package.entries_of_type(TypeId::BHAV) {
+        let Ok(data) = package.read(entry) else { continue };
+        let Ok(bhav) = Bhav::parse(&data) else { continue };
+        let names = symbols.for_tree(entry.key.group, entry.key.instance);
+        for node in simantics_ir::Tree::from_bhav(&bhav).nodes {
+            let simantics_ir::Op::Prim(p) = &node.op else { continue };
+            if p.opcode != 0x1C {
+                continue;
+            }
+            let num = |n: &str| match p.value(n) {
+                Some(Value::Num(v)) => Some(*v),
+                _ => None,
+            };
+            let flag = |n: &str| matches!(p.value(n), Some(Value::Flag(true)));
+            if num("how") != Some(0) || flag("pass_params") || p.value("args").is_some() {
+                continue;
+            }
+            let (Some(index), Some(strings)) = (num("name").and_then(|n| n.checked_sub(1)), num("strings")) else {
+                continue;
+            };
+            let scope = match strings {
+                0 => Scope::Private,
+                1 => Scope::Global,
+                2 => Scope::Semiglobal,
+                _ => continue,
+            };
+            let Some(text) = names.string(scope, 0x12F, index as usize) else {
+                continue;
+            };
+            found.insert((text.to_owned(), !flag("skip_semiglobal"), !flag("skip_global")));
+        }
+    }
+    if found.is_empty() {
+        return;
+    }
+    writeln!(out, "interface Dyn {{").unwrap();
+    for (k, (text, semiglobal, global)) in found.iter().enumerate() {
+        let mut scopes = String::from(", private");
+        if *semiglobal {
+            scopes.push_str(", semiglobal");
+        }
+        if *global {
+            scopes.push_str(", global");
+        }
+        let results = if k % 2 == 1 { "i16" } else { "bool" };
+        let me = if k % 3 == 0 { "me: Person" } else { "" };
+        let name = ::sima::print::quote(text.as_bytes());
+        writeln!(out, "    #[tree_name({name}{scopes})]\n    fn m{k}({me}) -> {results};").unwrap();
+    }
+    writeln!(out, "}}").unwrap();
+}
+
 /// The entry count of every BCON of `package`, by group and instance.
 fn bcon_lens(package: &Package) -> HashMap<(u32, u16), usize> {
     package
@@ -523,6 +593,7 @@ fn synthetic_library(package: &Package, symbols: &PackageSymbols, results: &Arc<
     }
     let mut out = String::from("enum E { A, B, C, D, Minus = -1 }\n");
     synthetic_bcons(package, &mut out);
+    synthetic_methods(package, symbols, &mut out);
     for (&group, trees) in &groups {
         if trees
             .iter()
@@ -619,7 +690,7 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     writeln!(w, "Every BHAV decompiled to Sima: structured code checked against the tree's live edges, then locals as variables, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 50] = [
+    let rows: [(&str, String, String); 52] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
         (
             "Declarations followed",
@@ -660,6 +731,16 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             "Constants as variants or table fields",
             install.bcon_names.to_string(),
             downloads.bcon_names.to_string(),
+        ),
+        (
+            "Run Tree by Name as method calls",
+            install.methods.to_string(),
+            downloads.methods.to_string(),
+        ),
+        (
+            "`if let` over calls",
+            install.if_lets.to_string(),
+            downloads.if_lets.to_string(),
         ),
         ("Nodes", install.nodes.to_string(), downloads.nodes.to_string()),
         ("Panics", install.panics.to_string(), downloads.panics.to_string()),
