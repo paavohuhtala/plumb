@@ -24,6 +24,7 @@ import { HomePage } from "../views/home/HomePage";
 import { TreePage } from "../views/tree/TreePage";
 import { CatalogView } from "../views/catalog/CatalogView";
 import { DiffPage } from "../views/diff/DiffPage";
+import { useDocs } from "../views/docs/docs";
 import { DocsPage } from "../views/docs/DocsPage";
 import { LuaPage } from "../views/lua/LuaPage";
 import { ModsPage } from "../views/mods/ModsPage";
@@ -38,11 +39,12 @@ function useTitle(route: Route): { title: string; icon: IconName } {
   const object = useObject(key, kind === "object");
   const tree = useTree(key, kind === "tree");
   const catalog = useCatalog(route.view === "catalog");
+  const docs = useDocs(route.view === "docs" && !!route.page);
   switch (route.view) {
     case "home":
       return { title: "Your game", icon: "folder" };
     case "docs":
-      return { title: "Documentation", icon: "book" };
+      return { title: docs.data?.PAGES.find((p) => p.id === route.page)?.title ?? "Documentation", icon: "book" };
     case "catalog":
       return { title: categoryName(catalog.data, route.path), icon: "grid" };
     case "package":
@@ -128,7 +130,7 @@ function TabContent({ tab }: { tab: EditorTab }) {
           part={isTreePart(route.part) ? route.part : undefined}
         />
       )}
-      {route.view === "docs" && <DocsPage />}
+      {route.view === "docs" && <DocsPage route={route} />}
       {route.view === "lua" && <LuaPage tabId={tab.id} at={route.at} />}
       {route.view === "diff" && <DiffPage key={href(route)} a={route.a} b={route.b} />}
       {route.view === "mods" && <ModsPage path={route.path} show={route.show} />}
