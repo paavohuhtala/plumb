@@ -271,11 +271,12 @@ async fn read(
 #[derive(Deserialize)]
 struct GraphQuery {
     key: String,
+    owner: Option<String>,
 }
 
 async fn graph(State(state): State<Shared>, Query(q): Query<GraphQuery>) -> Result<Json<api::Graph>, Failure> {
     let graph = blocking(&state, move |ws| {
-        ws.with_index(|index| crate::graph::graph(index, &q.key))
+        ws.with_index(|index| crate::graph::graph(index, &q.key, q.owner.as_deref()))
     })
     .await?;
     Ok(Json(graph))

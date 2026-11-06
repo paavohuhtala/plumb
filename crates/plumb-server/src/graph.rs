@@ -1,40 +1,51 @@
 //! A tree's control-flow graph as basic blocks, for the tree view's graph.
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use plumb_api as api;
-use plumb_core::TypeId;
 use plumb_db::Index;
 use plumb_resources::Bhav;
+use plumb_source::PackageSymbols;
 use simantics_ir::cfg::{Exit, Graph, Succ};
-use simantics_ir::{Tree, effects};
+use simantics_ir::{FalseExit, Op, Tree, effects};
 
-use crate::workspace::{BadRequest, parse_key};
+use crate::source::Reach;
 
-/// The basic blocks of the tree `key` (a BHAV key or `plumb:tree/<group>/<instance>`): runs of
-/// nodes with one way in and one way out, over the edges each node can take.
-pub fn graph(index: &Index, key: &str) -> Result<api::Graph> {
-    let key = key.replacen("plumb:tree/", "plumb:BHAV/", 1);
-    let query = parse_key(&key)?;
-    if query.type_id != TypeId::BHAV {
-        bail!(BadRequest(format!("{query} is not a tree")));
-    }
-    let Some(winner) = index.winner_of(&query)? else {
-        bail!(BadRequest(format!("{query} is not loaded")));
-    };
-    let bhav = Bhav::parse(&index.contents(&winner)?)?;
+/// The basic blocks of the tree `key` (a BHAV key or `plumb:tree/<group>/<instance>`) run by the
+/// object in group `owner`: runs of nodes with one way in and one way out, over the edges each
+/// node can take. A call's false edge is left out where every tree it can reach never returns
+/// false.
+pub fn graph(index: &Index, key: &str, owner: Option<&str>) -> Result<api::Graph> {
+    let reach = Reach::new(index, key, owner)?;
+    let view = index.group_view(&reach.scopes)?;
+    let symbols = PackageSymbols::new(&view);
+    let env = reach.env(&view, &symbols);
+    let bhav = reach.bhav(&view)?;
+    let never_false = |tree: u16| env.summary(tree).is_some_and(|s| !s.can_false);
     Ok(api::Graph {
-        key: query.to_string(),
-        blocks: blocks(&bhav),
+        key: reach.query.to_string(),
+        blocks: blocks(&bhav, &never_false),
     })
 }
 
-fn blocks(bhav: &Bhav) -> Vec<api::Block> {
+fn blocks(bhav: &Bhav, never_false: &dyn Fn(u16) -> bool) -> Vec<api::Block> {
     let tree = Tree::from_bhav(bhav);
     let n = tree.nodes.len();
     if n == 0 {
         return Vec::new();
     }
-    let fx: Vec<_> = tree.nodes.iter().map(|node| effects(node, None)).collect();
+    let fx: Vec<_> = tree
+        .nodes
+        .iter()
+        .map(|node| {
+            let mut e = effects(node, None);
+            if let Op::Call { tree, .. } = node.op
+                && never_false(tree)
+            {
+                e.false_exit = FalseExit::Never;
+            }
+            e
+        })
+        .collect();
     let g = Graph::live(&tree, &fx);
     let mut preds = vec![0u32; n];
     for succ in &g.succ {

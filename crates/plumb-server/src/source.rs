@@ -16,6 +16,7 @@ use sima_decompile::{Env, Unresolved, function_name};
 use simantics_asm::Context;
 use simantics_asm::symbols::{Frame, Scope, Symbols};
 use simantics_ir::semantics::Push;
+use simantics_ir::summary::Summary;
 use simantics_ir::{Tree, effects};
 
 use crate::workspace::{BadRequest, parse_key};
@@ -64,32 +65,18 @@ pub fn source(
     syntax: Syntax,
     owner: Option<&str>,
 ) -> Result<api::Source> {
-    let key = key.replacen("plumb:tree/", "plumb:BHAV/", 1);
-    let query = parse_key(&key)?;
-    if query.type_id != TypeId::BHAV {
-        bail!(BadRequest(format!("{query} is not a tree")));
-    }
-    let Some(winner) = index.winner_of(&query)? else {
-        bail!(BadRequest(format!("{query} is not loaded")));
-    };
-    let instance = query.instance;
-    let scope = Scope::of_tree(instance);
-    let tree_group = query.scope();
-    let groups = index.groups()?;
-    let owner = match (scope, owner) {
-        (Some(Scope::Private) | None, _) => Some(tree_group),
-        (_, None) => None,
-        (_, Some(o)) => {
-            let Ok(g) = u32::from_str_radix(o.trim_start_matches("0x"), 16) else {
-                bail!(BadRequest(format!("owner {o} is not a group in hex")));
-            };
-            let g = i64::from(g);
-            if scope == Some(Scope::Semiglobal) && groups.semiglobal_of(g) != Some(tree_group) {
-                bail!(BadRequest(format!("{g:08X} doesn't use the library of {query}")));
-            }
-            Some(g)
-        }
-    };
+    let reach = Reach::new(index, key, owner)?;
+    let Reach {
+        query,
+        winner,
+        instance,
+        scope,
+        tree_group,
+        owner,
+        semiglobal,
+        ..
+    } = &reach;
+    let (instance, scope, tree_group, owner, semiglobal) = (*instance, *scope, *tree_group, *owner, *semiglobal);
     let owner_hex = owner.map(|g| format!("{g:08X}"));
     let tree_uri = format!(
         "plumb:tree/{:X}/{instance:X}",
@@ -139,53 +126,11 @@ pub fn source(
     annotations.as_ref().map(|a| &a.text).hash(&mut version);
     let version = format!("{:016x}", version.finish());
 
-    // The groups whose trees and names the code can reach.
-    let mut scopes = vec![tree_group];
     let object = owner;
-    let semiglobal = match scope {
-        Some(Scope::Semiglobal) => Some(tree_group),
-        _ => owner.and_then(|o| groups.semiglobal_of(o)),
-    };
-    // A semi-global tree read for all users resolves private calls against each of them.
-    let users: Vec<i64> = match (scope, owner) {
-        (Some(Scope::Semiglobal), None) => groups.users(tree_group).to_vec(),
-        _ => Vec::new(),
-    };
-    scopes.extend(owner);
-    scopes.extend(semiglobal);
-    scopes.extend(&users);
-    scopes.push(i64::from(plumb_db::GLOBAL_GROUP));
-    scopes.sort_unstable();
-    scopes.dedup();
-    let view = index.group_view(&scopes)?;
+    let view = index.group_view(&reach.scopes)?;
     let symbols = PackageSymbols::new(&view);
-    let group = |g: i64| u32::try_from(g).unwrap_or(u32::MAX);
-    let names = match owner {
-        Some(o) => symbols.for_object(group(o)),
-        None => symbols.for_tree(group(tree_group), instance),
-    };
-    let env = OwnerEnv {
-        resources: &view,
-        names,
-        frame: Frame::new(),
-        object: object.map(group),
-        semiglobal: semiglobal.map(group),
-        yields: RefCell::new(HashMap::new()),
-        users: users
-            .iter()
-            .map(|&u| OwnerEnv::new(&view, Some(group(u)), semiglobal.map(group)))
-            .collect(),
-        agreed: RefCell::new(HashMap::new()),
-    };
-    let bhav_key = ResourceKey {
-        type_id: TypeId::BHAV,
-        group: group(tree_group),
-        instance,
-        resource: query.resource.unwrap_or(0),
-    };
-    let Some(bhav) = view.get(&bhav_key).and_then(|d| Bhav::parse(&d).ok()) else {
-        bail!("{query} can't be parsed");
-    };
+    let env = reach.env(&view, &symbols);
+    let bhav = reach.bhav(&view)?;
     let disassembled = |syntax: Syntax, diagnostics: Vec<api::SourceDiagnostic>| {
         let frame = symbols.frame(group(tree_group), instance);
         let cx = Context {
@@ -425,6 +370,121 @@ impl Targets {
     }
 }
 
+/// The tree a request names, and the groups its code reaches for the owner asked for.
+pub(crate) struct Reach {
+    pub query: plumb_db::KeyQuery,
+    pub winner: plumb_db::Winner,
+    pub instance: u32,
+    pub scope: Option<Scope>,
+    pub tree_group: i64,
+    /// The object running it; `None` for all users of a shared tree.
+    pub owner: Option<i64>,
+    pub semiglobal: Option<i64>,
+    /// For a semi-global tree read for all users: each of them.
+    pub users: Vec<i64>,
+    /// Every group the code and its names can reach.
+    pub scopes: Vec<i64>,
+}
+
+impl Reach {
+    /// `key` is a BHAV key or `plumb:tree/<group>/<instance>`; `owner` a group in hex.
+    pub fn new(index: &Index, key: &str, owner: Option<&str>) -> Result<Self> {
+        let key = key.replacen("plumb:tree/", "plumb:BHAV/", 1);
+        let query = parse_key(&key)?;
+        if query.type_id != TypeId::BHAV {
+            bail!(BadRequest(format!("{query} is not a tree")));
+        }
+        let Some(winner) = index.winner_of(&query)? else {
+            bail!(BadRequest(format!("{query} is not loaded")));
+        };
+        let instance = query.instance;
+        let scope = Scope::of_tree(instance);
+        let tree_group = query.scope();
+        let groups = index.groups()?;
+        let owner = match (scope, owner) {
+            (Some(Scope::Private) | None, _) => Some(tree_group),
+            (_, None) => None,
+            (_, Some(o)) => {
+                let Ok(g) = u32::from_str_radix(o.trim_start_matches("0x"), 16) else {
+                    bail!(BadRequest(format!("owner {o} is not a group in hex")));
+                };
+                let g = i64::from(g);
+                if scope == Some(Scope::Semiglobal) && groups.semiglobal_of(g) != Some(tree_group) {
+                    bail!(BadRequest(format!("{g:08X} doesn't use the library of {query}")));
+                }
+                Some(g)
+            }
+        };
+        let semiglobal = match scope {
+            Some(Scope::Semiglobal) => Some(tree_group),
+            _ => owner.and_then(|o| groups.semiglobal_of(o)),
+        };
+        let users: Vec<i64> = match (scope, owner) {
+            (Some(Scope::Semiglobal), None) => groups.users(tree_group).to_vec(),
+            _ => Vec::new(),
+        };
+        let mut scopes = vec![tree_group];
+        scopes.extend(owner);
+        scopes.extend(semiglobal);
+        scopes.extend(&users);
+        scopes.push(i64::from(plumb_db::GLOBAL_GROUP));
+        scopes.sort_unstable();
+        scopes.dedup();
+        Ok(Self {
+            query,
+            winner,
+            instance,
+            scope,
+            tree_group,
+            owner,
+            semiglobal,
+            users,
+            scopes,
+        })
+    }
+
+    /// The decompiler's view of the program around the tree, over `view` of [`Self::scopes`].
+    pub fn env<'a>(&self, view: &'a plumb_db::GroupView, symbols: &PackageSymbols) -> OwnerEnv<'a> {
+        let names = match self.owner {
+            Some(o) => symbols.for_object(group(o)),
+            None => symbols.for_tree(group(self.tree_group), self.instance),
+        };
+        let semiglobal = self.semiglobal.map(group);
+        OwnerEnv {
+            resources: view,
+            names,
+            frame: Frame::new(),
+            object: self.owner.map(group),
+            semiglobal,
+            yields: RefCell::new(HashMap::new()),
+            users: self
+                .users
+                .iter()
+                .map(|&u| OwnerEnv::new(view, Some(group(u)), semiglobal))
+                .collect(),
+            agreed: RefCell::new(HashMap::new()),
+            summaries: RefCell::new(HashMap::new()),
+        }
+    }
+
+    pub fn bhav(&self, view: &plumb_db::GroupView) -> Result<Bhav> {
+        let key = ResourceKey {
+            type_id: TypeId::BHAV,
+            group: group(self.tree_group),
+            instance: self.instance,
+            resource: self.query.resource.unwrap_or(0),
+        };
+        match view.get(&key).and_then(|d| Bhav::parse(&d).ok()) {
+            Some(b) => Ok(b),
+            None => bail!("{} can't be parsed", self.query),
+        }
+    }
+}
+
+fn group(g: i64) -> u32 {
+    u32::try_from(g).unwrap_or(u32::MAX)
+}
+
 fn diagnostic(severity: &str, code: &str, message: String) -> api::SourceDiagnostic {
     api::SourceDiagnostic {
         severity: severity.to_owned(),
@@ -438,7 +498,7 @@ fn diagnostic(severity: &str, code: &str, message: String) -> api::SourceDiagnos
 /// What a tree's calls reach when the object in `object` runs it: global trees from the global
 /// group, semi-global ones from `semiglobal`, private ones from `object`. Without an object,
 /// private calls resolve to what every one of `users` agrees on, or stay unresolved.
-struct OwnerEnv<'a> {
+pub(crate) struct OwnerEnv<'a> {
     resources: &'a dyn Resources,
     names: Symbols,
     frame: Frame,
@@ -448,6 +508,8 @@ struct OwnerEnv<'a> {
     /// The objects running a shared tree read with no owner, each as its own owner.
     users: Vec<OwnerEnv<'a>>,
     agreed: RefCell<HashMap<u16, Agreement>>,
+    /// What each reached tree does, from its call graph; `None` when unknown.
+    summaries: RefCell<HashMap<u16, Option<Summary>>>,
 }
 
 /// What the users of a shared tree have at a private instance.
@@ -480,7 +542,33 @@ impl<'a> OwnerEnv<'a> {
             yields: RefCell::new(HashMap::new()),
             users: Vec::new(),
             agreed: RefCell::new(HashMap::new()),
+            summaries: RefCell::new(HashMap::new()),
         }
+    }
+
+    /// What running `tree` does, for this owner or, read for all users, for every one of them.
+    pub fn summary(&self, tree: u16) -> Option<Summary> {
+        if self.for_users(tree) {
+            let all: Option<Vec<Summary>> = self.users.iter().map(|u| u.summary(tree)).collect();
+            return all?.into_iter().reduce(union);
+        }
+        if let Some(known) = self.summaries.borrow().get(&tree) {
+            return known.clone();
+        }
+        let found =
+            simantics_ir::summary::reachable(tree, &|t| self.callee(t), &|t| self.callee_args(t), SUMMARY_TREES);
+        let mut memo = self.summaries.borrow_mut();
+        match found {
+            Some(all) => {
+                for (t, s) in all {
+                    memo.entry(t).or_insert(s);
+                }
+            }
+            None => {
+                memo.insert(tree, None);
+            }
+        }
+        memo.get(&tree).cloned().flatten()
     }
 
     /// Whether a call is read for all users rather than for one owner.
@@ -626,6 +714,32 @@ impl<'a> OwnerEnv<'a> {
     }
 }
 
+/// More trees than this in a call graph leave a call's summary unknown.
+const SUMMARY_TREES: usize = 2000;
+
+/// What a call does when it may reach either tree: anything either does, and only the writes
+/// both make.
+fn union(a: Summary, b: Summary) -> Summary {
+    let mut engine = a.engine.clone();
+    for kind in b.engine.iter() {
+        engine.insert(kind);
+    }
+    Summary {
+        reads: a.reads | b.reads,
+        writes_on_true: a.writes_on_true & b.writes_on_true,
+        writes_on_false: a.writes_on_false & b.writes_on_false,
+        may_write: a.may_write | b.may_write,
+        can_true: a.can_true || b.can_true,
+        can_false: a.can_false || b.can_false,
+        yields: a.yields || b.yields,
+        engine,
+        data: a.data || b.data,
+        dynamic: a.dynamic || b.dynamic,
+        dynamic_yield: a.dynamic_yield || b.dynamic_yield,
+        unresolved: a.unresolved || b.unresolved,
+    }
+}
+
 /// A tree's name: its filename up to the first NUL.
 fn tree_name(bhav: &Bhav) -> String {
     let len = bhav
@@ -669,5 +783,9 @@ impl Env for OwnerEnv<'_> {
 
     fn callee_yields(&self, tree: u16) -> Option<bool> {
         self.tree_yields(tree)
+    }
+
+    fn callee_summary(&self, tree: u16) -> Option<simantics_ir::dataflow::CallSummary> {
+        self.summary(tree).map(|s| s.call())
     }
 }
