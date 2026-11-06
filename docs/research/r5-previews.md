@@ -247,7 +247,13 @@ The directions come from the rig's node tree. Whether they are relative to the c
 
 **Storage.** The game renders thumbnails on demand and caches them in five packages in the user's `Thumbnails/` folder: `ObjectThumbnails`, `BuildModeThumbnails`, `DesignModeThumbnails` (per colour option), `CASThumbnails` and `CANHObjectsThumbnails`. Each pack ships seed copies with the same names in `TSData/Res/UserData/Thumbnails/`; the base game seeds 531 objects, 2,833 design-mode, 311 floors and 424 walls. No catalog or object package carries thumbnails.
 
-**Format.** Each thumbnail is a 128×128 JPEG with an extra APP0 segment tagged `ALFA` that holds a compressed alpha mask (transparent background).
+**Format.** Each thumbnail is a baseline JPEG, 128×128 for objects and build and design mode, 256×256 for CAS and 512×512 for family thumbnails. An extra APP0 segment (`FF E0`, big-endian length) after the JFIF one carries the alpha mask:
+
+- the segment data starts with the tag `ALFA`, followed by the mask;
+- the mask is one byte per pixel, width × height bytes, rows top to bottom like the image; 255 is opaque, 0 transparent, and edges are antialiased;
+- it is run-length coded like PackBits: a control byte `n` below `0x80` is followed by `n + 1` literal bytes, and `n` of `0x80` or more by one byte repeated `257 − n` times (so `0x80` repeats 129 times, where PackBits would skip).
+
+The mask always fits one segment (at worst about 1/128 larger than the raw mask). **Verified** by decoding every thumbnail in the shipped seed caches and a game-written cache: all 82,386 have the segment and decode to exactly width × height bytes, and applying the mask cuts the object out of the white render background. The reader in the executable was not located.
 
 **Types:**
 
@@ -265,13 +271,16 @@ The directions come from the rig's node tree. Whether they are relative to the c
 | roof | `0xCC489E46` |
 | chimney | `0xCC48C51F` |
 | CANH object | `0x4D533EDD` |
+| CAS | `0x0C7E9A76` |
+| family (in each neighbourhood's `Thumbnails/`) | `0x8C3CE95A` |
 
 **Keys:**
 
 - **Object:**
   - instance = `CRC-32/MPEG-2(lower("{OBJD group in decimal}{STR# 0x85 entry as stored}"))`, with no `_cres` suffix
-  - resource = the OBJD group
-  - **Verified:** 1,099 of the 1,374 seed entries with a non-zero resource match a model name from some pack's `objects.package`. The rest are probably objects outside those packages, or other entries.
+  - resource = the OBJD group. The base game's and University's seed caches use index version 7.1, which has no resource word, so their entries read as resource 0; look those up by instance alone (the instance already hashes the group).
+  - **Verified:** 526 of the base game's 531 seed entries match this instance. Across all 17 seed caches, 1,729 of the 2,878 object groups in the newest `objects.package` that have a model name get a seed thumbnail, base-game objects 526 of 968. Matching on instance and resource alone finds none of the base game's.
+  - Whether the game itself uses the 7.1 seeds, given that its own key includes the resource, is open.
 - **Maxis floor and wall:** instance = `CRC-32/MPEG-2(lower(pattern name))`, resource 0 (**Verified** against a cache).
   - Terrain paints use the texture name, with resource = CRC-24 of the same name.
   - Custom floors and walls have a non-zero resource word whose input is open.
@@ -283,7 +292,7 @@ The directions come from the rig's node tree. Whether they are relative to the c
 
 **PlumbEd:**
 - Render with the same rig and angle at 128×128 or a multiple, with a transparent background.
-- Read the seed caches from the install, never touching Documents. `GET /api/thumbnail?key=<OBJD key>` serves them as is (the JPEG, its `ALFA` mask not yet applied); in the UC install about a third of Buy mode objects have one.
+- Read the seed caches from the install, never touching Documents. `GET /api/thumbnail?key=<OBJD key>` serves them; applying the `ALFA` mask gives a transparent background. In the UC install about a third of Buy mode objects have one.
 - The user's own cache under Documents is user data. Reading it in place is allowed, but it only covers content the game has displayed, and it goes stale as mods change.
 
 ## Floors and walls in the data
@@ -352,4 +361,3 @@ Each with what would settle it:
 6. The wall UV generator and diagonal walls; how drop-shadow quads are placed and what `tsNoShadow` does. Settle with a capture of a wall's vertex buffer.
 7. The resource word hashed into custom floor and wall thumbnail keys. Settle with a breakpoint on the hash call.
 8. What the TXTR header float (1 for objects, 2 for Sims, 3 for UI) controls. Its only reader is the material texture compositor, which reports the maximum over its layers, along with their smallest width and height, through an info method; nothing that calls that method was found statically. Settle by editing the value on a test texture and comparing in game, or with a breakpoint on the getter.
-9. How the thumbnail JPEG's `ALFA` segment encodes the alpha mask (400–1,700 bytes for 128×128; SimPE doesn't read it). Settle with RE of the thumbnail cache reader, or by comparing masks of seed thumbnails against renders.
