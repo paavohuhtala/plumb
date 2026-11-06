@@ -1,6 +1,7 @@
 // A mocked daemon: every /api route answers from fixtures, and the event websocket says hello.
 import type { Page } from "@playwright/test";
 import type { CallTree } from "../src/api/CallTree";
+import type { Annotate } from "../src/api/Annotate";
 import type { Category } from "../src/api/Category";
 import type { Graph } from "../src/api/Graph";
 import type { Languages } from "../src/api/Languages";
@@ -12,6 +13,7 @@ import type { Page as ApiPage } from "../src/api/Page";
 import type { ResourceText } from "../src/api/ResourceText";
 import type { SearchHit } from "../src/api/SearchHit";
 import type { Source } from "../src/api/Source";
+import type { SourceAnnotations } from "../src/api/SourceAnnotations";
 import type { Status } from "../src/api/Status";
 import type { Tree } from "../src/api/Tree";
 
@@ -201,20 +203,25 @@ const at = (line: number, from: number, to: number) => ({
   end: { line, column: to },
 });
 
-/** The tree for the television, with the tokens and node map the printers will emit: its private call has a
- *  name, and `idle` links to its tree. */
+/** The address of the tree's first local, as the printer names it. */
+export const LOCAL = `plumb:tree/${GLOBALS}/2010#local[0]@n2`;
+
+/** The tree for the television, with tokens and a node map: its private call has a name, `idle` links to its
+ *  tree, and its local can be annotated. */
 const ownSource: Source = {
   ...source,
   owner: TV,
-  text: '#[bhav(0x2010, name = "Interaction - Watch", locals = 2)]\nfn interaction_watch() -> bool {\n    find_channel()\n    idle()\n}\n',
+  text: '#[bhav(0x2010, name = "Interaction - Watch", locals = 2)]\nfn interaction_watch() -> bool {\n    find_channel()\n    idle()\n    local[0] = 5\n}\n',
   tokens: [
     { range: at(1, 0, 2), kind: "keyword", target: null },
     { range: at(2, 4, 16), kind: "call", target: `plumb:tree/${TV}/1001` },
     { range: at(3, 4, 8), kind: "call", target: "plumb:tree/7FD46CD0/118" },
+    { range: at(4, 4, 12), kind: "name", target: LOCAL },
   ],
   map: [
     { node: 0, ranges: [at(2, 4, 18)] },
     { node: 1, ranges: [at(3, 4, 10)] },
+    { node: 2, ranges: [at(4, 4, 16)] },
   ],
   diagnostics: [
     {
@@ -265,10 +272,22 @@ export const graph: Graph = {
   ],
 };
 
-function sourceOf(syntax: string, owner: string | null): Source {
-  if (syntax === "sima") return owner === TV ? ownSource : { ...source, owner };
+function sourceOf(syntax: string, owner: string | null, annotations: SourceAnnotations | null): Source {
+  if (syntax === "sima") return owner === TV ? { ...ownSource, annotations } : { ...source, owner, annotations };
   const sasm = sasmOf(syntax === "sasm_exact");
-  return { ...source, syntax, origin: "disassembled", owner, partial: null, diagnostics: [], ...sasm };
+  return { ...source, syntax, origin: "disassembled", owner, partial: null, diagnostics: [], annotations, ...sasm };
+}
+
+/** Applies an annotation edit to a tree's annotations, as the daemon edits its file. */
+function applyEdit(file: SourceAnnotations, { address, field, value }: Annotate) {
+  if (field === "comment") {
+    const node = Number(address.split("#n")[1]);
+    file.comments = file.comments.filter((c) => c.node !== node);
+    if (value) file.comments.push({ node, text: value });
+    return;
+  }
+  const v = file.variables.find((x) => x.address === address) ?? { address, name: null, type: null };
+  file.variables = [...file.variables.filter((x) => x.address !== address), { ...v, [field]: value }];
 }
 
 const stack = (key: string): OverrideStack => ({
@@ -418,11 +437,28 @@ const search = (query: string) => searchHits.filter((h) => h.text.toLowerCase().
 
 /** Serves the fixtures in place of the daemon. */
 export async function mockDaemon(page: Page) {
+  const sockets: { send: (message: string) => void }[] = [];
   await page.routeWebSocket(/\/api\/events/, (ws) => {
+    sockets.push(ws);
     ws.send(JSON.stringify({ type: "hello", version: "0.1.0" }));
   });
+  // The tree's annotation file, which edits change; there is none until the first edit.
+  let file: SourceAnnotations | null = null;
   await page.route("**/api/**", (route) => {
     const url = new URL(route.request().url());
+    if (url.pathname === "/api/annotate" && route.request().method() === "POST") {
+      const edit = route.request().postDataJSON() as Annotate;
+      file ??= {
+        path: "annotations/semiglobals/televisionglobals/2010 interaction-watch.toml",
+        stale: false,
+        variables: [],
+        comments: [],
+      };
+      applyEdit(file, edit);
+      const address = `plumb:tree/${GLOBALS}/2010`;
+      for (const ws of sockets) ws.send(JSON.stringify({ type: "annotated", tree: address }));
+      return route.fulfill({ json: { tree: address, path: file.path } });
+    }
     const key = url.searchParams.get("key") ?? "";
     const lang = url.searchParams.get("lang");
     const answers: Record<string, unknown> = {
@@ -436,7 +472,7 @@ export async function mockDaemon(page: Page) {
       callees,
       graph,
       read: text,
-      source: sourceOf(url.searchParams.get("syntax") ?? "sima", url.searchParams.get("owner")),
+      source: sourceOf(url.searchParams.get("syntax") ?? "sima", url.searchParams.get("owner"), file),
       overrides: stack(key),
       history: { key, files: [] },
       catalog,

@@ -1,7 +1,10 @@
-// The inspector beside a tree page: what the tree is, where it lives and who it is read for.
-import { useTree } from "../../lib/queries";
+// The inspector beside a tree page: what the tree is, where it lives, who it is read for, and the annotations on
+// what is selected in it.
+import { useSelectedNodes, useSelectedTarget } from "../../lib/selection";
+import { useSource, useTree } from "../../lib/queries";
 import { treeRef } from "../../lib/tree";
 import { KeyLink } from "../object/links";
+import { Annotations } from "./Annotations";
 import styles from "../../ui/Inspector.module.css";
 
 const SCOPE: Record<string, string> = {
@@ -13,9 +16,12 @@ const SCOPE: Record<string, string> = {
 /** A count with the names it has, if any. */
 const counted = (n: number, names: string[]) => (names.length ? `${n} (${names.join(", ")})` : String(n));
 
-export function TreeInspector({ uri }: { uri: string }) {
-  const { owner } = treeRef(uri);
+export function TreeInspector({ uri, tabId }: { uri: string; tabId: string }) {
+  const { key, owner } = treeRef(uri);
   const t = useTree(uri).data;
+  const sima = useSource(key, "sima", owner).data;
+  const selected = useSelectedNodes(tabId, key);
+  const variable = useSelectedTarget(tabId, key);
   if (!t) return null;
   return (
     <div className={styles.inspector}>
@@ -60,6 +66,9 @@ export function TreeInspector({ uri }: { uri: string }) {
           {t.copies > 1 && `, ${t.copies} live copies`}
         </dd>
       </dl>
+      {sima && sima.origin !== "project" && (
+        <Annotations source={sima} node={selected.length ? Math.min(...selected) : undefined} variable={variable} />
+      )}
     </div>
   );
 }

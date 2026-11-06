@@ -48,6 +48,20 @@ export async function get<T>(
   return (await response.json()) as T;
 }
 
+/** Sends `body` as JSON to an operation of the daemon's. */
+export async function post<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(`/api/${path}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const failure = (await response.json().catch(() => null)) as { message?: string } | null;
+    throw new ApiFailure(failure?.message ?? response.statusText, response.status);
+  }
+  return (await response.json()) as T;
+}
+
 /** Calls `onEvent` for every event the daemon pushes, reconnecting when the connection drops. */
 export function useEvents(onEvent: (event: Event) => void): boolean {
   const [connected, setConnected] = useState(false);

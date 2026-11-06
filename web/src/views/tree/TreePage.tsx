@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import type { Tree } from "../../api/Tree";
 import { retarget } from "../../lib/editors";
 import { useLayout } from "../../lib/layout";
-import { selectNodes, useSelectedNodes } from "../../lib/selection";
+import { selectNodes, selectTarget, useSelectedNodes, useSelectedTarget } from "../../lib/selection";
 import { useSource, useTree, type Syntax } from "../../lib/queries";
 import { treeRef, treeUri } from "../../lib/tree";
 import { navigate, type TreePart } from "../../route";
@@ -46,21 +46,21 @@ function crumbsOf(t: Tree): Crumb[] {
 /** The tree's code in `syntax`, under a strip saying where it came from and what it leaves out; `children` go in
  *  the strip. Decompiler diagnostics are listed in Problems, not in the text. */
 function Code({
+  tabId,
   treeKey,
   owner,
   syntax,
-  selected,
-  onSelect,
   children,
 }: {
+  tabId: string;
   treeKey: string;
   owner: string | null;
   syntax: Syntax;
-  selected: readonly number[];
-  onSelect: (nodes: number[]) => void;
   children?: ReactNode;
 }) {
   const query = useSource(treeKey, syntax, owner);
+  const selected = useSelectedNodes(tabId, treeKey);
+  const lit = useSelectedTarget(tabId, treeKey);
   const source = query.data;
   if (query.error) return <p className={styles.error}>{query.error.message}</p>;
   if (!source) return <p className={styles.note}>Loading</p>;
@@ -92,7 +92,10 @@ function Code({
         source={source}
         label={source.syntax === "sima" ? "Sima" : "Assembly"}
         selected={selected}
-        onSelect={onSelect}
+        onSelect={(nodes) => selectNodes(tabId, treeKey, nodes)}
+        lit={lit}
+        onLight={(target) => selectTarget(tabId, treeKey, target)}
+        annotatable={source.origin !== "project"}
       />
     </>
   );
@@ -118,17 +121,9 @@ export function TreePage({ tabId, uri, part }: { tabId: string; uri: string; par
       </LocationBar>
       <div className={styles.scroller}>
         {tree.error && <p className={styles.error}>{tree.error.message}</p>}
-        {view === "sima" && (
-          <Code treeKey={key} owner={owner} syntax="sima" selected={selected} onSelect={setSelected} />
-        )}
+        {view === "sima" && <Code tabId={tabId} treeKey={key} owner={owner} syntax="sima" />}
         {view === "assembly" && (
-          <Code
-            treeKey={key}
-            owner={owner}
-            syntax={exact ? "sasm_exact" : "sasm"}
-            selected={selected}
-            onSelect={setSelected}
-          >
+          <Code tabId={tabId} treeKey={key} owner={owner} syntax={exact ? "sasm_exact" : "sasm"}>
             <button type="button" className={styles.toggle} aria-pressed={exact} onClick={() => setExact(!exact)}>
               Every byte
             </button>

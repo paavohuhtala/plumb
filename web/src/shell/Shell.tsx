@@ -4,6 +4,7 @@ import { useCallback, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef, type PanelSize } from "react-resizable-panels";
 import { token, useEvents } from "../client";
+import { refetchSources } from "../lib/annotations";
 import { goBack, goForward } from "../lib/editors";
 import { useDaemonEvents } from "../lib/events";
 import { useLayout, type Region } from "../lib/layout";
@@ -68,6 +69,7 @@ function useShellEffects() {
       useDaemonEvents.getState().add(event);
       if (event.type === "indexed") void client.invalidateQueries();
       if (event.type === "indexing") void client.invalidateQueries({ queryKey: ["status"] });
+      if (event.type === "annotated") void refetchSources(client, event.tree);
     },
     [client],
   );
