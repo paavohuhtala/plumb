@@ -6,6 +6,7 @@ import styles from "./ActivityBar.module.css";
 // Search, Project and Agents join as their views are built.
 const views: { view: SidebarView; icon: IconName; label: string }[] = [
   { view: "browser", icon: "files", label: "Browser" },
+  { view: "docs", icon: "book", label: "Documentation" },
 ];
 
 export function ActivityBar() {

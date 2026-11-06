@@ -5,7 +5,7 @@ import type { LuaApi } from "../../api/LuaApi";
 import type { LuaOwner } from "../../api/LuaOwner";
 import { useEditors } from "../../lib/editors";
 import { useLua } from "../../lib/queries";
-import { href, type Route } from "../../route";
+import { href, navigate, type Route } from "../../route";
 import { LocationBar } from "../../ui/LocationBar";
 import { SearchField } from "../../ui/SearchField";
 import { effectName, filterOwners, ownerAnchor, ownerKind, ownerTitle, signature } from "./lua";
@@ -90,7 +90,7 @@ export function LuaPage({ tabId, at }: { tabId: string; at?: string }) {
 
   return (
     <div className={styles.view}>
-      <LocationBar crumbs={[{ name: "Lua API" }]}>
+      <LocationBar crumbs={[{ name: "Documentation", onClick: () => navigate({ view: "docs" }) }, { name: "Lua API" }]}>
         <SearchField className={styles.filter} label="Filter functions" value={filter} onChange={setFilter} />
       </LocationBar>
       <div className={styles.scroller} ref={body}>

@@ -3,6 +3,7 @@
 import {
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   BotMessageSquare,
   Box,
   ChevronDown,
@@ -93,6 +94,7 @@ export const icons = {
   undo: Undo2,
   info: Info,
   lang: Languages,
+  book: BookOpen,
 } as const satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof icons;

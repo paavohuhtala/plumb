@@ -68,7 +68,8 @@ function useShellEffects() {
     (event: Event) => {
       useDaemonEvents.getState().add(event);
       if (event.type === "indexed") void client.invalidateQueries();
-      if (event.type === "indexing") void client.invalidateQueries({ queryKey: ["status"] });
+      if (event.type === "indexing" || event.type === "index_failed")
+        void client.invalidateQueries({ queryKey: ["status"] });
       if (event.type === "annotated") void refetchSources(client, event.tree);
     },
     [client],

@@ -7,8 +7,8 @@ test.beforeEach(async ({ page }) => {
 
 test("the Lua API lists functions by owner, and a function shows in the inspector", async ({ page }) => {
   await page.goto("/#token=test");
+  await page.getByRole("navigation", { name: "Sidebar views" }).getByRole("button", { name: "Documentation" }).click();
   const browser = page.getByRole("region", { name: "Lua API" });
-  await browser.getByRole("button", { name: "Lua API" }).click();
   await browser.getByRole("button", { name: "Expand Classes" }).click();
   await browser.getByRole("button", { name: /^Inventory/ }).click();
   await expect(page).toHaveURL(/\/lua\?at=Inventory$/);
@@ -40,4 +40,18 @@ test("a function's id opens the API at it, picked", async ({ page }) => {
   await expect(inspector.getByRole("heading", { name: "GetTemp" })).toBeVisible();
   await expect(inspector).toContainText("vm");
   await expect(page.getByRole("tab", { name: "Lua API" })).toBeVisible();
+});
+
+test("the documentation opens from the home page, and the Lua API leads back to it", async ({ page }) => {
+  await page.goto("/#token=test");
+  const editors = page.getByRole("region", { name: "Editors" });
+  await editors
+    .getByRole("region", { name: "Documentation" })
+    .getByRole("button", { name: /^Lua API/ })
+    .click();
+  await expect(page).toHaveURL(/\/lua$/);
+  await editors.getByRole("navigation", { name: "Location" }).getByRole("button", { name: "Documentation" }).click();
+  await expect(page).toHaveURL(/\/docs$/);
+  await expect(editors.getByRole("heading", { name: "Documentation" })).toBeVisible();
+  await expect(editors.getByRole("button", { name: /^Lua API/ })).toBeVisible();
 });
