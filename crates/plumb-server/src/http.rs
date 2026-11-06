@@ -42,6 +42,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/lua", get(lua_api))
         .route("/api/mods", get(mods))
         .route("/api/mods/package", get(mod_package))
+        .route("/api/conflicts", get(conflicts))
         .route("/api/annotate", post(annotate))
         .route("/api/open", post(open_file))
         .route("/api/search", get(search))
@@ -286,6 +287,24 @@ async fn mods(State(state): State<Shared>) -> Result<Json<api::Mods>, Failure> {
     })
     .await?;
     Ok(Json(mods))
+}
+
+#[derive(Deserialize)]
+struct ConflictsQuery {
+    limit: Option<usize>,
+}
+
+async fn conflicts(
+    State(state): State<Shared>,
+    Query(q): Query<ConflictsQuery>,
+) -> Result<Json<api::Conflicts>, Failure> {
+    let limit = q.limit.unwrap_or(500).min(20_000);
+    let found = blocking(&state, move |ws| {
+        let generation = ws.sources.generation.load(std::sync::atomic::Ordering::Relaxed);
+        ws.with_index(|index| crate::mods::conflicts(index, generation, limit))
+    })
+    .await?;
+    Ok(Json(found))
 }
 
 #[derive(Deserialize)]
