@@ -6,7 +6,7 @@ import type { ObjectPart } from "../../route";
 import { money } from "../catalog/objects";
 import { advertLong, otherFlags, whoText } from "./interactions";
 import { TreeLinkView, hex } from "./links";
-import { packName } from "./ObjectPage";
+import { ModLink } from "./ObjectPage";
 import styles from "../../ui/Inspector.module.css";
 
 export function ObjectPageInspector({ uri, part }: { uri: string; part?: ObjectPart }) {
@@ -37,8 +37,8 @@ export function ObjectPageInspector({ uri, part }: { uri: string; part?: ObjectP
             <dd>{o.library.name ?? "Unnamed"}</dd>
           </>
         )}
-        <dt>Pack</dt>
-        <dd>{packName(o)}</dd>
+        <dt>{o.layer === "game" ? "Pack" : "Mod"}</dt>
+        <dd>{o.layer === "game" ? o.pack : <ModLink path={o.package} />}</dd>
         <dt>Price</dt>
         <dd>{money(o.price)}</dd>
       </dl>

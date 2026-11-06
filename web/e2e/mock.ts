@@ -612,7 +612,7 @@ const referencesOf = (key: string): References => ({
   ],
 });
 
-const FIX = "C:/Users/me/Documents/EA Games/The Sims 2/Downloads/Fixes/tv-fix.package";
+export const FIX = "C:/Users/me/Documents/EA Games/The Sims 2/Downloads/Fixes/tv-fix.package";
 const SET = "C:/Users/me/Documents/EA Games/The Sims 2/Downloads/Sets/tv-set.package";
 
 /** Two mods: a fix over the game's strings, and a set that shares the fix's tuning and wins it. */

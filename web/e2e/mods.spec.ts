@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mockDaemon } from "./mock";
+import { FIX, mockDaemon, object } from "./mock";
 
 test.beforeEach(async ({ page }) => {
   await mockDaemon(page);
@@ -41,6 +41,15 @@ test("conflicts list the keys whose copies differ, identical ones on request", a
   await table.getByRole("button", { name: "Compare" }).click();
   await expect(page).toHaveURL(/\/diff\?a=plumb%3ABCON.*b{32}&b=plumb%3ABCON.*d{32}$/);
   await expect(editors.getByRole("region", { name: "Differences" })).toContainText("values = [1, 2]");
+});
+
+test("an object from a mod names its package, which opens in the Mods tab", async ({ page }) => {
+  await page.route("**/api/object?*", (route) =>
+    route.fulfill({ json: { ...object, layer: "user", pack: "", package: FIX } }),
+  );
+  await page.goto(`/resource?key=${encodeURIComponent(object.uri)}#token=test`);
+  await page.getByRole("region", { name: "Identity" }).getByRole("button", { name: "tv-fix" }).click();
+  await expect(page).toHaveURL(/\/mods\?path=.*tv-fix\.package$/);
 });
 
 test("the Browser lists the mods that lose keys to others", async ({ page }) => {

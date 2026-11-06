@@ -14,6 +14,7 @@ import { Label } from "../../ui/Label";
 import { LocationBar } from "../../ui/LocationBar";
 import { Segmented } from "../../ui/Segmented";
 import { money, needName } from "../catalog/objects";
+import { modName } from "../mods/mods";
 import { Overrides } from "../overrides/Overrides";
 import { advertShort, whoText } from "./interactions";
 import { KeyLink, TreeLinkView, hex, instanceOf } from "./links";
@@ -35,7 +36,14 @@ const LIBRARY_PREVIEW = 12;
 
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
-export const packName = (o: GameObject) => (o.layer === "game" ? o.pack : "Downloads");
+/** The mod package a user object comes from, opening its page in the Mods tab. */
+export function ModLink({ path }: { path: string }) {
+  return (
+    <button type="button" className={styles.link} onClick={() => navigate({ view: "mods", path })}>
+      {modName(path)}
+    </button>
+  );
+}
 
 /** Names for tables the game leaves unnamed, by resource type. */
 const TABLE_KINDS: Record<string, string> = { CTSS: "Catalog", TTAs: "Pie menu", "STR#": "Strings", BCON: "Constants" };
@@ -151,7 +159,13 @@ function Overview({ o, show }: { o: GameObject; show: (view: View) => void }) {
               <span className={styles.dim}>None</span>
             )}
           </Fact>
-          <Fact term="Pack">{packName(o)}</Fact>
+          {o.layer === "game" ? (
+            <Fact term="Pack">{o.pack}</Fact>
+          ) : (
+            <Fact term="Mod">
+              <ModLink path={o.package} />
+            </Fact>
+          )}
           {o.shadows.length > 0 && (
             <Fact term="Hides">
               {o.shadows.map((s, i) => (
