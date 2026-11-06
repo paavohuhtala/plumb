@@ -3,6 +3,7 @@
 // that is known.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { get } from "../client";
+import type { CallTree } from "../api/CallTree";
 import type { Category } from "../api/Category";
 import type { Graph } from "../api/Graph";
 import type { LibraryEntity } from "../api/LibraryEntity";
@@ -60,6 +61,17 @@ export const useGraph = (key: string, owner: string | null) =>
     queryKey: ["graph", key, owner],
     queryFn: () => get<Graph>("graph", { key, owner: owner ?? undefined }),
   });
+
+/** A tree's callers or callees to `depth`; `owner` resolves callees that depend on the running object. */
+export function useCalls(direction: "callers" | "callees", key: string, owner: string | null, depth: number) {
+  const lang = useLang();
+  const by = direction === "callees" ? owner : null;
+  return useQuery({
+    queryKey: [direction, key, by, depth, lang],
+    queryFn: () => get<CallTree>(direction, { key, owner: by ?? undefined, depth, lang }),
+    enabled: !!lang,
+  });
+}
 
 /** What a resource refers to and what refers to it. */
 export const useReferences = (key: string | null) =>

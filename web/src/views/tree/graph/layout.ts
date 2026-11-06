@@ -83,7 +83,7 @@ export function roundedPath(points: ElkPoint[], r = 7): string {
 let elk: Promise<{ layout: (graph: ElkNode) => Promise<ElkNode> }> | undefined;
 
 /** ELK, loaded on first use. */
-function loadElk() {
+export function loadElk() {
   elk ??= import("elkjs/lib/elk.bundled.js").then(({ default: ELK }) => new ELK());
   return elk;
 }

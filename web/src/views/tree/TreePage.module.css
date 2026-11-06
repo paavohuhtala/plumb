@@ -139,6 +139,31 @@
   border-color: var(--line);
 }
 
+/* The Calls view: its controls above a graph that fills the rest, or above lists that scroll. */
+.callsView {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.callsView > .controls {
+  padding: 10px 22px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+/* The switchers sit where the row puts them, not pushed to its end. */
+.callsView > .controls > fieldset {
+  margin-left: 0;
+}
+
+.callsBody {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
 .controls {
   display: flex;
   align-items: center;

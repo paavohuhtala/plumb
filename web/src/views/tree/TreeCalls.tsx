@@ -1,14 +1,18 @@
-// A tree's callers or callees to a depth, and the interactions and hooks that run it.
+// A tree's callers and callees to a depth: as a graph, callers to the left and callees to the right, or as lists
+// with the interactions and hooks that run it.
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { get } from "../../client";
-import type { CallTree } from "../../api/CallTree";
 import type { Tree } from "../../api/Tree";
-import { useLang } from "../../lib/language";
+import { useCalls } from "../../lib/queries";
 import { Label } from "../../ui/Label";
 import { Segmented } from "../../ui/Segmented";
 import { KeyLink } from "../object/links";
+import { CallGraphView } from "./graph/CallGraphView";
 import styles from "./TreePage.module.css";
+
+const SHOW = [
+  ["graph", "Graph"],
+  ["list", "List"],
+] as const;
 
 const DIRECTIONS = [
   ["callers", "Callers"],
@@ -17,25 +21,13 @@ const DIRECTIONS = [
 
 const DEPTHS = [1, 2, 3, 4, 5].map((d) => [String(d), String(d)] as const);
 
-/** `owner` resolves callees that depend on the running object; callers don't depend on it. */
-export function TreeCalls({ tree, owner }: { tree: Tree; owner: string | null }) {
+function CallList({ tree, owner, depth }: { tree: Tree; owner: string | null; depth: number }) {
   const [direction, setDirection] = useState<"callers" | "callees">("callers");
-  const [depth, setDepth] = useState("2");
-  const lang = useLang();
-  const by = direction === "callees" ? owner : null;
-  const calls = useQuery({
-    queryKey: [direction, tree.key, by, Number(depth), lang],
-    queryFn: () => get<CallTree>(direction, { key: tree.key, owner: by ?? undefined, depth, lang }),
-    enabled: !!lang,
-  });
+  const calls = useCalls(direction, tree.key, owner, depth);
   const c = calls.data;
   return (
     <div className={styles.page}>
-      <div className={styles.controls}>
-        <Segmented label="Direction" options={DIRECTIONS} value={direction} onChange={setDirection} />
-        <span className={styles.dim}>Depth</span>
-        <Segmented label="Depth" options={DEPTHS} value={depth} onChange={setDepth} />
-      </div>
+      <Segmented label="Direction" options={DIRECTIONS} value={direction} onChange={setDirection} />
       {calls.error && <p className={styles.error}>{calls.error.message}</p>}
       {c && c.nodes.length === 0 && <p className={styles.dim}>None</p>}
       {c && c.nodes.length > 0 && (
@@ -77,6 +69,29 @@ export function TreeCalls({ tree, owner }: { tree: Tree; owner: string | null })
           </ul>
         </section>
       )}
+    </div>
+  );
+}
+
+/** `owner` resolves callees that depend on the running object; callers don't depend on it. */
+export function TreeCalls({ tree, owner }: { tree: Tree; owner: string | null }) {
+  const [show, setShow] = useState<"graph" | "list">("graph");
+  const [depth, setDepth] = useState("2");
+  return (
+    <div className={styles.callsView}>
+      <div className={styles.controls}>
+        <Segmented label="Show" options={SHOW} value={show} onChange={setShow} />
+        <span className={styles.grow} />
+        <span className={styles.dim}>Depth</span>
+        <Segmented label="Depth" options={DEPTHS} value={depth} onChange={setDepth} />
+      </div>
+      <div className={styles.callsBody}>
+        {show === "graph" ? (
+          <CallGraphView tree={tree} owner={owner} depth={Number(depth)} />
+        ) : (
+          <CallList tree={tree} owner={owner} depth={Number(depth)} />
+        )}
+      </div>
     </div>
   );
 }

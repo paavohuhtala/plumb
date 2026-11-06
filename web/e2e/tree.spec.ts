@@ -38,6 +38,11 @@ test("a tree page shows its Sima for all users, its assembly and its calls", asy
   await expect(assembly.locator("[data-selected]")).toContainText('call private "Find Channel"');
 
   await editors.getByRole("button", { name: "Calls" }).click();
+  const calls = editors.getByRole("region", { name: "Call graph" });
+  await expect(calls.getByRole("button", { name: /^Watch/ })).toContainText("action");
+  await expect(calls.getByRole("button", { name: /^Idle/ })).toContainText("BHAV 0x118");
+  await expect(calls).toContainText("private 0x1001 of the running object");
+  await editors.getByRole("button", { name: "List" }).click();
   await expect(editors.getByRole("list", { name: "Callers" })).toContainText('"Watch" action');
   await editors.getByRole("button", { name: "Callees" }).click();
   const callees = editors.getByRole("list", { name: "Callees" });
