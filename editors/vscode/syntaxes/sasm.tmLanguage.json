@@ -1,0 +1,90 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "SimAntics assembly",
+  "scopeName": "source.sasm",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#block" },
+    { "include": "#header" },
+    { "include": "#labels" },
+    { "include": "#targets" },
+    { "include": "#calls" },
+    { "include": "#unused" },
+    { "include": "#instructions" },
+    { "include": "#fields" },
+    { "include": "#numbers" },
+    { "include": "#owners" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": { "name": "comment.line.double-slash.sasm", "match": "//.*$" },
+    "strings": {
+      "name": "string.quoted.double.sasm",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [{ "name": "constant.character.escape.sasm", "match": "\\\\(x[0-9A-Fa-f]{2}|.)" }]
+    },
+    "block": { "name": "keyword.declaration.bhav.sasm", "match": "\\bbhav\\b" },
+    "header": {
+      "match": "^\\s*(format|args|locals|tree_version|tree_type|header_flag|cache_flags|filename_tail|trailing)\\b",
+      "captures": { "1": { "name": "keyword.other.header.sasm" } }
+    },
+    "labels": {
+      "match": "^\\s*([a-z_][a-z0-9_]*)(:)(?!:)",
+      "captures": { "1": { "name": "entity.name.label.sasm" }, "2": { "name": "punctuation.separator.label.sasm" } }
+    },
+    "targets": {
+      "patterns": [
+        { "name": "keyword.control.sasm", "match": "->|\\belse\\b" },
+        { "name": "constant.language.exit.sasm", "match": "\\b(true|false|error)\\b" },
+        { "name": "constant.language.exit.sasm", "match": "\\binvalid(?=\\()" }
+      ]
+    },
+    "calls": {
+      "match": "\\b(call)(\\.v[0-9]+)?(?:\\s+(global|private|semiglobal))?\\b",
+      "captures": {
+        "1": { "name": "keyword.other.call.sasm" },
+        "2": { "name": "keyword.other.version.sasm" },
+        "3": { "name": "storage.modifier.scope.sasm" }
+      }
+    },
+    "unused": { "name": "keyword.other.unused.sasm", "match": "\\bunused(?=\\()" },
+    "instructions": {
+      "patterns": [
+        {
+          "match": "\\b(expr|prim|[a-z][a-z0-9_]*)(\\.v[0-9]+)?(?=\\s*\\()",
+          "captures": { "1": { "name": "entity.name.function.sasm" }, "2": { "name": "keyword.other.version.sasm" } }
+        },
+        {
+          "match": "\\b(expr)(\\.v[0-9]+)?\\b",
+          "captures": { "1": { "name": "entity.name.function.sasm" }, "2": { "name": "keyword.other.version.sasm" } }
+        },
+        { "name": "keyword.other.args.sasm", "match": "\\b(temps|params|literals)\\b" }
+      ]
+    },
+    "fields": {
+      "match": "\\b([a-z_][a-z0-9_]*)(:)(?!:)",
+      "captures": {
+        "1": { "name": "variable.parameter.field.sasm" },
+        "2": { "name": "punctuation.separator.field.sasm" }
+      }
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.hex.sasm", "match": "\\b0x[0-9A-Fa-f]+\\b" },
+        { "name": "constant.numeric.decimal.sasm", "match": "\\b[0-9]+\\b" }
+      ]
+    },
+    "owners": {
+      "name": "variable.language.owner.sasm",
+      "match": "\\b(me|stack|temp|param|local|global|neighbor|room|job|hood|advert)\\b"
+    },
+    "operators": {
+      "patterns": [
+        { "name": "keyword.operator.comparison.sasm", "match": "==|!=|<=|>=|<|>" },
+        { "name": "keyword.operator.assignment.sasm", "match": "[-+*/%&|^]?=" }
+      ]
+    }
+  }
+}

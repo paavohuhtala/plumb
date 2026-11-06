@@ -51,7 +51,7 @@ plumb [--config <file>] [--db <file>] <command>
   daemon
     run                              the daemon in the foreground (--port)
     stop
-    status                           port, pid, log file
+    status                           port, pid, log file; --json for clients
 
   ide                                open the web UI (--dev, --no-open)
   mcp, lsp                           stdio proxies to the daemon
