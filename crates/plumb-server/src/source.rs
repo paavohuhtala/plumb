@@ -13,12 +13,10 @@ use plumb_db::Index;
 use plumb_resources::Bhav;
 use plumb_source::{PackageSymbols, Resources};
 use sima::print::Ref;
-use sima_decompile::{Env, Unresolved, function_name};
+use sima_decompile::{Env, OwnerEnv, Unresolved, function_name};
 use simantics_asm::Context;
-use simantics_asm::symbols::{Frame, Scope, Symbols};
-use simantics_ir::semantics::Push;
+use simantics_asm::symbols::{Scope, Symbols};
 use simantics_ir::summary::Summary;
-use simantics_ir::{Tree, effects};
 
 use crate::cache::lock;
 use crate::workspace::{BadRequest, NotFound, parse_key};
@@ -240,7 +238,7 @@ fn make(
     let disassembled = |syntax: Syntax, diagnostics: Vec<api::SourceDiagnostic>| {
         let frame = symbols.frame(group(tree_group), instance);
         let cx = Context {
-            symbols: &env.names,
+            symbols: env.owner.names(),
             frame: &frame,
         };
         let d =
@@ -614,26 +612,20 @@ impl Reach {
     }
 
     /// The decompiler's view of the program around the tree, over `view` of [`Self::scopes`].
-    pub fn env<'a>(&self, view: &'a plumb_db::GroupView, symbols: &PackageSymbols) -> OwnerEnv<'a> {
+    pub fn env<'a>(&self, view: &'a plumb_db::GroupView, symbols: &PackageSymbols) -> SourceEnv<'a> {
         let names = match self.owner {
             Some(o) => symbols.for_object(group(o)),
             None => symbols.for_tree(group(self.tree_group), self.instance),
         };
         let semiglobal = self.semiglobal.map(group);
-        OwnerEnv {
-            resources: view,
-            names,
-            frame: Frame::new(),
-            object: self.owner.map(group),
-            semiglobal,
-            yields: RefCell::new(HashMap::new()),
+        SourceEnv {
+            owner: OwnerEnv::new(view, names, self.owner.map(group), semiglobal),
             users: self
                 .users
                 .iter()
-                .map(|&u| OwnerEnv::new(view, Some(group(u)), semiglobal))
+                .map(|&u| OwnerEnv::new(view, Symbols::default(), Some(group(u)), semiglobal))
                 .collect(),
             agreed: RefCell::new(HashMap::new()),
-            summaries: RefCell::new(HashMap::new()),
         }
     }
 
@@ -672,21 +664,13 @@ fn diagnostic(severity: &str, code: &str, message: String) -> api::SourceDiagnos
     }
 }
 
-/// What a tree's calls reach when the object in `object` runs it: global trees from the global
-/// group, semi-global ones from `semiglobal`, private ones from `object`. Without an object,
-/// private calls resolve to what every one of `users` agrees on, or stay unresolved.
-pub(crate) struct OwnerEnv<'a> {
-    resources: &'a dyn Resources,
-    names: Symbols,
-    frame: Frame,
-    object: Option<u32>,
-    semiglobal: Option<u32>,
-    yields: RefCell<HashMap<u16, Option<bool>>>,
+/// What a tree's calls reach for the owner asked for ([`OwnerEnv`]). Without an owner, private
+/// calls resolve to what every one of `users` agrees on, or stay unresolved.
+pub(crate) struct SourceEnv<'a> {
+    owner: OwnerEnv<'a>,
     /// The objects running a shared tree read with no owner, each as its own owner.
     users: Vec<OwnerEnv<'a>>,
     agreed: RefCell<HashMap<u16, Agreement>>,
-    /// What each reached tree does, from its call graph; `None` when unknown.
-    summaries: RefCell<HashMap<u16, Option<Summary>>>,
 }
 
 /// What the users of a shared tree have at a private instance.
@@ -708,49 +692,19 @@ enum Agreement {
     },
 }
 
-impl<'a> OwnerEnv<'a> {
-    fn new(resources: &'a dyn Resources, object: Option<u32>, semiglobal: Option<u32>) -> Self {
-        Self {
-            resources,
-            names: Symbols::default(),
-            frame: Frame::new(),
-            object,
-            semiglobal,
-            yields: RefCell::new(HashMap::new()),
-            users: Vec::new(),
-            agreed: RefCell::new(HashMap::new()),
-            summaries: RefCell::new(HashMap::new()),
-        }
-    }
-
+impl SourceEnv<'_> {
     /// What running `tree` does, for this owner or, read for all users, for every one of them.
     pub fn summary(&self, tree: u16) -> Option<Summary> {
         if self.for_users(tree) {
             let all: Option<Vec<Summary>> = self.users.iter().map(|u| u.summary(tree)).collect();
             return all?.into_iter().reduce(union);
         }
-        if let Some(known) = self.summaries.borrow().get(&tree) {
-            return known.clone();
-        }
-        let found =
-            simantics_ir::summary::reachable(tree, &|t| self.callee(t), &|t| self.callee_args(t), SUMMARY_TREES);
-        let mut memo = self.summaries.borrow_mut();
-        match found {
-            Some(all) => {
-                for (t, s) in all {
-                    memo.entry(t).or_insert(s);
-                }
-            }
-            None => {
-                memo.insert(tree, None);
-            }
-        }
-        memo.get(&tree).cloned().flatten()
+        self.owner.summary(tree)
     }
 
     /// Whether a call is read for all users rather than for one owner.
     fn for_users(&self, tree: u16) -> bool {
-        self.object.is_none() && !self.users.is_empty() && Scope::of_tree(tree as u32) == Some(Scope::Private)
+        self.owner.object().is_none() && !self.users.is_empty() && Scope::of_tree(tree as u32) == Some(Scope::Private)
     }
 
     fn agreement(&self, tree: u16) -> Agreement {
@@ -812,7 +766,7 @@ impl<'a> OwnerEnv<'a> {
                     format!("No object using this library has a private tree 0x{tree:04X}."),
                 ),
                 Agreement::Missing
-                    if self.object.is_some() || Scope::of_tree(u32::from(tree)) == Some(Scope::Global) =>
+                    if self.owner.object().is_some() || Scope::of_tree(u32::from(tree)) == Some(Scope::Global) =>
                 {
                     (
                         "unresolved_call",
@@ -847,21 +801,6 @@ impl<'a> OwnerEnv<'a> {
         out
     }
 
-    fn callee(&self, tree: u16) -> Option<Bhav> {
-        let group = match Scope::of_tree(tree as u32)? {
-            Scope::Global => plumb_db::GLOBAL_GROUP,
-            Scope::Semiglobal => self.semiglobal?,
-            Scope::Private => self.object?,
-        };
-        let key = ResourceKey {
-            type_id: TypeId::BHAV,
-            group,
-            instance: tree as u32,
-            resource: 0,
-        };
-        Bhav::parse(&self.resources.get(&key)?).ok()
-    }
-
     /// Whether a tree can yield: one of its nodes yields, or a call or push that may.
     fn tree_yields(&self, tree: u16) -> Option<bool> {
         if self.for_users(tree) {
@@ -870,29 +809,9 @@ impl<'a> OwnerEnv<'a> {
                 Agreement::Agreed { yields, .. } | Agreement::Divergent { yields, .. } => yields,
             };
         }
-        if let Some(&known) = self.yields.borrow().get(&tree) {
-            return known;
-        }
-        // Recursion adds nothing a tree doesn't do itself.
-        self.yields.borrow_mut().insert(tree, Some(false));
-        let result = self.callee(tree).map(|bhav| {
-            Tree::from_bhav(&bhav).nodes.iter().any(|n| {
-                let e = effects(n, None);
-                match e.push {
-                    Push::None => e.yields,
-                    Push::Tree(id) => self.tree_yields(id).unwrap_or(true),
-                    Push::NamedSync => false,
-                    _ => true,
-                }
-            })
-        });
-        self.yields.borrow_mut().insert(tree, result);
-        result
+        self.owner.tree_yields_with(tree, &|t| self.tree_yields(t))
     }
 }
-
-/// More trees than this in a call graph leave a call's summary unknown.
-const SUMMARY_TREES: usize = 2000;
 
 /// What a call does when it may reach either tree: anything either does, and only the writes
 /// both make.
@@ -953,12 +872,9 @@ fn tree_name(bhav: &Bhav) -> String {
     String::from_utf8_lossy(&bhav.filename[..len]).into_owned()
 }
 
-impl Env for OwnerEnv<'_> {
+impl Env for SourceEnv<'_> {
     fn context(&self) -> Context<'_> {
-        Context {
-            symbols: &self.names,
-            frame: &self.frame,
-        }
+        self.owner.context()
     }
 
     fn callee_args(&self, tree: u16) -> Option<u8> {
@@ -968,7 +884,7 @@ impl Env for OwnerEnv<'_> {
                 _ => None,
             };
         }
-        self.callee(tree).map(|b| b.arg_count)
+        self.owner.callee_args(tree)
     }
 
     fn callee_name(&self, tree: u16) -> Option<String> {
@@ -978,10 +894,7 @@ impl Env for OwnerEnv<'_> {
                 _ => None,
             };
         }
-        self.callee(tree)?;
-        self.names
-            .tree_identifier(tree)
-            .filter(|id| function_name(id).as_deref() == Some(id.as_str()))
+        self.owner.callee_name(tree)
     }
 
     fn callee_yields(&self, tree: u16) -> Option<bool> {
@@ -990,6 +903,13 @@ impl Env for OwnerEnv<'_> {
 
     fn callee_summary(&self, tree: u16) -> Option<simantics_ir::dataflow::CallSummary> {
         self.summary(tree).map(|s| s.call())
+    }
+
+    fn result_temps(&self, tree: u16) -> Option<u8> {
+        if self.for_users(tree) {
+            return None;
+        }
+        self.owner.result_temps(tree)
     }
 }
 

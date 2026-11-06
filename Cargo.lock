@@ -1310,7 +1310,9 @@ dependencies = [
 name = "sima-decompile"
 version = "0.1.0"
 dependencies = [
+ "plumb-core",
  "plumb-resources",
+ "plumb-source",
  "sima",
  "simantics-asm",
  "simantics-ir",

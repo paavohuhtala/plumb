@@ -6,7 +6,9 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+plumb-core.workspace = true
 plumb-resources.workspace = true
+plumb-source.workspace = true
 sima.workspace = true
 simantics-asm.workspace = true
 simantics-ir.workspace = true

@@ -154,7 +154,7 @@ fn survey_package(file: &PackageFile) -> Stats {
         return stats;
     };
     let symbols = PackageSymbols::new(&package);
-    let results = std::rc::Rc::new(sima::Results::new(&package, &symbols, None));
+    let results = sima::package_results(&package, &symbols);
     for entry in package.entries_of_type(TypeId::BHAV) {
         let Ok(data) = package.read(entry) else { continue };
         let Ok(bhav) = Bhav::parse(&data) else { continue };

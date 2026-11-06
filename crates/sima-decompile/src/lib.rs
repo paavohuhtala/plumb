@@ -8,6 +8,8 @@
 //! or `goto` ([`render`]); and rewrites to early exits and `while` ([`simplify`]).
 
 mod check;
+pub mod env;
+pub use env::{OwnerEnv, Results};
 mod fors;
 mod graph;
 mod lets;
