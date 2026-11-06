@@ -1,0 +1,17 @@
+bhav 0x0F03 "Plumb Test - Stack ID Field" {
+    locals 4
+    local[0] = me.data[11]
+    stack.id = 0
+    set_to_next(search: object) else false
+loop: stack.id != local[0] -> found else next
+next: set_to_next(search: object) -> loop else false
+found: local[1] = stack.id
+    stack.id = local[0]
+    stack.data[11] = local[1]
+    local[2] = stack.id
+    local[3] = me.data[11]
+    me.data[11] == local[0] -> report else fix
+fix: me.data[11] = local[0]
+report: call global 0x0FFF (1, local[2], local[0])
+    call global 0x0FFF (2, local[3], local[1]) -> true
+}

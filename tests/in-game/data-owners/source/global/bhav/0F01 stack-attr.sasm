@@ -1,0 +1,5 @@
+bhav 0x0F01 "Plumb Test - Stack Attr" {
+    locals 1
+    stack.id = 0
+    local[0] = stack.attr[0] -> true
+}

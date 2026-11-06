@@ -1,0 +1,132 @@
+# Expression operators and their edge cases, checked against the game.
+# Motive tests use the lot's first Sim as the stack object and restore its hunger.
+name = "expressions"
+
+[[test]]
+tree = 0x0F00
+name = "Division truncates toward zero"
+
+[[test]]
+tree = 0x0F01
+name = "Multiplication wraps to 16 bits"
+
+[[test]]
+tree = 0x0F02
+name = "-32768 / -1 is -32768"
+
+[[test]]
+tree = 0x0F03
+name = "abs(-32768) stays -32768"
+
+[[test]]
+tree = 0x0F04
+name = "Flag number 0 is bit 32, outside the word"
+
+[[test]]
+tree = 0x0F05
+name = "Flag number 17 raises 13"
+expect = { error = 13 }
+
+[[test]]
+tree = 0x0F06
+name = "Flag 16 is the sign bit"
+
+[[test]]
+tree = 0x0F07
+name = "++ and < compares the new value"
+
+[[test]]
+tree = 0x0F08
+name = "-- and > compares the new value"
+
+[[test]]
+tree = 0x0F09
+name = "Operator 0x16 raises 1"
+expect = { error = 1 }
+
+[[test]]
+tree = 0x0F0A
+name = "wide copies two words"
+
+[[test]]
+tree = 0x0F0B
+name = "wide into a literal raises 19"
+expect = { error = 19 }
+
+[[test]]
+tree = 0x0F0C
+name = "wide from a literal raises 120"
+expect = { error = 120 }
+
+[[test]]
+tree = 0x0F0D
+name = "wide past temp 7 raises 19"
+expect = { error = 19 }
+
+[[test]]
+tree = 0x0F0E
+name = "Bitwise and, or, xor"
+
+[[test]]
+tree = 0x0F0F
+name = "Comparisons are signed"
+
+[[test]]
+tree = 0x0F10
+name = "%= by a negative divisor"
+
+[[test]]
+tree = 0x0F20
+name = "A motive keeps its fraction"
+
+[[test]]
+tree = 0x0F21
+name = "Motive reads round half away from zero"
+
+[[test]]
+tree = 0x0F22
+name = "Motives clamp to 100"
+
+[[test]]
+tree = 0x0F23
+name = "%= on a motive raises 19"
+expect = { error = 19 }
+
+[[test]]
+tree = 0x0F24
+name = "&= on a motive raises 19"
+expect = { error = 19 }
+
+[[test]]
+tree = 0x0F25
+name = "|= on a motive raises 19"
+expect = { error = 19 }
+
+[[test]]
+tree = 0x0F26
+name = "^= on a motive raises 19"
+expect = { error = 19 }
+
+[[test]]
+tree = 0x0F27
+name = "Set flag on a motive raises 19"
+expect = { error = 19 }
+
+[[test]]
+tree = 0x0F28
+name = "Clear flag on a motive raises 19"
+expect = { error = 19 }
+
+[[test]]
+tree = 0x0F29
+name = "wide into motives raises 19"
+expect = { error = 19 }
+
+[[test]]
+tree = 0x0F2A
+name = "A motive of a non-Sim raises 28"
+expect = { error = 28 }
+
+[[test]]
+tree = 0x0F2B
+name = "++ and < on a motive compares the truncated value"

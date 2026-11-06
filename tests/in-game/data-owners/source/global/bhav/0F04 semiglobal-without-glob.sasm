@@ -1,0 +1,3 @@
+bhav 0x0F04 "Plumb Test - Semiglobal Without GLOB" {
+    call semiglobal 0x2000 temps -> true
+}

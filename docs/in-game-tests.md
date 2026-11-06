@@ -12,7 +12,17 @@ UI interaction (catalogue tiles, prices, dialogs) is out of scope, since posted 
 
 ## A suite
 
-A suite is a folder with `suite.toml` and the test package's [source tree](formats/source-tree.md) in `source/`. The in-repo suites are `tests/in-game/vm-basics` (Expression, call and error semantics) and `tests/in-game/timed` (timed tests, the controller and Sleep).
+A suite is a folder with `suite.toml` and the test package's [source tree](formats/source-tree.md) in `source/`. The in-repo suites in `tests/in-game/` settle interpreter semantics, and [r3-vm-runtime.md](research/r3-vm-runtime.md) cites them by name:
+
+| Suite | Covers |
+|---|---|
+| `vm-basics` | Expression wrap, `%=`, flags, shared temps, parameters, errors 38 and 2 |
+| `expressions` | Expression operators and edge cases, motives |
+| `data-owners` | Stack object owners, object data 11, attributes, semi-attributes, type attributes, constants |
+| `set-to-next` | Set to Next searches, starts and ends |
+| `calls` | Switch trees, argument reads, 8-bit targets, Run Functional Tree |
+| `objects` | Test Object Type, Array Operation and the array owners |
+| `timed` | Timed tests, the controller, Sleep |
 
 ```toml
 name = "vm-basics"            # the package is ts2test-vm-basics.package
@@ -30,6 +40,8 @@ expect = { error = 38 }       # "true" (the default), "false", "timeout", or { e
 - **Tests are global trees** at instances `0x0F00`–`0x0FFA`. No tree in the install or the user's Downloads uses them (the highest global is `0x067B`), so the package only adds resources. A global runs against any object's tree table, so a test needs no object of its own.
 - **Checks** call the report tree `0x0FFF`, "Plumb Test - Report", with `(check, actual, expected)`. The tree itself only returns true. The plugin's step hook sees its frame start and records the three parameters. A test passes when its exit or error matches `expect` and every check has `actual == expected`.
 - **The harness's own resources** are added to every test package: the report tree, `0x0FFB`–`0x0FFE` for timed tests and the controller, and the controller object. A suite's file for the same resource replaces the harness's. They live in `crates/plumb-cli/src/commands/game/harness/`.
+- A synchronous test starts with stack object 0, so a test that needs one sets `stack.id` first; `me.data[11]` is Me's ID.
+- A suite must not reach what ends or hangs the game, since the rest of the run is lost. Known cases: reading owner `0x16` (`stack.attr[param[i]]`) with no stack object hangs the main thread, and Array Operation setting a size of −1 ends the game ([r3-vm-runtime.md](research/r3-vm-runtime.md#data-owners)).
 - The source tree uses `names = "package"`, so it builds without the game's `objects.package`; a unit test builds the in-repo suites, with the harness, in the default gates.
 
 ## A run
@@ -43,7 +55,7 @@ plumb game test <suite> --hood N004 --lot "Alue 52" [--filter <text>] [--keep] [
 3. Prepare a fresh scratch user-data folder under the user cache directory (`Plumb/game-test/<hood>`; [Isolation](research/game-automation.md#isolation)) and write `Downloads/ts2test-<suite>.package` into it. With `--reuse`, keep the folder a `--keep` run left, so tests can run on a scratch neighbourhood edited in between.
 4. Launch into the lot in Live mode, as `plumb game run` does. The lot stays paused; tests don't need the clock.
 5. Run each test and print a line for it: a `run_test` request, or for a timed test `push_test` and `timed_status` polls with the clock at ultra speed. The clock is paused again after the last test.
-6. Quit the game and delete the scratch folder, unless `--keep` is given.
+6. Quit the game and delete the scratch folder, unless `--keep` is given. A game that had to be ended can hold its files for a few seconds, so the delete retries for up to 30.
 7. List the documents folder again and fail if any file was added, changed or removed.
 
 The command exits non-zero when a test fails or the documents folder changed. With `--json` it prints one JSON document on stdout instead of the lines (they go to stderr): the suite name, per test the tree, name, `passed`, `result` (`true`, `false`, `error`, `timeout`, or `failed` when the harness couldn't run it), `me`, `reports`, `error`, `minutes` for a timed test and `message`, and `documents_changed`. It is the format for the daemon and CI. **Confirmed** in Testilaakso: the vm-basics suite passes unattended, 8 tests in about 40 seconds from launch to exit, and the documents folder is unchanged.
@@ -64,7 +76,7 @@ The command exits non-zero when a test fails or the documents folder changed. Wi
 
 ## The test controller
 
-A test with `controller = true` runs on the harness's controller, "Plumb Test Controller" (GUID `0x50C2FC01`), an object with no model whose main tree idles a tick at a time. The first such test creates it out of the world by running `0x0FFE`, which reports the new object's ID. It stays on the scratch lot for the rest of the run. Its OBJD copies the fields of a Maxis controller (Controller - Age), type 7 (`sim_type`) and the global-Sim-object flag included. **Confirmed:** with a minimal OBJD of type 4 (`normal`), Create New Object Instance took its false exit; which field matters isn't narrowed down.
+A test with `controller = true` runs on the harness's controller, "Plumb Test Controller" (GUID `0x50C2FC01`), an object with no model whose main tree idles a tick at a time. The first such test creates it out of the world by running `0x0FFE`, which reports the new object's ID. It stays on the scratch lot for the rest of the run. Its OBJD copies the fields of a Maxis controller (Controller - Age), type 7 (`sim_type`) and the global-Sim-object flag included, and gives it 4 attributes and 2 object arrays for tests to use. **Confirmed:** with a minimal OBJD of type 4 (`normal`), Create New Object Instance took its false exit; which field matters isn't narrowed down.
 
 ## Timed tests
 

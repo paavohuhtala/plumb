@@ -1,0 +1,4 @@
+bhav 0x0F0C "Plumb Test - Attribute Negative" {
+    locals 1
+    local[0] = me.attr[65535] -> true
+}

@@ -1,0 +1,4 @@
+bhav 0x0F03 "Plumb Test - Values Read" {
+    temp[0] = 8
+    call global 0x0F11 (1, temp[temp[0]]) -> true
+}

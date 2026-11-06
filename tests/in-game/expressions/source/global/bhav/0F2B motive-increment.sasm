@@ -1,0 +1,12 @@
+bhav 0x0F2B "Plumb Test - Motive Increment" {
+    locals 1
+    stack.id = 0
+    set_to_next(search: person) else false
+    local[0] = stack.motive[7]
+    stack.motive[7] = 1
+    stack.motive[7] /= 2
+    ++stack.motive[7] < 2 -> yes else no
+yes: call global 0x0FFF (1, 1, 1) -> done
+no: call global 0x0FFF (1, 0, 1) -> done
+done: stack.motive[7] = local[0] -> true
+}

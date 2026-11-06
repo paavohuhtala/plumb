@@ -1,0 +1,6 @@
+bhav 0x0F15 "Plumb Test - Array Data Without Index" {
+    locals 1
+    array_op(op: clear, array: 0, of: me, value: 0)
+    array_op(op: push, array: 0, of: me, value: 4)
+    local[0] = me.array[0].data -> true
+}

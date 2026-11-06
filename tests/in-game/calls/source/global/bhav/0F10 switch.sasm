@@ -1,0 +1,7 @@
+bhav 0x0F10 "Plumb Test - Helper Switch" {
+    args start
+    tree_type 4
+    temp[0] = 10 -> true
+    temp[0] = 11 -> true
+    temp[0] = 12 -> true
+}

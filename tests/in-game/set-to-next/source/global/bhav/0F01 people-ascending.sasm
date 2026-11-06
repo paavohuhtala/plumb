@@ -1,0 +1,13 @@
+bhav 0x0F01 "Plumb Test - People Ascending" {
+    locals 3
+    stack.id = 0
+loop: set_to_next(search: person) -> step else done
+step: local[2] += 1
+    stack.id > local[0] -> ok else bad
+bad: local[1] += 1
+ok: local[0] = stack.id -> loop
+done: call global 0x0FFF (1, local[1], 0)
+    local[2] > 0 -> some else none
+some: call global 0x0FFF (2, 1, 1) -> true
+none: call global 0x0FFF (2, 0, 1) -> true
+}

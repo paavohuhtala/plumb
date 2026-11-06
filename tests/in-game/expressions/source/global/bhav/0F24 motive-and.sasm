@@ -1,0 +1,10 @@
+bhav 0x0F24 "Plumb Test - Motive And" {
+    locals 1
+    stack.id = 0
+    set_to_next(search: person) else false
+    local[0] = stack.motive[7]
+    stack.motive[7] = 12
+    stack.motive[7] &= 10
+    call global 0x0FFF (1, stack.motive[7], 8)
+    stack.motive[7] = local[0] -> true
+}

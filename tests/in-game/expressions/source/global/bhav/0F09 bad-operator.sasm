@@ -1,0 +1,4 @@
+bhav 0x0F09 "Plumb Test - Bad Operator" {
+    locals 1
+    local[0] op(0x16) 1 -> true
+}

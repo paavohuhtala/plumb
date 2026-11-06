@@ -1,0 +1,14 @@
+bhav 0x0F10 "Plumb Test - Arrays" {
+    locals 1
+    array_op(op: clear, array: 0, of: me, value: 0)
+    array_op(op: set_size, array: 0, of: me, value: 3)
+    array_op(op: set_all, array: 0, of: me, value: 5)
+    array_op(op: push, array: 0, of: me, value: 7)
+    array_op(op: get_size, array: 0, of: me, value: local[0])
+    call global 0x0FFF (1, local[0], 4)
+    temp[0] = 3
+    call global 0x0FFF (2, me.array[0][temp[0]], 7)
+    temp[0] = 0
+    call global 0x0FFF (3, me.array[0][temp[0]], 5)
+    array_op(op: clear, array: 0, of: me, value: 0) -> true
+}

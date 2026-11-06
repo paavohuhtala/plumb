@@ -1,0 +1,7 @@
+bhav 0x0F0B "Plumb Test - RFT Pass Params" {
+    args a, b
+    temp[0] = 1
+    temp[1] = 2
+    stack.id = me.data[11]
+    run_functional_tree(function: 2, pass_params) -> true else false
+}

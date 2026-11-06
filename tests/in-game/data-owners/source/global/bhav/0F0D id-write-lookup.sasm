@@ -1,0 +1,15 @@
+bhav 0x0F0D "Plumb Test - ID Write Lookup" {
+    locals 1
+    local[0] = me.data[11]
+    me.data[11] = 30000
+    stack.id = 30000
+    set_to_next(search: verify_stack_object) -> yes else no
+yes: me.data[11] = local[0]
+    call global 0x0FFF (1, 1, 0) -> done
+no: me.data[11] = local[0]
+    call global 0x0FFF (1, 0, 0) -> done
+done: stack.id = local[0]
+    set_to_next(search: verify_stack_object) -> back else lost
+back: call global 0x0FFF (2, 1, 1) -> true
+lost: call global 0x0FFF (2, 0, 1) -> true
+}

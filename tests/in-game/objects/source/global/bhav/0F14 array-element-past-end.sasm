@@ -1,0 +1,6 @@
+bhav 0x0F14 "Plumb Test - Array Element Past End" {
+    locals 1
+    array_op(op: clear, array: 0, of: me, value: 0)
+    temp[0] = 0
+    local[0] = me.array[0][temp[0]] -> true
+}

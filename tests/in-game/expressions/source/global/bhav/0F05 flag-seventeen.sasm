@@ -1,0 +1,5 @@
+bhav 0x0F05 "Plumb Test - Flag Seventeen" {
+    locals 1
+    local[0] = 0
+    local[0].has_flag(17) -> true else true
+}

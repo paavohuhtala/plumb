@@ -1,0 +1,35 @@
+# Set to Next (0x1F) list orders and edge cases.
+name = "set-to-next"
+
+[[test]]
+tree = 0x0F01
+name = "The person search visits Sims in ascending ID order"
+
+[[test]]
+tree = 0x0F02
+name = "The object search starts over from a missing object"
+
+[[test]]
+tree = 0x0F03
+name = "The person search fails from a missing object and writes 0"
+
+[[test]]
+tree = 0x0F04
+name = "The object search leaves the destination alone at the end"
+
+[[test]]
+tree = 0x0F05
+name = "The person search writes 0 at the end"
+
+[[test]]
+tree = 0x0F06
+name = "Search type 0x34 raises 30"
+expect = { error = 30 }
+
+[[test]]
+tree = 0x0F07
+name = "A GUID no definition has is false and writes nothing"
+
+[[test]]
+tree = 0x0F08
+name = "Verify stack object of a missing object is false"

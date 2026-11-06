@@ -1,0 +1,4 @@
+bhav 0x0F09 "Plumb Test - RFT Check Only" {
+    stack.id = me.data[11]
+    run_functional_tree(function: 0, check_tree_only) -> true else false
+}

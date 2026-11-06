@@ -1,0 +1,9 @@
+bhav 0x0F0E "Plumb Test - Attribute Limit Probe" {
+    args index
+    locals 1
+    stack.id = me.data[11]
+loop: me.attr[3] = param[0]
+    local[0] = stack.attr[param[0]]
+    param[0] += 1
+    param[0] < 2000 -> loop else true
+}

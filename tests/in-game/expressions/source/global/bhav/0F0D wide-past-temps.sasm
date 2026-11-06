@@ -1,0 +1,4 @@
+bhav 0x0F0D "Plumb Test - Wide Past Temps" {
+    locals 2
+    wide(temp[7]) = wide(local[0]) -> true
+}

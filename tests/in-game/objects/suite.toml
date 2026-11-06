@@ -1,0 +1,64 @@
+# Test Object Type (0x20) and Array Operation (0x76), on the test controller.
+name = "objects"
+
+[[test]]
+tree = 0x0F00
+name = "Test Object Type matches the object's GUID"
+controller = true
+
+[[test]]
+tree = 0x0F01
+name = "GUID 0x4C7CAB2B isn't Me's GUID"
+controller = true
+
+[[test]]
+tree = 0x0F02
+name = "GUID 0x4C7CAB2B on another object is false"
+controller = true
+
+[[test]]
+tree = 0x0F03
+name = "original_guid with the object's own GUID"
+controller = true
+
+[[test]]
+tree = 0x0F04
+name = "original_guid with another GUID is false"
+controller = true
+
+[[test]]
+tree = 0x0F05
+name = "guid_to_temps writes the GUID"
+
+[[test]]
+tree = 0x0F06
+name = "guid_to_temps of an unknown GUID is false"
+expect = "false"
+
+[[test]]
+tree = 0x0F10
+name = "Array operations on the controller's array"
+controller = true
+
+[[test]]
+tree = 0x0F11
+name = "The OBJD's count sets the arrays"
+expect = { error = 108 }
+controller = true
+
+[[test]]
+tree = 0x0F13
+name = "The array index and data owners"
+controller = true
+
+[[test]]
+tree = 0x0F14
+name = "Reading an array element past the end raises 109"
+expect = { error = 109 }
+controller = true
+
+[[test]]
+tree = 0x0F15
+name = "Array data without an index raises 109"
+expect = { error = 109 }
+controller = true

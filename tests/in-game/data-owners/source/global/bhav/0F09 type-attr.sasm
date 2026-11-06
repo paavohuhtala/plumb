@@ -1,0 +1,5 @@
+bhav 0x0F09 "Plumb Test - Type Attr" {
+    locals 1
+    local[0] = me.type_attr[0]
+    call global 0x0FFF (1, local[0], 0) -> true
+}

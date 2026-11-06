@@ -1,0 +1,8 @@
+bhav 0x0F07 "Plumb Test - Increment Compare" {
+    locals 1
+    local[0] = 1
+    ++local[0] < 2 -> yes else no
+yes: call global 0x0FFF (1, 1, 0) -> done
+no: call global 0x0FFF (1, 0, 0) -> done
+done: call global 0x0FFF (2, local[0], 2) -> true
+}
