@@ -4,6 +4,7 @@ import type { CallTree } from "../src/api/CallTree";
 import type { Annotate } from "../src/api/Annotate";
 import type { Category } from "../src/api/Category";
 import type { Conflicts } from "../src/api/Conflicts";
+import type { Entry } from "../src/api/Entry";
 import type { Graph } from "../src/api/Graph";
 import type { Languages } from "../src/api/Languages";
 import type { LibraryEntity } from "../src/api/LibraryEntity";
@@ -17,6 +18,7 @@ import type { Object as GameObject } from "../src/api/Object";
 import type { ObjectSummary } from "../src/api/ObjectSummary";
 import type { OpenFile } from "../src/api/OpenFile";
 import type { OverrideStack } from "../src/api/OverrideStack";
+import type { Package } from "../src/api/Package";
 import type { Page as ApiPage } from "../src/api/Page";
 import type { References } from "../src/api/References";
 import type { ResourceText } from "../src/api/ResourceText";
@@ -737,6 +739,56 @@ function modDetail(path: string): ModDetail {
 }
 
 /** Any resource's bytes: a float 1.0, then "Tuning" and padding, 40 bytes in all. */
+/** The game's objects package and the fix mod. */
+const packageList: ApiPage<Package> = {
+  total: 2,
+  offset: 0,
+  items: [
+    {
+      path: PACKAGE,
+      layer: "game",
+      pack: "SP9",
+      rel: "Res/Objects/objects.package",
+      role: "live",
+      position: 0,
+      size: 1000,
+      entries: 26,
+      error: null,
+    },
+    {
+      path: FIX,
+      layer: "user",
+      pack: "",
+      rel: "Downloads/Fixes/tv-fix.package",
+      role: "live",
+      position: 0,
+      size: 300,
+      entries: 3,
+      error: null,
+    },
+  ],
+};
+
+const entry = (idx: number, type_name: string, instance: number, size: number): Entry => ({
+  idx,
+  key: `plumb:${type_name}/${TV}/${instance.toString(16).toUpperCase()}`,
+  type_name,
+  type_id: 0,
+  group: 0x7f2785fb,
+  instance,
+  resource: 0,
+  stored: size,
+  size,
+  hash: "f".repeat(32),
+});
+
+/** Any package's resources: the fix's two string tables and its tuning. */
+const entries: ApiPage<Entry> = {
+  total: 3,
+  offset: 0,
+  items: [entry(0, "STR#", 0x12d, 120), entry(1, "STR#", 0x200, 80), entry(2, "BCON", 0x1001, 40)],
+};
+
 /** Any texture: a red pixel, as PNG. */
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
@@ -833,7 +885,8 @@ export async function mockDaemon(page: Page) {
         { code: "SP9", layer: "game", live: 2, history: 5, locale: 0, template: 0 },
         { code: "User", layer: "user", live: 2, history: 0, locale: 0, template: 0 },
       ],
-      packages: { total: 0, offset: 0, items: [] },
+      packages: packageList,
+      entries,
       object: objectIn(lang),
       library: libraryEntity,
       tree,

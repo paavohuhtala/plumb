@@ -2,8 +2,9 @@ import { entityKind } from "../lib/entity";
 import { useEditors } from "../lib/editors";
 import { href, isObjectPart } from "../route";
 import { SidePanel } from "../ui/SidePanel";
-import { Inspector } from "../views";
 import { ObjectInspector } from "../views/catalog/ObjectInspector";
+import { EntryInspector } from "../views/package/EntryInspector";
+import styles from "../ui/Inspector.module.css";
 import { InteractionInspector, ObjectPageInspector } from "../views/object/ObjectPageInspector";
 import { LuaInspector } from "../views/lua/LuaInspector";
 import { ResourceInspector } from "../views/resource/ResourceInspector";
@@ -32,10 +33,8 @@ export function InspectorPanel() {
       )}
       {!item && tree && tabId && <TreeInspector uri={tree.key} tabId={tabId} />}
       {!item && route?.view === "resource" && kind === "resource" && <ResourceInspector resourceKey={route.key} />}
-      {(item?.kind === "entry" ||
-        (!item && !object && !tree && route?.view !== "lua" && route?.view !== "resource")) && (
-        <Inspector entry={item?.kind === "entry" ? item.entry : undefined} />
-      )}
+      {item?.kind === "entry" && <EntryInspector entry={item.entry} />}
+      {!item && route?.view !== "resource" && <p className={styles.empty}>Select something to see its details.</p>}
     </SidePanel>
   );
 }

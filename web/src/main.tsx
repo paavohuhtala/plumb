@@ -7,7 +7,6 @@ import "@fontsource-variable/unbounded";
 import "@fontsource-variable/martian-mono";
 import "./styles/tokens.css";
 import "./styles/base.css";
-import "./styles/views.css";
 import { App } from "./shell/Shell";
 
 const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: 1 } } });

@@ -18,7 +18,7 @@ import { categoryName } from "../lib/catalog";
 import { useCatalog, useObject, useTree } from "../lib/queries";
 import { href, isObjectPart, isResourcePart, isTreePart, type Route } from "../route";
 import { Icon, type IconName } from "../ui/Icon";
-import { PackageView } from "../views";
+import { PackagePage } from "../views/package/PackagePage";
 import { ResourcePage } from "../views/resource/ResourcePage";
 import { HomePage } from "../views/home/HomePage";
 import { TreePage } from "../views/tree/TreePage";
@@ -106,7 +106,6 @@ function DragPreview({ tab }: { tab: EditorTab }) {
 }
 
 function TabContent({ tab }: { tab: EditorTab }) {
-  const pick = useEditors((s) => s.pick);
   const route = tab.data.route;
   const kind = route.view === "resource" ? entityKind(route.key) : undefined;
   const page = kind === "object" || kind === "tree";
@@ -143,15 +142,7 @@ function TabContent({ tab }: { tab: EditorTab }) {
           part={isResourcePart(route.part) ? route.part : undefined}
         />
       )}
-      {route.view === "package" && (
-        <div className="view">
-          <PackageView
-            key={route.path}
-            path={route.path}
-            onSelect={(entry) => pick(tab.id, route, { kind: "entry", entry })}
-          />
-        </div>
-      )}
+      {route.view === "package" && <PackagePage key={route.path} tabId={tab.id} path={route.path} />}
     </div>
   );
 }
