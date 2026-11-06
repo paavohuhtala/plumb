@@ -173,6 +173,8 @@ Views, in the order they are built:
 
 ### VS Code extension
 
+The split with PlumbEd, decompiled documents, the LSP and debugging are proposed in [vscode-design.md](vscode-design.md).
+
 - **Languages**: `.sasm` now, `.sima` later: TextMate grammars plus the LSP from the daemon. Diagnostics from the assembler, hover (primitive documentation, decoded operands, constant values, string text), completion (primitives, fields, tree and constant names), go to definition and find references across project and game, rename (labels; locals and params through TPRP), document symbols, code lenses ("12 callers · overrides Maxis 0x2042").
 - **Game documents**: a read-only `FileSystemProvider` serves `plumb-game:` paths from the daemon, so following a call from a mod into Maxis code works like opening any file, and nothing is written to disk.
 - **Game view**: a tree view in the Explorer sidebar, below the workspace's files, lists the virtual game tree, loading folders as they are expanded. *View in VS Code* from the web UI reveals an entity's folder there and opens its main file. The workspace itself is never changed; an explicit *Add to workspace* command adds a game folder as a workspace folder for people who want it in the file explorer. VS Code's file and text search don't cover `plumb-game:` (their provider APIs are proposed, not public), so search goes through the language server's workspace symbols and Plumb's own search commands.
