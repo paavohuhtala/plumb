@@ -78,7 +78,11 @@ pub fn equivalent(original: &Bhav, compiled: &Bhav, callee_args: &dyn Fn(u16) ->
     // Per state, the states its true and false edges lead to.
     let mut edges: Vec<[Option<usize>; 2]> = Vec::new();
     let mut seen = HashSet::new();
-    let mut work: Vec<(Option<usize>, bool, To, To)> = vec![(None, true, To::Node(0), To::Node(0))];
+    let start = (
+        leading_zeros(&a, original.local_count),
+        leading_zeros(&b, compiled.local_count),
+    );
+    let mut work: Vec<(Option<usize>, bool, To, To)> = vec![(None, true, start.0, start.1)];
     while let Some((from, on_true, x, y)) = work.pop() {
         if let (To::Node(i), To::Node(j)) = (x, y) {
             let p = *index.entry((i, j)).or_insert_with(|| {
@@ -123,6 +127,30 @@ pub fn equivalent(original: &Bhav, compiled: &Bhav, callee_args: &dyn Fn(u16) ->
         }
     }
     same_values(&a, &b, callee_args, &states, &swaps, &edges, &rename.pairs)
+}
+
+/// Where a tree goes after the zero writes to locals it starts with, which change nothing:
+/// locals start at 0. A `let mut x = 0;` the compiler drops is one.
+fn leading_zeros(t: &Tree, locals: u8) -> To {
+    let mut at = To::Node(0);
+    let mut seen = HashSet::new();
+    while let To::Node(i) = at
+        && seen.insert(i)
+    {
+        let n = &t.nodes[i as usize];
+        match n.op {
+            Op::Expr(e)
+                if e.op == 0x05
+                    && e.lhs.owner == LOCAL
+                    && e.lhs.value < u16::from(locals)
+                    && e.rhs == DataRef::new(LITERAL, 0) =>
+            {
+                at = to(n.on_true);
+            }
+            _ => break,
+        }
+    }
+    at
 }
 
 /// Whether every pair of locals read together holds the same value: over the walk's states,
@@ -190,8 +218,9 @@ fn same_values(
     let mut memo: HashMap<(bool, u16), Vec<BTreeSet<usize>>> = HashMap::new();
     for &(p, x, y) in pairs {
         let (i, j) = states[p];
+        // A pair only one side reads is a write there, which later reads check.
         let reads =
-            fa.nodes[i as usize].uses.contains(Slot::Local(x)) || fb.nodes[j as usize].uses.contains(Slot::Local(y));
+            fa.nodes[i as usize].uses.contains(Slot::Local(x)) && fb.nodes[j as usize].uses.contains(Slot::Local(y));
         if !reads {
             continue;
         }

@@ -217,7 +217,8 @@ impl Cond {
         }
     }
 
-    pub(crate) fn origins(&self, out: &mut Vec<Origin>) {
+    /// The origins of its node expressions, in order.
+    pub fn origins(&self, out: &mut Vec<Origin>) {
         match self {
             Self::Node(e) => out.push(e.origin()),
             Self::Not(c) => c.origins(out),

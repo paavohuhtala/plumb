@@ -206,7 +206,14 @@ pub fn round_trip(printed: &Printed, d: &Decompiled, env: &ViewEnv, bhav: &Bhav)
     let printed_spans: Vec<(u32, u32)> = printed.spans.iter().map(|s| (s.start, s.end)).collect();
     let parse = match &parsed.functions[..] {
         [f] if *f == d.function => {
-            let mut spans: Vec<(u32, u32)> = f.origins().iter().filter_map(|o| o.span).collect();
+            // Expressions the decompiler made up, such as `let mut x = 0;`, have no node.
+            let mut spans: Vec<(u32, u32)> = f
+                .origins()
+                .iter()
+                .zip(d.function.origins())
+                .filter(|(_, o)| o.node.is_some())
+                .filter_map(|(o, _)| o.span)
+                .collect();
             spans.sort();
             let show = |s: Option<&(u32, u32)>| {
                 s.map_or("nothing".to_owned(), |&(a, b)| {
@@ -232,10 +239,9 @@ pub fn round_trip(printed: &Printed, d: &Decompiled, env: &ViewEnv, bhav: &Bhav)
             .map_err(|e| format!("compile: {}", e.message))
             .and_then(|c| {
                 nodes = c.bhav.nodes.len();
-                if c.spans
-                    .iter()
-                    .any(|s| printed_spans.binary_search(&(s.start, s.end)).is_err())
-                {
+                let mut exprs: Vec<(u32, u32)> = f.origins().iter().filter_map(|o| o.span).collect();
+                exprs.sort();
+                if c.spans.iter().any(|s| exprs.binary_search(&(s.start, s.end)).is_err()) {
                     return Err("a compiled node maps to no node expression".to_owned());
                 }
                 sima_compile::equiv::equivalent(bhav, &c.bhav, &|t| env.callee_args(t))

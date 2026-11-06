@@ -4,7 +4,7 @@
 //! its whole life, in order of declaration. The same pass checks that no variable is read
 //! before it's written and that only `mut` ones are written again.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use plumb_resources::bhav::{Bhav, FILENAME_LEN, Node};
 use sima::ast::{Block, Function, Place, StmtKind};
@@ -29,30 +29,35 @@ pub fn allocate(f: &Function, skip: &[bool], lower: Lower) -> Result<Vec<u16>, S
             raw.insert(r.value);
         }
     });
+    wide_raw(&f.body, &mut raw);
     let mut init = vec![false; n];
     lets(&f.body, &mut init);
+    if let Some(v) = wide_var(&f.body) {
+        return Err(format!("`wide` takes two locals; `{}` is one", name(v as usize)));
+    }
     if let Some(v) = (0..n).find(|&v| !f.vars[v].mutable && !init[v]) {
         return Err(format!("`let {}` without a value needs `mut`", name(v)));
     }
 
-    let base = raw
-        .iter()
-        .filter(|&&r| r < 256)
-        .map(|&r| r + 1)
-        .max()
-        .unwrap_or(0)
-        .max(f.header.locals as u16);
-    if base as usize + n > 256 {
+    // Provisional slots: the lowest no raw local uses.
+    let provisional: Vec<u16> = (0..256).filter(|k| !raw.contains(k)).take(n).collect();
+    if provisional.len() < n {
         return Err("too many variables".to_owned());
     }
-    let provisional: Vec<u16> = (0..n as u16).map(|v| base + v).collect();
+    let var_of: HashMap<u16, usize> = provisional.iter().enumerate().map(|(v, &s)| (s, v)).collect();
+    let count = provisional
+        .iter()
+        .map(|&s| s + 1)
+        .max()
+        .unwrap_or(0)
+        .max(f.header.locals.into());
     let (nodes, _) = lower(&provisional)?;
     let bhav = Bhav {
         filename: [0; FILENAME_LEN],
         format: crate::FORMAT,
         tree_type: f.header.tree_type,
         arg_count: f.params.len() as u8,
-        local_count: (base as usize + n) as u8,
+        local_count: count as u8,
         header_flag: 0,
         tree_version: 0,
         cache_flags: None,
@@ -67,7 +72,7 @@ pub fn allocate(f: &Function, skip: &[bool], lower: Lower) -> Result<Vec<u16>, S
     let reach = reaching(&tree, &flow);
     let reachable = flow.reachable();
     let var = |s: Slot| match s {
-        Slot::Local(i) if (base..base + n as u16).contains(&i) => Some((i - base) as usize),
+        Slot::Local(i) => var_of.get(&i).copied(),
         _ => None,
     };
 
@@ -84,7 +89,7 @@ pub fn allocate(f: &Function, skip: &[bool], lower: Lower) -> Result<Vec<u16>, S
             }
         }
         for u in node.uses.iter().filter_map(var) {
-            if !skip[u] && reach.of(i, Slot::Local(base + u as u16)).any(|d| d.site == Site::Entry) {
+            if !skip[u] && reach.of(i, Slot::Local(provisional[u])).any(|d| d.site == Site::Entry) {
                 return Err(format!("`{}` may be read before it's written", name(u)));
             }
         }
@@ -127,6 +132,44 @@ pub fn allocate(f: &Function, skip: &[bool], lower: Lower) -> Result<Vec<u16>, S
         .into_iter()
         .collect::<Option<Vec<u16>>>()
         .ok_or_else(|| "too many variables".to_owned())
+}
+
+/// The second slot of each raw local a `wide(…)` assignment uses.
+fn wide_raw(b: &Block, raw: &mut BTreeSet<u16>) {
+    for s in &b.stmts {
+        match &s.kind {
+            StmtKind::Assign(a) if a.op == 0x15 => {
+                for p in [a.lhs, a.rhs] {
+                    if let Place::Ref(r) = p
+                        && r.owner == LOCAL
+                    {
+                        raw.insert(r.value.wrapping_add(1));
+                    }
+                }
+            }
+            StmtKind::If(_, a, b) => {
+                wide_raw(a, raw);
+                if let Some(b) = b {
+                    wide_raw(b, raw);
+                }
+            }
+            StmtKind::Loop(b) | StmtKind::While(_, b) => wide_raw(b, raw),
+            _ => {}
+        }
+    }
+}
+
+/// A variable a `wide(…)` assignment uses.
+fn wide_var(b: &Block) -> Option<u16> {
+    b.stmts.iter().find_map(|s| match &s.kind {
+        StmtKind::Assign(a) if a.op == 0x15 => [a.lhs, a.rhs].into_iter().find_map(|p| match p {
+            Place::Var(v) => Some(v),
+            Place::Ref(_) => None,
+        }),
+        StmtKind::If(_, a, b) => wide_var(a).or_else(|| b.as_ref().and_then(wide_var)),
+        StmtKind::Loop(b) | StmtKind::While(_, b) => wide_var(b),
+        _ => None,
+    })
 }
 
 /// Which variables their `let` gives a value.

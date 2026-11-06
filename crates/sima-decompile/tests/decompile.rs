@@ -172,10 +172,10 @@ fn find() -> bool {
         if stack.attr[0] == 0 || !bhav(0x0123)(stack.id) {
             continue;
         }
-        local[0] = stack.id;
+        let local0 = stack.id;
         return true;
     }
-    local[0] = 0;
+    let local0_2 = 0;
     false
 }
 "#
@@ -492,13 +492,15 @@ fn slots_are_split_into_webs() {
         })
         .collect();
     let n = |i| Some(DefSite::Node(i));
+    let entry = Some(DefSite::Entry);
     let want = [
-        ("local[0]", n(0)),
-        ("local[0]", n(0)),
-        ("local[0]", n(2)),
-        ("local[1]", Some(DefSite::Entry)),
-        ("local[0]", n(2)),
-        ("local[1]", Some(DefSite::Entry)),
+        ("local1", entry),
+        ("local0", n(0)),
+        ("local0", n(0)),
+        ("local0_2", n(2)),
+        ("local1", entry),
+        ("local0_2", n(2)),
+        ("local1", entry),
     ];
     assert_eq!(defs, want.map(|(s, d)| (s.to_owned(), d)), "{}", p.text);
 }

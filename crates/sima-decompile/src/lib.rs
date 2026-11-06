@@ -9,6 +9,7 @@
 
 mod check;
 mod graph;
+mod lets;
 mod node;
 mod render;
 mod simplify;
@@ -148,8 +149,14 @@ impl Prepared {
     }
 }
 
-/// Decompiles the tree `instance`.
+/// Decompiles the tree `instance`, as far as the decompiler goes.
 pub fn decompile(instance: u16, bhav: &Bhav, env: &dyn Env) -> Decompiled {
+    decompile_level(instance, bhav, env, 2)
+}
+
+/// Decompiles the tree `instance` to `level` (`docs/sima-design.md`, "Decompiler"): 1 is
+/// structured code over raw slots, 2 adds variables.
+pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> Decompiled {
     let prepared = Prepared::new(bhav, env);
     let Prepared { tree, fx, anchors, .. } = &prepared;
     let switch = bhav.tree_type == 4;
@@ -273,6 +280,10 @@ pub fn decompile(instance: u16, bhav: &Bhav, env: &dyn Env) -> Decompiled {
         body,
     };
     let check = check_prepared(&function, &prepared, &nodes);
+    let mut function = function;
+    if level >= 2 && check.is_ok() {
+        lets::introduce(&mut function, tree, fx, &prepared.yields);
+    }
     let mut live = vec![true; tree.nodes.len()];
     for &d in &dropped {
         live[d as usize] = false;

@@ -29,7 +29,10 @@ pub fn webs(tree: &Tree, fx: &[Effects], env: &dyn Env) -> Webs {
         Push::Tree(id) => env.callee_summary(id),
         _ => None,
     });
-    let w = dataflow::webs(tree, &flow, |s| kind(s).is_some());
+    let w = dataflow::webs(tree, &flow, |s| match s {
+        Slot::Local(i) => i < u16::from(tree.locals),
+        s => kind(s).is_some(),
+    });
     let site = |k: usize| match (w.entry[k], w.first[k]) {
         (false, Some(n)) => DefSite::Node(n as u16),
         _ => DefSite::Entry,

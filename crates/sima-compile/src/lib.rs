@@ -101,10 +101,13 @@ pub fn compile(f: &Function, tree: &dyn Fn(&str) -> Option<u16>) -> Result<Compi
 }
 
 /// The variables of the function's leading `let mut x = 0;` statements, which emit no node:
-/// locals start at 0.
+/// locals start at 0. They emit theirs when the first node after them is anchored past 0.
 fn zero_lets(f: &Function) -> Vec<bool> {
     let mut skip = vec![false; f.vars.len()];
     for s in &f.body.stmts {
+        if first_anchor(s).is_some_and(|a| a != 0) {
+            return vec![false; f.vars.len()];
+        }
         match &s.kind {
             StmtKind::Let(v, init) if s.label.is_none() => {
                 if let Some(a) = init {
@@ -118,6 +121,33 @@ fn zero_lets(f: &Function) -> Vec<bool> {
         }
     }
     skip
+}
+
+/// The anchor of the first node a statement runs.
+fn first_anchor(s: &Stmt) -> Option<u32> {
+    fn of(e: &NodeExpr) -> Option<u32> {
+        match e {
+            NodeExpr::Call(c) => c.marks.anchor,
+            NodeExpr::Intrinsic(i) => i.marks.anchor,
+            _ => None,
+        }
+    }
+    fn first(c: &Cond) -> Option<&NodeExpr> {
+        match c {
+            Cond::Node(e) => Some(e),
+            Cond::Not(c) => first(c),
+            Cond::And(v) | Cond::Or(v) => first(v.first()?),
+            Cond::True | Cond::False => None,
+        }
+    }
+    match &s.kind {
+        StmtKind::Eval(e, _) => of(e),
+        StmtKind::If(c, ..) | StmtKind::While(c, _) | StmtKind::Assert(c) | StmtKind::Return(c) => {
+            first(c).and_then(of)
+        }
+        StmtKind::Loop(b) => b.stmts.first().and_then(first_anchor),
+        _ => None,
+    }
 }
 
 /// The function's nodes with variables in `slots`, and their source spans.
