@@ -31,6 +31,8 @@ pub struct Setup {
     pub languages: Vec<u8>,
     /// Annotation folders in reading order; edits go to the first.
     pub annotations: Vec<PathBuf>,
+    /// Library folders in precedence order; edits go to the first.
+    pub library: Vec<PathBuf>,
     /// The command line files open with, `{path}` and `{line}` replaced; the system's handler
     /// without one.
     pub editor: Option<String>,
@@ -59,6 +61,7 @@ pub struct Workspace {
     indexing: AtomicUsize,
     pub events: broadcast::Sender<api::Event>,
     pub annotations: crate::annotations::Store,
+    pub library: crate::library::Store,
     source_cache: crate::source::SourceCache,
 }
 
@@ -71,6 +74,7 @@ impl Workspace {
             Index::open(user)?;
         }
         let annotations = crate::annotations::Store::new(setup.annotations.clone());
+        let library = crate::library::Store::new(setup.library.clone());
         let ws = Self {
             setup,
             pool: Mutex::new(Vec::new()),
@@ -86,6 +90,7 @@ impl Workspace {
             indexing: AtomicUsize::new(0),
             events: broadcast::channel(64).0,
             annotations,
+            library,
             source_cache: crate::source::SourceCache::default(),
         };
         ws.refresh_info()?;
@@ -97,6 +102,7 @@ impl Workspace {
         let generation = self.generation();
         crate::source::Sources {
             annotations: &self.annotations,
+            library: &self.library,
             cache: &self.source_cache,
             generation,
             results: self.results.peek(generation),

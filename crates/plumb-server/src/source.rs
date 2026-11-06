@@ -54,6 +54,7 @@ impl<'a> SourceRequest<'a> {
 #[derive(Clone)]
 pub struct Sources<'a> {
     pub annotations: &'a crate::annotations::Store,
+    pub library: &'a crate::library::Store,
     pub cache: &'a SourceCache,
     pub generation: u64,
     /// The temps shared trees return results in over the whole load order, once computed;
@@ -77,13 +78,16 @@ pub fn source(
     } = request;
     let Sources {
         annotations: store,
+        library,
         cache,
         generation,
         results,
     } = sources;
+    let library = library.snapshot(index, generation)?;
     let mut reach = Reach::new(index, groups, key, owner)?;
     let whole_program = results.is_some();
     reach.results = results;
+    reach.declarations = (!library.declarations.is_empty()).then(|| library.declarations.clone());
     let content = match copy {
         Some(want) => {
             let (_, hash, data) = crate::workspace::copy_contents(index, &reach.query, want)?;
@@ -105,6 +109,11 @@ pub fn source(
     let hash = hex(&content);
     let annotations = store.get(&tree_uri);
     let mut notes = Vec::new();
+    if syntax == Syntax::Sima
+        && let Some(message) = library_problems(&library.problems)
+    {
+        notes.push(diagnostic(api::Severity::Warning, "library_problem", message));
+    }
     let fresh = annotations.as_ref().filter(|a| a.hash.eq_ignore_ascii_case(&hash));
     let variable_names: Vec<(String, String)> = fresh
         .map(|a| {
@@ -162,6 +171,7 @@ pub fn source(
         .hash(&mut version);
     annotations.as_ref().map(|a| &a.text).hash(&mut version);
     whole_program.hash(&mut version);
+    library.stamp.hash(&mut version);
     let version = format!("{:016x}", version.finish());
     if let Some(hit) = cache.get(&version) {
         return Ok(hit);
@@ -248,6 +258,7 @@ fn make(
             diagnostics,
             version: version.to_owned(),
             annotations: applied.clone(),
+            declarations: Vec::new(),
         }
     };
     if syntax != Syntax::Sima {
@@ -263,8 +274,57 @@ fn make(
         notes.insert(0, failed);
         return Ok(disassembled(Syntax::SasmExact, notes));
     }
-    let mut names = std::collections::BTreeMap::new();
+    let tree_uri = format!("plumb:tree/{}/{instance:X}", query.group);
+    let targets = Targets {
+        tree: tree_uri.clone(),
+        own: query.group.to_string(),
+        scope,
+        object: object.map(|g| index.group_text(g)).transpose()?,
+        semiglobal: semiglobal.map(|g| index.group_text(g)).transpose()?,
+        owner: owner_hex.clone(),
+    };
+    // The library's declarations of the tree and its callees: followed, or why not.
+    let mut declarations = Vec::new();
     let mut taken = std::collections::HashSet::new();
+    for (tree, declared) in &d.declarations {
+        let uri = if u32::from(*tree) == instance {
+            tree_uri.clone()
+        } else {
+            let Some(uri) = targets.of(&Ref::Tree {
+                instance: *tree,
+                scope: None,
+            }) else {
+                continue;
+            };
+            uri.split('?').next().unwrap_or(&uri).to_owned()
+        };
+        match declared {
+            Ok(decl) => {
+                if u32::from(*tree) == instance {
+                    taken.extend(decl.params.iter().filter_map(|p| p.name.clone()));
+                }
+                declarations.push(api::SourceDeclaration {
+                    tree: uri,
+                    name: decl.name.clone(),
+                    path: decl.at.path.display().to_string(),
+                    line: decl.at.line as u32,
+                });
+            }
+            Err(why) => {
+                let at = env
+                    .owner
+                    .declared(*tree)
+                    .map(|decl| format!(" in {} line {}", decl.at.path.display(), decl.at.line))
+                    .unwrap_or_default();
+                notes.push(diagnostic(
+                    api::Severity::Warning,
+                    "stale_declaration",
+                    format!("The declaration of {uri}{at} is not used: {why}."),
+                ));
+            }
+        }
+    }
+    let mut names = std::collections::BTreeMap::new();
     for (address, name) in &variable_names {
         let Some(key) = web_key(address) else { continue };
         if !crate::annotations::is_variable_name(name) || !taken.insert(name.clone()) {
@@ -272,7 +332,7 @@ fn make(
                 api::Severity::Warning,
                 "ignored_annotation",
                 format!(
-                    "The name {name} for {address} is not used: it is not a variable name, or another variable has it."
+                    "The name {name} for {address} is not used: it is not a variable name, or another variable or parameter has it."
                 ),
             ));
             continue;
@@ -286,14 +346,6 @@ fn make(
     };
     let printed = sima::print::printed_with(&d.function, env.context(), &extras);
     let lines = Lines::new(&printed.text);
-    let targets = Targets {
-        tree: format!("plumb:tree/{}/{instance:X}", query.group),
-        own: query.group.to_string(),
-        scope,
-        object: object.map(|g| index.group_text(g)).transpose()?,
-        semiglobal: semiglobal.map(|g| index.group_text(g)).transpose()?,
-        owner: owner_hex.clone(),
-    };
     // A constant's value, from the BCON its scope reaches, as the view stores its group.
     let mut tables: HashMap<(u32, u16), Option<plumb_resources::bcon::Bcon>> = HashMap::new();
     let mut constant = |r: &Ref| -> Option<String> {
@@ -437,6 +489,7 @@ fn make(
         diagnostics,
         version: version.to_owned(),
         annotations: applied,
+        declarations,
     })
 }
 
@@ -561,6 +614,8 @@ pub(crate) struct Reach {
     pub copy: Option<Bhav>,
     /// The temps shared trees return results in over the whole load order.
     pub results: Option<std::sync::Arc<sima_decompile::Results>>,
+    /// The library's declarations, when it has any.
+    pub declarations: Option<std::sync::Arc<sima::library::Declarations>>,
 }
 
 impl Reach {
@@ -629,6 +684,7 @@ impl Reach {
             scopes,
             copy: None,
             results: None,
+            declarations: None,
         })
     }
 
@@ -639,16 +695,22 @@ impl Reach {
             None => symbols.for_tree(group(self.tree_group), self.instance),
         };
         let semiglobal = self.semiglobal.map(group);
-        let with_results = |env: OwnerEnv<'a>| match &self.results {
-            Some(r) => env.with_results(r.clone()),
-            None => env,
+        let with_shared = |env: OwnerEnv<'a>| {
+            let env = match &self.results {
+                Some(r) => env.with_results(r.clone()),
+                None => env,
+            };
+            match &self.declarations {
+                Some(d) => env.with_declarations(d.clone()),
+                None => env,
+            }
         };
         SourceEnv {
-            owner: with_results(OwnerEnv::new(view, names, self.owner.map(group), semiglobal)),
+            owner: with_shared(OwnerEnv::new(view, names, self.owner.map(group), semiglobal)),
             users: self
                 .users
                 .iter()
-                .map(|&u| with_results(OwnerEnv::new(view, Symbols::default(), Some(group(u)), semiglobal)))
+                .map(|&u| with_shared(OwnerEnv::new(view, Symbols::default(), Some(group(u)), semiglobal)))
                 .collect(),
             agreed: RefCell::new(HashMap::new()),
         }
@@ -669,6 +731,28 @@ impl Reach {
             None => bail!("{} can't be parsed", self.query),
         }
     }
+}
+
+/// What is wrong with the library files, when anything is: the first few problems.
+fn library_problems(problems: &[sima::library::Problem]) -> Option<String> {
+    const SHOWN: usize = 3;
+    let first = problems.first()?;
+    let at = |p: &sima::library::Problem| format!("{} line {}: {}", p.path.display(), p.line, p.message);
+    Some(match problems.len() {
+        1 => format!("The library has a problem, so a declaration is left out. {}", at(first)),
+        n => {
+            let shown: Vec<String> = problems.iter().take(SHOWN).map(at).collect();
+            let more = if n > SHOWN {
+                format!(" … {} more", n - SHOWN)
+            } else {
+                String::new()
+            };
+            format!(
+                "The library has {n} problems, so declarations are left out. {}{more}",
+                shown.join("; ")
+            )
+        }
+    })
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -952,6 +1036,13 @@ impl Env for SourceEnv<'_> {
             return None;
         }
         self.owner.result_temps(tree)
+    }
+
+    fn declaration(&self, tree: u16) -> Option<Result<std::sync::Arc<sima::library::TreeDecl>, String>> {
+        if self.for_users(tree) {
+            return None;
+        }
+        self.owner.declaration(tree)
     }
 }
 

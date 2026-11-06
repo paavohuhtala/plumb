@@ -114,6 +114,9 @@ from `run_tree_by_name(name: 4, strings: semiglobal, how: run, skip_global, skip
 - a parameter count that differs, or result temps not written on every true path, gives `stale_declaration`, and the generated binding applies instead;
 - a BCON with fewer entries than an enum's variants gives `stale_declaration` for the missing ones;
 - a name that collides gives `ignored_annotation`, as variable names do now.
+- a library file that doesn't parse, or an `impl` type that names no semi-global library, leaves out that item and gives `library_problem` on every decompiled source until it is fixed. An `impl` type matches a GLOB's semi-global name as written or with only its letters and digits (`TelevisionGlobals`).
+
+The daemon reads the library folders again within two seconds of a change, and a source's version includes them, so open views refetch.
 
 **Gate.** `plumb survey decompile --annotations synthetic` decompiles the corpus with an annotation set made for the test:
 

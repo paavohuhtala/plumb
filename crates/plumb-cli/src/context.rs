@@ -55,6 +55,7 @@ impl Context {
             game_language,
             languages,
             annotations: annotation_folders(config),
+            library: library_folders(config),
             editor: config.editor.clone(),
         };
         Ok(self.setup.get_or_init(|| setup))
@@ -74,6 +75,11 @@ impl Context {
     pub fn annotations(&self) -> Result<plumb_server::annotations::Store> {
         Ok(plumb_server::annotations::Store::new(self.setup()?.annotations.clone()))
     }
+
+    /// The library folders of this setup.
+    pub fn library(&self) -> Result<plumb_server::library::Store> {
+        Ok(plumb_server::library::Store::new(self.setup()?.library.clone()))
+    }
 }
 
 /// Where annotations are read from, in order: the user's folder, which edits go to, then the
@@ -91,4 +97,13 @@ fn annotation_folders(config: &Config) -> Vec<PathBuf> {
         .filter(|d| d.is_dir());
     let shared = beside_exe.or_else(|| Some(config.path.parent()?.join("annotations")));
     user.into_iter().chain(shared).collect()
+}
+
+/// Where library declarations are read from: a `library` folder beside each annotation folder,
+/// in the same order.
+fn library_folders(config: &Config) -> Vec<PathBuf> {
+    annotation_folders(config)
+        .iter()
+        .filter_map(|a| Some(a.parent()?.join("library")))
+        .collect()
 }

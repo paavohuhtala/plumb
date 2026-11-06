@@ -615,6 +615,21 @@ pub struct Source {
     pub version: String,
     /// The tree's annotation file, if it has one.
     pub annotations: Option<SourceAnnotations>,
+    /// The library declarations the source follows: the tree's own and its callees'.
+    pub declarations: Vec<SourceDeclaration>,
+}
+
+/// A library declaration a source follows.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SourceDeclaration {
+    /// The tree it declares, `plumb:tree/<group>/<instance>`.
+    pub tree: String,
+    /// The function name it gives the tree.
+    pub name: String,
+    pub path: String,
+    /// The 1-based line its item starts on.
+    pub line: u32,
 }
 
 /// What a tree's annotation file holds.

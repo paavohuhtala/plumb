@@ -192,6 +192,7 @@ impl Command {
                 &index.groups()?,
                 source::Sources {
                     annotations: &cx.annotations()?,
+                    library: &cx.library()?,
                     cache: &source::SourceCache::default(),
                     generation: 0,
                     results: None,

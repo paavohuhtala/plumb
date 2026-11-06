@@ -214,6 +214,7 @@ const source: Source = {
   ],
   version: "0000000000000001",
   annotations: null,
+  declarations: [],
 };
 
 const at = (line: number, from: number, to: number) => ({

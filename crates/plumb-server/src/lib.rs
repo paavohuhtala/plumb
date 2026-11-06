@@ -13,6 +13,7 @@ pub mod graph;
 mod http;
 pub mod image;
 pub mod language;
+pub mod library;
 pub mod lua;
 mod mcp;
 pub mod mods;

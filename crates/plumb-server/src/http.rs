@@ -763,6 +763,7 @@ mod tests {
             game_language: None,
             languages: Vec::new(),
             annotations: vec![dir.join("annotations")],
+            library: vec![dir.join("library")],
             editor: None,
         };
         router(Arc::new(AppState {
