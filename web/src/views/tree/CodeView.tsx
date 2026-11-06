@@ -2,7 +2,8 @@
 // something is a link: a click highlights it everywhere, a double click opens what it names, or for a label goes
 // to its node. Hovering a call peeks at the tree. A click on a line selects its nodes, which the tree's other views
 // share; the selection scrolls into view wherever it was made. The arrow keys step through the lines with nodes,
-// Enter opens the line's first call, and Escape clears the selection.
+// Enter opens the line's first call, X lists the references of the name last clicked (or of the tree), and Escape
+// clears the selection.
 //
 // Decompiled code takes annotations, with the keys reverse-engineering tools share: ; comments on the selected
 // node, N renames and Y retypes the variable last clicked, and + beside a line comments on its first node. A double
@@ -21,6 +22,7 @@ import {
   slotOf,
   variablesOf,
 } from "../../lib/annotations";
+import { referenceKey, showReferences } from "../../lib/references";
 import { navigate } from "../../route";
 import { AnnotationEditor, type Edit } from "./AnnotationEditor";
 import { codeLines, highlightKey, isTree, lineNodes, nodeOf, opens, type Segment } from "./code";
@@ -188,6 +190,9 @@ export function CodeView({
     } else if ((e.key === "n" || e.key === "y") && plain && annotatable && lit && isVariable(lit)) {
       e.preventDefault();
       editVariable(e.key === "n" ? "name" : "type");
+    } else if (e.key === "x" && plain) {
+      e.preventDefault();
+      showReferences((lit && referenceKey(lit)) ?? source.key);
     } else if (e.key === "Escape") {
       onSelect([]);
       onLight(null);

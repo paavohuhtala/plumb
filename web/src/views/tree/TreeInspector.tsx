@@ -3,6 +3,8 @@
 import { useSelectedNodes, useSelectedTarget } from "../../lib/selection";
 import { useSource, useTree } from "../../lib/queries";
 import { treeRef } from "../../lib/tree";
+import { showReferences } from "../../lib/references";
+import { Button } from "../../ui/Button";
 import { KeyLink } from "../object/links";
 import { Annotations } from "./Annotations";
 import styles from "../../ui/Inspector.module.css";
@@ -66,6 +68,11 @@ export function TreeInspector({ uri, tabId }: { uri: string; tabId: string }) {
           {t.copies > 1 && `, ${t.copies} live copies`}
         </dd>
       </dl>
+      <div>
+        <Button icon="search" title="References (X)" onClick={() => showReferences(t.key)}>
+          References
+        </Button>
+      </div>
       {sima && sima.origin !== "project" && (
         <Annotations source={sima} node={selected.length ? Math.min(...selected) : undefined} variable={variable} />
       )}

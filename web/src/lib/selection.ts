@@ -33,6 +33,25 @@ export function selectTarget(tabId: string, key: string, target: string | null) 
   useSelection.setState((s) => ({ [at]: { nodes: s[at]?.nodes ?? NONE, target } }));
 }
 
+// Nodes to select in a tree when a tab shows it, such as the call site a reference points at; the page showing
+// the tree, already open or opened by it, takes them.
+const usePending = create<Record<string, readonly number[] | undefined>>(() => ({}));
+const pendingKey = (key: string) =>
+  key
+    .replace(/^plumb:tree\//, "plumb:BHAV/")
+    .split("?")[0]
+    .toUpperCase();
+
+export function selectOnOpen(key: string, nodes: readonly number[]) {
+  usePending.setState({ [pendingKey(key)]: nodes });
+}
+
+/** The nodes waiting for `key`, and a function that marks them taken. */
+export function usePendingNodes(key: string): [readonly number[] | undefined, () => void] {
+  const at = pendingKey(key);
+  return [usePending((s) => s[at]), () => usePending.setState({ [at]: undefined })];
+}
+
 /** The tree the focused tab shows, with the tab. */
 export function useFocusedTree(): (TreeRef & { tabId: string }) | undefined {
   const focused = useEditors((s) => s.focused);

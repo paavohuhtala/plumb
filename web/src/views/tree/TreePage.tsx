@@ -1,11 +1,11 @@
 // A tree's page, as in mockup 05: its code in Sima or assembly, its control flow, its calls and its copies. A shared tree reads
 // differently for each object that runs it, so the page shows who it is read for and offers the others. The view
 // and the owner are part of the route; the owner is part of the tab's key.
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Tree } from "../../api/Tree";
 import { retarget } from "../../lib/editors";
 import { useLayout } from "../../lib/layout";
-import { selectNodes, selectTarget, useSelectedNodes, useSelectedTarget } from "../../lib/selection";
+import { selectNodes, selectTarget, usePendingNodes, useSelectedNodes, useSelectedTarget } from "../../lib/selection";
 import { useSource, useTree, type Syntax } from "../../lib/queries";
 import { treeRef, treeUri } from "../../lib/tree";
 import { navigate, type TreePart } from "../../route";
@@ -165,6 +165,13 @@ export function TreePage({ tabId, uri, part }: { tabId: string; uri: string; par
   const view: View = part ?? "sima";
   // The second view of a split, beside the first; the first is the route's.
   const [second, setSecond] = useState<View | null>(null);
+  // Shown for a reference to a node, such as a call site: select it.
+  const [pending, taken] = usePendingNodes(key);
+  useEffect(() => {
+    if (!pending) return;
+    selectNodes(tabId, key, pending);
+    taken();
+  }, [pending, tabId, key, taken]);
   const show = (v: View) =>
     navigate(v === "sima" ? { view: "resource", key: uri } : { view: "resource", key: uri, part: v });
   const readFor = (o: string | null) =>

@@ -10,8 +10,10 @@ import type { LuaApi } from "../src/api/LuaApi";
 import type { LuaFunction } from "../src/api/LuaFunction";
 import type { Object as GameObject } from "../src/api/Object";
 import type { ObjectSummary } from "../src/api/ObjectSummary";
+import type { OpenFile } from "../src/api/OpenFile";
 import type { OverrideStack } from "../src/api/OverrideStack";
 import type { Page as ApiPage } from "../src/api/Page";
+import type { References } from "../src/api/References";
 import type { ResourceText } from "../src/api/ResourceText";
 import type { SearchHit } from "../src/api/SearchHit";
 import type { Source } from "../src/api/Source";
@@ -507,6 +509,53 @@ export const lua: LuaApi = {
   ],
 };
 
+/** References of any key: the television's tree calls it at node 1 and its pie menu runs it; it calls Idle. */
+const referencesOf = (key: string): References => ({
+  key,
+  name: "Idle",
+  incoming: [
+    {
+      key: `plumb:BHAV/${GLOBALS}/2010`,
+      name: "Interaction - Watch",
+      layer: "game",
+      package: PACKAGE,
+      pack: "SP9",
+      rel: "TSData/Res/Objects/objects.package",
+      site: 1,
+      via: "call",
+      sub: null,
+    },
+    {
+      key: `plumb:TTAB/${TV}/80`,
+      name: null,
+      layer: "game",
+      package: PACKAGE,
+      pack: "Base",
+      rel: "TSData/Res/Objects/objects.package",
+      site: 0,
+      via: "action",
+      sub: null,
+    },
+  ],
+  more_incoming: 0,
+  outgoing: [
+    {
+      site: 0,
+      via: "call",
+      type_name: "BHAV",
+      scope: "global",
+      instance: 0x118,
+      sub: null,
+      targets: [{ key: "plumb:BHAV/7FD46CD0/118", name: "Idle" }],
+      depends_on_object: false,
+    },
+  ],
+});
+
+/** The per-user annotation folder, and the tree's annotation file in it; the daemon gives paths absolute. */
+const ANNOTATIONS = "C:/Plumb/annotations/";
+export const ANNOTATION_FILE = `${ANNOTATIONS}semiglobals/televisionglobals/2010 interaction-watch.toml`;
+
 /** Serves the fixtures in place of the daemon. */
 export async function mockDaemon(page: Page) {
   const sockets: { send: (message: string) => void }[] = [];
@@ -518,10 +567,15 @@ export async function mockDaemon(page: Page) {
   let file: SourceAnnotations | null = null;
   await page.route("**/api/**", (route) => {
     const url = new URL(route.request().url());
+    if (url.pathname === "/api/open" && route.request().method() === "POST") {
+      const { path } = route.request().postDataJSON() as OpenFile;
+      if (path.startsWith(ANNOTATIONS)) return route.fulfill({ status: 204 });
+      return route.fulfill({ status: 400, json: { message: `${path} is not in an annotation folder` } });
+    }
     if (url.pathname === "/api/annotate" && route.request().method() === "POST") {
       const edit = route.request().postDataJSON() as Annotate;
       file ??= {
-        path: "annotations/semiglobals/televisionglobals/2010 interaction-watch.toml",
+        path: ANNOTATION_FILE,
         stale: false,
         variables: [],
         comments: [],
@@ -546,6 +600,7 @@ export async function mockDaemon(page: Page) {
       read: text,
       source: sourceOf(url.searchParams.get("syntax") ?? "sima", url.searchParams.get("owner"), file),
       overrides: stack(key),
+      references: referencesOf(key),
       history: { key, files: [] },
       catalog,
       languages,
