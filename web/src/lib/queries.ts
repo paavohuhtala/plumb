@@ -2,43 +2,19 @@
 // its key URI, so the same request from two components is fetched once. Requests with game text carry the language
 // it is shown in, and wait until that is known. Annotation edits are in annotations.ts.
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { ApiFailure, get, getBytes, post } from "../client";
-import type { CallTree } from "../api/CallTree";
-import type { Category } from "../api/Category";
-import type { ColourOptions } from "../api/ColourOptions";
-import type { Conflicts } from "../api/Conflicts";
-import type { Entry } from "../api/Entry";
-import type { Graph } from "../api/Graph";
-import type { History } from "../api/History";
-import type { LibraryEntity } from "../api/LibraryEntity";
-import type { LuaApi } from "../api/LuaApi";
-import type { Material } from "../api/Material";
-import type { ModDetail } from "../api/ModDetail";
-import type { Mods } from "../api/Mods";
-import type { Object as GameObject } from "../api/Object";
+import { ApiFailure, getBytes, post } from "../client";
 import type { OpenFile } from "../api/OpenFile";
-import type { ObjectSummary } from "../api/ObjectSummary";
-import type { OverrideStack } from "../api/OverrideStack";
-import type { Pack } from "../api/Pack";
-import type { Package } from "../api/Package";
-import type { Page } from "../api/Page";
-import type { References } from "../api/References";
-import type { ResourceText } from "../api/ResourceText";
-import type { SearchHit } from "../api/SearchHit";
-import type { Source } from "../api/Source";
-import type { Status } from "../api/Status";
-import type { Texture } from "../api/Texture";
-import type { Tree } from "../api/Tree";
 import { useLang } from "./language";
 import { treeRef } from "./tree";
+import { getJson } from "./endpoints";
 
-export const useStatus = () => useQuery({ queryKey: ["status"], queryFn: () => get<Status>("status") });
+export const useStatus = () => useQuery({ queryKey: ["status"], queryFn: () => getJson("status") });
 
 export function useObject(uri: string, enabled = true) {
   const lang = useLang();
   return useQuery({
     queryKey: ["object", uri, lang],
-    queryFn: () => get<GameObject>("object", { key: uri, lang }),
+    queryFn: () => getJson("object", { key: uri, lang }),
     enabled: enabled && !!lang,
   });
 }
@@ -49,7 +25,7 @@ export function useTree(uri: string, enabled = true) {
   const { key, owner } = treeRef(uri);
   return useQuery({
     queryKey: ["tree", key, owner, lang],
-    queryFn: () => get<Tree>("tree", { key, owner: owner ?? undefined, lang }),
+    queryFn: () => getJson("tree", { key, owner: owner ?? undefined, lang }),
     enabled: enabled && !!lang,
   });
 }
@@ -68,7 +44,7 @@ export function useSource(
 ) {
   return useQuery({
     queryKey: ["source", key, owner, syntax, copy],
-    queryFn: () => get<Source>("source", { key, syntax, owner: owner ?? undefined, copy: copy ?? undefined }),
+    queryFn: () => getJson("source", { key, syntax, owner: owner ?? undefined, copy: copy ?? undefined }),
     enabled,
   });
 }
@@ -77,7 +53,7 @@ export function useSource(
 export const useRead = (key: string, copy: string | null = null, enabled = true) =>
   useQuery({
     queryKey: ["read", key, copy],
-    queryFn: () => get<ResourceText>("read", { key, copy: copy ?? undefined }),
+    queryFn: () => getJson("read", { key, copy: copy ?? undefined }),
     enabled,
   });
 
@@ -94,7 +70,7 @@ export const useBytes = (key: string, copy: string | null = null, enabled = true
 export const useTexture = (key: string, copy: string | null = null, enabled = true) =>
   useQuery({
     queryKey: ["texture", key, copy],
-    queryFn: () => get<Texture>("texture", { key, copy: copy ?? undefined }),
+    queryFn: () => getJson("texture", { key, copy: copy ?? undefined }),
     enabled,
     staleTime: Infinity,
   });
@@ -116,13 +92,13 @@ export const useThumbnail = (key: string) =>
 
 /** An object's colour options, by its OBJD key: the swatches its MMATs offer, the default first. */
 export const useColours = (key: string) =>
-  useQuery({ queryKey: ["colours", key], queryFn: () => get<ColourOptions>("colours", { key }), staleTime: Infinity });
+  useQuery({ queryKey: ["colours", key], queryFn: () => getJson("colours", { key }), staleTime: Infinity });
 
 /** A material definition (TXMT): its shader family, properties and the textures it samples. */
 export const useMaterial = (key: string, copy: string | null = null) =>
   useQuery({
     queryKey: ["material", key, copy],
-    queryFn: () => get<Material>("material", { key, copy: copy ?? undefined }),
+    queryFn: () => getJson("material", { key, copy: copy ?? undefined }),
     staleTime: Infinity,
   });
 
@@ -140,7 +116,7 @@ export const useImage = (key: string, copy: string | null, mip: number, enabled 
 export const useGraph = (key: string, owner: string | null, copy: string | null = null) =>
   useQuery({
     queryKey: ["graph", key, owner, copy],
-    queryFn: () => get<Graph>("graph", { key, owner: owner ?? undefined, copy: copy ?? undefined }),
+    queryFn: () => getJson("graph", { key, owner: owner ?? undefined, copy: copy ?? undefined }),
   });
 
 /** A tree's callers or callees to `depth`; `owner` resolves callees that depend on the running object. */
@@ -149,24 +125,24 @@ export function useCalls(direction: "callers" | "callees", key: string, owner: s
   const by = direction === "callees" ? owner : null;
   return useQuery({
     queryKey: [direction, key, by, depth, lang],
-    queryFn: () => get<CallTree>(direction, { key, owner: by ?? undefined, depth, lang }),
+    queryFn: () => getJson(direction, { key, owner: by ?? undefined, depth, lang }),
     enabled: !!lang,
   });
 }
 
 /** The installed mods in load order, with what each adds, overrides and shares. The first call after an index
  *  update scans every package, so it takes a few seconds. */
-export const useMods = () => useQuery({ queryKey: ["mods"], queryFn: () => get<Mods>("mods") });
+export const useMods = () => useQuery({ queryKey: ["mods"], queryFn: () => getJson("mods") });
 
 /** The keys two or more mods carry, those whose copies differ first. */
 export const useConflicts = (enabled = true) =>
-  useQuery({ queryKey: ["conflicts"], queryFn: () => get<Conflicts>("conflicts", { limit: 2000 }), enabled });
+  useQuery({ queryKey: ["conflicts"], queryFn: () => getJson("conflicts", { limit: 2000 }), enabled });
 
 /** What one mod package does with each of its keys. */
 export const useModDetail = (path: string, enabled = true) =>
   useQuery({
     queryKey: ["mods", path],
-    queryFn: () => get<ModDetail>("mods/package", { path, limit: 500 }),
+    queryFn: () => getJson("mods/package", { path, limit: 500 }),
     enabled,
   });
 
@@ -174,20 +150,20 @@ export const useModDetail = (path: string, enabled = true) =>
 export const useReferences = (key: string | null) =>
   useQuery({
     queryKey: ["references", key],
-    queryFn: () => get<References>("references", { key: key!, limit: 500 }),
+    queryFn: () => getJson("references", { key: key!, limit: 500 }),
     enabled: !!key,
   });
 
 /** The game's Lua API. It is the executable's, so it doesn't change while the daemon runs. */
 export const useLua = () =>
-  useQuery({ queryKey: ["lua"], queryFn: () => get<LuaApi>("lua"), staleTime: Infinity, gcTime: Infinity });
+  useQuery({ queryKey: ["lua"], queryFn: () => getJson("lua"), staleTime: Infinity, gcTime: Infinity });
 
 /** A semi-global library and its trees, by its group. */
 export function useLibrary(group: string, enabled = true) {
   const lang = useLang();
   return useQuery({
     queryKey: ["library", group, lang],
-    queryFn: () => get<LibraryEntity>("library", { key: `plumb:library/${group}`, lang }),
+    queryFn: () => getJson("library", { key: `plumb:library/${group}`, lang }),
     enabled: enabled && !!lang,
   });
 }
@@ -197,7 +173,7 @@ export function useSearch(text: string) {
   const lang = useLang();
   return useQuery({
     queryKey: ["search", text, lang],
-    queryFn: () => get<SearchHit[]>("search", { text, limit: 40, lang }),
+    queryFn: () => getJson("search", { text, limit: 40, lang }),
     enabled: text !== "" && !!lang,
     placeholderData: keepPreviousData,
   });
@@ -205,42 +181,42 @@ export function useSearch(text: string) {
 
 /** The catalog's category tree with counts. */
 export const useCatalog = (enabled = true) =>
-  useQuery({ queryKey: ["catalog"], queryFn: () => get<Category[]>("catalog"), enabled });
+  useQuery({ queryKey: ["catalog"], queryFn: () => getJson("catalog"), enabled });
 
 /** Every object under a category, in one page: lists are sorted and filtered here. */
 export function useObjects(category: string) {
   const lang = useLang();
   return useQuery({
     queryKey: ["objects", category, lang],
-    queryFn: () => get<Page<ObjectSummary>>("objects", { category, limit: 10000, lang }),
+    queryFn: () => getJson("objects", { category, limit: 10000, lang }),
     enabled: !!lang,
   });
 }
 
 /** Every package of the install and the user folder. */
 /** The packs of the game, then user content, with how many packages each has. */
-export const usePacks = () => useQuery({ queryKey: ["packs"], queryFn: () => get<Pack[]>("packs") });
+export const usePacks = () => useQuery({ queryKey: ["packs"], queryFn: () => getJson("packs") });
 
 /** Every resource in the package at `path`. */
 export const useEntries = (path: string) =>
   useQuery({
     queryKey: ["entries", path],
-    queryFn: () => get<Page<Entry>>("entries", { package: path, limit: 100000 }),
+    queryFn: () => getJson("entries", { package: path, limit: 100000 }),
   });
 
 /** Every loaded copy of a key, the one in use first; with `fields`, how each differs from the next by field. */
 export const useOverrides = (key: string, fields = false) =>
   useQuery({
     queryKey: ["overrides", key, fields],
-    queryFn: () => get<OverrideStack>("overrides", { key, fields }),
+    queryFn: () => getJson("overrides", { key, fields }),
   });
 
 /** The earlier copies of a key the packs keep, with how each differs by field. */
 export const useHistory = (key: string) =>
-  useQuery({ queryKey: ["history", key], queryFn: () => get<History>("history", { key, fields: true }) });
+  useQuery({ queryKey: ["history", key], queryFn: () => getJson("history", { key, fields: true }) });
 
 export const usePackages = () =>
-  useQuery({ queryKey: ["packages"], queryFn: () => get<Page<Package>>("packages", { limit: 10000 }) });
+  useQuery({ queryKey: ["packages"], queryFn: () => getJson("packages", { limit: 10000 }) });
 
 /** Opens a file in the user's editor, at `line` if given. */
 export const useOpenFile = () =>

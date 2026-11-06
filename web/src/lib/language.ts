@@ -3,9 +3,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { get } from "../client";
 import type { Language } from "../api/Language";
-import type { Languages } from "../api/Languages";
+import { getJson } from "./endpoints";
 
 export const ENGLISH = "en-us";
 
@@ -16,7 +15,7 @@ export const useLanguageChoice = create<{ chosen: string | undefined }>()(
 export const setLanguage = (code: string) => useLanguageChoice.setState({ chosen: code });
 
 export const useLanguages = () =>
-  useQuery({ queryKey: ["languages"], queryFn: () => get<Languages>("languages"), staleTime: Infinity });
+  useQuery({ queryKey: ["languages"], queryFn: () => getJson("languages"), staleTime: Infinity });
 
 /** The code of the language in effect: the one picked if the install has it, else the game's, else English;
  *  undefined until the install's languages are known. */

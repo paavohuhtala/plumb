@@ -8,6 +8,7 @@ import { navigate } from "../../../route";
 import { callGraph, layoutCalls, type CallNode } from "./calls";
 import { useCamera } from "./camera";
 import styles from "./GraphView.module.css";
+import { ArrowMarkers, Legend } from "./parts";
 
 let measurer: CanvasRenderingContext2D | null | undefined;
 
@@ -46,23 +47,7 @@ export function CallGraphView({ tree, owner, depth }: { tree: Tree; owner: strin
       {L && camera.cam && (
         <div className={styles.canvas} style={camera.canvasStyle(L)}>
           <svg className={styles.edges} width={L.w} height={L.h} aria-hidden="true">
-            <defs>
-              {(["c", "d"] as const).map((k) => (
-                <marker
-                  key={k}
-                  id={marker(k)}
-                  viewBox="0 0 8 8"
-                  refX="7.5"
-                  refY="4"
-                  markerWidth="7"
-                  markerHeight="7"
-                  markerUnits="userSpaceOnUse"
-                  orient="auto"
-                >
-                  <path className={styles[k]} d="M0,0.6 L8,4 L0,7.4 z" />
-                </marker>
-              ))}
-            </defs>
+            <ArrowMarkers ids={ids} kinds={["c", "d"]} />
             {L.edges.map((e) => (
               <path
                 key={`${e.from}>${e.to}`}
@@ -90,16 +75,12 @@ export function CallGraphView({ tree, owner, depth }: { tree: Tree; owner: strin
         </div>
       )}
       {L && (
-        <div className={styles.legend} aria-hidden="true">
-          <span>
-            <i className={styles.lc} />
-            Calls
-          </span>
-          <span>
-            <i className={styles.ld} />
-            Runs from an interaction or hook
-          </span>
-        </div>
+        <Legend
+          items={[
+            ["lc", "Calls"],
+            ["ld", "Runs from an interaction or hook"],
+          ]}
+        />
       )}
       {camera.tools}
     </section>

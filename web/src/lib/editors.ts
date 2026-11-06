@@ -9,7 +9,8 @@ import type {
   WorkspaceModel,
   WorkspaceNode,
 } from "react-resizable-panels";
-import { href, isPart, parse, sameTab, setOpener, type OpenOptions, type Route } from "../route";
+import { href, isRoute, parse, setOpener, type OpenOptions, type Route } from "../route";
+import { canBack, canForward, movedTo, planOpen, pushed, type Nav, type TabData } from "./tabs";
 import type { Entry } from "../api/Entry";
 import type { Interaction } from "../api/Interaction";
 import type { LuaFunction } from "../api/LuaFunction";
@@ -17,8 +18,7 @@ import type { LuaOwner } from "../api/LuaOwner";
 import type { Object as GameObject } from "../api/Object";
 import type { ObjectSummary } from "../api/ObjectSummary";
 
-/** A tab shows a route. The preview tab is replaced by the next route opened; any other tab stays. */
-export type TabData = { route: Route; preview: boolean };
+export type { TabData };
 export type EditorTab = TabNode<TabData>;
 export type EditorModel = WorkspaceModel<TabData>;
 type Handle = WorkspaceImperativeHandle<TabData>;
@@ -72,30 +72,13 @@ let handle: Handle | null = null;
 let pending: { route: Route; options?: OpenOptions } | undefined;
 let focusRequest: string | undefined;
 let serial = 0;
-// Position in the browser's history among this session's entries, kept in `history.state`.
-let navIndex = 0;
-let navLength = 1;
+// Position in the browser's history among this session's entries, the index kept in `history.state`.
+let nav: Nav = { index: 0, length: 1 };
 
 const newTabId = () => `tab-${Date.now().toString(36)}-${serial++}`;
 
 function tabsets(node: WorkspaceNode<TabData>): TabsetNode<TabData>[] {
   return node.type === "tabset" ? [node] : node.children.flatMap(tabsets);
-}
-
-function isRoute(value: unknown): value is Route {
-  if (typeof value !== "object" || value === null || !("view" in value)) return false;
-  const r = value as Record<string, unknown>;
-  return (
-    r.view === "home" ||
-    r.view === "docs" ||
-    ((r.view === "package" || r.view === "catalog") && typeof r.path === "string") ||
-    (r.view === "lua" && (r.at === undefined || typeof r.at === "string")) ||
-    (r.view === "diff" && typeof r.a === "string" && typeof r.b === "string") ||
-    (r.view === "mods" &&
-      (r.path === undefined || typeof r.path === "string") &&
-      (r.show ?? "conflicts") === "conflicts") ||
-    (r.view === "resource" && typeof r.key === "string" && (r.part === undefined || isPart(r.part)))
-  );
 }
 
 /** The saved layout, if there is one whose tabs all hold routes. */
@@ -142,11 +125,10 @@ function syncUrl() {
   const focused = useEditors.getState().focused;
   const target = focused ? href(focused.route) : "/";
   if (target !== location.pathname + location.search) {
-    navIndex += 1;
-    navLength = navIndex + 1;
-    history.pushState({ i: navIndex }, "", target);
+    nav = pushed(nav);
+    history.pushState({ i: nav.index }, "", target);
   }
-  useEditors.setState({ canBack: navIndex > 0, canForward: navIndex < navLength - 1 });
+  useEditors.setState({ canBack: canBack(nav), canForward: canForward(nav) });
 }
 
 function open(route: Route, options: OpenOptions = {}) {
@@ -155,34 +137,14 @@ function open(route: Route, options: OpenOptions = {}) {
     pending = { route, options };
     return;
   }
-  const all = tabsets(h.getModel().root);
-  const tabset = all.find((s) => s.id === h.getActiveTabsetId()) ?? all[0];
-  if (!tabset) return;
-  if (options.side) {
-    const tab = { id: newTabId(), data: { route, preview: false } };
-    const beside = all[all.indexOf(tabset) + 1] ?? all.find((s) => s !== tabset);
-    if (beside) {
-      h.addTab(tab, { tabsetId: beside.id });
-    } else {
-      h.addTab(tab, { tabsetId: tabset.id });
-      h.moveTab(tab.id, { region: "right", tabsetId: tabset.id });
-    }
-    focusRequest = tab.id;
-    return;
-  }
-  // A tab showing the same thing, perhaps another view of it, switches to the route.
-  const existing = options.newTab ? undefined : tabset.tabs.find((t) => sameTab(t.data.route, route));
-  if (existing) {
-    if (href(existing.data.route) !== href(route)) h.updateTab(existing.id, { data: { ...existing.data, route } });
-    h.selectTab(existing.id);
-    return;
-  }
-  const preview = options.newTab ? undefined : tabset.tabs.find((t) => t.data.preview);
-  if (preview) {
-    h.updateTab(preview.id, { data: { route, preview: true } });
-    h.selectTab(preview.id);
-  } else {
-    h.addTab({ id: newTabId(), data: { route, preview: !options.newTab } }, { tabsetId: tabset.id });
+  const plan = planOpen(tabsets(h.getModel().root), h.getActiveTabsetId(), route, options, newTabId);
+  if (plan?.kind === "select") {
+    if (plan.data) h.updateTab(plan.tabId, { data: plan.data });
+    h.selectTab(plan.tabId);
+  } else if (plan?.kind === "add") {
+    h.addTab(plan.tab, { tabsetId: plan.tabsetId });
+    if (plan.split) h.moveTab(plan.tab.id, { region: "right", tabsetId: plan.tabsetId });
+    if (plan.focus) focusRequest = plan.tab.id;
   }
 }
 
@@ -217,11 +179,11 @@ export function closeTab(tab: EditorTab) {
 }
 
 export function goBack() {
-  if (navIndex > 0) history.back();
+  if (canBack(nav)) history.back();
 }
 
 export function goForward() {
-  if (navIndex < navLength - 1) history.forward();
+  if (canForward(nav)) history.forward();
 }
 
 /** Connects the Workspace once it mounts; called with null when it unmounts. */
@@ -229,9 +191,8 @@ export function attachWorkspace(h: Handle | null) {
   handle = h;
   if (!h) return;
   const start = history.state as { i?: number } | null;
-  navIndex = start?.i ?? 0;
-  navLength = navIndex + 1;
-  history.replaceState({ i: navIndex }, "", location.pathname + location.search + location.hash);
+  nav = { index: start?.i ?? 0, length: (start?.i ?? 0) + 1 };
+  history.replaceState({ i: nav.index }, "", location.pathname + location.search + location.hash);
   const route = parse(location.pathname, location.search);
   if (route.view !== "home") open(route);
   if (pending) {
@@ -264,7 +225,7 @@ export function refreshFocus() {
 
 window.addEventListener("popstate", (e) => {
   const state = e.state as { i?: number } | null;
-  navIndex = state?.i ?? 0;
+  nav = movedTo(nav, state?.i ?? 0);
   open(parse(location.pathname, location.search));
-  useEditors.setState({ canBack: navIndex > 0, canForward: navIndex < navLength - 1 });
+  useEditors.setState({ canBack: canBack(nav), canForward: canForward(nav) });
 });

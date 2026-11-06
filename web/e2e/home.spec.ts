@@ -1,12 +1,7 @@
-import { expect, test } from "@playwright/test";
-import { mockDaemon } from "./mock";
+import { expect, test } from "./fixtures";
 
-test.beforeEach(async ({ page }) => {
-  await mockDaemon(page);
-});
-
-test("the first tab sums up the install and leads to its parts", async ({ page }) => {
-  await page.goto("/#token=test");
+test("the first tab sums up the install and leads to its parts", async ({ page, visit }) => {
+  await visit({ view: "home" });
   const editors = page.getByRole("region", { name: "Editors" });
   await expect(editors.getByRole("heading", { name: "Your game" })).toBeVisible();
   await expect(editors).toContainText("1 package, 26 resources");

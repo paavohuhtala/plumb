@@ -39,6 +39,23 @@ export const isObjectPart = (value: unknown): value is ObjectPart => OBJECT_PART
 export const isTreePart = (value: unknown): value is TreePart => TREE_PARTS.includes(value as TreePart);
 export const isResourcePart = (value: unknown): value is ResourcePart => RESOURCE_PARTS.includes(value as ResourcePart);
 
+/** Whether a value read back from storage is a route. */
+export function isRoute(value: unknown): value is Route {
+  if (typeof value !== "object" || value === null || !("view" in value)) return false;
+  const r = value as Record<string, unknown>;
+  return (
+    r.view === "home" ||
+    r.view === "docs" ||
+    ((r.view === "package" || r.view === "catalog") && typeof r.path === "string") ||
+    (r.view === "lua" && (r.at === undefined || typeof r.at === "string")) ||
+    (r.view === "diff" && typeof r.a === "string" && typeof r.b === "string") ||
+    (r.view === "mods" &&
+      (r.path === undefined || typeof r.path === "string") &&
+      (r.show ?? "conflicts") === "conflicts") ||
+    (r.view === "resource" && typeof r.key === "string" && (r.part === undefined || isPart(r.part)))
+  );
+}
+
 export function parse(pathname: string, search: string): Route {
   const q = new URLSearchParams(search);
   const path = q.get("path");

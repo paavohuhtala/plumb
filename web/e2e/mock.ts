@@ -1,4 +1,5 @@
 // A mocked daemon: every /api route answers from fixtures, and the event websocket says hello.
+import type { Endpoints } from "../src/lib/endpoints";
 import type { Page } from "@playwright/test";
 import type { CallTree } from "../src/api/CallTree";
 import type { Annotate } from "../src/api/Annotate";
@@ -41,7 +42,7 @@ export const status: Status = {
   game_index: { path: "game.db", packages: 1, entries: 26, contents: 26 },
   user_index: null,
   indexing: false,
-  differing_keys: null,
+  differing_keys: 1,
 };
 
 const library = { group: GLOBALS, name: "TelevisionGlobals", trees: 127, users: 20 };
@@ -934,7 +935,7 @@ export async function mockDaemon(page: Page) {
     }
     const key = url.searchParams.get("key") ?? "";
     const lang = url.searchParams.get("lang");
-    const answers: Record<string, unknown> = {
+    const answers: Partial<Endpoints> = {
       status,
       packs: [
         { code: "Base", layer: "game", live: 40, history: 0, locale: 12, template: 3 },
@@ -971,7 +972,7 @@ export async function mockDaemon(page: Page) {
       objects: objectsIn(url.searchParams.get("category") ?? "", lang),
       search: search(url.searchParams.get("text") ?? ""),
     };
-    const name = url.pathname.replace(/^\/api\//, "");
+    const name = url.pathname.replace(/^\/api\//, "") as keyof Endpoints;
     if (!(name in answers)) return route.fulfill({ status: 404, json: { message: `no mock for ${name}` } });
     return route.fulfill({ json: answers[name] });
   });

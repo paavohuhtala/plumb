@@ -1,14 +1,10 @@
-import { expect, test } from "@playwright/test";
-import { SCREEN, mockDaemon } from "./mock";
+import { expect, test } from "./fixtures";
+import { SCREEN } from "./mock";
 
-test.beforeEach(async ({ page }) => {
-  await mockDaemon(page);
-});
-
-test("a texture opens on its image, with its size, format and mip levels", async ({ page }) => {
+test("a texture opens on its image, with its size, format and mip levels", async ({ page, visit }) => {
   const asked: string[] = [];
   page.on("request", (r) => r.url().includes("/api/image") && asked.push(r.url()));
-  await page.goto(`/resource?key=${encodeURIComponent("plumb:TXTR/1C0532FA/FF9696D7/D14C2A38")}#token=test`);
+  await visit({ view: "resource", key: "plumb:TXTR/1C0532FA/FF9696D7/D14C2A38" });
   const contents = page.getByRole("region", { name: "Contents" });
   await expect(contents.getByRole("button", { name: "Image" })).toHaveAttribute("aria-pressed", "true");
   await expect(contents).toContainText("64 × 32, DXT1");
@@ -19,8 +15,8 @@ test("a texture opens on its image, with its size, format and mip levels", async
   await expect(contents.getByRole("img", { name: "tv-screen" })).toHaveAttribute("width", "64");
 });
 
-test("a material shows its textures as thumbnails that open them, and its properties", async ({ page }) => {
-  await page.goto(`/resource?key=${encodeURIComponent("plumb:TXMT/1C0532FA/FF9696D7/1")}#token=test`);
+test("a material shows its textures as thumbnails that open them, and its properties", async ({ page, visit }) => {
+  await visit({ view: "resource", key: "plumb:TXMT/1C0532FA/FF9696D7/1" });
   const contents = page.getByRole("region", { name: "Contents" });
   await expect(contents.getByRole("button", { name: "Material" })).toHaveAttribute("aria-pressed", "true");
   await expect(contents).toContainText("StandardMaterial");
@@ -33,8 +29,8 @@ test("a material shows its textures as thumbnails that open them, and its proper
   await expect(page).toHaveURL(new RegExp(encodeURIComponent(SCREEN)));
 });
 
-test("a resource shows its text form, or its bytes with the values at the cursor", async ({ page }) => {
-  await page.goto(`/resource?key=${encodeURIComponent("plumb:BCON/7F2785FB/1001")}#token=test`);
+test("a resource shows its text form, or its bytes with the values at the cursor", async ({ page, visit }) => {
+  await visit({ view: "resource", key: "plumb:BCON/7F2785FB/1001" });
   const contents = page.getByRole("region", { name: "Contents" });
   await expect(contents).toContainText("values = [1, 3]");
   const inspector = page.getByRole("complementary", { name: "Inspector" });
