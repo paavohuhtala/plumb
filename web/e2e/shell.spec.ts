@@ -1,16 +1,11 @@
-import { expect, test, type Page } from "@playwright/test";
-import { mockDaemon, object, tree } from "./mock";
-
-test.beforeEach(async ({ page }) => {
-  await mockDaemon(page);
-});
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
+import { object, tree } from "./mock";
 
 const tabs = (page: Page) => page.getByRole("region", { name: "Editors" }).getByRole("tab");
-const open = (key: string) => `/resource?key=${encodeURIComponent(key)}#token=test`;
-const interactions = (key: string) => `/resource?key=${encodeURIComponent(key)}&part=interactions#token=test`;
 
-test("a link replaces the preview tab, and Back returns to what it showed", async ({ page }) => {
-  await page.goto(interactions(object.uri));
+test("a link replaces the preview tab, and Back returns to what it showed", async ({ page, visit }) => {
+  await visit({ view: "resource", key: object.uri, part: "interactions" });
   await expect(page.getByRole("tab", { name: object.name! })).toBeVisible();
   await page.getByRole("button", { name: "Interaction - Watch", exact: true }).click();
   await expect(tabs(page)).toHaveCount(1);
@@ -20,8 +15,8 @@ test("a link replaces the preview tab, and Back returns to what it showed", asyn
   await expect(page).toHaveURL(/object%2F3738A2E9/);
 });
 
-test("a kept tab stays when the next link opens", async ({ page }) => {
-  await page.goto(interactions(object.uri));
+test("a kept tab stays when the next link opens", async ({ page, visit }) => {
+  await visit({ view: "resource", key: object.uri, part: "interactions" });
   await page.getByRole("tab", { name: object.name! }).dblclick();
   await page.getByRole("button", { name: "Interaction - Watch", exact: true }).click();
   await expect(tabs(page)).toHaveCount(2);
@@ -29,8 +24,8 @@ test("a kept tab stays when the next link opens", async ({ page }) => {
   await expect(page).toHaveURL(/object%2F3738A2E9/);
 });
 
-test("the title bar toggles the regions and the theme", async ({ page }) => {
-  await page.goto(open(object.uri));
+test("the title bar toggles the regions and the theme", async ({ page, visit }) => {
+  await visit({ view: "resource", key: object.uri });
   const inspector = page.getByRole("complementary", { name: "Inspector" });
   await expect(inspector).toBeVisible();
   await page.getByRole("button", { name: "Toggle inspector" }).click();
@@ -46,15 +41,15 @@ test("the title bar toggles the regions and the theme", async ({ page }) => {
   expect(await theme()).toBe("light");
 });
 
-test("the status bar shows the connection and the index", async ({ page }) => {
-  await page.goto(open(object.uri));
+test("the status bar shows the connection and the index", async ({ page, visit }) => {
+  await visit({ view: "resource", key: object.uri });
   const status = page.getByRole("contentinfo");
   await expect(status).toContainText("Connected");
   await expect(status).toContainText("1 package, 26 resources");
 });
 
-test("a middle click closes a tab", async ({ page }) => {
-  await page.goto(interactions(object.uri));
+test("a middle click closes a tab", async ({ page, visit }) => {
+  await visit({ view: "resource", key: object.uri, part: "interactions" });
   await tabs(page).first().dblclick();
   await page.getByRole("button", { name: "Interaction - Watch", exact: true }).click();
   await expect(tabs(page)).toHaveCount(2);
@@ -63,8 +58,8 @@ test("a middle click closes a tab", async ({ page }) => {
   await expect(page).toHaveURL(/object%2F3738A2E9/);
 });
 
-test("the bottom panel's tabs move with the arrow keys and name their panels", async ({ page }) => {
-  await page.goto("/#token=test");
+test("the bottom panel's tabs move with the arrow keys and name their panels", async ({ page, visit }) => {
+  await visit({ view: "home" });
   const panel = page.getByRole("region", { name: "Bottom panel" });
   const output = panel.getByRole("tab", { name: "Output" });
   await expect(output).toHaveAttribute("aria-selected", "true");

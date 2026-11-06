@@ -1,12 +1,7 @@
-import { expect, test } from "@playwright/test";
-import { mockDaemon } from "./mock";
+import { expect, test } from "./fixtures";
 
-test.beforeEach(async ({ page }) => {
-  await mockDaemon(page);
-});
-
-test("the Lua API lists functions by owner, and a function shows in the inspector", async ({ page }) => {
-  await page.goto("/#token=test");
+test("the Lua API lists functions by owner, and a function shows in the inspector", async ({ page, visit }) => {
+  await visit({ view: "home" });
   await page.getByRole("navigation", { name: "Sidebar views" }).getByRole("button", { name: "Documentation" }).click();
   const browser = page.getByRole("region", { name: "Lua API" });
   await browser.getByRole("button", { name: "Expand Classes" }).click();
@@ -34,16 +29,16 @@ test("the Lua API lists functions by owner, and a function shows in the inspecto
   await expect(globals).toBeVisible();
 });
 
-test("a function's id opens the API at it, picked", async ({ page }) => {
-  await page.goto(`/lua?at=${encodeURIComponent("plumb:lua/GetTemp")}#token=test`);
+test("a function's id opens the API at it, picked", async ({ page, visit }) => {
+  await visit({ view: "lua", at: "plumb:lua/GetTemp" });
   const inspector = page.getByRole("complementary", { name: "Inspector" });
   await expect(inspector.getByRole("heading", { name: "GetTemp" })).toBeVisible();
   await expect(inspector).toContainText("vm");
   await expect(page.getByRole("tab", { name: "Lua API" })).toBeVisible();
 });
 
-test("the documentation opens from the home page, and the Lua API leads back to it", async ({ page }) => {
-  await page.goto("/#token=test");
+test("the documentation opens from the home page, and the Lua API leads back to it", async ({ page, visit }) => {
+  await visit({ view: "home" });
   const editors = page.getByRole("region", { name: "Editors" });
   await editors
     .getByRole("region", { name: "Documentation" })

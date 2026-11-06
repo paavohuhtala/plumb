@@ -1,15 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import type { Source } from "../src/api/Source";
-import { ANNOTATION_FILE, OLDER, mockDaemon, object, tree } from "./mock";
+import { ANNOTATION_FILE, OLDER, object, tree } from "./mock";
 
-test.beforeEach(async ({ page }) => {
-  await mockDaemon(page);
-});
-
-const open = (key: string) => `/resource?key=${encodeURIComponent(key)}#token=test`;
-
-test("a tree page shows its Sima for all users, its assembly and its calls", async ({ page }) => {
-  await page.goto(open(tree.uri));
+test("a tree page shows its Sima for all users, its assembly and its calls", async ({ page, visit }) => {
+  await visit({ view: "resource", key: tree.uri });
   const editors = page.getByRole("region", { name: "Editors" });
   await expect(editors.getByRole("region", { name: "Sima" })).toContainText("bhav(0x1001)()");
   await expect(page.getByRole("contentinfo")).toContainText("1 hint");
@@ -51,8 +45,8 @@ test("a tree page shows its Sima for all users, its assembly and its calls", asy
   await expect(page).toHaveURL(/BHAV%2F7FD46CD0%2F118/);
 });
 
-test("a shared tree opened from an object is read for it, and can be read for all users", async ({ page }) => {
-  await page.goto(`/resource?key=${encodeURIComponent(object.uri)}&part=interactions#token=test`);
+test("a shared tree opened from an object is read for it, and can be read for all users", async ({ page, visit }) => {
+  await visit({ view: "resource", key: object.uri, part: "interactions" });
   const grid = page.getByRole("grid", { name: "Interactions" });
   await grid.getByRole("button", { name: "Interaction - Watch", exact: true }).click();
   await expect(page).toHaveURL(/owner%3D7F2785FB/);
@@ -92,8 +86,11 @@ test("a shared tree opened from an object is read for it, and can be read for al
   await expect(editors.getByRole("tab")).toHaveCount(1);
 });
 
-test("a split shows two views that share the selection, and Space switches assembly and graph", async ({ page }) => {
-  await page.goto(open(tree.uri));
+test("a split shows two views that share the selection, and Space switches assembly and graph", async ({
+  page,
+  visit,
+}) => {
+  await visit({ view: "resource", key: tree.uri });
   const editors = page.getByRole("region", { name: "Editors" });
   await expect(editors.getByRole("region", { name: "Sima" })).toBeVisible();
   await editors.getByRole("button", { name: "Split editor" }).click();
@@ -111,8 +108,8 @@ test("a split shows two views that share the selection, and Space switches assem
   await expect(assembly).toHaveCount(0);
 });
 
-test("X lists a name's references, and a call opens its tree at the calling node", async ({ page }) => {
-  await page.goto(open(`${tree.key}?owner=7F2785FB`));
+test("X lists a name's references, and a call opens its tree at the calling node", async ({ page, visit }) => {
+  await visit({ view: "resource", key: `${tree.key}?owner=7F2785FB` });
   const editors = page.getByRole("region", { name: "Editors" });
   const sima = editors.getByRole("region", { name: "Sima" });
   await sima.getByRole("button", { name: "idle" }).click();
@@ -134,8 +131,9 @@ test("X lists a name's references, and a call opens its tree at the calling node
 
 test("the arrow keys step through the graph, and ; comments on the selected node in the inspector", async ({
   page,
+  visit,
 }) => {
-  await page.goto(`/resource?key=${encodeURIComponent(tree.key)}&part=graph#token=test`);
+  await visit({ view: "resource", key: tree.key, part: "graph" });
   const graph = page.getByRole("region", { name: "Graph" });
   await graph.getByText('call private "Find Channel"').click();
   await page.keyboard.press("ArrowDown");
@@ -152,8 +150,8 @@ test("the arrow keys step through the graph, and ; comments on the selected node
   await expect(graph).toContainText("// Pick a channel");
 });
 
-test("Overrides compares the copy in use with the one beneath it", async ({ page }) => {
-  await page.goto(`/resource?key=${encodeURIComponent(tree.key)}&part=overrides#token=test`);
+test("Overrides compares the copy in use with the one beneath it", async ({ page, visit }) => {
+  await visit({ view: "resource", key: tree.key, part: "overrides" });
   const editors = page.getByRole("region", { name: "Editors" });
   await expect(editors.getByRole("combobox", { name: "Older version" })).toHaveValue(OLDER);
   const diff = editors.getByRole("region", { name: "Differences" });
@@ -165,8 +163,11 @@ test("Overrides compares the copy in use with the one beneath it", async ({ page
   await expect(editors.getByText("No differences in this syntax.")).toBeVisible();
 });
 
-test("comments and variable names are written as annotations, from the code and the inspector", async ({ page }) => {
-  await page.goto(open(`${tree.key}?owner=7F2785FB`));
+test("comments and variable names are written as annotations, from the code and the inspector", async ({
+  page,
+  visit,
+}) => {
+  await visit({ view: "resource", key: `${tree.key}?owner=7F2785FB` });
   const sima = page.getByRole("region", { name: "Editors" }).getByRole("region", { name: "Sima" });
   const inspector = page.getByRole("complementary", { name: "Inspector" });
 
@@ -196,7 +197,7 @@ test("comments and variable names are written as annotations, from the code and 
   await expect(page.getByRole("region", { name: "Graph" })).toContainText("// Pick the channel with the most fun");
 });
 
-test("annotations written against another copy are a problem that names their file", async ({ page }) => {
+test("annotations written against another copy are a problem that names their file", async ({ page, visit }) => {
   const path = ANNOTATION_FILE;
   const stale: Source = {
     key: tree.key,
@@ -221,7 +222,7 @@ test("annotations written against another copy are a problem that names their fi
     version: "0000000000000004",
   };
   await page.route("**/api/source?*", (route) => route.fulfill({ json: stale }));
-  await page.goto(open(tree.uri));
+  await visit({ view: "resource", key: tree.uri });
   await page.getByRole("contentinfo").getByRole("button", { name: "1 problem" }).click();
   const problems = page.getByRole("list", { name: "Problems" });
   await expect(problems).toContainText("written against another copy");
@@ -234,7 +235,7 @@ test("annotations written against another copy are a problem that names their fi
   await expect(page.getByRole("complementary", { name: "Inspector" })).toContainText("so not applied");
 });
 
-test("a tree the decompiler can't structure shows as assembly, and says so", async ({ page }) => {
+test("a tree the decompiler can't structure shows as assembly, and says so", async ({ page, visit }) => {
   const failed: Source = {
     key: tree.key,
     syntax: "sasm_exact",
@@ -252,7 +253,7 @@ test("a tree the decompiler can't structure shows as assembly, and says so", asy
     annotations: null,
   };
   await page.route("**/api/source?*", (route) => route.fulfill({ json: failed }));
-  await page.goto(open(tree.uri));
+  await visit({ view: "resource", key: tree.uri });
   const editors = page.getByRole("region", { name: "Editors" });
   await expect(
     editors.getByText("The decompiler couldn't structure this tree, so it shows as assembly."),

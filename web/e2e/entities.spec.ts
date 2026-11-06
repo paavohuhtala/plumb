@@ -1,14 +1,8 @@
-import { expect, test } from "@playwright/test";
-import { mockDaemon, object, tree } from "./mock";
+import { expect, test } from "./fixtures";
+import { object, tree } from "./mock";
 
-test.beforeEach(async ({ page }) => {
-  await mockDaemon(page);
-});
-
-const open = (key: string) => `/resource?key=${encodeURIComponent(key)}#token=test`;
-
-test("an object page reads like the catalog, and its parts open their views", async ({ page }) => {
-  await page.goto(open(object.uri));
+test("an object page reads like the catalog, and its parts open their views", async ({ page, visit }) => {
+  await visit({ view: "resource", key: object.uri });
   const editors = page.getByRole("region", { name: "Editors" });
   await expect(editors.getByRole("heading", { name: object.name! })).toBeVisible();
   await expect(editors.getByText("§500")).toBeVisible();
@@ -31,8 +25,8 @@ test("an object page reads like the catalog, and its parts open their views", as
   await expect(page.getByRole("region", { name: "Editors" }).getByRole("tab")).toHaveCount(1);
 });
 
-test("an object's colour options show each subset's swatches, the default first", async ({ page }) => {
-  await page.goto(open(object.uri));
+test("an object's colour options show each subset's swatches, the default first", async ({ page, visit }) => {
+  await visit({ view: "resource", key: object.uri });
   const colours = page.getByRole("region", { name: "Colours" });
   const body = colours.getByRole("region", { name: "body" });
   await expect(body.getByRole("listitem").first()).toContainText("woodDefault");
@@ -48,8 +42,8 @@ test("an object's colour options show each subset's swatches, the default first"
   await expect(page).toHaveURL(/key=plumb%3AMMAT%2F7F2785FB%2F3/);
 });
 
-test("an interaction shows in the inspector, and its trees open", async ({ page }) => {
-  await page.goto(`/resource?key=${encodeURIComponent(object.uri)}&part=interactions#token=test`);
+test("an interaction shows in the inspector, and its trees open", async ({ page, visit }) => {
+  await visit({ view: "resource", key: object.uri, part: "interactions" });
   const grid = page.getByRole("grid", { name: "Interactions" });
   const row = grid.getByRole("row", { name: /Watch/ });
   await expect(row).toContainText("Children to elders, visitors");
@@ -63,8 +57,8 @@ test("an interaction shows in the inspector, and its trees open", async ({ page 
   await expect(page.getByRole("heading", { name: tree.name! })).toBeVisible();
 });
 
-test("Code lists entry points, private trees and the library", async ({ page }) => {
-  await page.goto(`/resource?key=${encodeURIComponent(object.uri)}&part=code#token=test`);
+test("Code lists entry points, private trees and the library", async ({ page, visit }) => {
+  await visit({ view: "resource", key: object.uri, part: "code" });
   const library = page.getByRole("region", { name: "Library" });
   await expect(page.getByRole("region", { name: "Entry points" })).toContainText("main");
   await expect(page.getByRole("region", { name: "Private trees" })).toContainText("Function - Main");
@@ -73,18 +67,18 @@ test("Code lists entry points, private trees and the library", async ({ page }) 
   await expect(library.getByRole("row")).toHaveCount(14);
 });
 
-test("Files lists the resources of the object's group", async ({ page }) => {
-  await page.goto(`/resource?key=${encodeURIComponent(object.uri)}&part=files#token=test`);
+test("Files lists the resources of the object's group", async ({ page, visit }) => {
+  await visit({ view: "resource", key: object.uri, part: "files" });
   const files = page.getByRole("region", { name: "Editors" }).getByRole("row");
   await expect(files).toHaveCount(object.files.length + 1);
   await files.nth(1).getByRole("button").click();
   await expect(page).toHaveURL(new RegExp(encodeURIComponent(object.files[0].key)));
 });
 
-test("a copy the game doesn't use names the one it does", async ({ page }) => {
+test("a copy the game doesn't use names the one it does", async ({ page, visit }) => {
   const used = { key: "plumb:OBJD/7F2785FB/41AA", name: object.name };
   await page.route("**/api/object?*", (route) => route.fulfill({ json: { ...object, shadowed_by: used } }));
-  await page.goto(open(object.uri));
+  await visit({ view: "resource", key: object.uri });
   await expect(page.getByText(/Not in use/)).toBeVisible();
   await page.getByRole("button", { name: "OBJD/7F2785FB/41AA" }).click();
   await expect(page).toHaveURL(/OBJD%2F7F2785FB%2F41AA/);
