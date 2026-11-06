@@ -1,0 +1,3 @@
+bhav 0x1002 "Interaction - Test - Guard False" {
+    0 == 1 -> true else false
+}

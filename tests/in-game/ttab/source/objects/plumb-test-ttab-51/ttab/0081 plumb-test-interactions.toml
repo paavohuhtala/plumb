@@ -1,0 +1,19 @@
+instance = 0x0081
+name = "Plumb Test Interactions"
+format = 0x51
+
+[[interaction]]  # 0
+action = 0x1001
+string = 0
+flags = ["toddlers", "elders", "teens"]
+flags2 = ["babies"]
+attenuation = "moderate"
+autonomy = 100
+
+[[interaction]]  # 1
+action = 0x1001
+string = 1
+flags = ["toddlers", "elders", "teens", "not_adults"]
+flags2 = ["babies"]
+attenuation = "moderate"
+autonomy = 100
