@@ -200,3 +200,43 @@ pub fn package(index: &Index, generation: u64, path: &str, limit: usize) -> Resu
     }
     Ok(out)
 }
+
+/// The keys two or more mods carry, the ones whose copies differ first, at most `limit`.
+pub fn conflicts(index: &Index, generation: u64, limit: usize) -> Result<api::Conflicts> {
+    let c = Copies::at(index, generation)?;
+    let mut shared: Vec<(&Key, &Vec<usize>, bool)> = c
+        .by_key
+        .iter()
+        .filter(|(_, copies)| copies.len() > 1)
+        .map(|(k, copies)| {
+            let first = &c.entries[copies[0]].hash;
+            let identical = copies.iter().all(|&i| c.entries[i].hash == *first);
+            (k, copies, identical)
+        })
+        .collect();
+    // Differing copies first, then by type and key, so pages are stable.
+    shared.sort_by(|a, b| a.2.cmp(&b.2).then_with(|| a.0.cmp(b.0)));
+    let identical = shared.iter().filter(|s| s.2).count() as u32;
+    let more = shared.len().saturating_sub(limit) as u32;
+    let mut items = Vec::new();
+    for (_, copies, same) in shared.into_iter().take(limit) {
+        let e = &c.entries[copies[0]];
+        let query = index.key_of(e.type_id, e.scope, e.instance, e.resource)?;
+        items.push(api::Conflict {
+            key: query.to_string(),
+            name: index.name_of(&query)?,
+            type_name: e.type_id.name(),
+            copies: copies
+                .iter()
+                .map(|&i| api::ConflictCopy {
+                    package: c.entries[i].package.clone(),
+                    hash: hex(&c.entries[i].hash),
+                    position: c.entries[i].position,
+                })
+                .collect(),
+            identical: same,
+            overrides_game: e.game.is_some(),
+        });
+    }
+    Ok(api::Conflicts { items, more, identical })
+}

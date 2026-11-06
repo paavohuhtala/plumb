@@ -581,6 +581,40 @@ pub struct ModCopy {
     pub hash: Option<String>,
 }
 
+/// Keys two or more installed mods carry.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Conflicts {
+    /// Real conflicts first: keys whose copies differ.
+    pub items: Vec<Conflict>,
+    /// Conflicts left out by the limit.
+    pub more: u32,
+    /// How many of all the conflicting keys have identical copies.
+    pub identical: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Conflict {
+    pub key: String,
+    pub name: Option<String>,
+    pub type_name: String,
+    /// The mods' copies, the one in use first.
+    pub copies: Vec<ConflictCopy>,
+    /// Every mod's copy has the same content, so the conflict changes nothing.
+    pub identical: bool,
+    /// The game has the key too.
+    pub overrides_game: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ConflictCopy {
+    pub package: String,
+    pub hash: Option<String>,
+    pub position: i64,
+}
+
 /// The game's Lua engine API, as the executable registers it.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
