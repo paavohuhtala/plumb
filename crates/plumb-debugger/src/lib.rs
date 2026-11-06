@@ -1,11 +1,14 @@
 //! In-game debugger plugin, loaded into The Sims 2 as an `.asi` ([docs/debugger.md]).
 //!
 //! The spike: hooks the VM's per-node step function and VM error exceptions and writes what it sees
-//! to `plumb-debugger.log` next to the plugin. Nothing in the game's state is changed.
+//! to `plumb-debugger.log` next to the plugin. Automation ([`automation`]) runs cheats, posts
+//! framework messages and reports the game state for clients of the control channel ([`control`]).
 //!
 //! Builds only for `i686-pc-windows-msvc`; on other targets the crate is empty.
 #![cfg(all(windows, target_arch = "x86"))]
 
+mod automation;
+mod control;
 mod game;
 mod hooks;
 mod log;
@@ -45,6 +48,11 @@ fn run() {
     if let Err(problem) = game::check_executable() {
         log::line(format_args!("not hooking: {problem}"));
         return;
+    }
+    // Before the VM hooks, so the intro hook is in place before the game's main thread runs.
+    match automation::install() {
+        Ok(()) => control::start(),
+        Err(problem) => log::line(format_args!("automation unavailable: {problem}")),
     }
     if let Err(problem) = hooks::install() {
         log::line(format_args!("hooks failed: {problem}"));

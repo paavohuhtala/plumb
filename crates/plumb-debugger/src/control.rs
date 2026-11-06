@@ -1,0 +1,152 @@
+//! The control channel: a named pipe, `\\.\pipe\plumb-game-<process ID>`, carrying one JSON
+//! request per line and one JSON reply per line. One client at a time; local clients only.
+//! Protocol: `docs/debugger.md#control-channel`.
+
+use std::io::{BufRead, BufReader, Read, Write};
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_PIPE_CONNECTED, GetLastError, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Storage::FileSystem::{FlushFileBuffers, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile};
+use windows_sys::Win32::System::Pipes::{
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
+    PIPE_TYPE_BYTE, PIPE_WAIT,
+};
+use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+
+use crate::{automation, log};
+
+const BUFFER: u32 = 64 * 1024;
+
+pub fn start() {
+    std::thread::spawn(serve);
+}
+
+/// The pipe's name for a game process.
+pub fn pipe_name(process: u32) -> String {
+    format!(r"\\.\pipe\plumb-game-{process}")
+}
+
+fn serve() {
+    let name: Vec<u16> = pipe_name(unsafe { GetCurrentProcessId() }).encode_utf16().chain([0]).collect();
+    log::line(format_args!("control channel {}", pipe_name(unsafe { GetCurrentProcessId() })));
+    loop {
+        let pipe = unsafe {
+            CreateNamedPipeW(
+                name.as_ptr(),
+                PIPE_ACCESS_DUPLEX,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                1,
+                BUFFER,
+                BUFFER,
+                0,
+                std::ptr::null(),
+            )
+        };
+        if pipe == INVALID_HANDLE_VALUE {
+            log::line(format_args!("control channel: CreateNamedPipe failed ({})", unsafe { GetLastError() }));
+            return;
+        }
+        let connected = unsafe { ConnectNamedPipe(pipe, std::ptr::null_mut()) } != 0
+            || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
+        if connected {
+            session(Pipe(pipe));
+        }
+        unsafe {
+            DisconnectNamedPipe(pipe);
+            CloseHandle(pipe);
+        }
+    }
+}
+
+fn session(pipe: Pipe) {
+    let mut writer = Pipe(pipe.0);
+    for line in BufReader::new(pipe).lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let reply = handle(&line);
+        let mut text = reply.to_string();
+        text.push('\n');
+        if writer.write_all(text.as_bytes()).is_err() {
+            break;
+        }
+        unsafe { FlushFileBuffers(writer.0) };
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+enum Request {
+    /// The plugin's version and the game's process ID.
+    Ping,
+    /// The game state, lot mode, pause and speed.
+    State,
+    /// Runs one cheat console line.
+    Cheat { line: String },
+    /// Posts a framework message.
+    Post {
+        #[serde(rename = "type")]
+        kind: u32,
+        #[serde(default)]
+        data1: u32,
+        #[serde(default)]
+        data2: u32,
+    },
+}
+
+fn handle(line: &str) -> Value {
+    let request: Request = match serde_json::from_str(line) {
+        Ok(request) => request,
+        Err(error) => return json!({ "ok": false, "error": format!("bad request: {error}") }),
+    };
+    let result = match request {
+        Request::Ping => Ok(json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "process": unsafe { GetCurrentProcessId() },
+        })),
+        Request::State => automation::state().map(|state| serde_json::to_value(state).unwrap_or(Value::Null)),
+        Request::Cheat { line } => automation::cheat(&line).map(|()| Value::Null),
+        Request::Post { kind, data1, data2 } => automation::post(kind, data1, data2).map(|()| Value::Null),
+    };
+    match result {
+        Ok(Value::Object(mut fields)) => {
+            fields.insert("ok".into(), Value::Bool(true));
+            Value::Object(fields)
+        }
+        Ok(_) => json!({ "ok": true }),
+        Err(error) => json!({ "ok": false, "error": error }),
+    }
+}
+
+/// A pipe handle as a byte stream; the server owns and closes the handle.
+struct Pipe(HANDLE);
+
+unsafe impl Send for Pipe {}
+
+impl Read for Pipe {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let mut read = 0;
+        let ok = unsafe { ReadFile(self.0, buffer.as_mut_ptr(), buffer.len() as u32, &mut read, std::ptr::null_mut()) };
+        if ok == 0 {
+            return Ok(0);
+        }
+        Ok(read as usize)
+    }
+}
+
+impl Write for Pipe {
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+        let mut written = 0;
+        let ok = unsafe { WriteFile(self.0, buffer.as_ptr(), buffer.len() as u32, &mut written, std::ptr::null_mut()) };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(written as usize)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
