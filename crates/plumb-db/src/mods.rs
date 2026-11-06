@@ -64,7 +64,6 @@ impl Index {
     }
 }
 
-
 /// A winning live copy, as `live_winner` records it with its key.
 #[derive(Debug, Clone)]
 pub struct LiveCopy {
