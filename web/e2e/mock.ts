@@ -41,7 +41,7 @@ export const status: Status = {
   game_index: { path: "game.db", packages: 1, entries: 26, contents: 26 },
   user_index: null,
   indexing: false,
-  differing_keys: null,
+  differing_keys: 1,
 };
 
 const library = { group: GLOBALS, name: "TelevisionGlobals", trees: 127, users: 20 };
