@@ -1,0 +1,231 @@
+// The installed mods, toward the compatibility goal: every user package in load order with what it adds, what it
+// overrides in the game and what it shares with other mods, and for one package each of those keys, which copy the
+// game uses and a comparison with the copy beneath.
+import { useState } from "react";
+import type { ModKey } from "../../api/ModKey";
+import type { ModPackage } from "../../api/ModPackage";
+import { useModDetail, useMods } from "../../lib/queries";
+import { navigate } from "../../route";
+import { Label } from "../../ui/Label";
+import { LocationBar } from "../../ui/LocationBar";
+import { SearchField } from "../../ui/SearchField";
+import { Segmented } from "../../ui/Segmented";
+import { filterMods, keyStatus, modFolder, modName, type ModFilter } from "./mods";
+import styles from "./ModsPage.module.css";
+
+const FILTERS = [
+  ["all", "All"],
+  ["conflicts", "Shared with mods"],
+  ["overrides", "Over the game"],
+] as const;
+
+const n = (x: number) => x.toLocaleString("en-US");
+const openMod = (path: string) => navigate({ view: "mods", path });
+
+function ModList({ packages }: { packages: ModPackage[] }) {
+  const [text, setText] = useState("");
+  const [filter, setFilter] = useState<ModFilter>("all");
+  const shown = filterMods(packages, text, filter);
+  return (
+    <>
+      <div className={styles.controls}>
+        <SearchField label="Filter by name or folder" value={text} onChange={setText} />
+        <Segmented label="Show" options={FILTERS} value={filter} onChange={setFilter} />
+        <span className={styles.dim}>
+          {shown.length === packages.length
+            ? `${n(packages.length)} packages`
+            : `${n(shown.length)} of ${n(packages.length)}`}
+        </span>
+      </div>
+      <table className={styles.table} aria-label="Mods">
+        <thead>
+          <tr>
+            <th className={styles.num}>Order</th>
+            <th>Package</th>
+            <th className={styles.num}>Resources</th>
+            <th className={styles.num}>Adds</th>
+            <th className={styles.num}>Over the game</th>
+            <th className={styles.num}>Shared with mods</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((p) => (
+            <tr key={p.path}>
+              <td className={`${styles.num} ${styles.dim}`}>{Number(p.position) + 1}</td>
+              <td>
+                <button type="button" className={styles.name} onClick={() => openMod(p.path)}>
+                  {modName(p.rel)}
+                </button>
+                <div className={styles.folder}>{modFolder(p.rel)}</div>
+              </td>
+              <td className={styles.num}>{n(p.entries)}</td>
+              <td className={styles.num}>{n(p.adds)}</td>
+              <td className={styles.num}>{p.overrides_game ? n(p.overrides_game) : ""}</td>
+              <td className={styles.num}>
+                {p.conflicts ? (
+                  <>
+                    {n(p.conflicts)} <span className={styles.dim}>wins {n(p.wins)}</span>
+                  </>
+                ) : (
+                  ""
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+function Keys({
+  title,
+  keys,
+  more,
+  nameOf,
+}: {
+  title: string;
+  keys: ModKey[];
+  more: number;
+  nameOf: (p: string) => string;
+}) {
+  if (!keys.length) return null;
+  return (
+    <section className={styles.sect} aria-label={title}>
+      <Label as="h3">{title}</Label>
+      <table className={styles.table}>
+        <tbody>
+          {keys.map((k) => (
+            <tr key={k.key} data-harmless={k.same_as_beneath || undefined}>
+              <td>
+                <button
+                  type="button"
+                  className={styles.name}
+                  onClick={() => navigate({ view: "resource", key: k.key })}
+                >
+                  {k.name ?? k.key.replace(/^plumb:/, "")}
+                </button>
+              </td>
+              <td className={styles.type}>{k.type_name}</td>
+              <td className={styles.dim}>{title === "Adds" ? "" : keyStatus(k, nameOf)}</td>
+              <td className={styles.act}>
+                {k.beneath?.hash && k.hash && !k.same_as_beneath && (
+                  <button
+                    type="button"
+                    className={styles.link}
+                    onClick={() =>
+                      navigate({ view: "diff", a: `${k.key}@${k.beneath!.hash}`, b: `${k.key}@${k.hash}` })
+                    }
+                  >
+                    Compare
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {more > 0 && <p className={styles.dim}>And {n(more)} more</p>}
+    </section>
+  );
+}
+
+/** How many of the mods a package shares keys with show before a button shows the rest. */
+const WITH_SHOWN = 10;
+
+function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: string) => string }) {
+  const detail = useModDetail(mod.path);
+  const d = detail.data;
+  const [allWith, setAllWith] = useState(false);
+  const withShown = allWith ? mod.with : mod.with.slice(0, WITH_SHOWN);
+  return (
+    <div className={styles.detail}>
+      <header className={styles.hero}>
+        <h2>{modName(mod.rel)}</h2>
+        <div className={styles.dim}>
+          {modFolder(mod.rel) || "User folder"}, load order {Number(mod.position) + 1}
+        </div>
+      </header>
+      <dl className={styles.facts}>
+        <div>
+          <dt>Resources</dt>
+          <dd>{n(mod.entries)}</dd>
+        </div>
+        <div>
+          <dt>Adds</dt>
+          <dd>{n(mod.adds)}</dd>
+        </div>
+        <div>
+          <dt>Over the game</dt>
+          <dd>{n(mod.overrides_game)}</dd>
+        </div>
+        <div>
+          <dt>Shared with mods</dt>
+          <dd>
+            {n(mod.conflicts)}
+            {mod.conflicts > 0 && <span className={styles.dim}> wins {n(mod.wins)}</span>}
+          </dd>
+        </div>
+      </dl>
+      {mod.types.length > 0 && (
+        <p className={styles.types}>{mod.types.map((t) => `${t.type_name} ${n(t.count)}`).join(", ")}</p>
+      )}
+      {mod.with.length > 0 && (
+        <section className={styles.sect} aria-label="Shares keys with">
+          <Label as="h3">Shares keys with</Label>
+          <ul className={styles.with}>
+            {withShown.map((w) => (
+              <li key={w.path}>
+                <button type="button" className={styles.name} onClick={() => openMod(w.path)}>
+                  {nameOf(w.path)}
+                </button>
+                <span className={styles.dim}>
+                  {n(w.keys)} {w.keys === 1 ? "key" : "keys"}, wins {n(w.wins)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {withShown.length < mod.with.length && (
+            <button type="button" className={styles.more} onClick={() => setAllWith(true)}>
+              {n(mod.with.length - withShown.length)} more
+            </button>
+          )}
+        </section>
+      )}
+      {detail.error && <p className={styles.error}>{detail.error.message}</p>}
+      {d && (
+        <>
+          <Keys title="Shared with other mods" keys={d.conflicts} more={d.more.conflicts} nameOf={nameOf} />
+          <Keys title="Over the game" keys={d.overrides_game} more={d.more.overrides_game} nameOf={nameOf} />
+          <Keys title="Adds" keys={d.adds} more={d.more.adds} nameOf={nameOf} />
+        </>
+      )}
+    </div>
+  );
+}
+
+export function ModsPage({ path }: { path?: string }) {
+  const mods = useMods();
+  const packages = mods.data?.packages ?? [];
+  const byPath = new Map(packages.map((p) => [p.path, p]));
+  const nameOf = (p: string) => modName(byPath.get(p)?.rel ?? p);
+  const mod = path ? byPath.get(path) : undefined;
+  return (
+    <div className={styles.view}>
+      <LocationBar
+        crumbs={[
+          { name: "Mods", onClick: path ? () => navigate({ view: "mods" }) : undefined },
+          ...(path ? [{ name: nameOf(path) }] : []),
+        ]}
+      />
+      <div className={styles.scroller}>
+        {mods.isPending && <p className={styles.note}>Reading every mod</p>}
+        {mods.error && <p className={styles.error}>{mods.error.message}</p>}
+        {mods.data && !packages.length && <p className={styles.note}>No mods installed.</p>}
+        {mods.data && !path && packages.length > 0 && <ModList packages={packages} />}
+        {path && mods.data && !mod && <p className={styles.note}>No mod at {path}</p>}
+        {mod && <ModDetailView mod={mod} nameOf={nameOf} />}
+      </div>
+    </div>
+  );
+}

@@ -23,6 +23,7 @@ import { TreePage } from "../views/tree/TreePage";
 import { CatalogView } from "../views/catalog/CatalogView";
 import { DiffPage } from "../views/diff/DiffPage";
 import { LuaPage } from "../views/lua/LuaPage";
+import { ModsPage } from "../views/mods/ModsPage";
 import { ObjectPage } from "../views/object/ObjectPage";
 import styles from "./EditorArea.module.css";
 
@@ -51,6 +52,8 @@ function useTitle(route: Route): { title: string; icon: IconName } {
       return { title: "Lua API", icon: "cmd" };
     case "diff":
       return { title: "Compare", icon: "diff" };
+    case "mods":
+      return { title: "Mods", icon: "box" };
     case "resource":
       if (kind === "object")
         return { title: object.data?.name ?? object.data?.definition ?? shortKey(key), icon: "obj" };
@@ -129,7 +132,8 @@ function TabContent({ tab }: { tab: EditorTab }) {
       )}
       {route.view === "lua" && <LuaPage tabId={tab.id} at={route.at} />}
       {route.view === "diff" && <DiffPage key={href(route)} a={route.a} b={route.b} />}
-      {route.view !== "catalog" && route.view !== "lua" && route.view !== "diff" && !page && (
+      {route.view === "mods" && <ModsPage path={route.path} />}
+      {route.view !== "catalog" && route.view !== "lua" && route.view !== "diff" && route.view !== "mods" && !page && (
         <div className="view">
           {route.view === "home" && <Home />}
           {route.view === "package" && (

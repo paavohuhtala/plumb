@@ -8,6 +8,8 @@ import type { Category } from "../api/Category";
 import type { Graph } from "../api/Graph";
 import type { LibraryEntity } from "../api/LibraryEntity";
 import type { LuaApi } from "../api/LuaApi";
+import type { ModDetail } from "../api/ModDetail";
+import type { Mods } from "../api/Mods";
 import type { Object as GameObject } from "../api/Object";
 import type { ObjectSummary } from "../api/ObjectSummary";
 import type { Package } from "../api/Package";
@@ -87,6 +89,14 @@ export function useCalls(direction: "callers" | "callees", key: string, owner: s
     enabled: !!lang,
   });
 }
+
+/** The installed mods in load order, with what each adds, overrides and shares. The first call after an index
+ *  update scans every package, so it takes a few seconds. */
+export const useMods = () => useQuery({ queryKey: ["mods"], queryFn: () => get<Mods>("mods") });
+
+/** What one mod package does with each of its keys. */
+export const useModDetail = (path: string) =>
+  useQuery({ queryKey: ["mods", path], queryFn: () => get<ModDetail>("mods/package", { path, limit: 500 }) });
 
 /** What a resource refers to and what refers to it. */
 export const useReferences = (key: string | null) =>
