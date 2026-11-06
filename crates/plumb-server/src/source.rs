@@ -678,7 +678,7 @@ fn token_kind(kind: sima::print::TokenKind) -> api::TokenKind {
 /// What a tree's calls reach for the owner asked for ([`OwnerEnv`]). Without an owner, private
 /// calls resolve to what every one of `users` agrees on, or stay unresolved.
 pub(crate) struct SourceEnv<'a> {
-    owner: OwnerEnv<'a>,
+    pub(crate) owner: OwnerEnv<'a>,
     /// The objects running a shared tree read with no owner, each as its own owner.
     users: Vec<OwnerEnv<'a>>,
     agreed: RefCell<HashMap<u16, Agreement>>,

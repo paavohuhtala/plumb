@@ -281,6 +281,28 @@ function sasmOf(exact: boolean, older: boolean): Pick<Source, "text" | "map"> {
 /** The tree's control flow: node 0 goes on to node 1 or leaves false; node 1 returns true. */
 export const graph: Graph = {
   key: tree.key,
+  nodes: [
+    {
+      node: 0,
+      opcode: 0x02,
+      runs: "expr",
+      version: 0,
+      true_target: { node: 1, exit: null },
+      false_target: { node: null, exit: "false" },
+      operands: [{ name: "expression", value: "param[0] == 0" }],
+      bytes: "00000500000000000000000000000000",
+    },
+    {
+      node: 1,
+      opcode: 0x2002,
+      runs: "Function - Channel Get",
+      version: 0,
+      true_target: { node: null, exit: "true" },
+      false_target: { node: null, exit: "false" },
+      operands: [{ name: "arguments", value: "(..temps)" }],
+      bytes: "ffffffffffffffff0000000000000000",
+    },
+  ],
   blocks: [
     {
       nodes: [0],

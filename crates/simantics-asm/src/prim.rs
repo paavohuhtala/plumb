@@ -454,6 +454,23 @@ impl Prim {
             .as_ref()
     }
 
+    /// Every present field with its value as `.sasm` shows it, flags as `true` or `false`, the
+    /// fields the game stores but doesn't read left out.
+    pub fn shown_fields(&self, cx: Context) -> Vec<(&'static str, String)> {
+        self.fields
+            .iter()
+            .zip(&self.values)
+            .filter(|(f, _)| !f.ignored)
+            .filter_map(|(f, v)| {
+                let text = match v.as_ref()? {
+                    Value::Flag(b) => b.to_string(),
+                    v => show(f.kind, v, cx),
+                };
+                Some((f.name, text))
+            })
+            .collect()
+    }
+
     /// `(name: value, flag, …)`, with the names `cx` gives.
     pub fn args(&self, cx: Context) -> String {
         self.shown_args(cx, false)
