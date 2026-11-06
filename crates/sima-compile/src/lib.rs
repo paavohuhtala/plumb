@@ -14,7 +14,7 @@ use plumb_resources::bhav::{Bhav, FILENAME_LEN, Node};
 use sima::ast::{Block, Cond, File, Function, NodeExpr, OnFalse, Place, Stmt, StmtKind};
 use sima::print::Span;
 use simantics_asm::operands::EXPRESSION;
-use simantics_asm::owner::{DataRef, LITERAL};
+use simantics_asm::owner::{DataRef, LITERAL, STACK_ID};
 
 pub use encode::Op;
 
@@ -71,7 +71,8 @@ pub fn compile(f: &Function, tree: &dyn Fn(&str) -> Option<u16>) -> Result<Compi
     } else {
         vars::allocate(f, &skip, &|slots| lower(f, tree, slots, &skip)).map_err(err)?
     };
-    let (nodes, spans) = lower(f, tree, &slots, &skip).map_err(err)?;
+    let elide = resets_to_drop(f, tree, &slots, &skip).map_err(err)?;
+    let (nodes, spans, _) = lower_with(f, tree, &slots, &skip, &elide).map_err(err)?;
     let name = f.header.name.clone().unwrap_or_else(|| f.name.as_bytes().to_vec());
     let mut filename = [0u8; FILENAME_LEN];
     let len = name.len().min(FILENAME_LEN - 1);
@@ -157,7 +158,69 @@ fn lower(
     slots: &[u16],
     skip: &[bool],
 ) -> Result<(Vec<Node>, Vec<Span>), String> {
+    lower_with(f, tree, slots, skip, &[]).map(|(n, s, _)| (n, s))
+}
+
+/// Which `for` loops, in lowering order, need no reset: every write of the stack object that
+/// reaches them is `stack.id = 0`.
+fn resets_to_drop(
+    f: &Function,
+    tree: &dyn Fn(&str) -> Option<u16>,
+    slots: &[u16],
+    skip: &[bool],
+) -> Result<Vec<bool>, String> {
+    let (nodes, _, resets) = lower_with(f, tree, slots, skip, &[])?;
+    if resets.is_empty() {
+        return Ok(Vec::new());
+    }
+    let bhav = Bhav {
+        filename: [0; FILENAME_LEN],
+        format: FORMAT,
+        tree_type: f.header.tree_type,
+        arg_count: f.params.len() as u8,
+        local_count: 255,
+        header_flag: 0,
+        tree_version: 0,
+        cache_flags: None,
+        nodes,
+        trailing: Vec::new(),
+    };
+    let t = simantics_ir::Tree::from_bhav(&bhav);
+    let fx: Vec<_> = t.nodes.iter().map(|n| simantics_ir::effects(n, None)).collect();
+    let flow = simantics_ir::dataflow::Flow::new(&t, &fx, |_| None);
+    let reach = simantics_ir::dataflow::reaching(&t, &flow);
+    let zero = |m: usize| match t.nodes[m].op {
+        simantics_ir::Op::Expr(e) => {
+            e.op == 0x05 && e.lhs == DataRef::new(STACK_ID, 0) && e.rhs == DataRef::new(LITERAL, 0)
+        }
+        _ => false,
+    };
+    Ok(resets
+        .iter()
+        .map(|r| {
+            r.is_some_and(|r| {
+                let mut defs = reach.of(r, simantics_ir::Slot::StackObject).peekable();
+                defs.peek().is_some()
+                    && defs.all(|d| {
+                        matches!(d.site, simantics_ir::dataflow::Site::Node(m) if m as usize != r && zero(m as usize))
+                    })
+            })
+        })
+        .collect())
+}
+
+/// The nodes, their spans, and each `for` loop's reset node (in lowering order), leaving out
+/// the resets `elide` marks.
+fn lower_with(
+    f: &Function,
+    tree: &dyn Fn(&str) -> Option<u16>,
+    slots: &[u16],
+    skip: &[bool],
+    elide: &[bool],
+) -> Result<(Vec<Node>, Vec<Span>, Vec<Option<usize>>), String> {
     let mut lw = Lower {
+        elide,
+        resets: Vec::new(),
         v: vec![
             V::Exit(Exit::True),
             V::Exit(Exit::False),
@@ -211,6 +274,10 @@ struct Lower<'a> {
     /// Enclosing loops: label, head, the vertex after the loop.
     loops: Vec<(Option<String>, usize, usize)>,
     tree: &'a dyn Fn(&str) -> Option<u16>,
+    /// Per `for` loop, in lowering order, whether its reset is left out.
+    elide: &'a [bool],
+    /// Per `for` loop, its reset's vertex.
+    resets: Vec<Option<usize>>,
     slots: &'a [u16],
     /// Variables whose `let` emits no node.
     skip: &'a [bool],
@@ -315,13 +382,20 @@ impl Lower<'_> {
                 self.loops.pop();
                 let test = self.node(&fr.search, body?, next)?;
                 self.v[head] = V::Nop(Some(test));
-                self.add(V::Node {
-                    op: encode::assign(&fr.init, self.slots),
-                    anchor: None,
-                    t: head,
-                    f: ERROR,
-                    span: fr.init.at.0.span,
-                })
+                if self.elide.get(self.resets.len()) == Some(&true) {
+                    self.resets.push(None);
+                    head
+                } else {
+                    let reset = self.add(V::Node {
+                        op: encode::assign(&fr.init, self.slots),
+                        anchor: None,
+                        t: head,
+                        f: ERROR,
+                        span: fr.init.at.0.span,
+                    });
+                    self.resets.push(Some(reset));
+                    reset
+                }
             }
             StmtKind::Break(l) => self.find_loop(l)?.1,
             StmtKind::Continue(l) => self.find_loop(l)?.0,
@@ -408,7 +482,7 @@ impl Lower<'_> {
 
     /// Resolves jumps, merges identical nodes and lays the nodes out; with the source spans
     /// of each node.
-    fn finish(mut self, entry: usize) -> Result<(Vec<Node>, Vec<Span>), String> {
+    fn finish(mut self, entry: usize) -> Result<(Vec<Node>, Vec<Span>, Vec<Option<usize>>), String> {
         // Every node's targets land on nodes or exits.
         for i in 0..self.v.len() {
             if let V::Node { t, f, .. } = self.v[i] {
@@ -578,6 +652,11 @@ impl Lower<'_> {
                 },
             })
             .collect();
-        Ok((nodes, spans))
+        let resets = self
+            .resets
+            .iter()
+            .map(|r| r.and_then(|v| index.get(&canon[v]).copied()))
+            .collect();
+        Ok((nodes, spans, resets))
     }
 }

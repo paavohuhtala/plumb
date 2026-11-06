@@ -288,7 +288,7 @@ An assignment can't exit false, so its false edge goes to Error, as Maxis writes
 - `match x { p | q => A, … _ => D }` is one `x == p` node per pattern, in order: the arm's patterns as `x == p || x == q` with (*A*, the next arm), and the last arm's false edge to *D*, or past the `match` without `_`. Every arm continues after the `match`.
 - `while c { A }` is `c` with (*A*, after the loop), and *A* continues at `c`.
 - `loop { A }` continues at *A*.
-- `for o in objects(…) { A }` is `stack.id = 0`, then `set_to_next(…)` with its arguments, with (*A*, after the loop); *A* continues at the `set_to_next`. Inside *A*, `o` is `stack`, and nothing in *A* may move the stack object.
+- `for o in objects(…) { A }` is `stack.id = 0`, then `set_to_next(…)` with its arguments, with (*A*, after the loop); *A* continues at the `set_to_next`. Inside *A*, `o` is `stack`, and nothing in *A* may move the stack object. The reset is left out where every write of the stack object that reaches the loop is `stack.id = 0`.
 - `assert c` is `c` with (next statement, Error).
 - `return c` is `c` with (true exit, false exit).
 - `break`, `continue` and `goto` are edges.
