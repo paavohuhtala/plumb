@@ -654,6 +654,8 @@ pub struct Token {
     pub kind: TokenKind,
     /// A key URI or annotation address the token refers to.
     pub target: Option<String>,
+    /// For a constant, its value in the BCON the tree reaches.
+    pub value: Option<String>,
 }
 
 /// A token's syntax kind.
@@ -1055,6 +1057,8 @@ pub struct LuaConstant {
 pub struct Graph {
     pub key: String,
     pub blocks: Vec<Block>,
+    /// Every node, by index, for the node inspector.
+    pub nodes: Vec<GraphNode>,
 }
 
 /// A run of nodes with one way in and one way out. Edges are those a node can take: a node
@@ -1066,6 +1070,40 @@ pub struct Block {
     /// Whether node 0 reaches it.
     pub reachable: bool,
     pub exits: Vec<BlockExit>,
+}
+
+/// A node as the node inspector shows it.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct GraphNode {
+    pub node: u16,
+    /// The primitive number, or the instance of the tree it calls (0x100 and up).
+    pub opcode: u16,
+    /// The primitive's mnemonic, or the name of the tree it calls.
+    pub runs: String,
+    pub version: u8,
+    pub true_target: NodeTarget,
+    pub false_target: NodeTarget,
+    /// The operands as named fields, as `.sasm` writes them.
+    pub operands: Vec<OperandField>,
+    /// The 16 stored operand bytes in hex.
+    pub bytes: String,
+}
+
+/// Where a node's exit goes: another node, or out of the tree.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct NodeTarget {
+    pub node: Option<u16>,
+    /// `true`, `false`, `error` or `invalid` when it leaves the tree.
+    pub exit: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct OperandField {
+    pub name: String,
+    pub value: String,
 }
 
 /// Where a block's last node goes: another block, or out of the tree.

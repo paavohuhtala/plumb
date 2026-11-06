@@ -5,6 +5,7 @@ import { ROW_HEIGHT, flowOrder, layoutFlow, roundedPath, wrap } from "./layout";
 /** Node 0 tests and goes to node 1 or leaves the tree false; node 1 returns true. */
 const graph: Graph = {
   key: "plumb:BHAV/7F92832C/2010",
+  nodes: [],
   blocks: [
     {
       nodes: [0],
@@ -35,6 +36,7 @@ test("blocks sit top to bottom in flow order, with a pill for each way out of th
 test("blocks are laid out in flow order, those the entry doesn't reach last", () => {
   const loop: Graph = {
     key: "plumb:BHAV/7F92832C/2010",
+    nodes: [],
     blocks: [
       { nodes: [0], reachable: true, exits: [{ kind: "single", block: 2, exit: null }] },
       { nodes: [1], reachable: false, exits: [{ kind: "single", block: 0, exit: null }] },

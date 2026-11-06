@@ -4,6 +4,7 @@ use anyhow::Result;
 use plumb_api as api;
 use plumb_db::Index;
 use plumb_resources::Bhav;
+use plumb_resources::bhav::Target;
 use plumb_source::PackageSymbols;
 use simantics_ir::cfg::{Exit, Graph, Succ};
 use simantics_ir::{FalseExit, Op, Tree, effects};
@@ -31,10 +32,54 @@ pub fn graph(
     let env = reach.env(&view, &symbols);
     let bhav = reach.bhav(&view)?;
     let never_false = |tree: u16| env.summary(tree).is_some_and(|s| !s.can_false);
+    let frame = symbols.frame(u32::try_from(reach.tree_group).unwrap_or(u32::MAX), reach.instance);
+    let cx = simantics_asm::Context {
+        symbols: env.owner.names(),
+        frame: &frame,
+    };
     Ok(api::Graph {
         key: reach.query.to_string(),
         blocks: blocks(&bhav, &never_false),
+        nodes: nodes(&bhav, cx),
     })
+}
+
+/// Every node as the node inspector shows it.
+fn nodes(bhav: &Bhav, cx: simantics_asm::Context) -> Vec<api::GraphNode> {
+    let target = |raw: u16| {
+        let (node, exit) = match bhav.target(raw) {
+            Target::Node(n) => (Some(n), None),
+            Target::True => (None, Some("true")),
+            Target::False => (None, Some("false")),
+            Target::Error => (None, Some("error")),
+            _ => (None, Some("invalid")),
+        };
+        api::NodeTarget {
+            node,
+            exit: exit.map(str::to_owned),
+        }
+    };
+    bhav.nodes
+        .iter()
+        .enumerate()
+        .map(|(i, node)| {
+            let view = simantics_asm::disasm::node_view(bhav, node, cx);
+            api::GraphNode {
+                node: i as u16,
+                opcode: node.opcode,
+                runs: view.runs,
+                version: node.node_version,
+                true_target: target(node.true_target),
+                false_target: target(node.false_target),
+                operands: view
+                    .fields
+                    .into_iter()
+                    .map(|(name, value)| api::OperandField { name, value })
+                    .collect(),
+                bytes: plumb_core::hash::to_hex(&node.operands),
+            }
+        })
+        .collect()
 }
 
 fn blocks(bhav: &Bhav, never_false: &dyn Fn(u16) -> bool) -> Vec<api::Block> {

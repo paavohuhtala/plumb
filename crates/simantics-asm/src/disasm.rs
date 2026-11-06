@@ -180,6 +180,47 @@ struct Line {
     notes: Vec<String>,
 }
 
+/// A node as an inspector shows it: what it runs, and its operands as named fields.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeView {
+    /// The primitive's mnemonic, or for a call the tree it calls.
+    pub runs: String,
+    /// `(field, value)` pairs, as `.sasm` writes them.
+    pub fields: Vec<(String, String)>,
+}
+
+/// [`NodeView`] of `node` in `bhav`, with the names `cx` gives.
+pub fn node_view(bhav: &Bhav, node: &Node, cx: Context) -> NodeView {
+    let operand_len = bhav.layout().operand_len;
+    let raw = |ops: &[u8; 16]| vec![("bytes".to_owned(), bytes(trim_zeros(&ops[..operand_len])))];
+    let callee = || match cx.symbols.unique_tree(node.opcode) {
+        Some(name) => name.to_owned(),
+        None => match scope_name(node.opcode as u32) {
+            Some(scope) => format!("{scope} 0x{:04X}", node.opcode),
+            None => format!("0x{:04X}", node.opcode),
+        },
+    };
+    let mnemonic = || {
+        mnemonic::name(node.opcode as u8)
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("prim 0x{:02X}", node.opcode))
+    };
+    let (runs, fields) = match Form::decode(node, bhav.format) {
+        Form::Expr(e, _) => (mnemonic(), vec![("expression".to_owned(), e.show(cx))]),
+        Form::Call(args, _) => (callee(), vec![("arguments".to_owned(), args.show(cx))]),
+        Form::Prim(p, _) => (
+            mnemonic(),
+            p.shown_fields(cx)
+                .into_iter()
+                .map(|(name, value)| (name.to_owned(), value))
+                .collect(),
+        ),
+        Form::Raw(ops) if node.opcode >= 0x100 => (callee(), raw(&ops)),
+        Form::Raw(ops) => (mnemonic(), raw(&ops)),
+    };
+    NodeView { runs, fields }
+}
+
 fn instruction(bhav: &Bhav, node: &Node, cx: Context, own_scope: Option<Scope>, exact: bool) -> Line {
     let version = match node.node_version {
         0 => String::new(),

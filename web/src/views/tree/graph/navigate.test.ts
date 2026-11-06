@@ -5,6 +5,7 @@ import { step } from "./navigate";
 /** Node 0 tests: true to nodes 1 and 2, false to node 3; both return true. */
 const graph: Graph = {
   key: "plumb:BHAV/7F92832C/2010",
+  nodes: [],
   blocks: [
     {
       nodes: [0],
