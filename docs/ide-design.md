@@ -95,6 +95,8 @@ Fields make overrides and conflicts precise: the fields a mod changes in a Maxis
 
 **Save data** (the user-data root's `Neighborhoods`) is not a layer: it is read only by the neighbourhood and save-data views. The base neighbourhoods shipped in the install are game data.
 
+Save editing works on working copies and writes back only through a confirmed apply with a backup ([save-editing.md](save-editing.md)).
+
 **Editions.** The Ultimate Collection is treated as a superset of the Legacy Collection, which lacks the IKEA Home Stuff and H&M Fashion Stuff packs and is otherwise the same. The game index is per install; an install's edition only decides which packs it has.
 
 ### Addresses
