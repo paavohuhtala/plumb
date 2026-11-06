@@ -19,4 +19,8 @@ stored: number,
 /**
  * Decompressed; `None` if the contents can't be read.
  */
-size: number | null, hash: string | null, };
+size: number | null, hash: string | null, 
+/**
+ * The contents' name: a tree's, an object's or a constant table's.
+ */
+name: string | null, };

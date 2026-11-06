@@ -381,19 +381,25 @@ pub fn entries(index: &Index, path: &str, offset: usize, limit: usize) -> Result
     };
     let items = rows
         .iter()
-        .map(|e| api::Entry {
-            idx: e.idx,
-            key: e.key().to_string(),
-            type_name: e.type_id.name(),
-            type_id: e.type_id.0,
-            group: e.group,
-            instance: e.instance,
-            resource: e.resource,
-            stored: e.stored,
-            size: e.size,
-            hash: e.hash.as_ref().map(hex),
+        .map(|e| -> Result<api::Entry> {
+            Ok(api::Entry {
+                idx: e.idx,
+                key: e.key().to_string(),
+                type_name: e.type_id.name(),
+                type_id: e.type_id.0,
+                group: e.group,
+                instance: e.instance,
+                resource: e.resource,
+                stored: e.stored,
+                size: e.size,
+                hash: e.hash.as_ref().map(hex),
+                name: match &e.hash {
+                    Some(h) => index.name_of_hash(h)?,
+                    None => None,
+                },
+            })
         })
-        .collect();
+        .collect::<Result<Vec<_>>>()?;
     Ok(Some(api::Page {
         total: total as u32,
         offset: offset as u32,

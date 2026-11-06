@@ -781,6 +781,7 @@ const entry = (idx: number, type_name: string, instance: number, size: number): 
   stored: size,
   size,
   hash: "f".repeat(32),
+  name: null,
 });
 
 /** Any package's resources: the fix's two string tables and its tuning. */

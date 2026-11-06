@@ -115,6 +115,8 @@ pub struct Entry {
     /// Decompressed; `None` if the contents can't be read.
     pub size: Option<u32>,
     pub hash: Option<String>,
+    /// The contents' name: a tree's, an object's or a constant table's.
+    pub name: Option<String>,
 }
 
 /// Every copy of a key the game loads, the winning one first.
@@ -516,6 +518,8 @@ pub struct SwatchMaterial {
     pub subset: String,
     /// The TXMT's resource name.
     pub material: String,
+    /// The TXMT's key, when it is loaded.
+    pub material_key: Option<String>,
 }
 
 /// A material definition (TXMT): its shader family, parameters and the textures it samples.

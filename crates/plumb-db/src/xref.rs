@@ -220,6 +220,16 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The name of the contents with `hash`, from whichever index knows it.
+    pub fn name_of_hash(&self, hash: &[u8; 16]) -> Result<Option<String>> {
+        for (schema, _) in self.schemas() {
+            if let Some((_, name)) = self.names_of(schema, hash)?.into_iter().next() {
+                return Ok(Some(name));
+            }
+        }
+        Ok(None)
+    }
+
     /// The name of the winning copy of `key`: a tree's, object's or constant table's.
     pub fn name_of(&self, key: &KeyQuery) -> Result<Option<String>> {
         let Some(w) = self.winner_of(key)? else { return Ok(None) };
