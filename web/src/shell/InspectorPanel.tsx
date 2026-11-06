@@ -16,6 +16,7 @@ export function InspectorPanel() {
       : undefined;
   });
   const route = useEditors((s) => s.focused?.route);
+  const tabId = useEditors((s) => s.focused?.tabId);
   const kind = route?.view === "resource" ? entityKind(route.key) : undefined;
   const object = route?.view === "resource" && kind === "object" ? route : undefined;
   const tree = route?.view === "resource" && kind === "tree" ? route : undefined;
@@ -26,7 +27,7 @@ export function InspectorPanel() {
       {!item && object && (
         <ObjectPageInspector uri={object.key} part={isObjectPart(object.part) ? object.part : undefined} />
       )}
-      {!item && tree && <TreeInspector uri={tree.key} />}
+      {!item && tree && tabId && <TreeInspector uri={tree.key} tabId={tabId} />}
       {(item?.kind === "entry" || (!item && !object && !tree)) && (
         <Inspector entry={item?.kind === "entry" ? item.entry : undefined} />
       )}

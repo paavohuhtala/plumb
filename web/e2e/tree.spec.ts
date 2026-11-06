@@ -87,6 +87,34 @@ test("a shared tree opened from an object is read for it, and can be read for al
   await expect(editors.getByRole("tab")).toHaveCount(1);
 });
 
+test("comments and variable names are written as annotations, from the code and the inspector", async ({ page }) => {
+  await page.goto(open(`${tree.key}?owner=7F2785FB`));
+  const sima = page.getByRole("region", { name: "Editors" }).getByRole("region", { name: "Sima" });
+  const inspector = page.getByRole("complementary", { name: "Inspector" });
+
+  await sima.getByText("find_channel").click();
+  await page.keyboard.press(";");
+  const comment = sima.getByRole("textbox", { name: "Comment on node 0" });
+  await comment.fill("Pick the channel with the most fun");
+  await comment.press("Enter");
+  await expect(comment).toHaveCount(0);
+  await expect(inspector.getByRole("textbox", { name: "Comment on node 0" })).toHaveValue(
+    "Pick the channel with the most fun",
+  );
+
+  const local = sima.getByRole("button", { name: "local[0]" });
+  await local.click();
+  await page.keyboard.press("n");
+  const name = sima.getByRole("textbox", { name: "Name of local[0]" });
+  await name.fill("channel");
+  await name.press("Enter");
+  await expect(local).toHaveAttribute("title", "channel");
+  const type = inspector.getByRole("textbox", { name: "Type of local[0]" });
+  await type.fill("Channel");
+  await type.press("Enter");
+  await expect(local).toHaveAttribute("title", "channel: Channel");
+});
+
 test("a tree the decompiler can't structure shows as assembly, and says so", async ({ page }) => {
   const failed: Source = {
     key: tree.key,

@@ -151,3 +151,69 @@
 .peekFacts dd {
   margin: 0;
 }
+
+/* The + beside a line with nodes, shown on hover: a comment on its first node. */
+.lines > div {
+  position: relative;
+}
+
+.add {
+  position: absolute;
+  top: 2px;
+  left: -20px;
+  display: none;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--muted);
+  font-family: var(--ui);
+  font-size: 12px;
+  line-height: 1;
+}
+
+/* Drawn, not text, so the line's text stays the code. */
+.add::before {
+  content: "+";
+}
+
+.lines > div:hover .add,
+.add:focus-visible {
+  display: grid;
+}
+
+.add:hover {
+  border-color: var(--muted);
+  color: var(--text);
+}
+
+.gutter div.editGap,
+.lines > .edit {
+  height: 29px;
+}
+
+.lines > .edit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: normal;
+}
+
+.edit input {
+  width: min(60ch, 100%);
+  padding: 2px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  font: 12px var(--ui);
+  outline: none;
+}
+
+.editError {
+  color: var(--err);
+  font: 12px var(--ui);
+}

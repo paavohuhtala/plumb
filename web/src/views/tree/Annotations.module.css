@@ -1,0 +1,45 @@
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.section > h3 {
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.field > span:first-child {
+  color: var(--muted);
+}
+
+.field input {
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  font: 12.5px var(--ui);
+  outline: none;
+}
+
+.field input:focus {
+  border-color: var(--accent);
+}
+
+.error {
+  color: var(--err);
+}
+
+.stale {
+  margin: 0;
+  color: var(--warn);
+  font-size: 12px;
+}
