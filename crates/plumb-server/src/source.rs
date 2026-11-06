@@ -184,7 +184,11 @@ pub fn source(index: &Index, key: &str, syntax: Syntax, owner: Option<&str>) -> 
         );
         return Ok(disassembled(Syntax::SasmExact, vec![failed]));
     }
-    let printed = sima::print::printed(&d.function, env.context());
+    let extras = sima::print::Extras {
+        webs: d.webs.clone(),
+        ..Default::default()
+    };
+    let printed = sima::print::printed_with(&d.function, env.context(), &extras);
     let lines = Lines::new(&printed.text);
     let targets = Targets {
         tree: format!("plumb:tree/{:X}/{instance:X}", group(tree_group)),
