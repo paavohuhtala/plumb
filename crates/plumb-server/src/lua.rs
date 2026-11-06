@@ -164,6 +164,23 @@ fn types(t: &[String]) -> String {
     if t.is_empty() { "any".to_owned() } else { t.join("|") }
 }
 
+/// The ids and signatures of at most `limit` functions whose name contains `text`, ignoring
+/// case, for search.
+pub fn find(text: &str, limit: usize) -> Vec<(String, String)> {
+    let q = text.to_lowercase();
+    if q.len() < 3 {
+        return Vec::new();
+    }
+    api()
+        .owners
+        .iter()
+        .flat_map(|o| o.functions.iter().map(move |f| (o, f)))
+        .filter(|(_, f)| f.name.to_lowercase().contains(&q))
+        .take(limit)
+        .map(|(o, f)| (f.id.clone(), signature(o, f)))
+        .collect()
+}
+
 /// The functions whose name or owner contains `query`, ignoring case, as text for agents.
 pub fn search(query: &str, limit: usize) -> String {
     let q = query.to_lowercase();

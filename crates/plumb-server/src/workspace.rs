@@ -641,6 +641,20 @@ pub fn search(index: &Index, text: &str, limit: usize, lang: u8) -> Result<Vec<a
             rel: hit.rel,
         });
     }
+    out.extend(
+        crate::lua::find(text, limit)
+            .into_iter()
+            .map(|(id, signature)| api::SearchHit {
+                key: id,
+                kind: "lua".to_owned(),
+                text: signature,
+                index: None,
+                language: None,
+                layer: api::Layer::Game,
+                pack: String::new(),
+                rel: String::new(),
+            }),
+    );
     Ok(out)
 }
 

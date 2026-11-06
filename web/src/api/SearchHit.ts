@@ -7,7 +7,8 @@ import type { Layer } from "./Layer";
 export type SearchHit = { key: string, 
 /**
  * `key`, `guid`, `tree`, `object`, `constants`, `semiglobal`, `catalog` (an object whose
- * catalog name matched, in `language`) or `string`.
+ * catalog name matched, in `language`), `string`, or `lua` (a Lua engine function, keyed by
+ * its `plumb:lua/…` id, with no layer, pack or package).
  */
 kind: string, 
 /**

@@ -309,7 +309,8 @@ pub struct IncomingRef {
 pub struct SearchHit {
     pub key: String,
     /// `key`, `guid`, `tree`, `object`, `constants`, `semiglobal`, `catalog` (an object whose
-    /// catalog name matched, in `language`) or `string`.
+    /// catalog name matched, in `language`), `string`, or `lua` (a Lua engine function, keyed by
+    /// its `plumb:lua/…` id, with no layer, pack or package).
     pub kind: String,
     /// The name or string found.
     pub text: String,

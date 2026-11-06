@@ -186,6 +186,10 @@ pub fn search(hits: &[api::SearchHit]) -> String {
         } else {
             text
         };
+        if h.kind == "lua" {
+            let _ = writeln!(out, "{:<10} {} {text}", h.kind, h.key);
+            continue;
+        }
         let _ = writeln!(out, "{:<10} {} {index}\"{text}\"  ({place})", h.kind, h.key);
     }
     out
