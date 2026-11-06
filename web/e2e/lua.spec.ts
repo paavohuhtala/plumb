@@ -29,6 +29,9 @@ test("the Lua API lists functions by owner, and a function shows in the inspecto
   await editors.getByRole("searchbox", { name: "Filter functions" }).fill("snow");
   await expect(editors.getByRole("region", { name: "nWorld" })).toContainText("nWorld.GetSnowLevel(...) -> any");
   await expect(globals).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(editors.getByRole("searchbox", { name: "Filter functions" })).toHaveValue("");
+  await expect(globals).toBeVisible();
 });
 
 test("a function's id opens the API at it, picked", async ({ page }) => {

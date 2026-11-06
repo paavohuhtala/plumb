@@ -1,7 +1,8 @@
 import { Icon } from "./Icon";
 import styles from "./SearchField.module.css";
 
-/** A text field with a search icon, for filtering lists; its label is its placeholder and accessible name. */
+/** A text field with a search icon, for filtering lists; its label is its placeholder and accessible name. Escape
+ *  clears it. */
 export function SearchField({
   label,
   value,
@@ -22,6 +23,13 @@ export function SearchField({
         placeholder={label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          // Escape clears the filter, as in the palette; with nothing typed it goes on to whatever listens.
+          if (e.key === "Escape" && value) {
+            e.stopPropagation();
+            onChange("");
+          }
+        }}
         spellCheck={false}
       />
     </label>

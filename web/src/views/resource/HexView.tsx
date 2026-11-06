@@ -14,7 +14,7 @@ const fmt = (v: number | null, hex = false) =>
 export function HexView({ resourceKey, copy = null }: { resourceKey: string; copy?: string | null }) {
   const data = useBytes(resourceKey, copy);
   const bytes = useMemo(() => (data.data ? new Uint8Array(data.data) : undefined), [data.data]);
-  const scroller = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLElement>(null);
   const [cursor, setCursor] = useState(0);
   const rows = bytes ? Math.ceil(bytes.length / ROW) : 0;
   // The rule is about the React Compiler, which this app doesn't use.
@@ -46,8 +46,8 @@ export function HexView({ resourceKey, copy = null }: { resourceKey: string; cop
   return (
     <div className={styles.hex}>
       {/* The bytes take focus for the arrow keys; a click picks a byte. */}
-      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions */}
-      <div
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+      <section
         ref={scroller}
         className={styles.scroller}
         style={{ height: rows * ROW_HEIGHT + 10 }}
@@ -86,27 +86,29 @@ export function HexView({ resourceKey, copy = null }: { resourceKey: string; cop
             );
           })}
         </div>
-      </div>
-      <dl className={styles.values} aria-label="Values at the cursor">
-        <dt>Offset</dt>
-        <dd>
-          0x{cursor.toString(16).toUpperCase()} ({cursor}) of {bytes.length.toLocaleString("en-US")} bytes
-        </dd>
-        <dt>u8</dt>
-        <dd>{fmt(v.u8, true)}</dd>
-        <dt>i8</dt>
-        <dd>{fmt(v.i8)}</dd>
-        <dt>u16</dt>
-        <dd>{fmt(v.u16, true)}</dd>
-        <dt>i16</dt>
-        <dd>{fmt(v.i16)}</dd>
-        <dt>u32</dt>
-        <dd>{fmt(v.u32, true)}</dd>
-        <dt>i32</dt>
-        <dd>{fmt(v.i32)}</dd>
-        <dt>f32</dt>
-        <dd>{v.f32 === null ? "" : String(Number(v.f32.toPrecision(7)))}</dd>
-      </dl>
+      </section>
+      <section aria-label="Values at the cursor">
+        <dl className={styles.values}>
+          <dt>Offset</dt>
+          <dd>
+            0x{cursor.toString(16).toUpperCase()} ({cursor}) of {bytes.length.toLocaleString("en-US")} bytes
+          </dd>
+          <dt>u8</dt>
+          <dd>{fmt(v.u8, true)}</dd>
+          <dt>i8</dt>
+          <dd>{fmt(v.i8)}</dd>
+          <dt>u16</dt>
+          <dd>{fmt(v.u16, true)}</dd>
+          <dt>i16</dt>
+          <dd>{fmt(v.i16)}</dd>
+          <dt>u32</dt>
+          <dd>{fmt(v.u32, true)}</dd>
+          <dt>i32</dt>
+          <dd>{fmt(v.i32)}</dd>
+          <dt>f32</dt>
+          <dd>{v.f32 === null ? "" : String(Number(v.f32.toPrecision(7)))}</dd>
+        </dl>
+      </section>
     </div>
   );
 }

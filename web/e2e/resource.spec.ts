@@ -42,10 +42,10 @@ test("a resource shows its text form, or its bytes with the values at the cursor
   await expect(inspector).toContainText("SP9, Res/Objects");
   await expect(inspector).toContainText("TOML");
   await contents.getByRole("button", { name: "Bytes" }).click();
-  const bytes = contents.getByLabel("Bytes");
+  const bytes = contents.getByRole("region", { name: "Bytes" });
   await expect(bytes).toContainText("00 00 80 3F".replaceAll(" ", ""));
   await expect(bytes).toContainText("Tuning");
-  const values = contents.getByLabel("Values at the cursor");
+  const values = contents.getByRole("region", { name: "Values at the cursor" });
   await expect(values).toContainText("1065353216 (0x3F800000)");
   await expect(values).toContainText("of 40 bytes");
   await bytes.getByText("3F", { exact: true }).click();
