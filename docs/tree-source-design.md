@@ -145,7 +145,7 @@ pub struct Range { pub start: (u32, u32), pub end: (u32, u32) }
 - **Map** is node → ranges. The printer emits one span per node expression (an assignment, a comparison, a call, an intrinsic; `a && b` is two), as byte offsets into ASCII text; structure and exits have none, and spans never nest, so a position belongs to at most one node. The daemon turns offsets into line and column. Nodes the decompiler drops (unreachable from node 0) have no span and come as an `unreachable` diagnostic. Both `.sasm` syntaxes have the same map, one node per line, so a split view shares one selection: selecting a Sima line selects every node on it, and the reverse. A breakpoint on a copied node binds to every copy.
 - **Diagnostics** are structured, not comments in the text:
   - info: `goto`, `labelled_jump`, `copied_tail` (with the copied nodes), `unreachable` (nodes left out), `divergent_call` (all users, with the variants), `unresolved_call` (no tree at that instance);
-  - warning: `stale_annotations` (the annotation file was written against another copy of the tree), `ignored_annotation` (a variable name that isn't an identifier or that another variable already has);
+  - warning: `stale_annotations` (the annotation file was written against another copy of the tree), `ignored_annotation` (a variable name that isn't an identifier or that another variable already has), `orphaned_annotation` (annotations on variables or nodes the output no longer has, after the analysis changed);
   - error: `decompile_failed`: the structural check failed, and the result is `sasm` with this diagnostic first.
 - A project Sima source's map comes from the compiler's source map in `.meta`, so the shape is the same whichever way the text was made.
 

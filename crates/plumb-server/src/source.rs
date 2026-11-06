@@ -279,7 +279,7 @@ fn make(
         semiglobal: semiglobal.map(group),
         owner: owner_hex.clone(),
     };
-    let tokens = printed
+    let tokens: Vec<api::Token> = printed
         .tokens
         .iter()
         .map(|t| api::Token {
@@ -288,6 +288,29 @@ fn make(
             target: t.refers.as_ref().and_then(|r| targets.of(r)),
         })
         .collect();
+    // Annotations whose variable or node the output no longer has, after the tree or the
+    // analysis changed.
+    let shown: std::collections::HashSet<&str> = tokens.iter().filter_map(|t| t.target.as_deref()).collect();
+    let mut lost: Vec<String> = variable_names
+        .iter()
+        .map(|(address, _)| format!("{}#{address}", targets.tree))
+        .filter(|a| !shown.contains(a.as_str()))
+        .collect();
+    lost.extend(
+        extras_nodes_missing(&extras.comments, bhav.nodes.len())
+            .into_iter()
+            .map(|n| format!("{}#n{n}", targets.tree)),
+    );
+    if !lost.is_empty() {
+        notes.push(diagnostic(
+            "warning",
+            "orphaned_annotation",
+            format!(
+                "These annotations name nothing in this tree any more: {}.",
+                lost.join(", ")
+            ),
+        ));
+    }
     let mut map: Vec<api::NodeSpans> = Vec::new();
     for span in &printed.spans {
         let range = lines.range(span.start, span.end);
@@ -819,6 +842,11 @@ fn union(a: Summary, b: Summary) -> Summary {
         dynamic_yield: a.dynamic_yield || b.dynamic_yield,
         unresolved: a.unresolved || b.unresolved,
     }
+}
+
+/// The nodes `comments` are on that the tree doesn't have.
+fn extras_nodes_missing(comments: &std::collections::BTreeMap<u16, String>, nodes: usize) -> Vec<u16> {
+    comments.keys().copied().filter(|&n| n as usize >= nodes).collect()
 }
 
 /// The printer's key for a variable address: `local[0]@n4` → (local, 0, node 4).
