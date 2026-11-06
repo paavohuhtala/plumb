@@ -2,7 +2,8 @@
 //! its annotation; what the declarations around it give (the tree's parameter types, a callee's
 //! result types); and what the decompiler infers itself (a copy of `stack.id` is an `Object`).
 //! A type spreads along copies inside the tree. Two types of the same standing that disagree
-//! leave the variable untyped, and the conflict is reported.
+//! leave the variable untyped, and the conflict is reported. A variable of an object type that
+//! is also assigned 0, no object, is an `Option` of it.
 //!
 //! A loop's object takes its annotated type, or else the interface whose methods the loop
 //! calls on it, where one interface has them all. A method of no interface the annotated type
@@ -12,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sima::ast::{Assign, Block, Callee, Cond, DefSite, Function, NodeExpr, Place, StmtKind, Type};
 use sima::print::SlotKind;
-use simantics_asm::owner::{PARAM, STACK_ID, TEMP};
+use simantics_asm::owner::{LITERAL, PARAM, STACK_ID, TEMP};
 
 use crate::Env;
 use crate::vars::Webs;
@@ -152,6 +153,7 @@ pub fn introduce(f: &mut Function, annotations: &Annotations, webs: &Webs, env: 
     }
     let mut edges: Vec<(u16, Source)> = Vec::new();
     let mut declared: Vec<bool> = vec![false; n];
+    let nullable = nullable(&f.body, n);
     let cx = Walk {
         f,
         env,
@@ -192,7 +194,20 @@ pub fn introduce(f: &mut Function, annotations: &Annotations, webs: &Webs, env: 
     }
     for (v, s) in state.into_iter().enumerate() {
         match s {
-            State::Typed(_, t) if declared[v] => f.vars[v].ty = t.stored(),
+            State::Typed(_, t) if declared[v] => {
+                let object = match &t {
+                    Type::Name(n) => {
+                        n == "Object" || n == "Person" || env.types().is_some_and(|ts| ts.object(&t).is_some())
+                    }
+                    _ => false,
+                };
+                let t = if object && nullable[v] {
+                    Type::Option(Box::new(t))
+                } else {
+                    t
+                };
+                f.vars[v].ty = t.stored();
+            }
             State::Conflict(ts) => {
                 if let Some((index, def)) = f.vars[v].web.0 {
                     conflicts.push(Conflict {
@@ -207,6 +222,36 @@ pub fn introduce(f: &mut Function, annotations: &Annotations, webs: &Webs, env: 
         }
     }
     conflicts
+}
+
+/// Which of `n` variables `b` assigns the literal 0.
+fn nullable(b: &Block, n: usize) -> Vec<bool> {
+    fn walk(b: &Block, out: &mut [bool]) {
+        for s in &b.stmts {
+            let a = match &s.kind {
+                StmtKind::Assign(a) => Some(a),
+                StmtKind::Let(_, Some(a)) => Some(a),
+                _ => None,
+            };
+            if let Some(Assign {
+                lhs: Place::Var(v),
+                op: 0x05,
+                rhs: Place::Ref(r),
+                ..
+            }) = a
+                && r.owner == LITERAL
+                && r.value == 0
+            {
+                out[*v as usize] = true;
+            }
+            for inner in s.kind.blocks() {
+                walk(inner, out);
+            }
+        }
+    }
+    let mut out = vec![false; n];
+    walk(b, &mut out);
+    out
 }
 
 /// The methods `b` calls on the stack object, outside the loops in it, which have their own.

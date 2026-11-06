@@ -67,7 +67,7 @@ fn channel_get_fun(_: i16) -> (i16, i16) {
 }
 ```
 
-**Types** are `i16`, `bool`, `Object`, `Person`, `NeighborId`, the names declarations give (objects, semi-globals, interfaces, enums), and `Option<T>` and tuples in results. A type changes no node: every value is a word, and the type says what the word is. Parameters, `me`, results and variables take one; without one a value is an `i16`.
+**Types** are `i16`, `bool`, `Object`, `Person`, `NeighborId`, the names declarations give (objects, semi-globals, interfaces, enums), `Option<T>`, and tuples in results. A type changes no node: every value is a word, and the type says what the word is. Parameters, `me`, results and variables take one; without one a value is an `i16`. A variable of an object type that can hold no object is an `Option` of it, and `None` is its 0: `let mut tv: Option<Channel> = None;`, `if tv == None { … }`.
 
 - **`bool`:** a place alone is a condition, `x` for `x != 0` and `!x` for `x == 0`, and `true` and `false` are the values 1 and 0. The decompiler writes them for `bool` places.
 - **Enums:** `Like::Love` is its variant's value. The decompiler writes a literal as a variant where the other side has the enum's type: a comparison, an assignment, an argument, a result or a `match` arm. Where two variants share a value, the first one prints; a value no variant has stays a number.

@@ -244,7 +244,7 @@ fn place_here(c: &mut P) -> Result<Place, AsmError> {
     if c.eat_keyword("true") {
         return literal(1);
     }
-    if c.eat_keyword("false") {
+    if c.eat_keyword("false") || c.eat_keyword("None") {
         return literal(0);
     }
     if let Some(name) = c.ident()

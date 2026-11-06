@@ -1374,3 +1374,33 @@ fn wrapper_errors_name_the_problem() {
             .contains("no condition")
     );
 }
+
+/// A variable of an object type that is also assigned 0 is an `Option` of it, and its 0 reads
+/// as `None`.
+#[test]
+fn objects_assigned_0_are_options() {
+    const SRC: &str = r#"
+bhav 0x1009 "Nullable" {
+    format 0x8009
+    locals 1
+
+    local[0] = stack.id
+    stack.attr[0] == 1                           -> n2 else n3
+n2:
+    local[0] = 0
+n3:
+    local[0] == 0                                -> true else n4
+n4:
+    me.attr[0] = local[0]                        -> true
+}
+"#;
+    let a = assemble(SRC).unwrap_or_else(|e| panic!("{e}"));
+    let d = decompile(0x1009, &a[0].bhav, &Alone);
+    let text = sima::print::function(&d.function, Context::empty());
+    assert!(
+        text.contains(": Option<Object> = stack.id;") && text.contains("= None;") && text.contains("== None"),
+        "{text}"
+    );
+    let (original, compiled) = round_trip(SRC);
+    assert_eq!(equivalent(&original, &compiled, &|_| None), Ok(()));
+}
