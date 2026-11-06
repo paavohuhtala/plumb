@@ -19,6 +19,7 @@ test("a key reads as its type, group and instance, without owner or fragment", (
   expect(typeOf("plumb:TTAB/7F2785FB/8000")).toBe("TTAB");
   expect(groupOf("plumb:BHAV/7f2785fb/1000")).toBe("7F2785FB");
   expect(groupOf("plumb:tree/7f92832c/200A?owner=7F2785FB")).toBe("7F92832C");
+  expect(groupOf("plumb:BHAV/local:tv-fix/1000")).toBe("local:tv-fix");
   expect(instanceHex("plumb:BCON/7F2785FB/3")).toBe("0x0003");
   expect(instanceHex("plumb:BHAV/7F2785FB/1000a")).toBe("0x1000A");
 });
@@ -40,6 +41,10 @@ test("a tree's two forms, upper case and without owner", () => {
   expect(treeAddress("plumb:BHAV/7f61cd20/2005")).toBe("plumb:tree/7F61CD20/2005");
   expect(treeAddress("plumb:tree/7F61CD20/2005?owner=7F2785FB")).toBe("plumb:tree/7F61CD20/2005");
   expect(bhavKey("plumb:tree/7f61cd20/2005?owner=7F2785FB")).toBe("plumb:BHAV/7F61CD20/2005");
+  // A package's local group keeps its file stem as written.
+  expect(treeAddress("plumb:BHAV/local:TV-Fix/100a")).toBe("plumb:tree/local:TV-Fix/100A");
+  expect(bhavKey("plumb:tree/local:TV-Fix/100a?owner=local:TV-Fix")).toBe("plumb:BHAV/local:TV-Fix/100A");
+  expect(entityKind("plumb:tree/local:tv-fix/1000")).toBe("tree");
 });
 
 test("a name's target becomes the resource it names", () => {
