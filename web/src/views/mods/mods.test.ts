@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { ModKey } from "../../api/ModKey";
 import type { ModPackage } from "../../api/ModPackage";
-import { filterMods, keyStatus, modFolder, modName } from "./mods";
+import { filterMods, keyStatus, modFolder, modName, sharedText } from "./mods";
 
 const mod = (rel: string, over: Partial<ModPackage> = {}): ModPackage => ({
   path: `C:/Downloads/${rel}`,
@@ -33,6 +33,14 @@ test("the filter narrows by name and by what a package does", () => {
   expect(filterMods(all, "hair", "all").map((p) => p.rel)).toEqual(["Hair/a.package"]);
   expect(filterMods(all, "", "conflicts").map((p) => p.rel)).toEqual(["c.package"]);
   expect(filterMods(all, "", "overrides").map((p) => p.rel)).toEqual(["Fixes/b.package"]);
+});
+
+test("shared keys count those that differ, which the conflicts filter keeps", () => {
+  const sets = mod("Sets/castle.package", { conflicts: 40, identical: 40 });
+  const fix = mod("Fixes/tv.package", { conflicts: 5, identical: 2 });
+  expect(sharedText(sets)).toBe("40 shared");
+  expect(sharedText(fix)).toBe("5 shared, 3 differ");
+  expect(filterMods([sets, fix], "", "conflicts")).toEqual([fix]);
 });
 
 const key = (over: Partial<ModKey>): ModKey => ({

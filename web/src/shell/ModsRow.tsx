@@ -1,12 +1,12 @@
-// The Browser's Mods: the installed mods, opened as one list in load order, and the mods that share keys with
-// others, the likeliest to conflict.
+// The Browser's Mods: the installed mods, opened as one list in load order, and the mods whose shared keys differ
+// most from other mods' copies, the likeliest to conflict.
 import { useEditors } from "../lib/editors";
 import { useMods } from "../lib/queries";
 import { navigate } from "../route";
-import { modName } from "../views/mods/mods";
+import { differing, modName, sharedText } from "../views/mods/mods";
 import styles from "../ui/Tree.module.css";
 
-/** How many of the mods that share keys the Browser lists before the list itself. */
+/** How many of the mods whose keys differ the Browser lists. */
 const SHOWN = 8;
 
 export function ModsRow() {
@@ -15,9 +15,10 @@ export function ModsRow() {
   const current = route?.view === "mods" ? (route.path ?? "") : undefined;
   if (mods.isPending) return <p className={styles.note}>Reading every mod</p>;
   if (mods.error) return <p className={styles.error}>{mods.error.message}</p>;
+  // The mods with the most keys that differ from another mod's copy, among those that don't win them all.
   const shared = mods.data.packages
-    .filter((p) => p.conflicts > p.wins)
-    .toSorted((a, b) => b.conflicts - b.wins - (a.conflicts - a.wins))
+    .filter((p) => differing(p) > 0 && p.conflicts > p.wins)
+    .toSorted((a, b) => differing(b) - differing(a))
     .slice(0, SHOWN);
   return (
     <div className={styles.tree}>
@@ -44,11 +45,11 @@ export function ModsRow() {
                 type="button"
                 className={styles.row}
                 aria-current={current === p.path || undefined}
-                title={`${p.conflicts - p.wins} of its keys lose to other mods`}
+                title={sharedText(p)}
                 onClick={() => navigate({ view: "mods", path: p.path })}
               >
                 <span className={styles.name}>{modName(p.rel)}</span>
-                <span className={styles.count}>{(p.conflicts - p.wins).toLocaleString("en-US")}</span>
+                <span className={styles.count}>{differing(p).toLocaleString("en-US")}</span>
               </button>
             </div>
           </li>

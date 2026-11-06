@@ -10,6 +10,7 @@ test("mods list in load order, and a mod shows what it shares and which copy win
   const editors = page.getByRole("region", { name: "Editors" });
   const table = editors.getByRole("table", { name: "Mods" });
   await expect(table.getByRole("row")).toHaveCount(3);
+  await expect(table.getByRole("row", { name: /tv-fix/ })).toContainText("1 shared, 1 differ");
   await editors.getByRole("button", { name: "Over the game" }).click();
   await expect(table.getByRole("row")).toHaveCount(2);
   await table.getByRole("button", { name: "tv-fix" }).click();

@@ -11,12 +11,12 @@ import { LocationBar } from "../../ui/LocationBar";
 import { SearchField } from "../../ui/SearchField";
 import { Segmented } from "../../ui/Segmented";
 import { ConflictList } from "./ConflictList";
-import { filterMods, keyStatus, modFolder, modName, type ModFilter } from "./mods";
+import { differing, filterMods, keyStatus, modFolder, modName, sharedText, type ModFilter } from "./mods";
 import styles from "./ModsPage.module.css";
 
 const FILTERS = [
   ["all", "All"],
-  ["conflicts", "Shared with mods"],
+  ["conflicts", "Differ from other mods"],
   ["overrides", "Over the game"],
 ] as const;
 
@@ -62,15 +62,7 @@ function ModList({ packages }: { packages: ModPackage[] }) {
               <td className={styles.num}>{n(p.entries)}</td>
               <td className={styles.num}>{n(p.adds)}</td>
               <td className={styles.num}>{p.overrides_game ? n(p.overrides_game) : ""}</td>
-              <td className={styles.num}>
-                {p.conflicts ? (
-                  <>
-                    {n(p.conflicts)} <span className={styles.dim}>wins {n(p.wins)}</span>
-                  </>
-                ) : (
-                  ""
-                )}
-              </td>
+              <td className={`${styles.num} ${differing(p) ? "" : styles.dim}`}>{p.conflicts ? sharedText(p) : ""}</td>
             </tr>
           ))}
         </tbody>
@@ -163,8 +155,8 @@ function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: string) =
         <div>
           <dt>Shared with mods</dt>
           <dd>
-            {n(mod.conflicts)}
-            {mod.conflicts > 0 && <span className={styles.dim}> wins {n(mod.wins)}</span>}
+            {mod.conflicts ? sharedText(mod) : "None"}
+            {mod.conflicts > 0 && <span className={styles.dim}>, wins {n(mod.wins)}</span>}
           </dd>
         </div>
       </dl>

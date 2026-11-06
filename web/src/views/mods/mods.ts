@@ -8,6 +8,17 @@ export const modName = (rel: string) => (rel.split("/").pop() ?? rel).replace(/\
 /** The folder a package is in under the user folder, or nothing at its top. */
 export const modFolder = (rel: string) => rel.split("/").slice(0, -1).join("/");
 
+const n = (x: number) => x.toLocaleString("en-US");
+
+/** A package's shared keys whose copies differ between mods: the ones that can conflict. */
+export const differing = (p: ModPackage) => p.conflicts - p.identical;
+
+/** "N shared, M differ", or just "N shared" when every copy is identical. */
+export function sharedText(p: ModPackage): string {
+  const d = differing(p);
+  return d ? `${n(p.conflicts)} shared, ${n(d)} differ` : `${n(p.conflicts)} shared`;
+}
+
 export type ModFilter = "all" | "conflicts" | "overrides";
 
 /** The packages whose name or folder contains `text`, ignoring case, and that do what `filter` asks. */
@@ -16,7 +27,7 @@ export function filterMods(packages: ModPackage[], text: string, filter: ModFilt
   return packages.filter(
     (p) =>
       (!q || p.rel.toLowerCase().includes(q)) &&
-      (filter === "all" || (filter === "conflicts" ? p.conflicts > 0 : p.overrides_game > 0)),
+      (filter === "all" || (filter === "conflicts" ? differing(p) > 0 : p.overrides_game > 0)),
   );
 }
 
