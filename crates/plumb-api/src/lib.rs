@@ -462,7 +462,7 @@ pub struct NodeSpans {
 pub struct SourceDiagnostic {
     /// `info`, `warning` or `error`.
     pub severity: String,
-    /// `goto`, `labelled_jump`, `copied_tail`, `unreachable`, `divergent_call`,
+    /// `goto`, `labelled_jump`, `copied_tail`, `unreachable`, `dead_store`, `divergent_call`,
     /// `unresolved_call`, `stale_annotations` or `decompile_failed`.
     pub code: String,
     pub message: String,

@@ -10,7 +10,7 @@ export type SourceDiagnostic = {
  */
 severity: string, 
 /**
- * `goto`, `labelled_jump`, `copied_tail`, `unreachable`, `divergent_call`,
+ * `goto`, `labelled_jump`, `copied_tail`, `unreachable`, `dead_store`, `divergent_call`,
  * `unresolved_call`, `stale_annotations` or `decompile_failed`.
  */
 code: string, message: string, range: TextRange | null, nodes: Array<number>, };

@@ -348,6 +348,18 @@ fn make(
             ..diagnostic("info", "unreachable", message)
         });
     }
+    if !d.dead.is_empty() {
+        let n = d.dead.len();
+        let message = if n == 1 {
+            "One store into a local nothing reads is left out.".to_owned()
+        } else {
+            format!("{n} stores into locals nothing reads are left out.")
+        };
+        diagnostics.push(api::SourceDiagnostic {
+            nodes: d.dead.clone(),
+            ..diagnostic("info", "dead_store", message)
+        });
+    }
     let mut note = |n: usize, code: &str, one: &str, many: &str| {
         if n > 0 {
             let what = if n == 1 {
