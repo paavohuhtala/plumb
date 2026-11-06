@@ -4,7 +4,7 @@
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use plumb_core::{GLOBAL_GROUP, ResourceKey, TypeId};
 use plumb_resources::Bhav;
@@ -33,7 +33,7 @@ pub struct OwnerEnv<'a> {
     yields: RefCell<HashMap<u16, Option<bool>>>,
     /// What each reached tree does, from its call graph; `None` when unknown.
     summaries: RefCell<HashMap<u16, Option<Summary>>>,
-    results: OnceCell<Rc<Results>>,
+    results: OnceCell<Arc<Results>>,
 }
 
 impl<'a> OwnerEnv<'a> {
@@ -61,7 +61,7 @@ impl<'a> OwnerEnv<'a> {
 
     /// With the results of every tree known, such as [`Results::new`] over a whole package;
     /// otherwise they come from the callers in the owner's groups and the global group.
-    pub fn with_results(self, results: Rc<Results>) -> Self {
+    pub fn with_results(self, results: Arc<Results>) -> Self {
         let _ = self.results.set(results);
         self
     }
@@ -175,7 +175,7 @@ impl Env for OwnerEnv<'_> {
             groups.extend(self.semiglobal);
             let (object, semiglobal) = (self.object, self.semiglobal);
             let semiglobal_of = move |g: u32| if Some(g) == object { semiglobal } else { None };
-            Rc::new(Results::new(self.resources, Some(&groups), &semiglobal_of))
+            Arc::new(Results::new(self.resources, Some(&groups), &semiglobal_of))
         });
         Some(results.get(group, tree))
     }

@@ -53,6 +53,8 @@ pub struct Workspace {
     pub(crate) mmats: Cached<crate::colours::ByObject>,
     pub(crate) mod_copies: Cached<crate::mods::Copies>,
     pub(crate) thumbnail_seeds: Cached<crate::thumbnail::Seeds>,
+    /// The temps each shared tree returns results in, over the whole load order.
+    results: Cached<sima_decompile::Results>,
     info: RwLock<(Option<api::IndexInfo>, Option<api::IndexInfo>)>,
     indexing: AtomicUsize,
     pub events: broadcast::Sender<api::Event>,
@@ -79,6 +81,7 @@ impl Workspace {
             mmats: Cached::default(),
             mod_copies: Cached::default(),
             thumbnail_seeds: Cached::default(),
+            results: Cached::default(),
             info: RwLock::new((None, None)),
             indexing: AtomicUsize::new(0),
             events: broadcast::channel(64).0,
@@ -91,11 +94,25 @@ impl Workspace {
 
     /// What tree sources are read with besides the indexes.
     pub fn sources(&self) -> crate::source::Sources<'_> {
+        let generation = self.generation();
         crate::source::Sources {
             annotations: &self.annotations,
             cache: &self.source_cache,
-            generation: self.generation(),
+            generation,
+            results: self.results.peek(generation),
         }
+    }
+
+    /// The temps every shared tree returns results in, computed over every live BHAV.
+    fn compute_results(&self) -> Result<Arc<sima_decompile::Results>> {
+        let groups = self.groups()?;
+        self.results.get_or_try_init(self.generation(), || {
+            self.with_index(|index| {
+                let view = index.type_view(TypeId::BHAV)?;
+                let semiglobal_of = |g: u32| groups.semiglobal_of(i64::from(g)).and_then(|s| u32::try_from(s).ok());
+                Ok(sima_decompile::Results::new(&view, None, &semiglobal_of))
+            })
+        })
     }
 
     /// The index generation: it goes up with every index update.
@@ -256,6 +273,12 @@ impl Workspace {
             // The first catalog request would otherwise wait for it.
             if let Err(e) = self.catalog() {
                 eprintln!("reading the catalog: {e:#}");
+            }
+            // Sources read results from it once it's ready, and the scopes they reach until then.
+            let started = std::time::Instant::now();
+            match self.compute_results() {
+                Ok(_) => eprintln!("tree results: {:.1} s", started.elapsed().as_secs_f32()),
+                Err(e) => eprintln!("computing tree results: {e:#}"),
             }
             // The status counts the keys mods differ on from it.
             if self.setup.user_dir.is_some()

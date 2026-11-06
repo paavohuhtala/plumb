@@ -81,11 +81,14 @@ impl<'a> SourceRequest<'a> {
 
 /// What sources are read with besides the indexes: the annotations, and the sources already
 /// made from the index at `generation`.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Sources<'a> {
     pub annotations: &'a crate::annotations::Store,
     pub cache: &'a SourceCache,
     pub generation: u64,
+    /// The temps shared trees return results in over the whole load order, once computed;
+    /// without it they are computed over the scopes a tree reaches.
+    pub results: Option<std::sync::Arc<sima_decompile::Results>>,
 }
 
 /// The source `request` names. Comments from the tree's annotations print above their nodes
@@ -106,8 +109,11 @@ pub fn source(
         annotations: store,
         cache,
         generation,
+        results,
     } = sources;
     let mut reach = Reach::new(index, groups, key, owner)?;
+    let whole_program = results.is_some();
+    reach.results = results;
     let content = match copy {
         Some(want) => {
             let (_, hash, data) = crate::workspace::copy_contents(index, &reach.query, want)?;
@@ -187,6 +193,7 @@ pub fn source(
     )
         .hash(&mut version);
     annotations.as_ref().map(|a| &a.text).hash(&mut version);
+    whole_program.hash(&mut version);
     let version = format!("{:016x}", version.finish());
     if let Some(hit) = cache.get(&version) {
         return Ok(hit);
@@ -552,6 +559,8 @@ pub(crate) struct Reach {
     pub scopes: Vec<i64>,
     /// A copy of the tree to read instead of the winning one.
     pub copy: Option<Bhav>,
+    /// The temps shared trees return results in over the whole load order.
+    pub results: Option<std::sync::Arc<sima_decompile::Results>>,
 }
 
 impl Reach {
@@ -608,6 +617,7 @@ impl Reach {
             users,
             scopes,
             copy: None,
+            results: None,
         })
     }
 
@@ -618,12 +628,16 @@ impl Reach {
             None => symbols.for_tree(group(self.tree_group), self.instance),
         };
         let semiglobal = self.semiglobal.map(group);
+        let with_results = |env: OwnerEnv<'a>| match &self.results {
+            Some(r) => env.with_results(r.clone()),
+            None => env,
+        };
         SourceEnv {
-            owner: OwnerEnv::new(view, names, self.owner.map(group), semiglobal),
+            owner: with_results(OwnerEnv::new(view, names, self.owner.map(group), semiglobal)),
             users: self
                 .users
                 .iter()
-                .map(|&u| OwnerEnv::new(view, Symbols::default(), Some(group(u)), semiglobal))
+                .map(|&u| with_results(OwnerEnv::new(view, Symbols::default(), Some(group(u)), semiglobal)))
                 .collect(),
             agreed: RefCell::new(HashMap::new()),
         }

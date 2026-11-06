@@ -190,6 +190,7 @@ impl Command {
                     annotations: &cx.annotations()?,
                     cache: &source::SourceCache::default(),
                     generation: 0,
+                    results: None,
                 },
                 source::SourceRequest {
                     owner: owner.as_deref(),

@@ -1,6 +1,6 @@
 //! Sima for the CLI: decompiling trees in the context of a set of resources.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use plumb_core::ResourceKey;
 use plumb_resources::Bhav;
@@ -9,8 +9,8 @@ use sima::print::Printed;
 use sima_decompile::{Decompiled, Env, OwnerEnv, Results};
 
 /// The whole-package [`Results`] the survey decompiles with.
-pub fn package_results(resources: &dyn Resources, symbols: &PackageSymbols) -> Rc<Results> {
-    Rc::new(Results::new(resources, None, &|g| symbols.semiglobal_of(g)))
+pub fn package_results(resources: &dyn Resources, symbols: &PackageSymbols) -> Arc<Results> {
+    Arc::new(Results::new(resources, None, &|g| symbols.semiglobal_of(g)))
 }
 
 /// Decompiles a BHAV to `level` and prints it.
@@ -48,7 +48,7 @@ pub fn decompile_checked(
     key: ResourceKey,
     bhav: &Bhav,
     check: bool,
-    results: Option<Rc<Results>>,
+    results: Option<Arc<Results>>,
 ) -> (Printed, Decompiled, Checks) {
     let mut env = OwnerEnv::for_tree(resources, symbols, key.group, key.instance);
     if let Some(r) = results {
