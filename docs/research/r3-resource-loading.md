@@ -2,7 +2,7 @@
 
 How UC's `Sims2EP9.exe` finds package files, registers them with the resource manager, and which copy of a resource it returns when several packages hold the same key. Behaviour only. **Confirmed** means read from the code; **tested** means also seen in the game; **inferred** means a reading that still needs a test.
 
-The in-game tests override the catalogue name of a base-game object with packages placed as described below and read which name the Buy catalogue shows; the packages come from `crates/plumb-cli/examples/ingame_tests.rs`.
+The in-game tests override the catalogue name of a base-game object with packages placed as described below and read which name the Buy catalogue shows; the packages come from `crates/plumb-cli/examples/ingame_tests.rs`. The registration order itself is logged without the UI: the game starts unattended on scratch user data ([game-automation.md](game-automation.md#isolation)), and a `cdb` breakpoint on the scanner's per-entry lookup of already registered paths prints every package path in scan order ([live-capture.md](live-capture.md)).
 
 ## Summary
 
@@ -56,10 +56,10 @@ User content (**confirmed**): the whole user-data root, recursively, minus the e
 
 **Confirmed:**
 
-- Entries are taken in the order the directory listing returns them; the scanner doesn't sort. **Inferred:** on NTFS that is case-insensitive name order with files and folders mixed (the listing helper's insert routine sits in a protected code region that couldn't be read, so a sort there isn't completely ruled out). "Alphabetical" therefore holds on NTFS, not necessarily on FAT or exFAT.
+- Entries are taken in the order the directory listing returns them; neither the scanner nor the listing helper sorts. On NTFS that is the volume's own name order: each name upper-cased through the volume's case table, compared by UTF-16 code unit, files and folders mixed. **Tested**: one folder registered as `10`, `9`, `a`, `B`, `c`, `m/k`, `M2`, `x.PACKAGE`, `z.bundle.package`, `_u`, `ä`, the raw NTFS listing order. A lower-cased or case-sensitive sort would put `_u` before `a`, and a natural sort `9` before `10`. So digits sort as text, `!` sorts before digits and letters, and `_` after the letters: an `_` prefix makes a package load late, not early. "Alphabetical" holds on NTFS, not necessarily on FAT or exFAT.
 - A subfolder is scanned in full where it appears in the listing: `Downloads/aaa/x.package` loads before `Downloads/b.package`. **Tested** with a subfolder `m/` and a file `n.package` in one folder: the file, listed later, wins.
 - There is no depth limit, only Windows' path length (**tested** to eight levels).
-- Only files whose extension is `.package` (case-insensitive) are opened; the extension is the part after the last dot (**inferred**, the splitter is in the protected region). `x.package.off` and `.sims2pack` files are ignored, `x.bundle.package` loads.
+- Only files whose extension is `.package` are opened, compared case-insensitively over its full length (`_strnicmp`, **confirmed**); the extension is the part after the last dot. **Tested**: `x.PACKAGE` and `z.bundle.package` register, `y.package.off` doesn't. `.sims2pack` files are ignored.
 - Folders:
   - `*.files` → a loose-file segment (each file is one resource);
   - `*.sgfiles` or `Thumbnails` → a scenegraph loose-file segment, not searched for packages;
@@ -109,5 +109,4 @@ For the analysis database: key local-group resources by the lower-cased file ste
 - What a segment does with its local-group setting, and what the `Sims3D` setting means.
 - Whether Groups.cache lets the game skip reading a package's index.
 - What fills the per-file exclusion set, and which file holds the listing cache.
-- Whether the listing helper sorts (only NTFS name order has been tested).
 - In-game tests still to do: the same file name in two folders (shared local group); a `.files` folder overriding a package. Both need packages with local-group resources or a loose-file layout, which the test generator doesn't make yet.

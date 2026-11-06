@@ -21,6 +21,19 @@ bp d3d9!CBaseDevice::Present "r $t5 = @$t5 + 1; .if ((@$t5 > 0n90) | (@$t3 >= 0n
 
 `qd` from a breakpoint command runs while the target is stopped, so the debugger removes its breakpoints and resumes every thread before it detaches.
 
+A watchdog that waits for a condition rather than a count tests the captured value with an alias. This one ends the session 600 frames after the last package path under the scratch user data:
+
+```
+bp <addr> "as /ma ${/v:p} poi(poi(@esp+4)+4); .block { .printf \"SEG %ma\n\", poi(poi(@esp+4)+4); .if ($spat(\"${p}\", \"*ts2user*\")) { r $t3 = @$t3 + 1; r $t5 = 0 } }; ad ${/v:p}; gc"
+bu d3d9!CBaseDevice::Present "r $t5 = @$t5 + 1; .if (((@$t5 > 0n600) & (@$t3 > 0)) | (@$t5 > 0n30000)) { bc *; .logclose; qd } .else { gc }"
+```
+
+## Capturing startup
+
+To log what the game does while it starts (package scanning, for example), launch it unattended ([game-automation.md](game-automation.md)), poll for the game process every 20 ms and attach as soon as it appears; that is about half a second after launch, well before the first package is registered. Use `bu` for the Direct3D watchdog, since `d3d9.dll` isn't loaded yet.
+
+Early in startup the game raises first-chance access violations of its own (in `setupapi` during hardware detection) and handles them. By default `cdb` stops on them, then reads its next command from standard input, finds end of file and quits, leaving every thread suspended. Start such scripts with `sxd av`, `sxd sov`, `sxd eh`, `sxd ch`, `sxi ld` and `sxi ud`, so only second-chance exceptions stop the target.
+
 ## Recovering from a session that won't end
 
 - **Never kill `cdb` while the target is stopped.** The game's threads stay suspended after the debugger is gone. Resume them with `NtResumeProcess`, but leave alone any thread the debugger created to break in: if it runs, it reaches an `int3` with no debugger attached.
