@@ -132,6 +132,9 @@ test("comments and variable names are written as annotations, from the code and 
   await type.fill("Channel");
   await type.press("Enter");
   await expect(local).toHaveAttribute("title", "channel: Channel");
+
+  await page.getByRole("region", { name: "Editors" }).getByRole("button", { name: "Graph" }).click();
+  await expect(page.getByRole("region", { name: "Graph" })).toContainText("// Pick the channel with the most fun");
 });
 
 test("a tree the decompiler can't structure shows as assembly, and says so", async ({ page }) => {

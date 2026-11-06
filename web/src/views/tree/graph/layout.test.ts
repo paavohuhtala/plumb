@@ -45,6 +45,21 @@ test("blocks are laid out in flow order, those the entry doesn't reach last", ()
   expect(flowOrder(loop)).toEqual([0, 2, 3, 1]);
 });
 
+test("a node's comment sits above its line, a row per line of it", async () => {
+  const L = await layoutFlow(
+    graph,
+    (n) => `node ${n}`,
+    { charWidth: 7 },
+    (n) => (n === 1 ? "Wait\nthen idle" : undefined),
+  );
+  expect(L.blocks[1].rows.map((r) => [r.text, r.comment ?? false])).toEqual([
+    ["// Wait", true],
+    ["// then idle", true],
+    ["node 1", false],
+    ["node 2", false],
+  ]);
+});
+
 test("long lines break after a comma", () => {
   const long = `call global "Game - Play Video" (vgs_videos_to_play[6], stack.id, stack.id, stack.id)`;
   const lines = wrap(long, 56);

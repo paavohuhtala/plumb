@@ -69,7 +69,13 @@ export function GraphView({
   const ready = graph.data && (sasm.data || sasm.error);
   const layout = useQuery({
     queryKey: ["flow", treeKey, owner, sasm.data?.version ?? null, graph.dataUpdatedAt],
-    queryFn: async () => layoutFlow(graph.data!, lineReader(sasm.data), { charWidth: await measureCharWidth() }),
+    queryFn: async () => {
+      const a = sasm.data?.annotations;
+      const comments = new Map(a && !a.stale ? a.comments.map((c) => [c.node, c.text]) : []);
+      return layoutFlow(graph.data!, lineReader(sasm.data), { charWidth: await measureCharWidth() }, (n) =>
+        comments.get(n),
+      );
+    },
     enabled: !!ready,
     staleTime: Infinity,
   });
@@ -245,7 +251,7 @@ export function GraphView({
                   data-selected={selected.includes(r.node) || undefined}
                 >
                   <span className={styles.index}>{r.first ? r.node : ""}</span>
-                  <span>{r.text}</span>
+                  <span className={r.comment ? styles.comment : undefined}>{r.text}</span>
                 </div>
               ))}
             </div>

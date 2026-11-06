@@ -4,8 +4,8 @@
 import type { ElkExtendedEdge, ElkNode, ElkPoint } from "elkjs/lib/elk-api";
 import type { Graph } from "../../../api/Graph";
 
-/** A line of a block: a node's .sasm text, or the rest of a long one. */
-export type Row = { node: number; text: string; first: boolean };
+/** A line of a block: a node's .sasm text, the rest of a long one, or a line of the comment above it. */
+export type Row = { node: number; text: string; first: boolean; comment?: boolean };
 
 export type Box = { x: number; y: number; w: number; h: number };
 
@@ -111,15 +111,28 @@ export function flowOrder(graph: Graph): number[] {
   return [...post.toReversed(), ...graph.blocks.map((_, b) => b).filter((b) => !seen.has(b))];
 }
 
-/** Lays out `graph`, its nodes showing as `lineOf` them. */
-export async function layoutFlow(graph: Graph, lineOf: (node: number) => string, m: Metrics): Promise<FlowLayout> {
+/** Lays out `graph`, its nodes showing as `lineOf` them, under their comments. */
+export async function layoutFlow(
+  graph: Graph,
+  lineOf: (node: number) => string,
+  m: Metrics,
+  commentOf: (node: number) => string | undefined = () => undefined,
+): Promise<FlowLayout> {
   const children: ElkNode[] = [];
   const edges: (ElkExtendedEdge & { kind: EdgeKind; from: number; to: number | null })[] = [];
   const exits: Record<string, string> = {};
   const blocks: { nodes: number[]; reachable: boolean; rows: Row[] }[] = [];
   for (const bi of flowOrder(graph)) {
     const b = graph.blocks[bi];
-    const rows = b.nodes.flatMap((node) => wrap(lineOf(node)).map((text, k) => ({ node, text, first: k === 0 })));
+    const rows = b.nodes.flatMap((node): Row[] => [
+      ...(commentOf(node)?.split("\n") ?? []).map((line) => ({
+        node,
+        text: `// ${line}`,
+        first: false,
+        comment: true,
+      })),
+      ...wrap(lineOf(node)).map((text, k) => ({ node, text, first: k === 0 })),
+    ]);
     const widest = Math.max(...rows.map((r) => r.text.length));
     children.push({
       id: `b${bi}`,

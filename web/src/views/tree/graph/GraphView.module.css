@@ -222,3 +222,8 @@
   min-width: 46px;
   font-variant-numeric: tabular-nums;
 }
+
+.comment {
+  color: var(--s-cmt);
+  font-style: italic;
+}
