@@ -1,5 +1,7 @@
 // What the decompiler says about the focused tree: jumps it couldn't structure, copied nodes, calls that differ
 // between users, and why it failed. A row with nodes selects them in the tree's code.
+import { useState } from "react";
+import type { Source } from "../../api/Source";
 import type { SourceDiagnostic } from "../../api/SourceDiagnostic";
 import { useEditors } from "../../lib/editors";
 import { useSource } from "../../lib/queries";
@@ -18,11 +20,31 @@ export function countText(diagnostics: SourceDiagnostic[]): string {
   return [problems && plural(problems, "problem"), hints && plural(hints, "hint")].filter(Boolean).join(", ");
 }
 
-/** The focused tree's Sima diagnostics, or none while no tree is focused. */
-export function useFocusedProblems(): SourceDiagnostic[] | undefined {
+/** The focused tree's Sima, or none while no tree is focused. */
+function useFocusedSima(): Source | undefined {
   const tree = useFocusedTree();
   const source = useSource(tree?.key ?? "", "sima", tree?.owner ?? null, !!tree);
-  return tree ? source.data?.diagnostics : undefined;
+  return tree ? source.data : undefined;
+}
+
+/** The focused tree's Sima diagnostics, or none while no tree is focused. */
+export const useFocusedProblems = (): SourceDiagnostic[] | undefined => useFocusedSima()?.diagnostics;
+
+/** The annotation file's path, with a button that copies it. */
+function FilePath({ path }: { path: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    await navigator.clipboard.writeText(path);
+    setCopied(true);
+  };
+  return (
+    <>
+      <span className={styles.path}>{path}</span>
+      <button type="button" className={styles.copy} onClick={() => void copy()}>
+        {copied ? "Copied" : "Copy path"}
+      </button>
+    </>
+  );
 }
 
 const ICON = { error: "err", warning: "alert", info: "info" } as const;
@@ -30,7 +52,8 @@ const ICON = { error: "err", warning: "alert", info: "info" } as const;
 export function Problems() {
   const tree = useFocusedTree();
   const route = useEditors((s) => s.focused?.route);
-  const diagnostics = useFocusedProblems();
+  const sima = useFocusedSima();
+  const diagnostics = sima?.diagnostics;
   if (!tree || !diagnostics) return <p className={styles.empty}>Problems show for the tree in the focused editor.</p>;
   if (!diagnostics.length) return <p className={styles.empty}>No problems</p>;
   const select = (nodes: number[]) => {
@@ -53,6 +76,7 @@ export function Problems() {
           ) : (
             <span>{d.message}</span>
           )}
+          {d.code === "stale_annotations" && sima?.annotations && <FilePath path={sima.annotations.path} />}
         </li>
       ))}
     </ul>

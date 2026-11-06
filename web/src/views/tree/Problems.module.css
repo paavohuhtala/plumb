@@ -57,3 +57,22 @@
   font-family: var(--code);
   font-size: 11px;
 }
+
+.path {
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--code);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.copy {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  background: none;
+  color: var(--link);
+  font-size: 12px;
+}

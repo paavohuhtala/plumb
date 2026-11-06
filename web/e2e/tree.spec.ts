@@ -137,6 +137,40 @@ test("comments and variable names are written as annotations, from the code and 
   await expect(page.getByRole("region", { name: "Graph" })).toContainText("// Pick the channel with the most fun");
 });
 
+test("annotations written against another copy are a problem that names their file", async ({ page }) => {
+  const path = "annotations/semiglobals/televisionglobals/2010 interaction-watch.toml";
+  const stale: Source = {
+    key: tree.key,
+    syntax: "sima",
+    origin: "decompiled",
+    path: null,
+    owner: null,
+    partial: null,
+    text: "fn interaction_watch() -> bool {\n}\n",
+    tokens: [],
+    map: [],
+    diagnostics: [
+      {
+        severity: "warning",
+        code: "stale_annotations",
+        message: "The annotations were written against another copy of this tree.",
+        range: null,
+        nodes: [],
+      },
+    ],
+    annotations: { path, stale: true, variables: [], comments: [{ node: 0, text: "Old note" }] },
+    version: "0000000000000004",
+  };
+  await page.route("**/api/source?*", (route) => route.fulfill({ json: stale }));
+  await page.goto(open(tree.uri));
+  await page.getByRole("contentinfo").getByRole("button", { name: "1 problem" }).click();
+  const problems = page.getByRole("list", { name: "Problems" });
+  await expect(problems).toContainText("written against another copy");
+  await expect(problems).toContainText(path);
+  await expect(problems.getByRole("button", { name: "Copy path" })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Inspector" })).toContainText("so not applied");
+});
+
 test("a tree the decompiler can't structure shows as assembly, and says so", async ({ page }) => {
   const failed: Source = {
     key: tree.key,
