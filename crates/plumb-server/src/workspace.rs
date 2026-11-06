@@ -209,6 +209,7 @@ impl Workspace {
             game_index: game.unwrap_or_else(|| index_info(&self.setup.paths.game, &Totals::default())),
             user_index: user,
             indexing: self.indexing.load(Ordering::Acquire) > 0,
+            differing_keys: self.mod_copies.peek(self.generation()).map(|c| c.differing),
         }
     }
 
@@ -255,6 +256,13 @@ impl Workspace {
             // The first catalog request would otherwise wait for it.
             if let Err(e) = self.catalog() {
                 eprintln!("reading the catalog: {e:#}");
+            }
+            // The status counts the keys mods differ on from it.
+            if self.setup.user_dir.is_some()
+                && let Err(e) =
+                    self.with_index(|index| crate::mods::Copies::at(index, &self.mod_copies.at(self.generation())))
+            {
+                eprintln!("scanning user content: {e:#}");
             }
             last
         };

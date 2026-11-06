@@ -20,6 +20,9 @@ pub struct Status {
     pub user_index: Option<IndexInfo>,
     /// Whether an index is being updated; an `indexed` event follows.
     pub indexing: bool,
+    /// The keys two or more user packages carry in copies that differ; `None` until user
+    /// content is indexed and scanned.
+    pub differing_keys: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

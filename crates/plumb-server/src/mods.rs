@@ -25,11 +25,13 @@ fn hex(h: &Option<[u8; 16]>) -> Option<String> {
 pub struct Copies {
     entries: Vec<UserEntry>,
     by_key: HashMap<Key, Vec<usize>>,
+    /// The keys two or more packages carry in copies that differ.
+    pub differing: u32,
 }
 
 impl Copies {
     /// The scan in `scan`, made once per index generation.
-    fn at(index: &Index, scan: &At<Self>) -> Result<Arc<Self>> {
+    pub fn at(index: &Index, scan: &At<Self>) -> Result<Arc<Self>> {
         scan.get(|| Self::read(index))
     }
 
@@ -47,7 +49,15 @@ impl Copies {
         for copies in by_key.values_mut() {
             copies.sort_by_key(|&i| std::cmp::Reverse(entries[i].position));
         }
-        Ok(Self { entries, by_key })
+        let differing = by_key
+            .values()
+            .filter(|copies| copies.iter().any(|&i| entries[i].hash != entries[copies[0]].hash))
+            .count() as u32;
+        Ok(Self {
+            entries,
+            by_key,
+            differing,
+        })
     }
 
     fn copies(&self, e: &UserEntry) -> &[usize] {
