@@ -6,7 +6,6 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::Result;
-use rayon::prelude::*;
 use plumb_core::{Package, ResourceKey, TypeId};
 use plumb_resources::glob::GlobName;
 use plumb_resources::str::StrFormat;
@@ -14,6 +13,7 @@ use plumb_resources::tprp::TprpBody;
 use plumb_resources::trcn::TrcnBody;
 use plumb_resources::ttab::{Motives, TableName, TtabBody};
 use plumb_resources::{Bcon, Cpf, Glob, Objd, Objf, StrTable, Tprp, Trcn, Ttab, bin};
+use rayon::prelude::*;
 
 use super::merge_hist;
 use crate::config::Config;

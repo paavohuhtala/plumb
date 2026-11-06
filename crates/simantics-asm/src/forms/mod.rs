@@ -88,7 +88,7 @@ pub fn hex(bytes: &[u8]) -> String {
 
 pub fn parse_hex(text: &str) -> Result<Vec<u8>> {
     let digits: Vec<u8> = text.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
-    if digits.len() % 2 != 0 {
+    if !digits.len().is_multiple_of(2) {
         return Err(FormError::new(format!("odd number of hex digits in {text:?}")));
     }
     digits

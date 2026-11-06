@@ -6,9 +6,9 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::Result;
-use rayon::prelude::*;
 use plumb_core::{Package, TypeId};
 use plumb_resources::bhav::{Bhav, OpcodeKind, Target, is_known_format};
+use rayon::prelude::*;
 
 use super::{Histogram, fmt_map, hex_hist, hist, merge_hist, summary, top_hex};
 use crate::config::Config;
