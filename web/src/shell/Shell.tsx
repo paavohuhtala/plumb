@@ -1,6 +1,6 @@
 // The shell, as in VS Code: title bar, activity bar, sidebar, editor area, bottom panel, inspector and status bar.
 // The sidebar, bottom panel and inspector collapse; their sizes and what is open are kept across reloads.
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef, type PanelSize } from "react-resizable-panels";
 import { token, useEvents } from "../client";
@@ -64,9 +64,12 @@ function useShellEffects() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const hellos = useRef(0);
   const onEvent = useCallback(
     (event: Event) => {
       useDaemonEvents.getState().add(event);
+      // Every hello after the first follows a reconnect, and the daemon may have changed meanwhile.
+      if (event.type === "hello" && hellos.current++ > 0) void client.invalidateQueries();
       if (event.type === "indexed") void client.invalidateQueries();
       if (event.type === "indexing" || event.type === "index_failed")
         void client.invalidateQueries({ queryKey: ["status"] });

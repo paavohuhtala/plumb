@@ -8,7 +8,7 @@ import { countText, useFocusedProblems } from "../views/tree/Problems";
 import { LanguageMenu } from "./LanguageMenu";
 import styles from "./StatusBar.module.css";
 
-const count = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`;
+const count = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
 
 export function StatusBar() {
   const connected = useDaemonEvents((s) => s.connected);
@@ -31,10 +31,10 @@ export function StatusBar() {
           {countText(problems)}
         </button>
       )}
-      {modProblems && (
+      {modProblems?.items && (
         <button type="button" onClick={() => useLayout.getState().setBottomTab("problems")}>
-          <Icon name={modProblems.length ? "alert" : "check"} size={13} />
-          {modProblemText(modProblems)}
+          <Icon name={modProblems.items.length ? "alert" : "check"} size={13} />
+          {modProblemText(modProblems.items)}
         </button>
       )}
       <span className={styles.grow} />

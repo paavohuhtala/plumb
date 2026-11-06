@@ -4,7 +4,7 @@
 import { useState } from "react";
 import type { OpenFile } from "../../api/OpenFile";
 import type { Source } from "../../api/Source";
-import { post } from "../../client";
+import { errorMessage, post } from "../../client";
 import type { SourceDiagnostic } from "../../api/SourceDiagnostic";
 import { useEditors } from "../../lib/editors";
 import { useSource } from "../../lib/queries";
@@ -43,12 +43,17 @@ function FilePath({ path }: { path: string }) {
       await post<void>("open", { path, line: null } satisfies OpenFile);
       setError(null);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorMessage(failure));
     }
   };
   const copy = async () => {
-    await navigator.clipboard.writeText(path);
-    setCopied(true);
+    try {
+      await navigator.clipboard.writeText(path);
+      setCopied(true);
+      setError(null);
+    } catch (failure) {
+      setError(errorMessage(failure));
+    }
   };
   return (
     <>
@@ -78,7 +83,7 @@ export function Problems() {
   const sima = useFocusedSima();
   const modItems = useModProblems(route);
   const diagnostics = sima?.diagnostics;
-  if (route?.view === "mods") return <ModProblems items={modItems} />;
+  if (route?.view === "mods") return <ModProblems state={modItems} />;
   if (!tree || !diagnostics)
     return <p className={styles.empty}>Problems show for the tree or the mods in the focused editor.</p>;
   if (!diagnostics.length) return <p className={styles.empty}>No problems</p>;

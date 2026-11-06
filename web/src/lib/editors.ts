@@ -26,6 +26,8 @@ type Handle = WorkspaceImperativeHandle<TabData>;
 type Editors = {
   /** The selected tab of the tabset last interacted with. */
   focused: { tabId: string; route: Route } | undefined;
+  /** The open tabs' ids, in no particular order. */
+  tabIds: readonly string[];
   canBack: boolean;
   canForward: boolean;
   /** What is picked in a tab's list, for the inspector, while the tab shows the route it was picked in. */
@@ -42,6 +44,7 @@ export type Picked =
 
 export const useEditors = create<Editors>()((set) => ({
   focused: undefined,
+  tabIds: [],
   canBack: false,
   canForward: false,
   picked: undefined,
@@ -226,6 +229,11 @@ export function attachWorkspace(h: Handle | null) {
 /** Called by the Workspace after every change: saves the layout and follows the focused tab. */
 export function modelChanged(model: EditorModel) {
   save(model);
+  const ids = tabsets(model.root).flatMap((s) => s.tabs.map((t) => t.id));
+  if (ids.join() !== useEditors.getState().tabIds.join()) {
+    const picked = useEditors.getState().picked;
+    useEditors.setState({ tabIds: ids, picked: picked && ids.includes(picked.tabId) ? picked : undefined });
+  }
   refreshFocus();
 }
 
