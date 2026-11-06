@@ -2,17 +2,14 @@
 // against the one beneath it. A tree compares as .sasm with only what the game reads, so a diff shows what changed
 // in behaviour, with every byte or Sima a click away; any other resource compares as its text form.
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import type { History } from "../../api/History";
-import type { OverrideStack } from "../../api/OverrideStack";
-import { get } from "../../client";
-import { entityKind } from "../../lib/entity";
+import { entityKind } from "../../lib/keys";
 import type { Syntax } from "../../lib/queries";
 import { Segmented } from "../../ui/Segmented";
 import { DiffTable } from "./DiffTable";
 import { useSideText } from "./side";
 import { defaultPair, versionsOf, type Version } from "./versions";
 import styles from "./Diff.module.css";
+import { useHistory, useOverrides } from "../../lib/queries";
 
 export const SYNTAXES = [
   ["sasm", "Assembly"],
@@ -45,14 +42,8 @@ function VersionPicker({
 }
 
 export function VersionDiff({ resourceKey, owner = null }: { resourceKey: string; owner?: string | null }) {
-  const stack = useQuery({
-    queryKey: ["overrides", resourceKey, false],
-    queryFn: () => get<OverrideStack>("overrides", { key: resourceKey, fields: false }),
-  });
-  const history = useQuery({
-    queryKey: ["history", resourceKey],
-    queryFn: () => get<History>("history", { key: resourceKey, fields: true }),
-  });
+  const stack = useOverrides(resourceKey);
+  const history = useHistory(resourceKey);
   const versions = useMemo(() => versionsOf(stack.data, history.data), [stack.data, history.data]);
   const [picked, setPicked] = useState<[string | null, string | null] | null>(null);
   const [left, right] = picked ?? defaultPair(stack.data, versions);

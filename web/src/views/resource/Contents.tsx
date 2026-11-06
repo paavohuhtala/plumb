@@ -8,6 +8,7 @@ import { HexView } from "./HexView";
 import { ImageView } from "./ImageView";
 import { MaterialView } from "./MaterialView";
 import styles from "./Contents.module.css";
+import { num } from "../../lib/format";
 
 type View = "image" | "material" | "text" | "bytes";
 
@@ -44,7 +45,7 @@ export function Contents({ resourceKey }: { resourceKey: string }) {
         />
         {read.data && (
           <span className={styles.dim}>
-            {read.data.size.toLocaleString("en-US")} bytes
+            {num(read.data.size)} bytes
             {read.data.note ? `, ${read.data.note}` : ""}
           </span>
         )}

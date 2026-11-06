@@ -4,6 +4,8 @@
 
 export type Route =
   | { view: "home" }
+  /** The documentation: references that are the same for every install. */
+  | { view: "docs" }
   /** The objects under a catalog category; the empty path lists every object. */
   | { view: "catalog"; path: string }
   | { view: "package"; path: string }
@@ -41,6 +43,7 @@ export function parse(pathname: string, search: string): Route {
   const q = new URLSearchParams(search);
   const path = q.get("path");
   const key = q.get("key");
+  if (pathname === "/docs") return { view: "docs" };
   if (pathname === "/catalog") return { view: "catalog", path: path ?? "" };
   if (pathname === "/package" && path) return { view: "package", path };
   if (pathname === "/diff" && q.get("a") && q.get("b")) return { view: "diff", a: q.get("a")!, b: q.get("b")! };
@@ -60,6 +63,8 @@ export function href(route: Route): string {
   switch (route.view) {
     case "home":
       return "/";
+    case "docs":
+      return "/docs";
     case "catalog":
       return route.path ? `/catalog?${new URLSearchParams({ path: route.path })}` : "/catalog";
     case "package":

@@ -1,5 +1,6 @@
 // Shared by the object list and the inspector: how an object summary's values read, and how a list sorts.
 import type { ObjectSummary } from "../../api/ObjectSummary";
+import { num } from "../../lib/format";
 
 /** Needs in the catalog's order, with their names. */
 export const NEEDS: [string, string][] = [
@@ -16,7 +17,7 @@ export const NEEDS: [string, string][] = [
 
 export const needName = (need: string) => NEEDS.find(([n]) => n === need)?.[1] ?? need;
 
-export const money = (price: number) => `§${price.toLocaleString("en-US")}`;
+export const money = (price: number) => `§${num(price)}`;
 
 export const rating = (o: ObjectSummary, need: string) => o.ratings.find((r) => r.need === need)?.value ?? 0;
 

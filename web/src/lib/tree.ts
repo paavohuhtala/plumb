@@ -1,3 +1,4 @@
+import { groupOf } from "./keys";
 // Tree keys with an owner. A semi-global or global tree reads differently for each object that runs it, so a tab
 // can carry the object's group: `plumb:tree/7F92832C/200A?owner=7F2785FB`. The same tree under two owners is two
 // tabs; without one, it is read for all its users.
@@ -12,9 +13,6 @@ export function treeRef(uri: string): TreeRef {
 }
 
 export const treeUri = ({ key, owner }: TreeRef) => (owner ? `${key}?owner=${owner}` : key);
-
-/** The group of a key URI, `plumb:TYPE/GROUP/INSTANCE`, in upper case hex. */
-export const groupOf = (key: string) => (key.replace(/^plumb:/, "").split("/")[1] ?? "").toUpperCase();
 
 /** A tree opened from the object in `group`: a shared tree runs for that object, a private tree for its own. */
 export function treeFor(key: string, group: string): string {

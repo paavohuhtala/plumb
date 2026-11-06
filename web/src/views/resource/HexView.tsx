@@ -5,6 +5,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useBytes } from "../../lib/queries";
 import { ROW, asciiChar, hexByte, moveCursor, offsetText, valuesAt } from "./hex";
 import styles from "./HexView.module.css";
+import { num } from "../../lib/format";
 
 const ROW_HEIGHT = 20;
 
@@ -91,7 +92,7 @@ export function HexView({ resourceKey, copy = null }: { resourceKey: string; cop
         <dl className={styles.values}>
           <dt>Offset</dt>
           <dd>
-            0x{cursor.toString(16).toUpperCase()} ({cursor}) of {bytes.length.toLocaleString("en-US")} bytes
+            0x{cursor.toString(16).toUpperCase()} ({cursor}) of {num(bytes.length)} bytes
           </dd>
           <dt>u8</dt>
           <dd>{fmt(v.u8, true)}</dd>

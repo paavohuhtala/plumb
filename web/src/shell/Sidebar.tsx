@@ -7,15 +7,19 @@ import { LuaTree } from "./LuaTree";
 import { ModsRow } from "./ModsRow";
 import { PackageBrowser } from "./PackageBrowser";
 
-const titles = { browser: "Browser", search: "Search", project: "Project", agents: "Agents" } as const;
+const titles = {
+  browser: "Browser",
+  docs: "Documentation",
+  search: "Search",
+  project: "Project",
+  agents: "Agents",
+} as const;
 
 function Browser() {
   const catalog = useCatalog();
   const packages = usePackages();
   const objects = catalog.data?.reduce((n, c) => n + c.count, 0);
-  const lua = useLua();
   const mods = useMods();
-  const functions = lua.data?.owners.reduce((n, o) => n + o.functions.length, 0);
   return (
     <>
       <Section title="Catalog" count={objects?.toLocaleString("en-US")}>
@@ -27,10 +31,18 @@ function Browser() {
       <Section title="Mods" count={mods.data?.packages.length.toLocaleString("en-US")}>
         <ModsRow />
       </Section>
-      <Section title="Lua API" count={functions} defaultOpen={false}>
-        <LuaTree />
-      </Section>
     </>
+  );
+}
+
+/** References that hold for every install; loaded only when the view is shown. */
+function Docs() {
+  const lua = useLua();
+  const functions = lua.data?.owners.reduce((n, o) => n + o.functions.length, 0);
+  return (
+    <Section title="Lua API" count={functions?.toLocaleString("en-US")}>
+      <LuaTree />
+    </Section>
   );
 }
 
@@ -39,6 +51,7 @@ export function Sidebar() {
   return (
     <SidePanel title={titles[view]} side="left">
       {view === "browser" && <Browser />}
+      {view === "docs" && <Docs />}
     </SidePanel>
   );
 }

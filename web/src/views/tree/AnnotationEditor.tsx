@@ -1,6 +1,7 @@
 // The inline editor under a line of code for one annotation: a node's comment, or a variable's name or type.
 // Enter saves, an empty value removes the entry, and Escape leaves it as it was.
 import { useState, type KeyboardEvent } from "react";
+import { errorMessage } from "../../client";
 import styles from "./CodeView.module.css";
 
 /** An annotation being edited: what it is, the line it sits under, and its value so far. */
@@ -31,7 +32,7 @@ export function AnnotationEditor({
       try {
         await onSave(value);
       } catch (failure) {
-        setError(failure instanceof Error ? failure.message : String(failure));
+        setError(errorMessage(failure));
         setBusy(false);
       }
     }

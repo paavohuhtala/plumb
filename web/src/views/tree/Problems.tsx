@@ -2,26 +2,24 @@
 // calls that differ between users, why it failed), or the conflicts of the focused Mods tab. A row with nodes
 // selects them in the tree's code.
 import { useState } from "react";
-import type { OpenFile } from "../../api/OpenFile";
 import type { Source } from "../../api/Source";
-import { post } from "../../client";
+import { errorMessage } from "../../client";
 import type { SourceDiagnostic } from "../../api/SourceDiagnostic";
 import { useEditors } from "../../lib/editors";
-import { useSource } from "../../lib/queries";
+import { useOpenFile, useSource } from "../../lib/queries";
 import { selectNodes, useFocusedTree } from "../../lib/selection";
 import { navigate } from "../../route";
 import { Icon } from "../../ui/Icon";
 import { ModProblems, useModProblems } from "../mods/ModProblems";
 import styles from "./Problems.module.css";
-
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+import { count } from "../../lib/format";
 
 /** The diagnostics as the status bar counts them: errors and warnings are problems, the rest hints. */
 export function countText(diagnostics: SourceDiagnostic[]): string {
   const problems = diagnostics.filter((d) => d.severity !== "info").length;
   const hints = diagnostics.length - problems;
   if (!diagnostics.length) return "No problems";
-  return [problems && plural(problems, "problem"), hints && plural(hints, "hint")].filter(Boolean).join(", ");
+  return [problems && count(problems, "problem"), hints && count(hints, "hint")].filter(Boolean).join(", ");
 }
 
 /** The focused tree's Sima, or none while no tree is focused. */
@@ -38,17 +36,23 @@ export const useFocusedProblems = (): SourceDiagnostic[] | undefined => useFocus
 function FilePath({ path }: { path: string }) {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const openFile = useOpenFile();
   const open = async () => {
     try {
-      await post<void>("open", { path, line: null } satisfies OpenFile);
+      await openFile.mutateAsync({ path, line: null });
       setError(null);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorMessage(failure));
     }
   };
   const copy = async () => {
-    await navigator.clipboard.writeText(path);
-    setCopied(true);
+    try {
+      await navigator.clipboard.writeText(path);
+      setCopied(true);
+      setError(null);
+    } catch (failure) {
+      setError(errorMessage(failure));
+    }
   };
   return (
     <>
@@ -78,7 +82,7 @@ export function Problems() {
   const sima = useFocusedSima();
   const modItems = useModProblems(route);
   const diagnostics = sima?.diagnostics;
-  if (route?.view === "mods") return <ModProblems items={modItems} />;
+  if (route?.view === "mods") return <ModProblems state={modItems} />;
   if (!tree || !diagnostics)
     return <p className={styles.empty}>Problems show for the tree or the mods in the focused editor.</p>;
   if (!diagnostics.length) return <p className={styles.empty}>No problems</p>;

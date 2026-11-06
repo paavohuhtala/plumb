@@ -1,8 +1,9 @@
 // One side of a diff: a resource's text, of the copy in use or of one copy by content hash. A tree reads as code in
 // a syntax, with tokens and its node map; any other resource as its text form.
 import { useMemo } from "react";
-import { entityKind } from "../../lib/entity";
+import { entityKind } from "../../lib/keys";
 import { useRead, useSource, type Syntax } from "../../lib/queries";
+import type { Route } from "../../route";
 import { codeLines, lineNodes, type Segment } from "../tree/code";
 
 /** A resource and the copy of it to read; no copy is the one in use. */
@@ -19,6 +20,10 @@ export type SideText = {
 
 /** `key@hash`, or the key alone for the copy in use: how a side is written in a URL. */
 export const sideParam = ({ key, copy }: DiffSide) => (copy ? `${key}@${copy}` : key);
+
+/** A comparison of two copies of `key` by content hash, the older on the left; none unless both are known. */
+export const compareRoute = (key: string, older?: string | null, newer?: string | null): Route | null =>
+  older && newer ? { view: "diff", a: sideParam({ key, copy: older }), b: sideParam({ key, copy: newer }) } : null;
 
 export function parseSide(param: string): DiffSide {
   const at = param.lastIndexOf("@");

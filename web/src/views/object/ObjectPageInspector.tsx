@@ -5,7 +5,8 @@ import { useObject } from "../../lib/queries";
 import type { ObjectPart } from "../../route";
 import { money } from "../catalog/objects";
 import { advertLong, otherFlags, whoText } from "./interactions";
-import { TreeLinkView, hex } from "./links";
+import { hex } from "../../lib/format";
+import { TreeLinkView } from "./links";
 import { ModLink } from "./ObjectPage";
 import styles from "../../ui/Inspector.module.css";
 

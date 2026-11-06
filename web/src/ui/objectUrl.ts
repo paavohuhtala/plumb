@@ -2,7 +2,7 @@
 // revoked in one effect, so a URL is never revoked while the component still shows it.
 import { useEffect, useState } from "react";
 
-export function useObjectUrl(bytes: ArrayBuffer | undefined, type = "image/png"): string | undefined {
+export function useObjectUrl(bytes: ArrayBuffer | null | undefined, type = "image/png"): string | undefined {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     if (!bytes) return undefined;

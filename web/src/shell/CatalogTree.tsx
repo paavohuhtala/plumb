@@ -6,6 +6,7 @@ import { useEditors } from "../lib/editors";
 import { useCatalog } from "../lib/queries";
 import { navigate } from "../route";
 import styles from "../ui/Tree.module.css";
+import { num } from "../lib/format";
 
 /** Buy mode starts expanded, and so does every category above the one shown. */
 function openByDefault(path: string, current: string | undefined) {
@@ -52,7 +53,7 @@ function Rows({
                 onClick={() => navigate({ view: "catalog", path: c.path })}
               >
                 <span className={styles.name}>{c.name}</span>
-                <span className={styles.count}>{c.count.toLocaleString("en-US")}</span>
+                <span className={styles.count}>{num(c.count)}</span>
               </button>
             </div>
             {open && c.children.length > 0 && (

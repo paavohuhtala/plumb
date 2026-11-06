@@ -4,8 +4,9 @@ import { useState } from "react";
 import { useConflicts } from "../../lib/queries";
 import { navigate } from "../../route";
 import styles from "./ModsPage.module.css";
-
-const n = (x: number) => x.toLocaleString("en-US");
+import { bareKey } from "../../lib/keys";
+import { count, num } from "../../lib/format";
+import { compareRoute } from "../diff/side";
 
 /** How many of the mods whose copies are hidden a row names. */
 const HIDDEN_SHOWN = 3;
@@ -21,12 +22,10 @@ export function ConflictList({ nameOf }: { nameOf: (path: string) => string }) {
   return (
     <>
       <div className={styles.controls}>
-        <span>
-          {n(total - c.identical)} {total - c.identical === 1 ? "key differs" : "keys differ"} between mods
-        </span>
+        <span>{count(total - c.identical, "key differs", "keys differ")} between mods</span>
         <label className={styles.check}>
           <input type="checkbox" checked={identical} onChange={(e) => setIdentical(e.target.checked)} />
-          Show {n(c.identical)} with identical copies
+          Show {num(c.identical)} with identical copies
         </label>
       </div>
       {shown.length === 0 && <p className={styles.note}>No mods differ on a shared key.</p>}
@@ -44,6 +43,7 @@ export function ConflictList({ nameOf }: { nameOf: (path: string) => string }) {
           <tbody>
             {shown.map((k) => {
               const [winner, ...hidden] = k.copies;
+              const compare = k.identical ? null : compareRoute(k.key, hidden[0]?.hash, winner?.hash);
               return (
                 <tr key={k.key} data-harmless={k.identical || undefined}>
                   <td>
@@ -52,7 +52,7 @@ export function ConflictList({ nameOf }: { nameOf: (path: string) => string }) {
                       className={styles.name}
                       onClick={() => navigate({ view: "resource", key: k.key })}
                     >
-                      {k.name ?? k.key.replace(/^plumb:/, "")}
+                      {k.name ?? bareKey(k.key)}
                     </button>
                     {k.overrides_game && <div className={styles.folder}>Also in the game</div>}
                   </td>
@@ -82,18 +82,12 @@ export function ConflictList({ nameOf }: { nameOf: (path: string) => string }) {
                       </span>
                     ))}
                     {hidden.length > HIDDEN_SHOWN && (
-                      <span className={styles.dim}> and {n(hidden.length - HIDDEN_SHOWN)} more</span>
+                      <span className={styles.dim}> and {num(hidden.length - HIDDEN_SHOWN)} more</span>
                     )}
                   </td>
                   <td className={styles.act}>
-                    {!k.identical && winner?.hash && hidden[0]?.hash && (
-                      <button
-                        type="button"
-                        className={styles.link}
-                        onClick={() =>
-                          navigate({ view: "diff", a: `${k.key}@${hidden[0].hash}`, b: `${k.key}@${winner.hash}` })
-                        }
-                      >
+                    {compare && (
+                      <button type="button" className={styles.link} onClick={() => navigate(compare)}>
                         Compare
                       </button>
                     )}
@@ -104,7 +98,7 @@ export function ConflictList({ nameOf }: { nameOf: (path: string) => string }) {
           </tbody>
         </table>
       )}
-      {c.more > 0 && <p className={styles.note}>And {n(c.more)} more</p>}
+      {c.more > 0 && <p className={styles.note}>And {num(c.more)} more</p>}
     </>
   );
 }

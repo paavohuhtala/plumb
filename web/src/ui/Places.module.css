@@ -1,0 +1,37 @@
+.places {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.place {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 2px 8px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: var(--raised);
+  color: var(--text);
+  text-align: left;
+}
+
+.place:hover {
+  border-color: var(--muted);
+}
+
+.place svg {
+  color: var(--accent);
+}
+
+.name {
+  font-weight: 500;
+}
+
+.summary {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 12px;
+}

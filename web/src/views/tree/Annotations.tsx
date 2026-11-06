@@ -2,15 +2,14 @@
 // variable last clicked. A field saves on Enter or when it loses focus; emptying it removes the entry. The graph asks
 // for the comment field with ;.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import type { Source } from "../../api/Source";
+import { errorMessage } from "../../client";
 import {
-  annotate,
   commentsOf,
   isVariable,
   nodeAddress,
-  refetchSources,
   slotOf,
+  useAnnotate,
   useCommentRequest,
   variablesOf,
 } from "../../lib/annotations";
@@ -22,18 +21,16 @@ function Field({
   address,
   field,
   value,
-  treeKey,
   focusAt,
 }: {
   label: string;
   address: string;
   field: "comment" | "name" | "type";
   value: string;
-  treeKey: string;
   /** Takes focus whenever this changes to a later time, as a request from another view. */
   focusAt?: number;
 }) {
-  const client = useQueryClient();
+  const annotate = useAnnotate();
   const [draft, setDraft] = useState(value);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -43,11 +40,10 @@ function Field({
   const save = async () => {
     if (draft.trim() === value.trim()) return;
     try {
-      await annotate({ address, field, value: draft });
+      await annotate.mutateAsync({ address, field, value: draft });
       setError(null);
-      await refetchSources(client, treeKey);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorMessage(failure));
     }
   };
   const onKeyDown = (e: KeyboardEvent) => {
@@ -97,7 +93,6 @@ export function Annotations({
           address={nodeAddress(source.key, node)}
           field="comment"
           value={commentsOf(source).get(node) ?? ""}
-          treeKey={source.key}
           focusAt={request.node === node ? request.at : undefined}
         />
       )}
@@ -109,7 +104,6 @@ export function Annotations({
             address={v}
             field="name"
             value={stored?.name ?? ""}
-            treeKey={source.key}
           />
           <Field
             key={`${v} type ${stored?.type ?? ""}`}
@@ -117,7 +111,6 @@ export function Annotations({
             address={v}
             field="type"
             value={stored?.type ?? ""}
-            treeKey={source.key}
           />
         </>
       )}

@@ -3,6 +3,8 @@ import type { Entry } from "../../api/Entry";
 import { navigate } from "../../route";
 import { Overrides } from "../overrides/Overrides";
 import styles from "../../ui/Inspector.module.css";
+import { bareKey } from "../../lib/keys";
+import { num } from "../../lib/format";
 
 export function EntryInspector({ entry }: { entry: Entry }) {
   return (
@@ -17,13 +19,13 @@ export function EntryInspector({ entry }: { entry: Entry }) {
         <dt>Key</dt>
         <dd className={styles.code}>
           <button type="button" className={styles.link} onClick={() => navigate({ view: "resource", key: entry.key })}>
-            {entry.key.replace(/^plumb:/, "")}
+            {bareKey(entry.key)}
           </button>
         </dd>
         <dt>Size</dt>
         <dd>
-          {entry.size === null ? "Unreadable" : `${entry.size.toLocaleString("en-US")} bytes`}
-          {entry.stored !== entry.size && `, ${entry.stored.toLocaleString("en-US")} stored`}
+          {entry.size === null ? "Unreadable" : `${num(entry.size)} bytes`}
+          {entry.stored !== entry.size && `, ${num(entry.stored)} stored`}
         </dd>
         {entry.hash && (
           <>

@@ -2,25 +2,15 @@
 // daemon edits. An edit is one operation, `annotate(address, field, value)`; an empty value removes the entry.
 // After each edit the daemon sends `annotated`, and every source of that tree is fetched again. A source carries
 // the annotations of its tree; a stale file's are listed for review but not applied to the text.
-import type { QueryClient } from "@tanstack/react-query";
+import { useMutation, type QueryClient } from "@tanstack/react-query";
 import type { Annotate } from "../api/Annotate";
 import type { Annotated } from "../api/Annotated";
 import type { Source } from "../api/Source";
 import type { VariableAnnotation } from "../api/VariableAnnotation";
 import { create } from "zustand";
 import { post } from "../client";
+import { treeAddress } from "./keys";
 import { useLayout } from "./layout";
-
-/** A tree key in its entity form, `plumb:tree/<group>/<instance>`, upper case, without an owner. */
-export function treeAddress(key: string): string {
-  const [g, i] = key
-    .replace(/^plumb:/, "")
-    .split("?")[0]
-    .split("#")[0]
-    .split("/")
-    .slice(1);
-  return `plumb:tree/${g?.toUpperCase()}/${i?.toUpperCase()}`;
-}
 
 /** The address of a node, for its comment. */
 export const nodeAddress = (key: string, node: number) => `${treeAddress(key)}#n${node}`;
@@ -40,9 +30,11 @@ export function requestComment(node: number) {
   useCommentRequest.setState({ node, at: Date.now() });
 }
 
-export function annotate(edit: Annotate): Promise<Annotated> {
-  return post<Annotated>("annotate", { ...edit, value: edit.value?.trim() ? edit.value.trim() : null });
-}
+const annotate = (edit: Annotate): Promise<Annotated> =>
+  post<Annotated>("annotate", { ...edit, value: edit.value?.trim() ? edit.value.trim() : null });
+
+/** Saves an annotation edit. The `annotated` event that follows fetches the tree's sources again. */
+export const useAnnotate = () => useMutation({ mutationFn: annotate });
 
 /** Fetches every source of `tree` again, in every owner and syntax. */
 export function refetchSources(client: QueryClient, tree: string) {

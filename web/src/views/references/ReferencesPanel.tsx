@@ -7,8 +7,8 @@ import { useReferenceTarget } from "../../lib/references";
 import { selectOnOpen } from "../../lib/selection";
 import { navigate } from "../../route";
 import styles from "./ReferencesPanel.module.css";
-
-const short = (key: string) => key.replace(/^plumb:/, "");
+import { hex } from "../../lib/format";
+import { bareKey } from "../../lib/keys";
 
 /** Where a reference is made, in words: a node for a call or a read, an interaction, a hook. */
 function siteText(via: string, site: number, sub: number | null): string {
@@ -32,7 +32,7 @@ function Incoming({ refs }: { refs: IncomingRef[] }) {
       {refs.map((r) => (
         <li key={`${r.key} ${r.via} ${r.site} ${r.sub}`}>
           <button type="button" className={styles.link} onClick={() => open(r)}>
-            {r.name ?? short(r.key)}
+            {r.name ?? bareKey(r.key)}
           </button>
           <span className={styles.dim}>{siteText(r.via, r.site, r.sub)}</span>
           <span className={styles.where}>{r.layer === "game" ? r.pack : "User content"}</span>
@@ -57,12 +57,12 @@ function Outgoing({ refs }: { refs: OutgoingRef[] }) {
                 className={styles.link}
                 onClick={() => navigate({ view: "resource", key: t.key })}
               >
-                {t.name ?? short(t.key)}
+                {t.name ?? bareKey(t.key)}
               </button>
             ))
           ) : (
             <span className={styles.dim}>
-              {r.type_name} {r.scope} 0x{r.instance.toString(16).toUpperCase()}
+              {r.type_name} {r.scope} {hex(r.instance, 1)}
             </span>
           )}
           <span className={styles.dim}>{siteText(r.via, r.site, r.sub)}</span>
@@ -84,8 +84,8 @@ export function ReferencesPanel() {
   return (
     <div className={styles.panel}>
       <div className={styles.head}>
-        <b>{r.name ?? short(r.key)}</b>
-        <span className={styles.dim}>{short(r.key)}</span>
+        <b>{r.name ?? bareKey(r.key)}</b>
+        <span className={styles.dim}>{bareKey(r.key)}</span>
       </div>
       <section aria-label="Used by">
         <h4>

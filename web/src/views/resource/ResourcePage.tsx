@@ -9,6 +9,7 @@ import { Overrides } from "../overrides/Overrides";
 import { Contents } from "./Contents";
 import { PackHistory } from "./PackHistory";
 import styles from "./ResourcePage.module.css";
+import { parseKey } from "../../lib/keys";
 
 type View = ResourcePart | "contents";
 
@@ -18,15 +19,10 @@ const VIEWS = [
   ["compare", "Compare"],
 ] as const;
 
-/** A key's type, and its group and instance: `plumb:STR#/7F2785FB/012D` reads as `STR#` and `7F2785FB/012D`. */
-export function keyParts(key: string): [string, string] {
-  const [type, ...rest] = key.replace(/^plumb:/, "").split("/");
-  return [type, rest.join("/")];
-}
-
 export function ResourcePage({ resourceKey, part }: { resourceKey: string; part?: ResourcePart }) {
   const view: View = part ?? "contents";
-  const [type, id] = keyParts(resourceKey);
+  const { type, group, instance } = parseKey(resourceKey);
+  const id = `${group}/${instance}`;
   const show = (v: View) =>
     navigate(
       v === "contents" ? { view: "resource", key: resourceKey } : { view: "resource", key: resourceKey, part: v },

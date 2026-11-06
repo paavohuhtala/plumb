@@ -4,10 +4,10 @@ import { Menu } from "@base-ui/react/menu";
 import type { Named } from "../../api/Named";
 import type { Tree } from "../../api/Tree";
 import { useLibrary } from "../../lib/queries";
-import { groupOf } from "../../lib/tree";
 import { Icon } from "../../ui/Icon";
 import menu from "../../ui/Menu.module.css";
 import styles from "./TreePage.module.css";
+import { bareKey, groupOf } from "../../lib/keys";
 
 const ALL = "all";
 
@@ -46,7 +46,7 @@ export function OwnerMenu({
                   <Item key={g} value={g} name={`Group ${g}`} />
                 ))}
                 {users.map((u) => (
-                  <Item key={u.key} value={groupOf(u.key)} name={u.name ?? u.key.replace(/^plumb:/, "")} />
+                  <Item key={u.key} value={groupOf(u.key)} name={u.name ?? bareKey(u.key)} />
                 ))}
               </Menu.Group>
             </Menu.RadioGroup>

@@ -10,19 +10,18 @@
 // click on a comment edits it.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { PreviewCard } from "@base-ui/react/preview-card";
-import { useQueryClient } from "@tanstack/react-query";
 import type { Source } from "../../api/Source";
 import {
-  annotate,
   commentsOf,
   describeVariable,
   isVariable,
   nodeAddress,
-  refetchSources,
   slotOf,
+  useAnnotate,
   variablesOf,
 } from "../../lib/annotations";
-import { referenceKey, showReferences } from "../../lib/references";
+import { referenceKey } from "../../lib/keys";
+import { showReferences } from "../../lib/references";
 import { navigate } from "../../route";
 import { AnnotationEditor, type Edit } from "./AnnotationEditor";
 import { codeLines, highlightKey, isTree, lineNodes, nodeOf, opens, type Segment } from "./code";
@@ -118,7 +117,7 @@ export function CodeView({
   const nodes = useMemo(() => lineNodes(source.map), [source]);
   const comments = useMemo(() => commentsOf(source), [source]);
   const variables = useMemo(() => variablesOf(source), [source]);
-  const client = useQueryClient();
+  const annotate = useAnnotate();
   const [edit, setEdit] = useState<Edit | null>(null);
   const linesRef = useRef<HTMLDivElement>(null);
 
@@ -149,9 +148,8 @@ export function CodeView({
   };
   const save = async (value: string) => {
     if (!edit) return;
-    await annotate({ address: edit.address, field: edit.field, value });
+    await annotate.mutateAsync({ address: edit.address, field: edit.field, value });
     closeEdit();
-    await refetchSources(client, source.key);
   };
   const actions: Actions = {
     lit,

@@ -148,6 +148,12 @@
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
+/* Without a selected row, the focused grid shows a ring instead. */
+.table:focus-visible:not(:has(.row[aria-selected="true"])) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .name b {
   display: block;
   overflow: hidden;

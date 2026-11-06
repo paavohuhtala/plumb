@@ -8,6 +8,7 @@ import { Segmented } from "../../ui/Segmented";
 import { KeyLink } from "../object/links";
 import { CallGraphView } from "./graph/CallGraphView";
 import styles from "./TreePage.module.css";
+import { bareKey } from "../../lib/keys";
 
 const SHOW = [
   ["graph", "Graph"],
@@ -58,7 +59,7 @@ function CallList({ tree, owner, depth }: { tree: Tree; owner: string | null; de
           <ul className={styles.calls}>
             {tree.runs.map((r) => (
               <li key={r.key + r.via + r.site}>
-                <KeyLink named={{ key: r.key, name: r.key.replace(/^plumb:/, "") }} />
+                <KeyLink named={{ key: r.key, name: bareKey(r.key) }} />
                 <span className={styles.dim}>
                   {r.via.startsWith("hook")
                     ? `${r.label ?? ""} ${r.via}`

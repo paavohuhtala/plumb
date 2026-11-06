@@ -8,6 +8,7 @@ import { Button } from "../../ui/Button";
 import { KeyLink } from "../object/links";
 import { Annotations } from "./Annotations";
 import styles from "../../ui/Inspector.module.css";
+import { bareKey } from "../../lib/keys";
 
 const SCOPE: Record<string, string> = {
   private: "Private tree",
@@ -28,7 +29,7 @@ export function TreeInspector({ uri, tabId }: { uri: string; tabId: string }) {
   return (
     <div className={styles.inspector}>
       <div>
-        <h3>{t.name ?? t.key.replace(/^plumb:/, "")}</h3>
+        <h3>{t.name ?? bareKey(t.key)}</h3>
         <div className={styles.sub}>
           {SCOPE[t.scope] ?? "Tree"}
           {t.library?.name ? `, ${t.library.name}` : ""}
@@ -36,7 +37,7 @@ export function TreeInspector({ uri, tabId }: { uri: string; tabId: string }) {
       </div>
       <dl className={styles.props}>
         <dt>Key</dt>
-        <dd className={styles.code}>{t.key.replace(/^plumb:/, "")}</dd>
+        <dd className={styles.code}>{bareKey(t.key)}</dd>
         {t.scope !== "private" && (
           <>
             <dt>Read for</dt>

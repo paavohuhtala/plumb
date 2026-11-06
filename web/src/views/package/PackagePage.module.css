@@ -132,6 +132,17 @@
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
+/* The grid keeps the focus; the selected row's bar thickens to show it. */
+.table:focus-visible .row[aria-selected="true"] td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* Without a selected row, the focused grid shows a ring instead. */
+.table:focus-visible:not(:has(.row[aria-selected="true"])) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .type {
   font-family: var(--code);
   font-size: 11.5px;

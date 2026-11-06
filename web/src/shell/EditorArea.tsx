@@ -1,7 +1,7 @@
 // The editor area: tabsets of routes. Drag a tab to an edge to split; double-click the preview tab to keep it.
 import { useCallback, useEffect, useRef } from "react";
 import { Separator, TabCloseButton, Workspace, type Orientation, type TabRenderProps } from "react-resizable-panels";
-import { entityKind } from "../lib/entity";
+import { entityKind, keyTitle } from "../lib/keys";
 import {
   attachWorkspace,
   closeTab,
@@ -24,18 +24,13 @@ import { HomePage } from "../views/home/HomePage";
 import { TreePage } from "../views/tree/TreePage";
 import { CatalogView } from "../views/catalog/CatalogView";
 import { DiffPage } from "../views/diff/DiffPage";
+import { DocsPage } from "../views/docs/DocsPage";
 import { LuaPage } from "../views/lua/LuaPage";
 import { ModsPage } from "../views/mods/ModsPage";
 import { ObjectPage } from "../views/object/ObjectPage";
 import styles from "./EditorArea.module.css";
 
 const defaultModel = savedModel() ?? initialModel();
-
-/** A short name for a key URI: its type and instance, or the entity path after `plumb:`. */
-function shortKey(key: string): string {
-  const parts = key.replace(/^plumb:/, "").split("/");
-  return parts.length === 3 ? `${parts[0]} ${parts[2]}` : parts.join("/");
-}
 
 function useTitle(route: Route): { title: string; icon: IconName } {
   const kind = route.view === "resource" ? entityKind(route.key) : undefined;
@@ -46,6 +41,8 @@ function useTitle(route: Route): { title: string; icon: IconName } {
   switch (route.view) {
     case "home":
       return { title: "Your game", icon: "folder" };
+    case "docs":
+      return { title: "Documentation", icon: "book" };
     case "catalog":
       return { title: categoryName(catalog.data, route.path), icon: "grid" };
     case "package":
@@ -58,9 +55,9 @@ function useTitle(route: Route): { title: string; icon: IconName } {
       return { title: "Mods", icon: "box" };
     case "resource":
       if (kind === "object")
-        return { title: object.data?.name ?? object.data?.definition ?? shortKey(key), icon: "obj" };
-      if (kind === "tree") return { title: tree.data?.name ?? shortKey(key), icon: "code" };
-      return { title: shortKey(key), icon: "text" };
+        return { title: object.data?.name ?? object.data?.definition ?? keyTitle(key), icon: "obj" };
+      if (kind === "tree") return { title: tree.data?.name ?? keyTitle(key), icon: "code" };
+      return { title: keyTitle(key), icon: "text" };
   }
 }
 
@@ -131,6 +128,7 @@ function TabContent({ tab }: { tab: EditorTab }) {
           part={isTreePart(route.part) ? route.part : undefined}
         />
       )}
+      {route.view === "docs" && <DocsPage />}
       {route.view === "lua" && <LuaPage tabId={tab.id} at={route.at} />}
       {route.view === "diff" && <DiffPage key={href(route)} a={route.a} b={route.b} />}
       {route.view === "mods" && <ModsPage path={route.path} show={route.show} />}

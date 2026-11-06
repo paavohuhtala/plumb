@@ -33,5 +33,7 @@ test("the Lua API round-trips at an owner or a function, and is one tab", () => 
   const url = new URL(href(route), "http://x");
   expect(parse(url.pathname, url.search)).toEqual(route);
   expect(parse("/lua", "")).toEqual({ view: "lua" });
+  expect(parse("/docs", "")).toEqual({ view: "docs" });
+  expect(href({ view: "docs" })).toBe("/docs");
   expect(sameTab(route, { view: "lua", at: "Inventory" })).toBe(true);
 });

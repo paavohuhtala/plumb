@@ -1,21 +1,17 @@
 // The inspector beside a resource page: its key, its size and text form, and the copy the game uses.
-import { useQuery } from "@tanstack/react-query";
-import type { OverrideStack } from "../../api/OverrideStack";
-import { get } from "../../client";
 import { place } from "../../lib/place";
-import { useRead } from "../../lib/queries";
-import { keyParts } from "./ResourcePage";
+import { useOverrides, useRead } from "../../lib/queries";
+import { parseKey } from "../../lib/keys";
 import styles from "../../ui/Inspector.module.css";
+import { num } from "../../lib/format";
 
 const FORMS: Record<string, string> = { sasm: ".sasm", toml: "TOML", group: "TOML (group)", raw: "None" };
 
 export function ResourceInspector({ resourceKey }: { resourceKey: string }) {
   const read = useRead(resourceKey);
-  const stack = useQuery({
-    queryKey: ["overrides", resourceKey, false],
-    queryFn: () => get<OverrideStack>("overrides", { key: resourceKey, fields: false }),
-  });
-  const [type, id] = keyParts(resourceKey);
+  const stack = useOverrides(resourceKey);
+  const { type, group, instance } = parseKey(resourceKey);
+  const id = `${group}/${instance}`;
   const used = stack.data?.copies[0];
   return (
     <div className={styles.inspector}>
@@ -27,7 +23,7 @@ export function ResourceInspector({ resourceKey }: { resourceKey: string }) {
         {read.data && (
           <>
             <dt>Size</dt>
-            <dd>{read.data.size.toLocaleString("en-US")} bytes</dd>
+            <dd>{num(read.data.size)} bytes</dd>
             <dt>Text form</dt>
             <dd>{FORMS[read.data.form] ?? read.data.form}</dd>
           </>

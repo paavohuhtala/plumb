@@ -1,0 +1,18 @@
+.view {
+  height: 100%;
+  overflow: auto;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 980px;
+  padding: 18px 22px 34px;
+}
+
+.page h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}

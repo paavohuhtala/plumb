@@ -26,6 +26,8 @@ type Handle = WorkspaceImperativeHandle<TabData>;
 type Editors = {
   /** The selected tab of the tabset last interacted with. */
   focused: { tabId: string; route: Route } | undefined;
+  /** The open tabs' ids, in no particular order. */
+  tabIds: readonly string[];
   canBack: boolean;
   canForward: boolean;
   /** What is picked in a tab's list, for the inspector, while the tab shows the route it was picked in. */
@@ -40,8 +42,24 @@ export type Picked =
   | { kind: "object"; object: ObjectSummary }
   | { kind: "interaction"; object: GameObject; interaction: Interaction };
 
+/** What is picked in tab `tabId` while it shows `route`, if it is of `kind`. */
+export function usePicked<K extends Picked["kind"]>(
+  tabId: string,
+  route: Route,
+  kind: K,
+): Extract<Picked, { kind: K }> | undefined {
+  const at = href(route);
+  return useEditors((s) => {
+    const p = s.picked;
+    return p?.tabId === tabId && p.at === at && p.item.kind === kind
+      ? (p.item as Extract<Picked, { kind: K }>)
+      : undefined;
+  });
+}
+
 export const useEditors = create<Editors>()((set) => ({
   focused: undefined,
+  tabIds: [],
   canBack: false,
   canForward: false,
   picked: undefined,
@@ -69,6 +87,7 @@ function isRoute(value: unknown): value is Route {
   const r = value as Record<string, unknown>;
   return (
     r.view === "home" ||
+    r.view === "docs" ||
     ((r.view === "package" || r.view === "catalog") && typeof r.path === "string") ||
     (r.view === "lua" && (r.at === undefined || typeof r.at === "string")) ||
     (r.view === "diff" && typeof r.a === "string" && typeof r.b === "string") ||
@@ -225,6 +244,11 @@ export function attachWorkspace(h: Handle | null) {
 /** Called by the Workspace after every change: saves the layout and follows the focused tab. */
 export function modelChanged(model: EditorModel) {
   save(model);
+  const ids = tabsets(model.root).flatMap((s) => s.tabs.map((t) => t.id));
+  if (ids.join() !== useEditors.getState().tabIds.join()) {
+    const picked = useEditors.getState().picked;
+    useEditors.setState({ tabIds: ids, picked: picked && ids.includes(picked.tabId) ? picked : undefined });
+  }
   refreshFocus();
 }
 
