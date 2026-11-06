@@ -21,6 +21,10 @@ pub struct Function {
     pub me: bool,
     /// One per argument slot; `None` is `_`.
     pub params: Vec<Option<String>>,
+    /// The parameters' types, one per parameter; `None` is `i16`.
+    pub param_types: Vec<Option<Type>>,
+    /// `me`'s type, when it has one.
+    pub me_type: Option<Type>,
     /// The variables `let` declares, in the order of their `let`s.
     pub vars: Vec<Var>,
     /// `-> T` or `-> Option<T>` with the results in temps; `None` is `-> bool`.
@@ -29,7 +33,7 @@ pub struct Function {
 }
 
 /// A type as written: `i16`, `Channel`, `Option<Channel>`, `(Like, Channel)`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Type {
     Name(String),
     Option(Box<Type>),
@@ -39,6 +43,11 @@ pub enum Type {
 impl Type {
     pub fn i16() -> Self {
         Self::Name("i16".to_owned())
+    }
+
+    /// The type as the syntax tree holds it: `None` for `i16`.
+    pub fn stored(self) -> Option<Self> {
+        (self != Self::i16()).then_some(self)
     }
 }
 
@@ -67,6 +76,8 @@ pub struct Results {
     /// The temps, in order: `0, 1, …` unless `#[results(…)]` says otherwise.
     pub temps: Vec<u16>,
     pub option: bool,
+    /// One per result; `None` is `i16`.
+    pub types: Vec<Option<Type>>,
 }
 
 impl Results {
@@ -83,6 +94,8 @@ pub struct Var {
     pub mutable: bool,
     /// `#[slot(n)]`.
     pub slot: Option<u16>,
+    /// `let x: T`; `None` is `i16`.
+    pub ty: Option<Type>,
     /// The def–use web it decompiles: the slot, and where the web is first defined.
     pub web: Meta<Option<(u16, DefSite)>>,
 }

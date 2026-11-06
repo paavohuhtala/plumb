@@ -99,6 +99,10 @@ pub struct Stats {
     pub stale_declarations: usize,
     /// Problems in the library files.
     pub library_problems: usize,
+    /// Variables `let` declares with a type.
+    pub typed_variables: usize,
+    /// Variables left untyped because their types disagree.
+    pub type_conflicts: usize,
     /// The trees with the most gotos.
     pub most_gotos: Vec<(usize, String)>,
     /// Gotos into irreducible regions, out of loops, and forward.
@@ -170,6 +174,8 @@ impl Stats {
         self.declarations += o.declarations;
         self.stale_declarations += o.stale_declarations;
         self.library_problems += o.library_problems;
+        self.typed_variables += o.typed_variables;
+        self.type_conflicts += o.type_conflicts;
         for (h, t) in o.goto_trees {
             self.goto_trees.entry(h).or_insert(t);
         }
@@ -237,15 +243,23 @@ fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats
         stats.trees += 1;
         stats.nodes += bhav.nodes.len();
         let result = catch_unwind(AssertUnwindSafe(|| {
-            sima::decompile_checked(
-                &package,
-                &symbols,
-                entry.key,
-                &bhav,
-                true,
-                Some(results.clone()),
-                declarations.clone(),
-            )
+            let decompile = |check: bool, annotations: &sima_decompile::Annotations| {
+                sima::decompile_checked(
+                    &package,
+                    &symbols,
+                    entry.key,
+                    &bhav,
+                    check,
+                    Some(results.clone()),
+                    declarations.clone(),
+                    annotations,
+                )
+            };
+            let annotations = match annotations {
+                Some(Annotations::Synthetic) => synthetic_types(&decompile(false, &Default::default()).1),
+                None => Default::default(),
+            };
+            decompile(true, &annotations)
         }));
         let Ok((text, d, checks)) = result else {
             stats.panics += 1;
@@ -306,6 +320,8 @@ fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats
                 stats.examples.push(format!("round trip: {}: {e}", at()));
             }
         }
+        stats.typed_variables += d.function.vars.iter().filter(|v| v.ty.is_some()).count();
+        stats.type_conflicts += d.type_conflicts.len();
         for (tree, decl) in &d.declarations {
             match decl {
                 Ok(_) => stats.declarations += 1,
@@ -358,6 +374,32 @@ fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats
     stats
 }
 
+/// Types for the variables of a decompiled tree, made for the test: `L<slot>` for the locals of
+/// even slots and `T<temp>` for every temp web, each by its highest node rather than its
+/// lowest, so addresses resolve.
+fn synthetic_types(d: &sima_decompile::Decompiled) -> sima_decompile::Annotations {
+    use ::sima::ast::{DefSite, Type};
+    use ::sima::print::SlotKind;
+    let mut highest: BTreeMap<(SlotKind, u16, DefSite), u16> = BTreeMap::new();
+    for (&(n, kind, index), &site) in &d.webs {
+        if n == ::sima::print::EXIT || site == DefSite::Entry {
+            continue;
+        }
+        let h = highest.entry((kind, index, site)).or_insert(n);
+        *h = (*h).max(n);
+    }
+    let mut a = sima_decompile::Annotations::default();
+    for ((kind, index, _), n) in highest {
+        let t = match kind {
+            SlotKind::Local if index % 2 == 0 => format!("L{index}"),
+            SlotKind::Temp => format!("T{index}"),
+            _ => continue,
+        };
+        a.types.insert((kind, index, DefSite::Node(n)), Type::Name(t));
+    }
+    a
+}
+
 /// A library declaring every tree of `package`: each tree's generated binding
 /// ([`sima_decompile::OwnerEnv::binding`]), renamed after its group and ID, with parameters
 /// `o`, `local0`, `p2`, `_`, `p4`, … (the first two clash with names the decompiler makes up)
@@ -389,6 +431,9 @@ fn synthetic_library(package: &Package, symbols: &PackageSymbols, results: &Arc<
             d.name = format!("d{group:08x}_{id:04x}");
             d.doc = Some(format!("Tree 0x{id:04X}."));
             for (i, p) in d.params.iter_mut().enumerate() {
+                if i == 0 {
+                    p.ty = ::sima::ast::Type::Name("Object".to_owned());
+                }
                 p.name = match i {
                     0 => Some("o".to_owned()),
                     1 => Some("local0".to_owned()),
@@ -444,7 +489,7 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     writeln!(w, "Every BHAV decompiled to Sima: structured code checked against the tree's live edges, then locals as variables, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 45] = [
+    let rows: [(&str, String, String); 47] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
         (
             "Declarations followed",
@@ -460,6 +505,16 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             "Library problems",
             install.library_problems.to_string(),
             downloads.library_problems.to_string(),
+        ),
+        (
+            "Typed variables",
+            install.typed_variables.to_string(),
+            downloads.typed_variables.to_string(),
+        ),
+        (
+            "Variables with conflicting types",
+            install.type_conflicts.to_string(),
+            downloads.type_conflicts.to_string(),
         ),
         ("Nodes", install.nodes.to_string(), downloads.nodes.to_string()),
         ("Panics", install.panics.to_string(), downloads.panics.to_string()),

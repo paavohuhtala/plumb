@@ -209,6 +209,9 @@ pub fn printed_with(f: &Function, cx: Context, extras: &Extras) -> Printed {
     o.kw("fn").plain(" ").tok(TokenKind::Name, &f.name, None).plain("(");
     if f.me {
         o.kw("me");
+        if let Some(t) = &f.me_type {
+            o.plain(": ").ty(Some(t));
+        }
     }
     for (i, name) in f.params.iter().enumerate() {
         if i > 0 || f.me {
@@ -226,7 +229,7 @@ pub fn printed_with(f: &Function, cx: Context, extras: &Extras) -> Printed {
             ),
             None => o.kw("_"),
         };
-        o.plain(": ").kw("i16");
+        o.plain(": ").ty(f.param_types.get(i).and_then(Option::as_ref));
     }
     o.plain(") ").op("->").plain(" ");
     match &f.results {
@@ -245,7 +248,7 @@ pub fn printed_with(f: &Function, cx: Context, extras: &Extras) -> Printed {
                 if i > 0 {
                     o.plain(", ");
                 }
-                o.kw("i16");
+                o.ty(r.types.get(i).and_then(Option::as_ref));
             }
             if n > 1 {
                 o.plain(")");
@@ -306,6 +309,26 @@ impl Text {
 
     fn primitive(&mut self, name: &str, opcode: u16) -> &mut Self {
         self.tok(TokenKind::Primitive, name, Some(Ref::Primitive { opcode }))
+    }
+
+    /// A type; `None` is `i16`.
+    fn ty(&mut self, t: Option<&Type>) -> &mut Self {
+        match t {
+            None => self.kw("i16"),
+            Some(Type::Name(n)) if n == "bool" || n == "i16" => self.kw(n),
+            Some(Type::Name(n)) => self.tok(TokenKind::Name, n, None),
+            Some(Type::Option(inner)) => self.kw("Option").plain("<").ty(Some(inner)).plain(">"),
+            Some(Type::Tuple(items)) => {
+                self.plain("(");
+                for (i, t) in items.iter().enumerate() {
+                    if i > 0 {
+                        self.plain(", ");
+                    }
+                    self.ty(Some(t));
+                }
+                self.plain(")")
+            }
+        }
     }
 
     fn label(&mut self, l: &str) -> &mut Self {
@@ -494,18 +517,27 @@ impl Printer<'_> {
                     self.out.kw("mut").plain(" ");
                 }
                 let mut notes = Vec::new();
+                let var_type = self.e.vars[*v as usize].ty.as_ref();
                 match init {
                     Some(a) => {
                         let start = self.out.len();
                         let outer = self.e.node.replace(a.at.0.node);
                         self.e.value(&mut self.out, &Place::Var(*v));
+                        if var_type.is_some() {
+                            self.out.plain(": ").ty(var_type);
+                        }
                         self.out.plain(" ").op("=").plain(" ");
                         self.e.value(&mut self.out, &a.rhs);
                         self.out.span(a.at.0, start);
                         self.e.node.set(outer);
                         notes = self.e.constant_notes(&[a.rhs]);
                     }
-                    None => self.e.value(&mut self.out, &Place::Var(*v)),
+                    None => {
+                        self.e.value(&mut self.out, &Place::Var(*v));
+                        if var_type.is_some() {
+                            self.out.plain(": ").ty(var_type);
+                        }
+                    }
                 }
                 self.out.plain(";").notes(&notes).plain("\n");
             }

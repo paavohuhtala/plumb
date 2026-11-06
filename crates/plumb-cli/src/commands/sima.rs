@@ -7,7 +7,7 @@ use plumb_resources::Bhav;
 use plumb_source::{PackageSymbols, Resources};
 use sima::library::Declarations;
 use sima::print::Printed;
-use sima_decompile::{Decompiled, Env, OwnerEnv, Results};
+use sima_decompile::{Annotations, Decompiled, Env, OwnerEnv, Results};
 
 /// The whole-package [`Results`] the survey decompiles with.
 pub fn package_results(resources: &dyn Resources, symbols: &PackageSymbols) -> Arc<Results> {
@@ -51,6 +51,7 @@ pub fn decompile_checked(
     check: bool,
     results: Option<Arc<Results>>,
     declarations: Option<Arc<Declarations>>,
+    annotations: &Annotations,
 ) -> (Printed, Decompiled, Checks) {
     let mut env = OwnerEnv::for_tree(resources, symbols, key.group, key.instance);
     if let Some(r) = results {
@@ -59,7 +60,7 @@ pub fn decompile_checked(
     if let Some(d) = declarations {
         env = env.with_declarations(d);
     }
-    let d = sima_decompile::decompile(key.instance as u16, bhav, &env);
+    let d = sima_decompile::decompile_annotated(key.instance as u16, bhav, &env, 2, annotations);
     let extras = sima::print::Extras {
         webs: d.webs.clone(),
         ..Default::default()

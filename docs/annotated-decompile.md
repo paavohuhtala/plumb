@@ -65,7 +65,7 @@ Each variable's type comes from the first of these that gives one:
 2. the declarations around it: the tree's own parameter types, a callee's result types, an interface method's result, a `for` loop over a category with `#[objects(…)]`;
 3. level 2's own inference (a value copied from `stack.id` is an `Object`).
 
-A type spreads along copies inside the tree (`local_3 = obj`). Two derived types that disagree leave the variable untyped, with a `type_conflict` info diagnostic. An annotation always wins.
+A type spreads along copies inside the tree (`local_3 = obj`), and a copy of a temp takes the temp's annotated type. Two derived types that disagree leave the variable untyped, with a `type_conflict` info diagnostic. An annotation always wins.
 
 ### What the printer does with a type
 

@@ -19,7 +19,8 @@ pub fn introduce(f: &mut Function, temps: u8) -> bool {
     }
     let option = can_false(&f.body);
     fold(&mut f.body, &temps);
-    f.results = Some(Results { temps, option });
+    let types = vec![None; temps.len()];
+    f.results = Some(Results { temps, option, types });
     true
 }
 

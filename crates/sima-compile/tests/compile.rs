@@ -555,3 +555,63 @@ extern fn helper(target: Object, kind: i16) -> bool;
     let c = compile(&parsed.functions[0], &callees).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|t| (t == 0x0123).then_some(2)), Ok(()));
 }
+
+/// A copy of a typed parameter has its type, a copy of the stack object is an `Object`, and an
+/// annotation by any node of a variable's web wins; the types print, parse back and compile to
+/// the same nodes.
+#[test]
+fn variables_take_types_from_parameters_copies_and_annotations() {
+    use std::sync::Arc;
+
+    use sima::ast::{DefSite, Type};
+    use sima::library::{Declarations, Library, LibraryFile, TreeDecl};
+    use sima::print::SlotKind;
+    struct Declared(Declarations);
+    impl Env for Declared {
+        fn context(&self) -> Context<'_> {
+            Context::empty()
+        }
+        fn declaration(&self, tree: u16) -> Option<Result<Arc<TreeDecl>, String>> {
+            self.0.tree(0x7F00_0001, tree).cloned().map(Ok)
+        }
+    }
+    const TYPED: &str = r#"
+bhav 0x1002 "Typed" {
+    format 0x8009
+    args 1
+    locals 2
+
+    local[0] = param[0]
+    local[1] = stack.id
+    param[0] = 5
+    stack.id = 0
+    me.attr[0] = local[0]
+    me.attr[1] = local[1]                        -> true
+}
+"#;
+    let library =
+        "#[group(0x7F000001)] impl Thing { #[bhav(0x1002)] extern fn typed(me: Person, channel: Channel) -> bool; }";
+    let file = LibraryFile::parse(std::path::Path::new("thing.sima"), 0, library);
+    let env = Declared(Library { files: vec![file] }.resolve(&|_| None));
+    let a = assemble(TYPED).unwrap_or_else(|e| panic!("{e}"));
+    let mut annotations = sima_decompile::Annotations::default();
+    annotations.types.insert(
+        (SlotKind::Local, 1, DefSite::Node(5)),
+        Type::Name("Television".to_owned()),
+    );
+    let d = sima_decompile::decompile_annotated(0x1002, &a[0].bhav, &env, 2, &annotations);
+    let text = sima::print::function(&d.function, Context::empty());
+    assert!(
+        text.contains("fn typed(me: Person, channel: Channel) -> bool")
+            && text.contains("let local0: Channel = channel;")
+            && text.contains("let local1: Television = stack.id;"),
+        "{text}"
+    );
+    let plain = sima_decompile::decompile(0x1002, &a[0].bhav, &env);
+    let plain_text = sima::print::function(&plain.function, Context::empty());
+    assert!(plain_text.contains("let local1: Object = stack.id;"), "{plain_text}");
+    let parsed = sima::parse::parse(&text, Default::default()).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(parsed.functions[0], d.function);
+    let c = compile(&parsed.functions[0], &|_: &str| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
+}

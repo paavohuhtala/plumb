@@ -51,8 +51,8 @@ fn wait_for_notify(me, _: i16, _: i16) -> bool {
 The compiler always writes format `0x8009`.
 
 **Signature.**
-- **Parameters** each take one argument slot. A parameter is `name: i16`, or `_: i16` for a slot without a name. The name reads and writes the slot wherever no variable has it, and `param[i]` reaches slot *i* whether or not the slot has a name.
-- **`me`** comes first when the function reads or writes Me's data. It takes no slot. Its type defaults to `Object`.
+- **Parameters** each take one argument slot. A parameter is `name: T`, or `_: T` for a slot without a name. The name reads and writes the slot wherever no variable has it, and `param[i]` reaches slot *i* whether or not the slot has a name.
+- **`me`** comes first when the function reads or writes Me's data. It takes no slot. Its type, `me: Person`, defaults to `Object`.
 - **`-> bool`** is the true/false exit, the tree's raw ABI.
 - **Results.** `-> i16` or a tuple `-> (i16, i16)` returns values in temps 0, 1, … and exits true. `-> Option<…>` also exits false, which is `None`. `#[results(temp[1], temp[2])]` names other temps, one per result, to keep an existing tree's layout. Exits give the values: `return Some((x, y));`, `return None;`, or a tail `Some((x, y))`. A result written as its own temp (`return Some((temp[1], 5));`) keeps what the temp holds. In a function with results, every exit gives them; `f()?;` returns `None`.
 
@@ -65,7 +65,7 @@ fn channel_get_fun(_: i16) -> (i16, i16) {
 }
 ```
 
-The core has three types: `i16`, `bool` and `Object`.
+**Types** are `i16`, `bool`, `Object`, `Person`, `NeighborId`, the names declarations give (objects, semi-globals, interfaces, enums), and `Option<T>` and tuples in results. A type changes no node: every value is a word, and the type says what the word is. Parameters, `me`, results and variables take one; without one a value is an `i16`.
 
 **Declarations.** A library file ([annotated-decompile.md](annotated-decompile.md)) declares existing trees without bodies. Calls use the declared names, and the decompiler names the tree, its parameters and its results by them:
 
@@ -103,7 +103,7 @@ Every named form has its raw equivalent, and both lower to the same operand. `te
 
 ## Variables
 
-A variable is an `i16` in a local slot the compiler picks.
+A variable is a word in a local slot the compiler picks, an `i16` unless it has a type.
 
 ```sima
 let mut best = -5;
@@ -115,7 +115,7 @@ while set_to_next(search: category_in_param0) {
 }
 ```
 
-- `let name = value;` declares a variable and assigns it. `let mut name = value;` allows later writes, and `let mut name;` declares one without assigning it. `: i16` may follow the name.
+- `let name = value;` declares a variable and assigns it. `let mut name = value;` allows later writes, and `let mut name;` declares one without assigning it. A type may follow the name: `let best: Like = -5;`.
 - A variable is a place. It goes wherever `local[i]` can, including intrinsic arguments that write, and the left side of a primitive's output (`roll = random(below: 100)`). Writing it anywhere but its `let` needs `mut`.
 - `let roll = random(below: 100);` declares a variable and puts a primitive's output in it ([Primitives](#primitives)).
 - Its scope runs from the `let` to the end of the block. A later `let` of the same name shadows it.
