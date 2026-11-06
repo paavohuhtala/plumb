@@ -4,6 +4,7 @@
 pub mod browse;
 pub mod daemon;
 pub mod index;
+pub mod lua;
 pub mod package;
 pub mod project;
 pub mod resource;
