@@ -1,6 +1,7 @@
 // A package: where it is, what it is to the game, its resources by type and, for user content, what the mod does.
 // The resources list is virtualized, so a package of thousands scrolls as fast as one of ten; a click shows one in
 // the inspector, a double click or Enter opens it.
+import { ObjectMark } from "../../ui/ObjectMark";
 import { useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { Entry } from "../../api/Entry";
@@ -144,7 +145,10 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
                     <td className={styles.type}>{e.type_name}</td>
                     {named && (
                       <td title={e.name ?? undefined}>
-                        <span className={styles.name}>{e.name}</span>
+                        <span className={styles.named}>
+                          {e.type_name === "OBJD" && <ObjectMark objectKey={e.key} size={20} />}
+                          <span className={styles.name}>{e.name}</span>
+                        </span>
                       </td>
                     )}
                     <td className={styles.code}>{hexDigits(e.group)}</td>

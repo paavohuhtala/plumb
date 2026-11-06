@@ -701,7 +701,7 @@ const conflicts: Conflicts = {
   identical: 1,
 };
 
-const modKey = (over: Partial<ModKey> & Pick<ModKey, "key">): ModKey => ({
+export const modKey = (over: Partial<ModKey> & Pick<ModKey, "key">): ModKey => ({
   name: null,
   type_name: over.key.replace(/^plumb:/, "").split("/")[0],
   wins: true,
@@ -713,7 +713,7 @@ const modKey = (over: Partial<ModKey> & Pick<ModKey, "key">): ModKey => ({
 });
 
 /** What a mod does with each of its keys. */
-function modDetail(path: string): ModDetail {
+export function modDetail(path: string): ModDetail {
   const tuning = `plumb:BCON/${TV}/1001`;
   if (path === SET)
     return {
@@ -792,7 +792,13 @@ const packageList: ApiPage<Package> = {
   ],
 };
 
-const entry = (idx: number, type_name: string, instance: number, size: number, name: string | null = null): Entry => ({
+export const entry = (
+  idx: number,
+  type_name: string,
+  instance: number,
+  size: number,
+  name: string | null = null,
+): Entry => ({
   idx,
   key: `plumb:${type_name}/${TV}/${instance.toString(16).toUpperCase()}`,
   type_name,
@@ -807,7 +813,7 @@ const entry = (idx: number, type_name: string, instance: number, size: number, n
 });
 
 /** Any package's resources: the fix's two string tables and its tuning. */
-const entries: ApiPage<Entry> = {
+export const entries: ApiPage<Entry> = {
   total: 3,
   offset: 0,
   items: [
