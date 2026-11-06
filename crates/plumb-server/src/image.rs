@@ -4,7 +4,7 @@
 use anyhow::{Context as _, Result, bail};
 use plumb_api as api;
 use plumb_core::TypeId;
-use plumb_core::hash::crc24;
+use plumb_core::hash::{crc24, crc32_mpeg2};
 use plumb_db::{GroupQuery, Index, KeyQuery};
 use plumb_resources::txmt::Txmt;
 use plumb_resources::txtr::{self, Level, Lifo, Txtr};
@@ -75,9 +75,9 @@ fn lifo(index: &Index, texture: &KeyQuery, name: &str) -> Result<Lifo> {
 }
 
 /// The winning scenegraph resource of type `type_id` named `name`, with its contents. Its
-/// instance is the CRC-24 of the lower-cased name, with or without the high byte `0xFF`; the
-/// resource word is some other hash, so the copies with that instance are read and matched by
-/// the name `name_of` finds in them, in `near` and then in the shared scenegraph group.
+/// instance is the CRC-24 of the lower-cased name, with or without the high byte `0xFF`, and its
+/// resource word the name's CRC-32/MPEG-2; the copies there are matched by the name `name_of`
+/// finds in them, in `near` and then in the shared scenegraph group.
 fn find_named(
     index: &Index,
     type_id: TypeId,
@@ -85,7 +85,8 @@ fn find_named(
     name: &str,
     name_of: impl Fn(&[u8]) -> Option<String>,
 ) -> Result<Option<(KeyQuery, Vec<u8>)>> {
-    let hash = crc24(&name.trim().to_ascii_lowercase().into_bytes());
+    let lower = name.trim().to_ascii_lowercase().into_bytes();
+    let (hash, resource) = (crc24(&lower), crc32_mpeg2(&lower));
     let mut groups = vec![near.clone()];
     if *near != GroupQuery::Group(SCENEGRAPH) {
         groups.push(GroupQuery::Group(SCENEGRAPH));
@@ -98,7 +99,7 @@ fn find_named(
             type_id,
             group,
             instance,
-            resource: None,
+            resource: Some(resource),
         };
         // The copy loaded last wins: user content over the game, then the latest position.
         let mut copies: Vec<_> = index
