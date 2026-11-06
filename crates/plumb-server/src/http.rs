@@ -276,7 +276,7 @@ struct GraphQuery {
 
 async fn graph(State(state): State<Shared>, Query(q): Query<GraphQuery>) -> Result<Json<api::Graph>, Failure> {
     let graph = blocking(&state, move |ws| {
-        ws.with_index(|index| crate::graph::graph(index, &q.key, q.owner.as_deref()))
+        ws.with_groups(|index, groups| crate::graph::graph(index, groups, &q.key, q.owner.as_deref()))
     })
     .await?;
     Ok(Json(graph))
@@ -297,8 +297,16 @@ async fn source(State(state): State<Shared>, Query(q): Query<SourceQuery>) -> Re
         .parse()
         .map_err(|e: BadRequest| Failure(e.into()))?;
     let source = blocking(&state, move |ws| {
-        ws.with_index(|index| {
-            crate::source::source(index, &ws.annotations, &ws.sources, &q.key, syntax, q.owner.as_deref())
+        ws.with_groups(|index, groups| {
+            crate::source::source(
+                index,
+                groups,
+                &ws.annotations,
+                &ws.sources,
+                &q.key,
+                syntax,
+                q.owner.as_deref(),
+            )
         })
     })
     .await?;

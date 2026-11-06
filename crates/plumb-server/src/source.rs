@@ -62,13 +62,14 @@ impl std::str::FromStr for Syntax {
 /// annotations were written against this copy of the tree.
 pub fn source(
     index: &Index,
+    groups: &plumb_db::Groups,
     store: &crate::annotations::Store,
     cache: &SourceCache,
     key: &str,
     syntax: Syntax,
     owner: Option<&str>,
 ) -> Result<api::Source> {
-    let reach = Reach::new(index, key, owner)?;
+    let reach = Reach::new(index, groups, key, owner)?;
     let Reach {
         winner,
         instance,
@@ -432,7 +433,7 @@ pub(crate) struct Reach {
 
 impl Reach {
     /// `key` is a BHAV key or `plumb:tree/<group>/<instance>`; `owner` a group in hex.
-    pub fn new(index: &Index, key: &str, owner: Option<&str>) -> Result<Self> {
+    pub fn new(index: &Index, groups: &plumb_db::Groups, key: &str, owner: Option<&str>) -> Result<Self> {
         let key = key.replacen("plumb:tree/", "plumb:BHAV/", 1);
         let query = parse_key(&key)?;
         if query.type_id != TypeId::BHAV {
@@ -444,7 +445,6 @@ impl Reach {
         let instance = query.instance;
         let scope = Scope::of_tree(instance);
         let tree_group = query.scope();
-        let groups = index.groups()?;
         let owner = match (scope, owner) {
             (Some(Scope::Private) | None, _) => Some(tree_group),
             (_, None) => None,

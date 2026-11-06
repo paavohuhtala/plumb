@@ -14,8 +14,8 @@ use crate::source::Reach;
 /// object in group `owner`: runs of nodes with one way in and one way out, over the edges each
 /// node can take. A call's false edge is left out where every tree it can reach never returns
 /// false.
-pub fn graph(index: &Index, key: &str, owner: Option<&str>) -> Result<api::Graph> {
-    let reach = Reach::new(index, key, owner)?;
+pub fn graph(index: &Index, groups: &plumb_db::Groups, key: &str, owner: Option<&str>) -> Result<api::Graph> {
+    let reach = Reach::new(index, groups, key, owner)?;
     let view = index.group_view(&reach.scopes)?;
     let symbols = PackageSymbols::new(&view);
     let env = reach.env(&view, &symbols);

@@ -219,9 +219,10 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
             None => ws.with_index(|index| Ok(text::resource_text(&workspace::read(index, key)?))),
             Some(syntax) => {
                 let owner = args.get("owner").and_then(Value::as_str);
-                ws.with_index(|index| {
+                ws.with_groups(|index, groups| {
                     Ok(text::source(&source::source(
                         index,
+                        groups,
                         &ws.annotations,
                         &ws.sources,
                         key,

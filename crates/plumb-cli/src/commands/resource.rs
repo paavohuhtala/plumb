@@ -155,6 +155,7 @@ impl Command {
                 ..
             } => text::source(&source::source(
                 &index,
+                &index.groups()?,
                 &cx.annotations()?,
                 &source::SourceCache::default(),
                 &key,
