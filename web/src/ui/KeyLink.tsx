@@ -6,12 +6,13 @@ import { navigate } from "../route";
 import styles from "./KeyLink.module.css";
 import { hex } from "../lib/format";
 import { bareKey } from "../lib/keys";
+import { LinkButton } from "./LinkButton";
 
 export function KeyLink({ named }: { named: Named }) {
   return (
-    <button type="button" className={styles.link} onClick={() => navigate({ view: "resource", key: named.key })}>
+    <LinkButton onClick={() => navigate({ view: "resource", key: named.key })}>
       {named.name ?? bareKey(named.key)}
-    </button>
+    </LinkButton>
   );
 }
 

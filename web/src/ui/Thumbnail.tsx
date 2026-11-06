@@ -7,7 +7,7 @@ import styles from "./Thumbnail.module.css";
  *  nothing where there is none. */
 export function Thumbnail({ objectKey, size, hideEmpty }: { objectKey: string; size: number; hideEmpty?: boolean }) {
   const thumb = useThumbnail(objectKey);
-  const url = useObjectUrl(thumb.data, "image/jpeg");
+  const url = useObjectUrl(thumb.data);
   if (hideEmpty && !url) return null;
   return (
     <span className={styles.thumb} style={{ width: size, height: size }} data-empty={!url || undefined}>

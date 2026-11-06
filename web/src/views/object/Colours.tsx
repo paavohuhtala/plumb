@@ -7,6 +7,7 @@ import { navigate } from "../../route";
 import { Label } from "../../ui/Label";
 import { useObjectUrl } from "../../ui/objectUrl";
 import styles from "./Colours.module.css";
+import { LinkButton } from "../../ui/LinkButton";
 
 /** The smallest mip level still `size` pixels on its longer side, or the largest if none is. */
 export function mipFor(mips: Size[], size: number): number {
@@ -76,15 +77,14 @@ export function Colours({ objectKey }: { objectKey: string }) {
                       <span className={styles.texture} />
                     )}
                     {s.materials.map((m) => (
-                      <button
+                      <LinkButton
                         key={m.key}
-                        type="button"
                         className={styles.link}
                         title={m.material}
                         onClick={() => navigate({ view: "resource", key: m.key })}
                       >
                         {short.get(m.key)}
-                      </button>
+                      </LinkButton>
                     ))}
                     {s.default && <span className={styles.default}>Default</span>}
                   </li>

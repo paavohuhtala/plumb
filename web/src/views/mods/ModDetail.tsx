@@ -11,6 +11,7 @@ import { bareKey } from "../../lib/keys";
 import { count, num } from "../../lib/format";
 import { compareRoute } from "../diff/side";
 import { Note } from "../../ui/Note";
+import { LinkButton } from "../../ui/LinkButton";
 
 const openMod = (path: string) => navigate({ view: "mods", path });
 
@@ -61,9 +62,9 @@ function Keys({
                 <td className={styles.dim}>{title === "Adds" ? "" : keyStatus(k, nameOf)}</td>
                 <td className={styles.act}>
                   {compare && (
-                    <button type="button" className={styles.link} onClick={() => navigate(compare)}>
+                    <LinkButton className={styles.link} onClick={() => navigate(compare)}>
                       Compare
-                    </button>
+                    </LinkButton>
                   )}
                 </td>
               </tr>

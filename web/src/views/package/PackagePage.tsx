@@ -14,6 +14,8 @@ import styles from "./PackagePage.module.css";
 import { hexDigits, num } from "../../lib/format";
 import { useGridSelection } from "../../lib/grid";
 import { Note, QueryState } from "../../ui/Note";
+import { Select } from "../../ui/Select";
+import { LinkButton } from "../../ui/LinkButton";
 
 const ROW_HEIGHT = 30;
 
@@ -54,9 +56,7 @@ function ModSummary({ path }: { path: string }) {
       Mod, load order {mod.position + 1}: adds {num(mod.adds)}
       {mod.overrides_game > 0 && `, over the game ${num(mod.overrides_game)}`}
       {mod.conflicts > 0 && `, ${sharedText(mod)}`}.{" "}
-      <button type="button" className={styles.link} onClick={() => navigate({ view: "mods", path })}>
-        Open in Mods
-      </button>
+      <LinkButton onClick={() => navigate({ view: "mods", path })}>Open in Mods</LinkButton>
     </p>
   );
 }
@@ -127,14 +127,14 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
       </div>
       <div className={styles.toolbar}>
         <SearchField label="Filter by name, type or key" value={text} onChange={setText} />
-        <select className={styles.pick} aria-label="Type" value={type} onChange={(e) => setType(e.target.value)}>
+        <Select aria-label="Type" value={type} onChange={(e) => setType(e.target.value)}>
           <option value="">All types</option>
           {types.map(([t, count]) => (
             <option key={t} value={t}>
               {t} ({num(count)})
             </option>
           ))}
-        </select>
+        </Select>
         {entries.data && (
           <span className={styles.dim}>
             {rows.length === all.length ? `${num(all.length)} resources` : `${num(rows.length)} of ${num(all.length)}`}

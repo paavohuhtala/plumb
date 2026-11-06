@@ -10,6 +10,7 @@ import styles from "./ReferencesPanel.module.css";
 import { hex } from "../../lib/format";
 import { bareKey } from "../../lib/keys";
 import { Note } from "../../ui/Note";
+import { LinkButton } from "../../ui/LinkButton";
 
 /** Where a reference is made, in words: a node for a call or a read, an interaction, a hook. */
 function siteText(via: string, site: number, sub: number | null): string {
@@ -32,9 +33,7 @@ function Incoming({ refs }: { refs: IncomingRef[] }) {
     <ul className={styles.rows}>
       {refs.map((r) => (
         <li key={`${r.key} ${r.via} ${r.site} ${r.sub}`}>
-          <button type="button" className={styles.link} onClick={() => open(r)}>
-            {r.name ?? bareKey(r.key)}
-          </button>
+          <LinkButton onClick={() => open(r)}>{r.name ?? bareKey(r.key)}</LinkButton>
           <span className={styles.dim}>{siteText(r.via, r.site, r.sub)}</span>
           <span className={styles.where}>{r.layer === "game" ? r.pack : "User content"}</span>
         </li>
@@ -52,14 +51,9 @@ function Outgoing({ refs }: { refs: OutgoingRef[] }) {
         <li key={i}>
           {r.targets.length ? (
             r.targets.map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                className={styles.link}
-                onClick={() => navigate({ view: "resource", key: t.key })}
-              >
+              <LinkButton key={t.key} onClick={() => navigate({ view: "resource", key: t.key })}>
                 {t.name ?? bareKey(t.key)}
-              </button>
+              </LinkButton>
             ))
           ) : (
             <span className={styles.dim}>

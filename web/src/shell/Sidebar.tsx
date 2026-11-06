@@ -1,5 +1,6 @@
 import { useLayout } from "../lib/layout";
-import { useCatalog, useLua, useMods, usePackages } from "../lib/queries";
+import { num } from "../lib/format";
+import { useCatalog, useLua, useMods, useStatus } from "../lib/queries";
 import { Section } from "../ui/Section";
 import { SidePanel } from "../ui/SidePanel";
 import { CatalogTree } from "./CatalogTree";
@@ -17,18 +18,20 @@ const titles = {
 
 function Browser() {
   const catalog = useCatalog();
-  const packages = usePackages();
+  // The package list loads when the section opens; the indexes count its packages.
+  const status = useStatus().data;
+  const packages = status && status.game_index.packages + (status.user_index?.packages ?? 0);
   const objects = catalog.data?.reduce((n, c) => n + c.count, 0);
   const mods = useMods();
   return (
     <>
-      <Section title="Catalog" count={objects?.toLocaleString("en-US")}>
+      <Section title="Catalog" count={objects === undefined ? undefined : num(objects)}>
         <CatalogTree />
       </Section>
-      <Section title="Packages" count={packages.data?.total.toLocaleString("en-US")} defaultOpen={false}>
+      <Section title="Packages" count={packages === undefined ? undefined : num(packages)} defaultOpen={false}>
         <PackageBrowser />
       </Section>
-      <Section title="Mods" count={mods.data?.packages.length.toLocaleString("en-US")}>
+      <Section title="Mods" count={mods.data && num(mods.data.packages.length)}>
         <ModsRow />
       </Section>
     </>
@@ -40,7 +43,7 @@ function Docs() {
   const lua = useLua();
   const functions = lua.data?.owners.reduce((n, o) => n + o.functions.length, 0);
   return (
-    <Section title="Lua API" count={functions?.toLocaleString("en-US")}>
+    <Section title="Lua API" count={functions === undefined ? undefined : num(functions)}>
       <LuaTree />
     </Section>
   );

@@ -7,6 +7,9 @@
   --panel2: #e6e8f0;
   --line: #c6cada;
   --line-soft: #d8dbe6;
+  /* The checkerboard behind a picture with alpha. */
+  --checker-a: #fff;
+  --checker-b: #d9d6e3;
   --text: #241f3a;
   --muted: #5e5878;
   --accent: #f2640f;
@@ -61,6 +64,8 @@
     --panel2: #1a1630;
     --line: #3c3660;
     --line-soft: #302a50;
+    --checker-a: #241f3a;
+    --checker-b: #322b50;
     --text: #eeedf7;
     --muted: #a9a4c8;
     --accent: #ff8a3d;
@@ -101,6 +106,8 @@
   --panel2: #1a1630;
   --line: #3c3660;
   --line-soft: #302a50;
+  --checker-a: #241f3a;
+  --checker-b: #322b50;
   --text: #eeedf7;
   --muted: #a9a4c8;
   --accent: #ff8a3d;

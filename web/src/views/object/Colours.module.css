@@ -49,19 +49,11 @@
 
 .link {
   overflow: hidden;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--link);
   font-family: var(--code);
   font-size: 11px;
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.link:hover {
-  text-decoration: underline;
 }
 
 .default {
