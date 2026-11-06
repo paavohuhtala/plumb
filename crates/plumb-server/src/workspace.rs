@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use anyhow::{Result, bail};
@@ -15,6 +16,7 @@ use plumb_db::{
 use plumb_resources::str::DEFAULT_LANGUAGE;
 use tokio::sync::broadcast;
 
+use crate::cache::{Cached, lock};
 use crate::catalog::Catalog;
 
 /// The install a daemon serves.
@@ -41,15 +43,21 @@ pub const MAX_FIELDS: usize = 40;
 /// and the event channel.
 pub struct Workspace {
     pub setup: Setup,
-    pool: Mutex<Vec<Index>>,
-    packages: RwLock<Option<Arc<Vec<PackageRow>>>>,
-    catalog: RwLock<Option<Arc<Catalog>>>,
-    groups: RwLock<Option<Arc<Groups>>>,
+    /// Index connections, each with the generation it was opened in.
+    pool: Mutex<Vec<(u64, Index)>>,
+    /// Goes up with every index update; what was computed from an older one is stale.
+    generation: AtomicU64,
+    packages: Cached<Vec<PackageRow>>,
+    catalog: Cached<Catalog>,
+    groups: Cached<Groups>,
+    pub(crate) mmats: Cached<crate::colours::ByObject>,
+    pub(crate) mod_copies: Cached<crate::mods::Copies>,
+    pub(crate) thumbnail_seeds: Cached<crate::thumbnail::Seeds>,
     info: RwLock<(Option<api::IndexInfo>, Option<api::IndexInfo>)>,
-    indexing: Mutex<usize>,
+    indexing: AtomicUsize,
     pub events: broadcast::Sender<api::Event>,
     pub annotations: crate::annotations::Store,
-    pub sources: crate::source::SourceCache,
+    source_cache: crate::source::SourceCache,
 }
 
 impl Workspace {
@@ -64,50 +72,64 @@ impl Workspace {
         let ws = Self {
             setup,
             pool: Mutex::new(Vec::new()),
-            packages: RwLock::new(None),
-            catalog: RwLock::new(None),
-            groups: RwLock::new(None),
+            generation: AtomicU64::new(0),
+            packages: Cached::default(),
+            catalog: Cached::default(),
+            groups: Cached::default(),
+            mmats: Cached::default(),
+            mod_copies: Cached::default(),
+            thumbnail_seeds: Cached::default(),
             info: RwLock::new((None, None)),
-            indexing: Mutex::new(0),
+            indexing: AtomicUsize::new(0),
             events: broadcast::channel(64).0,
             annotations,
-            sources: crate::source::SourceCache::default(),
+            source_cache: crate::source::SourceCache::default(),
         };
         ws.refresh_info()?;
         Ok(ws)
     }
 
-    /// Runs `f` on an index connection from the pool.
+    /// What tree sources are read with besides the indexes.
+    pub fn sources(&self) -> crate::source::Sources<'_> {
+        crate::source::Sources {
+            annotations: &self.annotations,
+            cache: &self.source_cache,
+            generation: self.generation(),
+        }
+    }
+
+    /// The index generation: it goes up with every index update.
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
+    }
+
+    /// Runs `f` on an index connection from the pool. A connection opened before an index
+    /// update (which may predate the user-content index) isn't returned to it.
     pub fn with_index<T>(&self, f: impl FnOnce(&Index) -> Result<T>) -> Result<T> {
-        let index = self.pool.lock().unwrap().pop();
-        let index = match index {
-            Some(index) => index,
+        let generation = self.generation();
+        let pooled = lock(&self.pool).pop().filter(|(g, _)| *g == generation);
+        let index = match pooled {
+            Some((_, index)) => index,
             None => self.setup.paths.open()?,
         };
         let out = f(&index);
-        self.pool.lock().unwrap().push(index);
+        if self.generation() == generation {
+            lock(&self.pool).push((generation, index));
+        }
         out
     }
 
     /// The packages of both indexes, read once per index update.
     pub fn package_rows(&self) -> Result<Arc<Vec<PackageRow>>> {
-        if let Some(rows) = self.packages.read().unwrap().as_ref() {
-            return Ok(rows.clone());
-        }
-        let rows = Arc::new(self.with_index(|index| index.packages())?);
-        *self.packages.write().unwrap() = Some(rows.clone());
-        Ok(rows)
+        self.packages
+            .get_or_try_init(self.generation(), || self.with_index(|index| index.packages()))
     }
 
     /// The objects and libraries catalog listings are computed from, read once per index
     /// update.
     pub fn catalog(&self) -> Result<Arc<Catalog>> {
-        if let Some(catalog) = self.catalog.read().unwrap().as_ref() {
-            return Ok(catalog.clone());
-        }
-        let catalog = Arc::new(self.with_index(Catalog::read)?);
-        *self.catalog.write().unwrap() = Some(catalog.clone());
-        Ok(catalog)
+        self.catalog
+            .get_or_try_init(self.generation(), || self.with_index(Catalog::read))
     }
 
     /// The languages the loaded objects' catalog strings are translated into, US English first.
@@ -142,12 +164,8 @@ impl Workspace {
 
     /// Which groups use which libraries, read once per index update.
     pub fn groups(&self) -> Result<Arc<Groups>> {
-        if let Some(groups) = self.groups.read().unwrap().as_ref() {
-            return Ok(groups.clone());
-        }
-        let groups = Arc::new(self.with_index(|index| index.groups())?);
-        *self.groups.write().unwrap() = Some(groups.clone());
-        Ok(groups)
+        self.groups
+            .get_or_try_init(self.generation(), || self.with_index(|index| index.groups()))
     }
 
     /// Runs `f` on an index connection with the library map.
@@ -170,13 +188,12 @@ impl Workspace {
         Ok(())
     }
 
-    /// Drops what was read from the indexes before an update: pooled connections (which may
-    /// predate the user-content index) and the package lists.
+    /// Marks what was read from the indexes before an update as stale, and drops pooled
+    /// connections.
     fn invalidate(&self) {
-        self.pool.lock().unwrap().clear();
-        *self.packages.write().unwrap() = None;
-        *self.catalog.write().unwrap() = None;
-        *self.groups.write().unwrap() = None;
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        self.source_cache.clear();
+        lock(&self.pool).clear();
         if let Err(e) = self.refresh_info() {
             eprintln!("reading index totals: {e:#}");
         }
@@ -191,62 +208,84 @@ impl Workspace {
             user_dir: self.setup.user_dir.as_deref().map(path),
             game_index: game.unwrap_or_else(|| index_info(&self.setup.paths.game, &Totals::default())),
             user_index: user,
-            indexing: *self.indexing.lock().unwrap() > 0,
+            indexing: self.indexing.load(Ordering::Acquire) > 0,
         }
     }
 
     /// Brings both indexes up to date with the install and the user folder, announcing each
-    /// layer's update as events.
+    /// layer's update as events. The last event goes out once the status no longer says
+    /// indexing, so a client refetching the status on it sees the update finished.
     pub fn refresh(&self) {
-        *self.indexing.lock().unwrap() += 1;
         let send = |e: api::Event| {
             let _ = self.events.send(e);
         };
-        send(api::Event::Indexing {
-            layer: api::Layer::Game,
-        });
-        match refresh_game(&self.setup) {
-            Ok(game) => {
-                self.invalidate();
-                self.sources.bump();
-                send(api::Event::Indexed {
-                    layer: api::Layer::Game,
-                    read: game.updated.read as u32,
-                    removed: game.updated.removed as u32,
+        let last = {
+            let _busy = Busy::start(&self.indexing);
+            type Refresh = fn(&Setup) -> Result<Updated>;
+            let mut layers: Vec<(api::Layer, Refresh)> =
+                vec![(api::Layer::Game, |setup| Ok(refresh_game(setup)?.updated))];
+            if self.setup.user_dir.is_some() {
+                layers.push((api::Layer::User, |setup| {
+                    Ok(refresh_user(setup)?.map(|u| u.updated).unwrap_or_default())
+                }));
+            }
+            let mut last = None;
+            for (layer, refresh) in layers {
+                if let Some(event) = last.take() {
+                    send(event);
+                }
+                send(api::Event::Indexing { layer });
+                let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| refresh(&self.setup)))
+                    .unwrap_or_else(|panic| Err(anyhow::anyhow!("indexing panicked: {}", panic_message(&*panic))));
+                last = Some(match done {
+                    Ok(updated) => {
+                        self.invalidate();
+                        api::Event::Indexed {
+                            layer,
+                            read: updated.read as u32,
+                            removed: updated.removed as u32,
+                        }
+                    }
+                    Err(e) => api::Event::IndexFailed {
+                        layer,
+                        message: format!("{e:#}"),
+                    },
                 });
             }
-            Err(e) => send(api::Event::IndexFailed {
-                layer: api::Layer::Game,
-                message: format!("{e:#}"),
-            }),
-        }
-        if self.setup.user_dir.is_some() {
-            send(api::Event::Indexing {
-                layer: api::Layer::User,
-            });
-            match refresh_user(&self.setup) {
-                Ok(user) => {
-                    self.invalidate();
-                    let updated = user.map(|u| u.updated).unwrap_or_default();
-                    self.sources.bump();
-                    send(api::Event::Indexed {
-                        layer: api::Layer::User,
-                        read: updated.read as u32,
-                        removed: updated.removed as u32,
-                    });
-                }
-                Err(e) => send(api::Event::IndexFailed {
-                    layer: api::Layer::User,
-                    message: format!("{e:#}"),
-                }),
+            // The first catalog request would otherwise wait for it.
+            if let Err(e) = self.catalog() {
+                eprintln!("reading the catalog: {e:#}");
             }
+            last
+        };
+        if let Some(event) = last {
+            send(event);
         }
-        // The first catalog request would otherwise wait for it.
-        if let Err(e) = self.catalog() {
-            eprintln!("reading the catalog: {e:#}");
-        }
-        *self.indexing.lock().unwrap() -= 1;
     }
+}
+
+/// Counts a refresh in progress until dropped, panics included.
+struct Busy<'a>(&'a AtomicUsize);
+
+impl<'a> Busy<'a> {
+    fn start(count: &'a AtomicUsize) -> Self {
+        count.fetch_add(1, Ordering::AcqRel);
+        Self(count)
+    }
+}
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
+    panic
+        .downcast_ref::<&str>()
+        .map(|s| (*s).to_owned())
+        .or_else(|| panic.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "unknown panic".to_owned())
 }
 
 fn index_info(path: &std::path::Path, totals: &Totals) -> api::IndexInfo {
@@ -447,6 +486,18 @@ impl std::fmt::Display for BadRequest {
 }
 
 impl std::error::Error for BadRequest {}
+
+/// A request for something that isn't there: a resource that isn't loaded, an unknown package.
+#[derive(Debug)]
+pub struct NotFound(pub String);
+
+impl std::fmt::Display for NotFound {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for NotFound {}
 
 /// The live copies of `key`, the winning one first, with the fields each changes in the copy
 /// beneath it if `fields`.
@@ -710,7 +761,7 @@ pub fn bytes(index: &Index, key: &str, copy: Option<&str>) -> Result<Vec<u8>> {
         return Ok(copy_contents(index, &query, hash)?.2);
     }
     let Some(winner) = index.winner_of(&query)? else {
-        bail!(BadRequest(format!("{query} is not loaded")));
+        bail!(NotFound(format!("{query} is not loaded")));
     };
     index.contents(&winner)
 }
@@ -746,7 +797,7 @@ pub fn read(index: &Index, key: &str) -> Result<api::ResourceText> {
 pub fn read_copy(index: &Index, key: &str, copy: Option<&str>) -> Result<api::ResourceText> {
     let query = parse_key(key)?;
     let Some(winner) = index.winner_of(&query)? else {
-        bail!(BadRequest(format!("{query} is not loaded")));
+        bail!(NotFound(format!("{query} is not loaded")));
     };
     let scope = query.scope();
     let groups = index.groups()?;

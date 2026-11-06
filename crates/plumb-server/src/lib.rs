@@ -3,6 +3,7 @@
 //! `docs/ide-design.md#the-daemon`.
 
 pub mod annotations;
+pub mod cache;
 pub mod catalog;
 pub mod colours;
 pub mod daemon;

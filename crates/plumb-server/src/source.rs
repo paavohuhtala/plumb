@@ -5,7 +5,6 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Result, bail};
 use plumb_api as api;
@@ -21,7 +20,8 @@ use simantics_ir::semantics::Push;
 use simantics_ir::summary::Summary;
 use simantics_ir::{Tree, effects};
 
-use crate::workspace::{BadRequest, parse_key};
+use crate::cache::lock;
+use crate::workspace::{BadRequest, NotFound, parse_key};
 
 /// The syntaxes a tree can be read in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -55,23 +55,60 @@ impl std::str::FromStr for Syntax {
     }
 }
 
-/// The source of the tree `key` (a BHAV key or `plumb:tree/<group>/<instance>`) in `syntax`,
-/// run by the object in group `owner`. A private tree's owner is its own group; a shared tree
-/// without one is read for all its users.
-/// Comments from the tree's annotations in `store` print above their nodes in Sima when the
-/// annotations were written against this copy of the tree. `copy` picks a copy other than the
-/// winning one by its content hash, as the override stack and pack history list them.
-#[allow(clippy::too_many_arguments)]
+/// A tree to read.
+#[derive(Debug, Clone, Copy)]
+pub struct SourceRequest<'a> {
+    /// A BHAV key or `plumb:tree/<group>/<instance>`.
+    pub key: &'a str,
+    pub syntax: Syntax,
+    /// The group of the object running the tree. A private tree's owner is its own group; a
+    /// shared tree without one is read for all its users.
+    pub owner: Option<&'a str>,
+    /// A copy other than the winning one, by its content hash, as the override stack and pack
+    /// history list them.
+    pub copy: Option<&'a str>,
+}
+
+impl<'a> SourceRequest<'a> {
+    /// The winning copy of `key` for all its users.
+    pub fn new(key: &'a str, syntax: Syntax) -> Self {
+        Self {
+            key,
+            syntax,
+            owner: None,
+            copy: None,
+        }
+    }
+}
+
+/// What sources are read with besides the indexes: the annotations, and the sources already
+/// made from the index at `generation`.
+#[derive(Clone, Copy)]
+pub struct Sources<'a> {
+    pub annotations: &'a crate::annotations::Store,
+    pub cache: &'a SourceCache,
+    pub generation: u64,
+}
+
+/// The source `request` names. Comments from the tree's annotations print above their nodes
+/// when the annotations were written against this copy of the tree.
 pub fn source(
     index: &Index,
     groups: &plumb_db::Groups,
-    store: &crate::annotations::Store,
-    cache: &SourceCache,
-    key: &str,
-    syntax: Syntax,
-    owner: Option<&str>,
-    copy: Option<&str>,
+    sources: Sources,
+    request: SourceRequest,
 ) -> Result<api::Source> {
+    let SourceRequest {
+        key,
+        syntax,
+        owner,
+        copy,
+    } = request;
+    let Sources {
+        annotations: store,
+        cache,
+        generation,
+    } = sources;
     let mut reach = Reach::new(index, groups, key, owner)?;
     let content = match copy {
         Some(want) => {
@@ -142,7 +179,6 @@ pub fn source(
             .collect(),
     });
     let mut version = std::collections::hash_map::DefaultHasher::new();
-    let generation = cache.generation.load(Ordering::Relaxed);
     (
         &tree_uri,
         content,
@@ -154,8 +190,8 @@ pub fn source(
         .hash(&mut version);
     annotations.as_ref().map(|a| &a.text).hash(&mut version);
     let version = format!("{:016x}", version.finish());
-    if let Some(hit) = cache.entries.lock().unwrap().get(&version) {
-        return Ok(hit.clone());
+    if let Some(hit) = cache.get(&version) {
+        return Ok(hit);
     }
     let made = make(
         index,
@@ -168,11 +204,7 @@ pub fn source(
         applied,
         &version,
     )?;
-    let mut entries = cache.entries.lock().unwrap();
-    if entries.len() >= SOURCE_CACHE {
-        entries.clear();
-    }
-    entries.insert(version, made.clone());
+    cache.insert(version, made.clone());
     Ok(made)
 }
 
@@ -533,7 +565,7 @@ impl Reach {
             bail!(BadRequest(format!("{query} is not a tree")));
         }
         let Some(winner) = index.winner_of(&query)? else {
-            bail!(BadRequest(format!("{query} is not loaded")));
+            bail!(NotFound(format!("{query} is not loaded")));
         };
         let instance = query.instance;
         let scope = Scope::of_tree(instance);
@@ -961,21 +993,51 @@ impl Env for OwnerEnv<'_> {
     }
 }
 
-/// Results kept: entries are dropped all at once past this.
+/// Sources kept; the least recently used goes past this.
 const SOURCE_CACHE: usize = 512;
 
-/// Sources already made, by version. The generation goes up with every index update, so the
-/// names and callees a source was made with can't outlive the index they came from.
+/// Sources already made, by version. A version includes the index generation, so the names and
+/// callees a source was made with can't outlive the index they came from.
 #[derive(Default)]
 pub struct SourceCache {
-    pub generation: AtomicU64,
-    entries: Mutex<HashMap<String, api::Source>>,
+    entries: Mutex<Made>,
+}
+
+/// A use counter, and each source with the count it was last used at.
+#[derive(Default)]
+struct Made {
+    tick: u64,
+    sources: HashMap<String, (u64, api::Source)>,
 }
 
 impl SourceCache {
-    /// Forgets every source made from an older index.
-    pub fn bump(&self) {
-        self.generation.fetch_add(1, Ordering::Relaxed);
-        self.entries.lock().unwrap().clear();
+    fn get(&self, version: &str) -> Option<api::Source> {
+        let mut made = lock(&self.entries);
+        made.tick += 1;
+        let tick = made.tick;
+        let (used, source) = made.sources.get_mut(version)?;
+        *used = tick;
+        Some(source.clone())
+    }
+
+    fn insert(&self, version: String, source: api::Source) {
+        let mut made = lock(&self.entries);
+        if made.sources.len() >= SOURCE_CACHE
+            && let Some(oldest) = made
+                .sources
+                .iter()
+                .min_by_key(|(_, (used, _))| *used)
+                .map(|(v, _)| v.clone())
+        {
+            made.sources.remove(&oldest);
+        }
+        made.tick += 1;
+        let tick = made.tick;
+        made.sources.insert(version, (tick, source));
+    }
+
+    /// Forgets every source, made from an index that has since been updated.
+    pub fn clear(&self) {
+        lock(&self.entries).sources.clear();
     }
 }

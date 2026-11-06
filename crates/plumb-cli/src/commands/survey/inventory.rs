@@ -6,8 +6,8 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::Result;
-use rayon::prelude::*;
 use plumb_core::{Package, refpack};
+use rayon::prelude::*;
 
 use crate::config::Config;
 use crate::corpus;

@@ -240,12 +240,11 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
                     Ok(text::source(&source::source(
                         index,
                         groups,
-                        &ws.annotations,
-                        &ws.sources,
-                        key,
-                        syntax.parse()?,
-                        owner,
-                        None,
+                        ws.sources(),
+                        source::SourceRequest {
+                            owner,
+                            ..source::SourceRequest::new(key, syntax.parse()?)
+                        },
                     )?))
                 })
             }

@@ -505,7 +505,7 @@ fn parse_interaction(mut t: Table, format: u32, at: &str) -> Result<Interaction>
             ));
         }
         Motives::Tables {
-            human: groups(human, format, at, "human", |v, at| entry_list(v, at))?,
+            human: groups(human, format, at, "human", entry_list)?,
             animal: animal_groups(animal, at)?,
         }
     } else {
@@ -514,7 +514,7 @@ fn parse_interaction(mut t: Table, format: u32, at: &str) -> Result<Interaction>
                 "formats before 0x54 have `motives`, not `human` and `animal`".into()
             ));
         }
-        let mut g = groups(motives, format, at, "motives", |v, at| entry_list(v, at))?;
+        let mut g = groups(motives, format, at, "motives", entry_list)?;
         let n = fixed_group_count(format);
         if g.len() > n {
             return Err(err(format!("format 0x{format:X} has {n} motive groups")));

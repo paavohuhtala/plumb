@@ -121,9 +121,12 @@ struct Failure(anyhow::Error);
 
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
-        let status = match self.0.downcast_ref::<BadRequest>() {
-            Some(_) => StatusCode::BAD_REQUEST,
-            None => StatusCode::INTERNAL_SERVER_ERROR,
+        let status = if self.0.downcast_ref::<BadRequest>().is_some() {
+            StatusCode::BAD_REQUEST
+        } else if self.0.downcast_ref::<crate::workspace::NotFound>().is_some() {
+            StatusCode::NOT_FOUND
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
         };
         error(status, format!("{:#}", self.0))
     }
@@ -299,8 +302,7 @@ async fn colours(
     Query(q): Query<ThumbnailQuery>,
 ) -> Result<Json<api::ColourOptions>, Failure> {
     let found = blocking(&state, move |ws| {
-        let generation = ws.sources.generation.load(std::sync::atomic::Ordering::Relaxed);
-        ws.with_index(|index| crate::colours::colours(index, generation, &q.key))
+        ws.with_index(|index| crate::colours::colours(index, &ws.mmats.at(ws.generation()), &q.key))
     })
     .await?;
     Ok(Json(found))
@@ -314,11 +316,22 @@ struct ThumbnailQuery {
 /// The game's own thumbnail of an object, a 128×128 JPEG, or 404 when no pack ships one.
 async fn thumbnail(State(state): State<Shared>, Query(q): Query<ThumbnailQuery>) -> Result<Response, Failure> {
     let found = blocking(&state, move |ws| {
-        ws.with_index(|index| crate::thumbnail::object(index, &ws.setup.game_dir, &q.key))
+        let jpeg = ws.with_index(|index| {
+            crate::thumbnail::object(
+                index,
+                &ws.setup.game_dir,
+                &ws.thumbnail_seeds.at(ws.generation()),
+                &q.key,
+            )
+        })?;
+        Ok(jpeg.map(|jpeg| match crate::thumbnail::with_alpha(&jpeg) {
+            Ok(Some(png)) => ("image/png", png),
+            _ => ("image/jpeg", jpeg),
+        }))
     })
     .await?;
     Ok(match found {
-        Some(jpeg) => ([(header::CONTENT_TYPE, "image/jpeg")], jpeg).into_response(),
+        Some((kind, image)) => ([(header::CONTENT_TYPE, kind)], image).into_response(),
         None => error(StatusCode::NOT_FOUND, "no thumbnail".to_owned()),
     })
 }
@@ -357,8 +370,7 @@ async fn read(State(state): State<Shared>, Query(q): Query<ReadQuery>) -> Result
 
 async fn mods(State(state): State<Shared>) -> Result<Json<api::Mods>, Failure> {
     let mods = blocking(&state, move |ws| {
-        let generation = ws.sources.generation.load(std::sync::atomic::Ordering::Relaxed);
-        ws.with_index(|index| crate::mods::mods(index, generation))
+        ws.with_index(|index| crate::mods::mods(index, &ws.mod_copies.at(ws.generation())))
     })
     .await?;
     Ok(Json(mods))
@@ -375,8 +387,7 @@ async fn conflicts(
 ) -> Result<Json<api::Conflicts>, Failure> {
     let limit = q.limit.unwrap_or(500).min(20_000);
     let found = blocking(&state, move |ws| {
-        let generation = ws.sources.generation.load(std::sync::atomic::Ordering::Relaxed);
-        ws.with_index(|index| crate::mods::conflicts(index, generation, limit))
+        ws.with_index(|index| crate::mods::conflicts(index, &ws.mod_copies.at(ws.generation()), limit))
     })
     .await?;
     Ok(Json(found))
@@ -391,8 +402,7 @@ struct ModQuery {
 async fn mod_package(State(state): State<Shared>, Query(q): Query<ModQuery>) -> Result<Json<api::ModDetail>, Failure> {
     let limit = q.limit.unwrap_or(200).min(10_000);
     let detail = blocking(&state, move |ws| {
-        let generation = ws.sources.generation.load(std::sync::atomic::Ordering::Relaxed);
-        ws.with_index(|index| crate::mods::package(index, generation, &q.path, limit))
+        ws.with_index(|index| crate::mods::package(index, &ws.mod_copies.at(ws.generation()), &q.path, limit))
     })
     .await?;
     Ok(Json(detail))
@@ -406,11 +416,15 @@ async fn lua_api() -> Json<&'static api::LuaApi> {
 struct GraphQuery {
     key: String,
     owner: Option<String>,
+    /// A copy's content hash, to read it instead of the winning copy.
+    copy: Option<String>,
 }
 
 async fn graph(State(state): State<Shared>, Query(q): Query<GraphQuery>) -> Result<Json<api::Graph>, Failure> {
     let graph = blocking(&state, move |ws| {
-        ws.with_groups(|index, groups| crate::graph::graph(index, groups, &q.key, q.owner.as_deref()))
+        ws.with_groups(|index, groups| {
+            crate::graph::graph(index, groups, &q.key, q.owner.as_deref(), q.copy.as_deref())
+        })
     })
     .await?;
     Ok(Json(graph))
@@ -437,12 +451,13 @@ async fn source(State(state): State<Shared>, Query(q): Query<SourceQuery>) -> Re
             crate::source::source(
                 index,
                 groups,
-                &ws.annotations,
-                &ws.sources,
-                &q.key,
-                syntax,
-                q.owner.as_deref(),
-                q.copy.as_deref(),
+                ws.sources(),
+                crate::source::SourceRequest {
+                    key: &q.key,
+                    syntax,
+                    owner: q.owner.as_deref(),
+                    copy: q.copy.as_deref(),
+                },
             )
         })
     })
