@@ -48,6 +48,15 @@ test("rows show the game's thumbnail where it has one, asking once for each obje
 
   await loaded(grid(page).locator("img"));
 
+  // Rows filtered away and back mount again, and an object without a thumbnail isn't asked about twice.
+  const filter = page.getByRole("searchbox", { name: "Filter by name, GUID or library" });
+  await filter.fill("nothing matches this");
+  await expect(rows(page)).toHaveCount(0);
+  await filter.fill("");
+  await expect(rows(page)).toHaveCount(3);
+  await expect(grid(page).locator("img")).toHaveCount(1);
+  expect([...asked.values()].every((n) => n === 1)).toBe(true);
+
   await rows(page).filter({ hasText: object.name! }).dblclick();
   const hero = page.getByRole("region", { name: "Editors" }).locator("header img");
   await expect(hero).toHaveCount(1);

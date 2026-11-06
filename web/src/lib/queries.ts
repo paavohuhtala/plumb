@@ -2,7 +2,7 @@
 // from two components is fetched once. Requests with game text carry the language it is shown in, and wait until
 // that is known.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { get, getBytes } from "../client";
+import { ApiFailure, get, getBytes } from "../client";
 import type { CallTree } from "../api/CallTree";
 import type { Category } from "../api/Category";
 import type { ColourOptions } from "../api/ColourOptions";
@@ -94,12 +94,16 @@ export const useTexture = (key: string, copy: string | null = null, enabled = tr
     staleTime: Infinity,
   });
 
-/** The game's own thumbnail of an object (OBJD key) as JPEG bytes. Most objects have none: that 404 is kept as the
- *  answer, not retried. */
+/** The game's own thumbnail of an object (OBJD key) as JPEG bytes, or null. Most objects have none, so the 404 is
+ *  an answer to keep: as an error it would be fetched again on every mount. */
 export const useThumbnail = (key: string) =>
   useQuery({
     queryKey: ["thumbnail", key],
-    queryFn: () => getBytes("thumbnail", { key }),
+    queryFn: () =>
+      getBytes("thumbnail", { key }).catch((e: unknown) => {
+        if (e instanceof ApiFailure && e.status === 404) return null;
+        throw e;
+      }),
     staleTime: Infinity,
     gcTime: 10 * 60 * 1000,
     retry: false,

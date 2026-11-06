@@ -34,48 +34,48 @@ export class ApiFailure extends Error {
   }
 }
 
-export async function get<T>(
+type Params = Record<string, string | number | boolean | undefined>;
+
+/** A request to the daemon, failing with an ApiFailure that carries the daemon's message when it isn't answered. */
+async function request(
   path: string,
-  params: Record<string, string | number | boolean | undefined> = {},
-): Promise<T> {
+  params: Params,
+  init: { method?: string; headers?: Record<string, string>; body?: string } = {},
+): Promise<Response> {
   const query = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== undefined) query.set(k, String(v));
-  const response = await fetch(`/api/${path}?${query}`, { headers: { Authorization: `Bearer ${token}` } });
+  const response = await fetch(query.size ? `/api/${path}?${query}` : `/api/${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, ...init.headers },
+  });
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { message?: string } | null;
     throw new ApiFailure(body?.message ?? response.statusText, response.status);
   }
-  return (await response.json()) as T;
+  return response;
+}
+
+export async function get<T>(path: string, params: Params = {}): Promise<T> {
+  return (await (await request(path, params)).json()) as T;
 }
 
 /** A binary answer, such as a resource's decompressed bytes. */
-export async function getBytes(
-  path: string,
-  params: Record<string, string | number | boolean | undefined> = {},
-): Promise<ArrayBuffer> {
-  const query = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) if (v !== undefined) query.set(k, String(v));
-  const response = await fetch(`/api/${path}?${query}`, { headers: { Authorization: `Bearer ${token}` } });
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as { message?: string } | null;
-    throw new ApiFailure(body?.message ?? response.statusText, response.status);
-  }
-  return response.arrayBuffer();
+export async function getBytes(path: string, params: Params = {}): Promise<ArrayBuffer> {
+  return (await request(path, params)).arrayBuffer();
 }
 
 /** Sends `body` as JSON to an operation of the daemon's. */
 export async function post<T>(path: string, body: unknown): Promise<T> {
-  const response = await fetch(`/api/${path}`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    const failure = (await response.json().catch(() => null)) as { message?: string } | null;
-    throw new ApiFailure(failure?.message ?? response.statusText, response.status);
-  }
+  const response = await request(
+    path,
+    {},
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+  );
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
 }
+
+/** The message of anything thrown. */
+export const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Calls `onEvent` for every event the daemon pushes, reconnecting when the connection drops. */
 export function useEvents(onEvent: (event: Event) => void): boolean {
