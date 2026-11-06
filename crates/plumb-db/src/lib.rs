@@ -18,7 +18,7 @@ pub use catalog::ObjectRow;
 pub use derive::{Derivation, Derived, Ref, derive};
 pub use diff::Diffed;
 pub use index::{Index, Updated};
-pub use mods::UserEntry;
+pub use mods::{LiveCopy, UserEntry};
 pub use paths::IndexPaths;
 pub use query::{Copy, EntryRow, GroupQuery, KeyQuery, Layer, OverrideSummary, PackageRow, Totals, Version, history};
 pub use scan::{Found, Role, scan_install, scan_user};

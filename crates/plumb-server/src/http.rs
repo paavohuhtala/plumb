@@ -41,6 +41,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/texture", get(texture))
         .route("/api/image", get(image))
         .route("/api/material", get(material))
+        .route("/api/colours", get(colours))
         .route("/api/thumbnail", get(thumbnail))
         .route("/api/source", get(source))
         .route("/api/graph", get(graph))
@@ -288,6 +289,18 @@ async fn texture(State(state): State<Shared>, Query(q): Query<ReadQuery>) -> Res
 async fn material(State(state): State<Shared>, Query(q): Query<ReadQuery>) -> Result<Json<api::Material>, Failure> {
     let found = blocking(&state, move |ws| {
         ws.with_index(|index| crate::image::material(index, &q.key, q.copy.as_deref()))
+    })
+    .await?;
+    Ok(Json(found))
+}
+
+async fn colours(
+    State(state): State<Shared>,
+    Query(q): Query<ThumbnailQuery>,
+) -> Result<Json<api::ColourOptions>, Failure> {
+    let found = blocking(&state, move |ws| {
+        let generation = ws.sources.generation.load(std::sync::atomic::Ordering::Relaxed);
+        ws.with_index(|index| crate::colours::colours(index, generation, &q.key))
     })
     .await?;
     Ok(Json(found))

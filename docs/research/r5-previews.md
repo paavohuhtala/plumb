@@ -55,6 +55,7 @@ Exe addresses and per-file citations are in the local notes (`docs/local/r5/`).
    - Most MMATs for Maxis objects are in `Res/Catalog/Materials/Materials.package` (2,869 of them).
    - CEP's `_EnableColorOptionsMMAT/GMND` packages add more (they live in the game folder; see the provenance rules in [ide-design.md](../ide-design.md)).
    - SimPE ignores `objectGUID` and the state fields. The game's selection rules are open.
+   - `GET /api/colours?key=<OBJD>` lists an object's MMATs by `objectGUID`, grouped by `family`. It doesn't yet follow `tsMaterialsMeshName`, so objects that borrow another model's materials (the loveseat) show none.
 
 Lookups go through Plumb's effective view (override stacks, [r3-resource-loading.md](r3-resource-loading.md)), not through SimPE's folder-order search.
 
@@ -351,3 +352,4 @@ Each with what would settle it:
 6. The wall UV generator and diagonal walls; how drop-shadow quads are placed and what `tsNoShadow` does. Settle with a capture of a wall's vertex buffer.
 7. The resource word hashed into custom floor and wall thumbnail keys. Settle with a breakpoint on the hash call.
 8. What the TXTR header float (1 for objects, 2 for Sims, 3 for UI) controls. Its only reader is the material texture compositor, which reports the maximum over its layers, along with their smallest width and height, through an info method; nothing that calls that method was found statically. Settle by editing the value on a test texture and comparing in game, or with a breakpoint on the getter.
+9. How the thumbnail JPEG's `ALFA` segment encodes the alpha mask (400–1,700 bytes for 128×128; SimPE doesn't read it). Settle with RE of the thumbnail cache reader, or by comparing masks of seed thumbnails against renders.
