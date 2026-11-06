@@ -137,7 +137,8 @@ pub fn source(
             symbols: &env.names,
             frame: &frame,
         };
-        let d = simantics_asm::disasm::disassemble_with(instance, &bhav, cx, syntax == Syntax::SasmExact);
+        let d =
+            simantics_asm::disasm::disassemble_annotated(instance, &bhav, cx, syntax == Syntax::SasmExact, &comments);
         let text_lines: Vec<&str> = d.text.split('\n').collect();
         let map = d
             .lines
