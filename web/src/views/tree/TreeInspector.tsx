@@ -1,8 +1,9 @@
-// The inspector beside a tree page: what the tree is, where it lives, who it is read for, and the annotations on
-// what is selected in it.
+// The inspector beside a tree page: what the tree is, where it lives, who it is read for, and the selected node with
+// its annotations.
 import type { Scope } from "../../api/Scope";
 import { useSelectedNodes, useSelectedTarget } from "../../lib/selection";
-import { useSource, useTree } from "../../lib/queries";
+import { useGraph, useSource, useTree } from "../../lib/queries";
+import { NodeDetail } from "./NodeDetail";
 import { treeRef } from "../../lib/tree";
 import { showReferences } from "../../lib/references";
 import { Button } from "../../ui/Button";
@@ -20,12 +21,15 @@ const SCOPE: Partial<Record<Scope, string>> = {
 /** A count with the names it has, if any. */
 const counted = (n: number, names: string[]) => (names.length ? `${n} (${names.join(", ")})` : String(n));
 
-export function TreeInspector({ uri, tabId }: { uri: string; tabId: string }) {
+export function TreeInspector({ uri, tabId, copy }: { uri: string; tabId: string; copy?: string }) {
   const { key, owner } = treeRef(uri);
   const t = useTree(uri).data;
   const sima = useSource(key, "sima", owner).data;
   const selected = useSelectedNodes(tabId, key);
   const variable = useSelectedTarget(tabId, key);
+  const graph = useGraph(key, owner, copy ?? null, selected.length > 0);
+  // The first selected node, as the annotations take it.
+  const node = selected.length ? graph.data?.nodes[Math.min(...selected)] : undefined;
   if (!t) return null;
   return (
     <div className={styles.inspector}>
@@ -75,6 +79,7 @@ export function TreeInspector({ uri, tabId }: { uri: string; tabId: string }) {
           References
         </Button>
       </div>
+      {node && <NodeDetail node={node} tabId={tabId} treeKey={key} />}
       {sima && sima.origin !== "project" && (
         <Annotations source={sima} node={selected.length ? Math.min(...selected) : undefined} variable={variable} />
       )}

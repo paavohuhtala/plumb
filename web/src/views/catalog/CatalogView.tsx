@@ -1,11 +1,12 @@
-// The objects under a catalog category, as in mockup 03: breadcrumbs that widen the list, a filter, and a table
-// sorted by any column. A click shows an object in the inspector; a double click or Enter opens it.
+// The objects under a catalog category, as in mockup 03: breadcrumbs that widen the list, filters by text and pack,
+// and a table sorted by any column or a grid of pictures. A click shows an object in the inspector; a double click
+// or Enter opens it.
 import { useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { ObjectSummary } from "../../api/ObjectSummary";
 import { ALL_OBJECTS, byPath, catalogCrumbs } from "../../lib/catalog";
 import { useEditors, usePicked } from "../../lib/editors";
-import { useCatalog, useObjects } from "../../lib/queries";
+import { useCatalog, useObjects, usePacks } from "../../lib/queries";
 import { navigate, type Route } from "../../route";
 import { LocationBar } from "../../ui/LocationBar";
 import { SearchField } from "../../ui/SearchField";
@@ -15,6 +16,14 @@ import styles from "./CatalogView.module.css";
 import { num } from "../../lib/format";
 import { useGridSelection } from "../../lib/grid";
 import { Note, QueryState } from "../../ui/Note";
+import { Select } from "../../ui/Select";
+import { Segmented } from "../../ui/Segmented";
+import { ObjectGrid } from "./ObjectGrid";
+
+const LAYOUTS = [
+  ["table", "Table"],
+  ["grid", "Grid"],
+] as const;
 
 const ROW_HEIGHT = 40;
 
@@ -62,6 +71,9 @@ export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
   const objects = useObjects(path);
   const pick = useEditors((s) => s.pick);
   const [filter, setFilter] = useState("");
+  const [pack, setPack] = useState("");
+  const [layout, setLayout] = useState<"table" | "grid">("table");
+  const packList = usePacks().data;
   const [sort, setSort] = useState<Sort>({ key: "name", desc: false });
   // The selection belongs to the list it was made in; widening the list drops it, as it does in the inspector.
   const route: Route = { view: "catalog", path };
@@ -73,11 +85,17 @@ export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
   const all = useMemo(() => objects.data?.items ?? [], [objects.data]);
   const needs = useMemo(() => NEEDS.filter(([n]) => all.some((o) => rating(o, n) !== 0)), [all]);
   const several = useMemo(() => new Set(all.map((o) => o.category)).size > 1, [all]);
+  // The list's packs in load order, then any the pack list doesn't name (Downloads).
+  const packs = useMemo(() => {
+    const present = new Set(all.map(packOf));
+    const order = packList?.map((p) => p.code) ?? [];
+    return [...order.filter((p) => present.has(p)), ...[...present].filter((p) => !order.includes(p))];
+  }, [all, packList]);
   const rows = useMemo(() => {
     const needle = filter.trim().toLowerCase();
-    const shown = needle ? all.filter((o) => matches(o, needle)) : all;
+    const shown = all.filter((o) => (!needle || matches(o, needle)) && (!pack || packOf(o) === pack));
     return sortObjects(shown, sort, (p) => categories.get(p)?.name ?? p);
-  }, [all, filter, sort, categories]);
+  }, [all, filter, pack, sort, categories]);
 
   const scroller = useRef<HTMLDivElement>(null);
   const virtual = useVirtualizer({
@@ -123,13 +141,33 @@ export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
           value={filter}
           onChange={setFilter}
         />
+        {packs.length > 1 && (
+          <Select aria-label="Pack" value={pack} onChange={(e) => setPack(e.target.value)}>
+            <option value="">All packs</option>
+            {packs.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </Select>
+        )}
         {objects.isSuccess && <span className={styles.count}>{count}</span>}
+        <Segmented label="Layout" options={LAYOUTS} value={layout} onChange={setLayout} />
       </div>
       <QueryState query={objects} className={styles.note} />
       {objects.isSuccess && rows.length === 0 && (
-        <Note className={styles.note}>{filter ? "No objects match." : "No objects in this category."}</Note>
+        <Note className={styles.note}>{filter || pack ? "No objects match." : "No objects in this category."}</Note>
       )}
-      {rows.length > 0 && (
+      {rows.length > 0 && layout === "grid" && (
+        <ObjectGrid
+          id={`${tabId}-cards`}
+          objects={rows}
+          at={at}
+          select={(index) => pick(tabId, route, { kind: "object", object: rows[index] })}
+          open={open}
+        />
+      )}
+      {rows.length > 0 && layout === "table" && (
         <div ref={scroller} className={styles.scroller}>
           <table
             className={styles.table}

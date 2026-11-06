@@ -32,7 +32,7 @@ export function InspectorPanel() {
       {!item && object && (
         <ObjectPageInspector uri={object.key} part={isObjectPart(object.part) ? object.part : undefined} />
       )}
-      {!item && tree && tabId && <TreeInspector uri={tree.key} tabId={tabId} />}
+      {!item && tree && tabId && <TreeInspector uri={tree.key} tabId={tabId} copy={tree.copy} />}
       {!item && route?.view === "resource" && kind === "resource" && <ResourceInspector resourceKey={route.key} />}
       {item?.kind === "entry" && <EntryInspector entry={item.entry} />}
       {!item && route?.view !== "resource" && (
