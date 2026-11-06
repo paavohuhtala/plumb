@@ -115,7 +115,12 @@ pub enum Command {
         /// Most objects to list.
         #[arg(long, default_value_t = 100)]
         limit: usize,
+        /// Only the objects using this library: a group in hex or `plumb:library/<GROUP>`.
+        #[arg(long)]
+        library: Option<String>,
     },
+    /// The semi-global libraries, the global group first, with their tree and object counts.
+    Libraries,
     /// The mods installed in the game folder: the game packages that aren't Maxis's, by mod
     /// where it is known, with the signals behind each verdict.
     #[command(alias = "game_mods")]
@@ -150,9 +155,15 @@ pub enum Command {
     /// Find loaded resources by key, GUID, name or string text.
     Search {
         text: String,
-        /// Most names and most strings to list.
+        /// Most names and most strings to list, or with `--kind` most hits.
         #[arg(long, default_value_t = 50)]
         limit: usize,
+        /// Only hits of this kind (`tree`, `object`, `string`, …), a page at a time.
+        #[arg(long)]
+        kind: Option<plumb_api::SearchKind>,
+        /// With `--kind`: the hits to skip.
+        #[arg(long, default_value_t = 0)]
+        offset: usize,
     },
 }
 
@@ -207,13 +218,36 @@ impl Command {
             }
             Self::Overrides { key, fields } => text::overrides(&workspace::overrides(&index, &key, fields)?),
             Self::History { key, fields } => text::history(&workspace::pack_history(&index, &key, fields)?),
-            Self::Search { text, limit } => text::search(&workspace::search(
+            Self::Search {
+                text,
+                limit,
+                kind: None,
+                ..
+            } => text::search(&workspace::search(
                 &index,
                 &index.groups()?,
                 &text,
                 limit,
                 DEFAULT_LANGUAGE,
             )?),
+            Self::Search {
+                text,
+                limit,
+                kind: Some(kind),
+                offset,
+            } => text::search_page(&workspace::search_kind(
+                &index,
+                &index.groups()?,
+                &text,
+                kind,
+                offset,
+                limit,
+                DEFAULT_LANGUAGE,
+            )?),
+            Self::Libraries => {
+                let catalog = Catalog::read(&index)?;
+                text::libraries(&catalog::libraries(&catalog, &workspace::tree_counts(&index)?))
+            }
             Self::Resolve { uri, limit } => {
                 entity::resolve(&index, &index.groups()?, &uri, limit, DEFAULT_LANGUAGE)?.text()
             }
@@ -237,10 +271,15 @@ impl Command {
                 desc,
                 offset,
                 limit,
+                library,
             } => {
-                let page = catalog::objects(
+                let filter = catalog::Filter {
+                    category: &category,
+                    library: library.as_deref().map(catalog::parse_library).transpose()?,
+                };
+                let page = catalog::objects_in(
                     &Catalog::read(&index)?,
-                    &category,
+                    filter,
                     sort,
                     desc,
                     offset,

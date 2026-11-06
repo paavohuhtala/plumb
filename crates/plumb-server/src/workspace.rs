@@ -57,9 +57,13 @@ pub struct Workspace {
     pub(crate) thumbnail_seeds: Cached<crate::thumbnail::Seeds>,
     /// The temps each shared tree returns results in, over the whole load order.
     results: Cached<sima_decompile::Results>,
+    libraries: Cached<Vec<api::LibrarySummary>>,
+    types: Cached<Vec<api::ResourceType>>,
     info: RwLock<(Option<api::IndexInfo>, Option<api::IndexInfo>)>,
     indexing: AtomicUsize,
     pub events: broadcast::Sender<api::Event>,
+    /// The MCP sessions, which announce themselves on their own channel.
+    pub agents: crate::agents::Agents,
     pub annotations: crate::annotations::Store,
     pub library: crate::library::Store,
     source_cache: crate::source::SourceCache,
@@ -86,9 +90,12 @@ impl Workspace {
             mod_copies: Cached::default(),
             thumbnail_seeds: Cached::default(),
             results: Cached::default(),
+            libraries: Cached::default(),
+            types: Cached::default(),
             info: RwLock::new((None, None)),
             indexing: AtomicUsize::new(0),
             events: broadcast::channel(64).0,
+            agents: crate::agents::Agents::default(),
             annotations,
             library,
             source_cache: crate::source::SourceCache::default(),
@@ -190,6 +197,20 @@ impl Workspace {
     pub fn groups(&self) -> Result<Arc<Groups>> {
         self.groups
             .get_or_try_init(self.generation(), || self.with_index(|index| index.groups()))
+    }
+
+    /// The semi-global libraries and the global group, read once per index update.
+    pub fn libraries(&self) -> Result<Arc<Vec<api::LibrarySummary>>> {
+        let catalog = self.catalog()?;
+        self.libraries.get_or_try_init(self.generation(), || {
+            let trees = self.with_index(tree_counts)?;
+            Ok(crate::catalog::libraries(&catalog, &trees))
+        })
+    }
+
+    /// The types of the loaded resources with their counts, read once per index update.
+    pub fn types(&self) -> Result<Arc<Vec<api::ResourceType>>> {
+        self.types.get_or_try_init(self.generation(), || self.with_index(types))
     }
 
     /// Runs `f` on an index connection with the library map.
@@ -487,6 +508,73 @@ pub fn entries(index: &Index, path: &str, offset: usize, limit: usize) -> Result
     }))
 }
 
+/// The number of trees in each group, the instances with a winning copy.
+pub fn tree_counts(index: &Index) -> Result<std::collections::HashMap<i64, u32>> {
+    let mut seen = HashSet::new();
+    let mut counts = std::collections::HashMap::new();
+    for c in index.live_of_type(TypeId::BHAV)? {
+        if seen.insert((c.scope, c.instance)) {
+            *counts.entry(c.scope).or_insert(0) += 1;
+        }
+    }
+    Ok(counts)
+}
+
+/// The types of the loaded resources, by name, with the number of keys of each.
+pub fn types(index: &Index) -> Result<Vec<api::ResourceType>> {
+    let mut out: Vec<api::ResourceType> = index
+        .live_type_counts()?
+        .into_iter()
+        .map(|(type_id, count)| api::ResourceType {
+            type_name: type_id.name(),
+            type_id: type_id.0,
+            count: count as u32,
+        })
+        .collect();
+    out.sort_by_key(|a| a.type_name.to_lowercase());
+    Ok(out)
+}
+
+/// The type a `type` parameter names: a known name, a FourCC or a hex value.
+pub fn parse_type(name: &str) -> Result<TypeId> {
+    match TypeId::from_name(name.trim()) {
+        Some(t) => Ok(t),
+        None => bail!(BadRequest(format!("{name} is not a type name, FourCC or hex value"))),
+    }
+}
+
+/// A page of the winning copies of the keys of `type_id`, in key order.
+pub fn resources(
+    index: &Index,
+    type_id: TypeId,
+    offset: usize,
+    limit: usize,
+) -> Result<api::Page<api::ResourceSummary>> {
+    let mut live = index.live_of_type(type_id)?;
+    live.sort_by_key(|c| (c.scope, c.instance, c.resource));
+    let total = live.len();
+    let items = live
+        .into_iter()
+        .skip(offset)
+        .take(limit)
+        .map(|c| -> Result<api::ResourceSummary> {
+            Ok(api::ResourceSummary {
+                key: index.key_of(type_id, c.scope, c.instance, c.resource)?.to_string(),
+                name: index.name_of_hash(&c.hash)?,
+                layer: layer(c.layer),
+                package: c.path,
+                size: c.size,
+                hash: hex(&c.hash),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(api::Page {
+        total: total as u32,
+        offset: offset as u32,
+        items,
+    })
+}
+
 /// The fields that differ from content `old` to `new` of `type_id`, with their values.
 pub fn changes(index: &Index, type_id: TypeId, old: &[u8; 16], new: &[u8; 16]) -> Result<api::Changes> {
     Ok(match index.diff_contents(type_id, old, new)? {
@@ -670,6 +758,54 @@ pub fn references(index: &Index, groups: &Groups, key: &str, limit: usize) -> Re
 /// Loaded resources matching `text`: a key URI or a GUID exactly, then names containing it and
 /// strings with its words, at most `limit` of each.
 pub fn search(index: &Index, groups: &Groups, text: &str, limit: usize, lang: u8) -> Result<Vec<api::SearchHit>> {
+    let mut out = exact_hits(index, text, None)?;
+    let hits = index.search(text, limit, lang)?;
+    // Objects whose catalog name matched, before the strings.
+    out.extend(catalog_hits(index, groups, &hits)?);
+    out.extend(hits.into_iter().filter_map(db_hit));
+    out.extend(lua_hits(text, limit));
+    Ok(out)
+}
+
+/// A page of the hits of one kind of [`search`]: at most `limit` from `offset` on.
+pub fn search_kind(
+    index: &Index,
+    groups: &Groups,
+    text: &str,
+    kind: api::SearchKind,
+    offset: usize,
+    limit: usize,
+    lang: u8,
+) -> Result<api::SearchPage> {
+    use api::SearchKind as K;
+    // One more than the page, to tell whether more follow.
+    let wanted = offset + limit + 1;
+    let mut hits = match kind {
+        K::Key | K::Guid => exact_hits(index, text, Some(kind))?,
+        K::Tree | K::Object | K::Constants | K::Semiglobal | K::String => index
+            .search_kind(text, Some(kind.as_str()), wanted, lang)?
+            .into_iter()
+            .filter_map(db_hit)
+            .collect(),
+        // Catalog names are the first string of a catalog table; most matching strings aren't.
+        K::Catalog => catalog_hits(
+            index,
+            groups,
+            &index.search_kind(text, Some("string"), wanted * 8, lang)?,
+        )?,
+        K::Lua => lua_hits(text, wanted),
+    };
+    let has_more = hits.len() > offset + limit;
+    hits.truncate(offset + limit);
+    Ok(api::SearchPage {
+        hits: hits.into_iter().skip(offset).collect(),
+        offset: offset as u32,
+        has_more,
+    })
+}
+
+/// The loaded key `text` is, or the objects with the GUID it is; only those of `kind` with one.
+fn exact_hits(index: &Index, text: &str, kind: Option<api::SearchKind>) -> Result<Vec<api::SearchHit>> {
     let mut out = Vec::new();
     let mut exact = |key: &KeyQuery, kind: api::SearchKind| -> Result<()> {
         if let Some(w) = index.winner_of(key)? {
@@ -686,74 +822,81 @@ pub fn search(index: &Index, groups: &Groups, text: &str, limit: usize, lang: u8
         }
         Ok(())
     };
-    if let Ok(key) = text.trim().parse::<KeyQuery>() {
+    let wants = |k: api::SearchKind| kind.is_none_or(|kind| kind == k);
+    if wants(api::SearchKind::Key)
+        && let Ok(key) = text.trim().parse::<KeyQuery>()
+    {
         exact(&key, api::SearchKind::Key)?;
     }
     let hex = text.trim().trim_start_matches("0x").trim_start_matches("0X");
-    if hex.len() == 8
+    if wants(api::SearchKind::Guid)
+        && hex.len() == 8
         && let Ok(guid) = u32::from_str_radix(hex, 16)
     {
         for key in index.objects_with_guid(guid)? {
             exact(&key, api::SearchKind::Guid)?;
         }
     }
-    let hits = index.search(text, limit, lang)?;
-    // Objects whose catalog name matched, before the strings.
-    let catalog_names: Vec<_> = hits
+    Ok(out)
+}
+
+/// The objects whose catalog name is one of the strings in `hits`.
+fn catalog_hits(index: &Index, groups: &Groups, hits: &[plumb_db::Hit]) -> Result<Vec<api::SearchHit>> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let catalog_names = hits
         .iter()
-        .filter(|h| h.kind == "string" && h.key.type_id == TypeId::CTSS && h.index == Some(0))
-        .collect();
-    if !catalog_names.is_empty() {
-        let mut seen = HashSet::new();
-        for hit in catalog_names {
-            for r in index.references_to_in(&hit.key, groups)? {
-                if r.via == "catalog"
-                    && r.key.type_id == TypeId::OBJD
-                    && !is_tile(index, &r.key)?
-                    && seen.insert(r.key.to_string())
-                {
-                    out.push(api::SearchHit {
-                        key: r.key.to_string(),
-                        kind: api::SearchKind::Catalog,
-                        text: hit.text.clone(),
-                        index: None,
-                        language: hit.language.map(crate::language::code),
-                        layer: layer(r.layer),
-                        pack: r.pack,
-                        rel: r.rel,
-                    });
-                }
+        .filter(|h| h.kind == "string" && h.key.type_id == TypeId::CTSS && h.index == Some(0));
+    for hit in catalog_names {
+        for r in index.references_to_in(&hit.key, groups)? {
+            if r.via == "catalog"
+                && r.key.type_id == TypeId::OBJD
+                && !is_tile(index, &r.key)?
+                && seen.insert(r.key.to_string())
+            {
+                out.push(api::SearchHit {
+                    key: r.key.to_string(),
+                    kind: api::SearchKind::Catalog,
+                    text: hit.text.clone(),
+                    index: None,
+                    language: hit.language.map(crate::language::code),
+                    layer: layer(r.layer),
+                    pack: r.pack,
+                    rel: r.rel,
+                });
             }
         }
     }
-    for hit in hits {
-        let Ok(kind) = hit.kind.parse() else { continue };
-        out.push(api::SearchHit {
-            key: hit.key.to_string(),
-            kind,
-            text: hit.text,
-            index: hit.index,
-            language: hit.language.map(crate::language::code),
-            layer: layer(hit.layer),
-            pack: hit.pack,
-            rel: hit.rel,
-        });
-    }
-    out.extend(
-        crate::lua::find(text, limit)
-            .into_iter()
-            .map(|(id, signature)| api::SearchHit {
-                key: id,
-                kind: api::SearchKind::Lua,
-                text: signature,
-                index: None,
-                language: None,
-                layer: api::Layer::Game,
-                pack: String::new(),
-                rel: String::new(),
-            }),
-    );
     Ok(out)
+}
+
+fn db_hit(hit: plumb_db::Hit) -> Option<api::SearchHit> {
+    Some(api::SearchHit {
+        key: hit.key.to_string(),
+        kind: hit.kind.parse().ok()?,
+        text: hit.text,
+        index: hit.index,
+        language: hit.language.map(crate::language::code),
+        layer: layer(hit.layer),
+        pack: hit.pack,
+        rel: hit.rel,
+    })
+}
+
+fn lua_hits(text: &str, limit: usize) -> Vec<api::SearchHit> {
+    crate::lua::find(text, limit)
+        .into_iter()
+        .map(|(id, signature)| api::SearchHit {
+            key: id,
+            kind: api::SearchKind::Lua,
+            text: signature,
+            index: None,
+            language: None,
+            layer: api::Layer::Game,
+            pack: String::new(),
+            rel: String::new(),
+        })
+        .collect()
 }
 
 /// Whether the OBJD at `key` is a tile of a multi-tile object other than its lead.

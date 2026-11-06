@@ -20,11 +20,12 @@ plumb [--config <file>] [--db <file>] <command>
     references (refs) <key>          what it refers to and what refers to it
     overrides <key>                  its live copies, the winner first (--fields)
     history <key>                    its versions across the packs (--fields)
-    search <text>                    keys, GUIDs, names and strings
+    search <text>                    keys, GUIDs, names and strings (--kind, --offset: one kind, paged)
     resolve <uri>                    an object, tree, library or resource as a summary
     callers <key>, callees <key>     a tree's call tree (--depth)
     catalog                          Buy and Build mode categories with object counts
-    objects [category]               a category's objects (--sort, --desc, --offset, --limit)
+    objects [category]               a category's objects (--library, --sort, --desc, --offset, --limit)
+    libraries                        the semi-global libraries with tree and object counts
     game-mods                        the mods in the game folder: non-Maxis game packages by mod
     annotate <address> <field> [v]   a comment on a node or a variable's name or type
     lua <query>                      the game's Lua engine API by function, namespace or class

@@ -66,6 +66,34 @@ impl DaemonFile {
             .send(body)?;
         Ok(answer.body_mut().read_to_string()?)
     }
+
+    /// Posts an MCP message in session `session`: the answer, and the session an `initialize`
+    /// started.
+    pub fn post_mcp(&self, body: &str, session: Option<&str>) -> Result<(String, Option<String>)> {
+        let mut request = ureq::post(self.url("/mcp"))
+            .header("Authorization", format!("Bearer {}", self.token))
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json, text/event-stream");
+        if let Some(session) = session {
+            request = request.header("Mcp-Session-Id", session);
+        }
+        let mut answer = request.send(body)?;
+        let started = answer
+            .headers()
+            .get("mcp-session-id")
+            .and_then(|h| h.to_str().ok())
+            .map(str::to_owned);
+        Ok((answer.body_mut().read_to_string()?, started))
+    }
+
+    /// Ends MCP session `session`.
+    pub fn end_mcp(&self, session: &str) -> Result<()> {
+        ureq::delete(self.url("/mcp"))
+            .header("Authorization", format!("Bearer {}", self.token))
+            .header("Mcp-Session-Id", session)
+            .call()?;
+        Ok(())
+    }
 }
 
 /// The daemon file of the workspace whose game index is at `game_db`: next to the index.

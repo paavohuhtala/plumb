@@ -1,5 +1,6 @@
 //! The MCP server at `/mcp`: JSON-RPC over HTTP POST, each request answered with one JSON
-//! response. Every tool returns the same text as its `plumb resource` subcommand.
+//! response. Every tool returns the same text as its `plumb resource` subcommand. `initialize`
+//! starts a session ([`crate::agents`]), whose tool calls the web UI sees.
 
 use std::sync::Arc;
 
@@ -67,7 +68,9 @@ fn tools() -> Value {
                 "type": "object",
                 "properties": {
                     "text": {"type": "string"},
-                    "limit": {"type": "integer", "description": "Most names and most strings to list (default 50 each)"}
+                    "kind": {"type": "string", "enum": plumb_api::SearchKind::NAMES, "description": "Only hits of this kind, a page at a time from offset"},
+                    "offset": {"type": "integer", "description": "With kind: the hits to skip"},
+                    "limit": {"type": "integer", "description": "Most names and most strings to list, or with kind most hits (default 50 each)"}
                 },
                 "required": ["text"]
             }
@@ -133,12 +136,18 @@ fn tools() -> Value {
                 "type": "object",
                 "properties": {
                     "category": {"type": "string", "description": "A path from the catalog tool, e.g. buy/seating or build/garden/trees; none for objects outside the catalog; every object if empty"},
+                    "library": {"type": "string", "description": "Only the objects using this library: a group in hex or plumb:library/<GROUP>, from the libraries tool"},
                     "sort": {"type": "string", "enum": ["name", "price", "pack"], "description": "Default name"},
                     "desc": {"type": "boolean", "description": "Descending"},
                     "offset": {"type": "integer"},
                     "limit": {"type": "integer", "description": "Most objects to list (default 100)"}
                 }
             }
+        },
+        {
+            "name": "libraries",
+            "description": "The semi-global libraries, the global group first, with their number of trees and of objects using them, and their plumb:library URIs for resolve and the objects tool. Same as `plumb resource libraries`.",
+            "inputSchema": {"type": "object", "properties": {}}
         },
         {
             "name": "lua",
@@ -185,15 +194,36 @@ fn tools() -> Value {
     ])
 }
 
-/// The answer to one JSON-RPC message; `None` for a notification or a response.
-pub fn handle(ws: &Arc<Workspace>, message: &Value) -> Option<Value> {
-    let id = message.get("id").cloned()?;
-    let method = message.get("method").and_then(Value::as_str)?;
+/// The answer to one JSON-RPC message.
+#[derive(Debug, Default)]
+pub struct Answer {
+    /// `None` for a notification or a response.
+    pub body: Option<Value>,
+    /// The session an `initialize` started.
+    pub session: Option<String>,
+}
+
+/// The answer to one JSON-RPC message from session `session`, if it gave one.
+pub fn handle(ws: &Arc<Workspace>, session: Option<&str>, message: &Value) -> Answer {
+    let mut answer = Answer::default();
+    let Some(method) = message.get("method").and_then(Value::as_str) else {
+        return answer;
+    };
     let params = message.get("params").cloned().unwrap_or(Value::Null);
+    if method != "initialize"
+        && let Some(session) = session
+    {
+        ws.agents.seen(session);
+    }
+    let Some(id) = message.get("id").cloned() else {
+        return answer;
+    };
     let result = match method {
         "initialize" => {
             let asked = params.get("protocolVersion").and_then(Value::as_str);
             let version = VERSIONS.iter().find(|v| Some(**v) == asked).unwrap_or(&VERSIONS[0]);
+            let client = params.pointer("/clientInfo/name").and_then(Value::as_str);
+            answer.session = Some(ws.agents.connect(client.unwrap_or("unknown")));
             Ok(json!({
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": true}},
@@ -203,12 +233,31 @@ pub fn handle(ws: &Arc<Workspace>, message: &Value) -> Option<Value> {
         }
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools()})),
-        "tools/call" => Ok(call(ws, &params)),
+        "tools/call" => {
+            if let Some(session) = session {
+                let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
+                ws.agents.called(session, name, uri_of(params.get("arguments")));
+            }
+            Ok(call(ws, &params))
+        }
         _ => Err((-32601, format!("no method {method}"))),
     };
-    Some(match result {
+    answer.body = Some(match result {
         Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
         Err((code, message)) => json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}),
+    });
+    answer
+}
+
+/// The resource a tool call names: its `key`, `uri` or `address` argument, a key as a key URI.
+fn uri_of(args: Option<&Value>) -> Option<String> {
+    let args = args?;
+    let given = ["key", "uri", "address"]
+        .iter()
+        .find_map(|a| args.get(a).and_then(Value::as_str))?;
+    Some(match given.parse::<plumb_db::KeyQuery>() {
+        Ok(key) => key.to_string(),
+        Err(_) => given.to_owned(),
     })
 }
 
@@ -295,22 +344,46 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
             let desc = args.get("desc").and_then(Value::as_bool).unwrap_or(false);
             let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
             let limit = limit(&args, 100);
+            let library = args
+                .get("library")
+                .and_then(Value::as_str)
+                .map(catalog::parse_library)
+                .transpose()?;
             let all = ws.catalog()?;
-            let page = catalog::objects(&all, category, sort, desc, offset, limit, DEFAULT_LANGUAGE);
+            let filter = catalog::Filter { category, library };
+            let page = catalog::objects_in(&all, filter, sort, desc, offset, limit, DEFAULT_LANGUAGE);
             Ok(text::objects(category, &page))
         })(),
+        "libraries" => ws.libraries().map(|l| text::libraries(&l)),
         "search" => {
             let query = args.get("text").and_then(Value::as_str).unwrap_or_default();
             let limit = limit(&args, 50);
-            ws.with_groups(|index, groups| {
-                Ok(text::search(&workspace::search(
-                    index,
-                    groups,
-                    query,
-                    limit,
-                    DEFAULT_LANGUAGE,
-                )?))
-            })
+            match args.get("kind").and_then(Value::as_str) {
+                None => ws.with_groups(|index, groups| {
+                    Ok(text::search(&workspace::search(
+                        index,
+                        groups,
+                        query,
+                        limit,
+                        DEFAULT_LANGUAGE,
+                    )?))
+                }),
+                Some(kind) => (|| {
+                    let kind = kind.parse()?;
+                    let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
+                    ws.with_groups(|index, groups| {
+                        Ok(text::search_page(&workspace::search_kind(
+                            index,
+                            groups,
+                            query,
+                            kind,
+                            offset,
+                            limit,
+                            DEFAULT_LANGUAGE,
+                        )?))
+                    })
+                })(),
+            }
         }
         _ => Err(anyhow::anyhow!("no tool {name}")),
     };

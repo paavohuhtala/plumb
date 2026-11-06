@@ -40,6 +40,11 @@ impl Groups {
     pub fn users(&self, group: i64) -> &[i64] {
         self.users.get(&group).map_or(&[], Vec::as_slice)
     }
+
+    /// The semi-global libraries: the groups some GLOB names.
+    pub fn semiglobals(&self) -> impl Iterator<Item = i64> + '_ {
+        self.users.keys().copied()
+    }
 }
 
 /// The winning copy of a key.

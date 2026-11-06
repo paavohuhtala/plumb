@@ -195,6 +195,35 @@ pub fn search(hits: &[api::SearchHit]) -> String {
     out
 }
 
+/// A page of the search hits of one kind, with a note when more follow.
+pub fn search_page(page: &api::SearchPage) -> String {
+    let mut out = search(&page.hits);
+    if page.has_more {
+        let next = page.offset as usize + page.hits.len();
+        let _ = writeln!(out, "… more from offset {next}");
+    }
+    out
+}
+
+/// The libraries with their URIs, tree counts and users.
+pub fn libraries(libraries: &[api::LibrarySummary]) -> String {
+    let width = libraries.iter().map(|l| l.key.len()).max().unwrap_or(0);
+    let mut out = String::new();
+    for l in libraries {
+        let name = match (&l.name, l.global) {
+            (Some(name), _) => name.as_str(),
+            (None, true) => "global",
+            (None, false) => "unnamed library",
+        };
+        let _ = writeln!(
+            out,
+            "{:<width$}  {:>5} trees  {:>5} objects  {name}",
+            l.key, l.trees, l.users
+        );
+    }
+    out
+}
+
 pub fn resource_text(r: &api::ResourceText) -> String {
     let mut out = format!("{} ({})\n{}\n\n", r.key, r.package, r.path);
     match &r.text {
