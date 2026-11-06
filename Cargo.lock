@@ -839,6 +839,7 @@ dependencies = [
  "sima",
  "sima-compile",
  "sima-decompile",
+ "sima-source",
  "simantics-asm",
  "simantics-ir",
  "toml",
@@ -1320,6 +1321,20 @@ dependencies = [
  "sima",
  "simantics-asm",
  "simantics-ir",
+]
+
+[[package]]
+name = "sima-source"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "plumb-core",
+ "plumb-resources",
+ "plumb-source",
+ "sima",
+ "sima-compile",
+ "sima-decompile",
+ "simantics-asm",
 ]
 
 [[package]]

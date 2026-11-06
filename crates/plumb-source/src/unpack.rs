@@ -12,7 +12,10 @@ use plumb_resources::str::is_english_only_table;
 use plumb_resources::{Bhav, Cpf, StrTable};
 use simantics_asm::{Context, assemble_with, disassemble, forms};
 
+use crate::build::build_resources_with;
+use crate::diag::Diagnostics;
 use crate::naming::{group_folder, group_toml, instance_token, raw_name, text_file};
+use crate::sima::Sima;
 use crate::symbols::{PackageSymbols, Resources, tree_name};
 use crate::tree::{GROUP_FILE, MANIFEST, Manifest, Names, SourceTree};
 use crate::{NREF, TOML_FORMS};
@@ -23,6 +26,10 @@ pub struct Unpacked {
     pub tree: SourceTree,
     /// BHAVs written as `.sasm`.
     pub sasm: usize,
+    /// BHAVs written as `.sima`.
+    pub sima: usize,
+    /// With Sima, the BHAVs kept as `.sasm`, with why.
+    pub kept_sasm: Vec<(ResourceKey, String)>,
     /// Resources written in a TOML form.
     pub toml: usize,
     /// Resources with a text form kept raw because their text didn't read back to the same
@@ -39,6 +46,17 @@ pub fn unpack(package: &Package, base: Option<&PackageSymbols>) -> Result<Unpack
 
 /// Like [`unpack`], only the resources of `groups` if given.
 pub fn unpack_groups(package: &Package, base: Option<&PackageSymbols>, only: Option<&[u32]>) -> Result<Unpacked> {
+    unpack_with(package, base, only, None)
+}
+
+/// Like [`unpack_groups`], writing each BHAV as `.sima` instead of `.sasm` when `sima` is given
+/// and the tree builds back from it to an equivalent tree ([`prefer_sima`]).
+pub fn unpack_with(
+    package: &Package,
+    base: Option<&PackageSymbols>,
+    only: Option<&[u32]>,
+    sima: Option<&dyn Sima>,
+) -> Result<Unpacked> {
     if let Some(Anomaly::DuplicateKey(key)) = package.anomalies.iter().find(|a| matches!(a, Anomaly::DuplicateKey(_))) {
         bail!("{key} occurs twice; a source tree holds one resource per key");
     }
@@ -55,6 +73,7 @@ pub fn unpack_groups(package: &Package, base: Option<&PackageSymbols>, only: Opt
         .files
         .insert(MANIFEST.to_owned(), manifest.to_toml().into_bytes());
     let mut written = HashSet::new();
+    let mut trees = Vec::new();
     for group in layout.groups() {
         let mut files = vec![layout.group_file(package, group)];
         for &key in layout.keys(group) {
@@ -76,7 +95,10 @@ pub fn unpack_groups(package: &Package, base: Option<&PackageSymbols>, only: Opt
         for file in files {
             out.english_only += usize::from(file.english_only);
             match file.form {
-                Form::Sasm => out.sasm += 1,
+                Form::Sasm => {
+                    out.sasm += 1;
+                    trees.push((file.holds[0], file.path.clone()));
+                }
                 Form::Toml => out.toml += 1,
                 Form::Raw(Some(why)) => out.kept_raw.push((file.holds[0], why)),
                 Form::Raw(None) | Form::Group => {}
@@ -84,7 +106,126 @@ pub fn unpack_groups(package: &Package, base: Option<&PackageSymbols>, only: Opt
             out.tree.files.insert(file.path, file.data);
         }
     }
+    if let Some(compiler) = sima {
+        prefer_sima(package, &symbols, base, compiler, trees, &mut out)?;
+    }
     Ok(out)
+}
+
+/// [`to_sima`] over a package being unpacked.
+fn prefer_sima(
+    package: &Package,
+    symbols: &PackageSymbols,
+    base: Option<&PackageSymbols>,
+    compiler: &dyn Sima,
+    trees: Vec<(ResourceKey, String)>,
+    out: &mut Unpacked,
+) -> Result<()> {
+    let conversion = to_sima(&mut out.tree, package, symbols, base, compiler, trees)?;
+    out.sasm -= conversion.sima.len();
+    out.sima += conversion.sima.len();
+    out.kept_sasm.extend(conversion.kept);
+    Ok(())
+}
+
+/// What [`to_sima`] did.
+#[derive(Debug, Default)]
+pub struct Conversion {
+    /// The trees now in `.sima` files.
+    pub sima: Vec<ResourceKey>,
+    /// The trees that stay `.sasm`, with why.
+    pub kept: Vec<(ResourceKey, String)>,
+}
+
+/// A tree being converted: its `.sasm` file and that file's sidecar as they were, and its
+/// `.sima` path.
+struct Pending {
+    path: String,
+    sasm: Vec<u8>,
+    sidecar: Option<Vec<u8>>,
+    sima_path: String,
+}
+
+/// Replaces each tree's `.sasm` file in `trees` (its key and path) with a `.sima` file beside
+/// it, named alike, where the tree builds back from it to an equivalent tree, and deletes the
+/// `.sasm` file's sidecar, since the `.sima` gives the instance. `original` holds the trees as
+/// they are, with `symbols` over it. The build decides, so trees whose results depend on each
+/// other are checked together; a tree that fails goes back to `.sasm`, and the rest build again.
+pub fn to_sima(
+    tree: &mut SourceTree,
+    original: &dyn Resources,
+    symbols: &PackageSymbols,
+    base: Option<&PackageSymbols>,
+    compiler: &dyn Sima,
+    trees: Vec<(ResourceKey, String)>,
+) -> Result<Conversion> {
+    let keys: Vec<ResourceKey> = trees.iter().map(|(k, _)| *k).collect();
+    let texts = compiler.decompile(original, symbols, &keys);
+    let mut kept = Vec::new();
+    let mut sima: BTreeMap<ResourceKey, Pending> = BTreeMap::new();
+    for ((key, path), text) in trees.into_iter().zip(texts) {
+        match text {
+            Ok(text) => {
+                let sasm = tree.files.remove(&path).unwrap_or_default();
+                let sidecar = tree.files.remove(&format!("{path}{}", crate::meta::SUFFIX));
+                let sima_path = format!("{}.sima", path.strip_suffix(".sasm").unwrap_or(&path));
+                tree.files.insert(sima_path.clone(), text.into_bytes());
+                sima.insert(
+                    key,
+                    Pending {
+                        path,
+                        sasm,
+                        sidecar,
+                        sima_path,
+                    },
+                );
+            }
+            Err(why) => kept.push((key, why)),
+        }
+    }
+    loop {
+        let mut failed: BTreeMap<ResourceKey, String> = BTreeMap::new();
+        match build_resources_with(tree, base, Some(compiler)) {
+            Err(Diagnostics(found)) => {
+                for d in found {
+                    match sima.iter().find(|(_, p)| p.sima_path == d.file) {
+                        Some((key, _)) => {
+                            failed.entry(*key).or_insert_with(|| d.to_string());
+                        }
+                        None => bail!("the tree doesn't build: {d}"),
+                    }
+                }
+            }
+            Ok(built) => {
+                for key in sima.keys() {
+                    let why = match built.resources.get(key) {
+                        Some(data) => compiler.equivalent(original, symbols, *key, data).err(),
+                        None => Some("doesn't build".to_owned()),
+                    };
+                    if let Some(why) = why {
+                        failed.insert(*key, why);
+                    }
+                }
+            }
+        }
+        if failed.is_empty() {
+            break;
+        }
+        for (key, why) in failed {
+            if let Some(p) = sima.remove(&key) {
+                tree.files.remove(&p.sima_path);
+                if let Some(sidecar) = p.sidecar {
+                    tree.files.insert(format!("{}{}", p.path, crate::meta::SUFFIX), sidecar);
+                }
+                tree.files.insert(p.path, p.sasm);
+                kept.push((key, why));
+            }
+        }
+    }
+    Ok(Conversion {
+        sima: sima.into_keys().collect(),
+        kept,
+    })
 }
 
 /// Where each group of a set of resources goes in a source tree. The folders depend only on
@@ -118,7 +259,7 @@ pub struct ResourceFile {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Form {
-    /// A BHAV as `.sasm`.
+    /// A BHAV as `.sasm`; [`unpack_with`] may write it as `.sima` instead.
     Sasm,
     /// A TOML form, or a material override's XML.
     Toml,

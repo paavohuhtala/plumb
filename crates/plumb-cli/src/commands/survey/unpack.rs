@@ -1,7 +1,9 @@
 //! `plumb survey unpack`: unpacks every package with BHAVs (or, with `--all`, every package) into
 //! a source tree in memory, with names from the game's objects.package, builds the tree's
 //! resources again and checks that they are the package's keys with the same decompressed
-//! contents. Packing (compression, DBPF layout) is `plumb survey packages`' job.
+//! contents. Packing (compression, DBPF layout) is `plumb survey packages`' job. With `--sima`,
+//! BHAVs unpack as `.sima` where they build back to equivalent trees, and those are checked for
+//! equivalence instead.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
@@ -15,6 +17,7 @@ use rayon::prelude::*;
 
 use crate::config::Config;
 use crate::corpus::{self, PackageFile};
+use plumb_source::sima::Sima;
 use plumb_source::{self as source, PackageSymbols};
 
 const MAX_EXAMPLES: usize = 20;
@@ -32,6 +35,11 @@ pub struct UnpackStats {
     pub resources: usize,
     pub files: usize,
     pub sasm: usize,
+    pub sima: usize,
+    /// Trees built from `.sima` that are also byte for byte the original.
+    pub sima_identical: usize,
+    /// With `--sima`, trees kept as `.sasm`.
+    pub kept_sasm: usize,
     pub toml: usize,
     /// Resources with a text form kept raw because their text doesn't read back to the same
     /// bytes, by type.
@@ -53,6 +61,9 @@ impl UnpackStats {
         self.resources += other.resources;
         self.files += other.files;
         self.sasm += other.sasm;
+        self.sima += other.sima;
+        self.sima_identical += other.sima_identical;
+        self.kept_sasm += other.kept_sasm;
         self.toml += other.toml;
         super::merge_hist(&mut self.kept_raw, other.kept_raw);
         super::merge_hist(&mut self.raw_files, other.raw_files);
@@ -65,14 +76,14 @@ impl UnpackStats {
     }
 }
 
-pub fn run(config: &Config, out_dir: &Path, all: bool) -> Result<()> {
+pub fn run(config: &Config, out_dir: &Path, all: bool, sima: bool) -> Result<()> {
     let started = Instant::now();
     let game = Package::open(config.objects_package()?)?;
     let base = PackageSymbols::new(&game);
     let files = corpus::collect(config);
     let per_source: Vec<(String, UnpackStats)> = files
         .par_iter()
-        .map(|f| (f.source.clone(), survey_package(f, &base, all)))
+        .map(|f| (f.source.clone(), survey_package(f, &base, all, sima)))
         .collect();
 
     let mut by_source: BTreeMap<String, UnpackStats> = BTreeMap::new();
@@ -82,13 +93,13 @@ pub fn run(config: &Config, out_dir: &Path, all: bool) -> Result<()> {
 
     std::fs::create_dir_all(out_dir)?;
     std::fs::write(out_dir.join("unpack.json"), serde_json::to_string_pretty(&by_source)?)?;
-    let md = report(&by_source, started.elapsed().as_secs_f64());
+    let md = report(&by_source, started.elapsed().as_secs_f64(), sima);
     std::fs::write(out_dir.join("unpack.md"), &md)?;
     println!("{md}");
     Ok(())
 }
 
-fn survey_package(file: &PackageFile, base: &PackageSymbols, all: bool) -> UnpackStats {
+fn survey_package(file: &PackageFile, base: &PackageSymbols, all: bool, sima: bool) -> UnpackStats {
     let mut stats = UnpackStats {
         packages: 1,
         ..Default::default()
@@ -102,7 +113,8 @@ fn survey_package(file: &PackageFile, base: &PackageSymbols, all: bool) -> Unpac
         stats.skipped = 1;
         return stats;
     }
-    let unpacked = match source::unpack(&original, Some(base)) {
+    let compiler = sima.then_some(&sima_source::Compiler as &dyn Sima);
+    let unpacked = match source::unpack_with(&original, Some(base), None, compiler) {
         Ok(u) => u,
         Err(e) => {
             stats.refused = 1;
@@ -113,6 +125,8 @@ fn survey_package(file: &PackageFile, base: &PackageSymbols, all: bool) -> Unpac
     stats.resources = original.entries.len();
     stats.files = unpacked.tree.files.len();
     stats.sasm = unpacked.sasm;
+    stats.sima = unpacked.sima;
+    stats.kept_sasm = unpacked.kept_sasm.len();
     stats.toml = unpacked.toml;
     stats.english_only = unpacked.english_only;
     for path in unpacked.tree.files.keys() {
@@ -127,17 +141,31 @@ fn survey_package(file: &PackageFile, base: &PackageSymbols, all: bool) -> Unpac
     for (key, why) in unpacked.kept_raw.iter().take(MAX_EXAMPLES) {
         stats.examples.push(format!("raw {key}: {why}: {context}"));
     }
-    if let Err(problem) = rebuild_matches(&original, &unpacked.tree, base) {
-        stats.mismatches = 1;
-        stats.examples.push(format!("{problem}: {context}"));
+    for (key, why) in unpacked.kept_sasm.iter().take(MAX_EXAMPLES) {
+        stats.examples.push(format!("sasm {key}: {why}: {context}"));
+    }
+    match rebuild_matches(&original, &unpacked.tree, base, compiler) {
+        Ok(identical) => stats.sima_identical = identical,
+        Err(problem) => {
+            stats.mismatches = 1;
+            stats.examples.push(format!("{problem}: {context}"));
+        }
     }
     stats
 }
 
-fn rebuild_matches(original: &Package, tree: &source::SourceTree, base: &PackageSymbols) -> Result<(), String> {
-    let rebuilt = source::build_resources(tree, Some(base))
-        .map_err(|e| format!("build failed: {e:#}"))?
-        .resources;
+/// Whether the tree builds to the package's resources: the same decompressed contents, or for
+/// trees built from `.sima`, equivalent trees. Returns how many of those are the same bytes.
+fn rebuild_matches(
+    original: &Package,
+    tree: &source::SourceTree,
+    base: &PackageSymbols,
+    compiler: Option<&dyn Sima>,
+) -> Result<usize, String> {
+    let built = source::build_resources_with(tree, Some(base), compiler).map_err(|e| format!("build failed: {e:#}"))?;
+    let symbols = PackageSymbols::layered(original, Some(base));
+    let mut identical = 0;
+    let rebuilt = built.resources;
     let content: Vec<_> = original
         .entries
         .iter()
@@ -153,14 +181,23 @@ fn rebuild_matches(original: &Package, tree: &source::SourceTree, base: &Package
         let expected = original.read(entry).map(|a| {
             source::english_only(&entry.key, &a, object_groups.contains(&entry.key.group)).map_or(a, Cow::Owned)
         });
-        if !expected.is_ok_and(|a| *a == **copy) {
+        let same = expected.as_ref().is_ok_and(|a| **a == **copy);
+        if let (Some(compiler), true) = (
+            compiler,
+            built.origin.get(&entry.key).is_some_and(|p| p.ends_with(".sima")),
+        ) {
+            compiler
+                .equivalent(original, &symbols, entry.key, copy)
+                .map_err(|e| format!("{} isn't equivalent: {e}", entry.key))?;
+            identical += usize::from(same);
+        } else if !same {
             return Err(format!("{} differs", entry.key));
         }
     }
-    Ok(())
+    Ok(identical)
 }
 
-fn report(by_source: &BTreeMap<String, UnpackStats>, seconds: f64) -> String {
+fn report(by_source: &BTreeMap<String, UnpackStats>, seconds: f64, sima: bool) -> String {
     let mut md = String::new();
     let w = &mut md;
     writeln!(w, "# Unpack survey\n").unwrap();
@@ -174,6 +211,14 @@ fn report(by_source: &BTreeMap<String, UnpackStats>, seconds: f64) -> String {
         "| Source | Packages | Skipped | Resources | Files | .sasm | TOML | English only | Unreadable | Refused | Mismatches | Kept raw |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"
     )
     .unwrap();
+    let sima_row = |w: &mut String, source: &str, s: &UnpackStats| {
+        writeln!(
+            w,
+            "| {source} | {} | {} | {} | {} |",
+            s.sima, s.sima_identical, s.kept_sasm, s.mismatches
+        )
+        .unwrap();
+    };
     let mut total = UnpackStats::default();
     let row = |w: &mut String, source: &str, s: &UnpackStats| {
         writeln!(
@@ -207,6 +252,17 @@ fn report(by_source: &BTreeMap<String, UnpackStats>, seconds: f64) -> String {
         });
     }
     row(w, "**Total**", &total);
+    if sima {
+        writeln!(
+            w,
+            "\nTrees as Sima: built from `.sima` to equivalent trees, how many of those are also the same bytes, and the trees kept as `.sasm`.\n\n| Source | .sima | Same bytes | Kept .sasm | Mismatches |\n|---|---:|---:|---:|---:|"
+        )
+        .unwrap();
+        for (source, s) in by_source {
+            sima_row(w, source, s);
+        }
+        sima_row(w, "**Total**", &total);
+    }
     let mut raw: Vec<_> = total.raw_files.iter().collect();
     raw.sort_by_key(|(_, n)| std::cmp::Reverse(**n));
     let raw: Vec<_> = raw.iter().map(|(t, n)| format!("{t}: {n}")).collect();

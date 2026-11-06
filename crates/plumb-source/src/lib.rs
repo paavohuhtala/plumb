@@ -8,20 +8,26 @@ mod edit;
 mod fields;
 pub mod meta;
 mod naming;
+pub mod sima;
 pub mod symbols;
 mod tree;
 mod unpack;
 
 use plumb_core::TypeId;
 
-pub use build::{BuildReport, Built, build, build_resources, check_file, read_toml_form};
+pub use build::{
+    BuildReport, Built, build, build_resources, build_resources_with, build_with, check_file, read_toml_form,
+};
 pub use diag::{Diagnostic, Diagnostics, Location};
 pub use edit::{TextEdit, set_field};
 pub use fields::{FieldChange, diff_fields, fields, has_fields};
 pub use naming::{group_toml, instance_token, raw_name, slug, text_file};
 pub use symbols::{GLOBAL_GROUP, PackageSymbols, Resources, tree_name};
 pub use tree::{GROUP_FILE, LOCAL_GROUP, MANIFEST, Manifest, Names, SourceTree};
-pub use unpack::{Form, Layout, ResourceFile, Unpacked, english_only, mmat_file, unpack, unpack_groups};
+pub use unpack::{
+    Conversion, Form, Layout, ResourceFile, Unpacked, english_only, mmat_file, to_sima, unpack, unpack_groups,
+    unpack_with,
+};
 
 const NREF: TypeId = TypeId::fourcc(b"NREF");
 

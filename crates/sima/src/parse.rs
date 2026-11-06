@@ -240,6 +240,65 @@ pub fn parse_with(
     Ok(File { functions })
 }
 
+/// The trees a file declares, read before names resolve: each function's tree ID, if
+/// `#[bhav(…)]` gives one, and its BHAV name.
+pub fn declared(src: &str) -> Result<Vec<simantics_asm::asm::Declared>, AsmError> {
+    let src = blank_block_comments(src);
+    let mut c = P {
+        c: Cursor::new(&src),
+        vars: Vec::new(),
+        scopes: Vec::new(),
+        results: None,
+        params: Vec::new(),
+        types: None,
+        me_type: None,
+        alias_types: Vec::new(),
+    };
+    let mut out = Vec::new();
+    while !c.at_end() {
+        let mut header = Header::default();
+        while c.eat("#[") {
+            let at = c.pos();
+            match c.ident() {
+                Some("bhav") => header = bhav_attr(&mut c)?,
+                Some(_) => skip_to(&mut c, ']', '[')?,
+                None => return Err(c.error_at(at, "expected an attribute")),
+            }
+            c.expect("]")?;
+        }
+        c.expect_keyword("fn")?;
+        let name = c.ident().ok_or_else(|| c.error("expected the function's name"))?;
+        let name = header.name.unwrap_or_else(|| name.as_bytes().to_vec());
+        out.push((header.id.map(u32::from), name));
+        skip_to(&mut c, '{', '\0')?;
+        c.expect("{")?;
+        skip_to(&mut c, '}', '{')?;
+        c.expect("}")?;
+    }
+    Ok(out)
+}
+
+/// Moves to the next `close` outside strings and outside pairs of `open` and `close`.
+fn skip_to(c: &mut P, close: char, open: char) -> Result<(), AsmError> {
+    let mut depth = 0;
+    loop {
+        match c.peek() {
+            None => return Err(c.error(format!("expected `{close}`"))),
+            Some('"') => drop(c.string()?),
+            Some(ch) if ch == close && depth == 0 => return Ok(()),
+            Some(ch) => {
+                if ch == open {
+                    depth += 1;
+                } else if ch == close {
+                    depth -= 1;
+                }
+                let at = c.pos();
+                c.set_pos(at + ch.len_utf8());
+            }
+        }
+    }
+}
+
 /// `/* … */` comments, which nest, as spaces, so positions stay where they are.
 pub(crate) fn blank_block_comments(src: &str) -> String {
     let b = src.as_bytes();
