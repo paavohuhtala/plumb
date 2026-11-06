@@ -262,11 +262,18 @@ async fn references(
     Ok(Json(refs))
 }
 
-async fn read(
-    State(state): State<Shared>,
-    Query(q): Query<LimitedKeyQuery>,
-) -> Result<Json<api::ResourceText>, Failure> {
-    let text = blocking(&state, move |ws| ws.with_index(|index| workspace::read(index, &q.key))).await?;
+#[derive(Deserialize)]
+struct ReadQuery {
+    key: String,
+    /// A copy's content hash, to read it instead of the winning copy.
+    copy: Option<String>,
+}
+
+async fn read(State(state): State<Shared>, Query(q): Query<ReadQuery>) -> Result<Json<api::ResourceText>, Failure> {
+    let text = blocking(&state, move |ws| {
+        ws.with_index(|index| workspace::read_copy(index, &q.key, q.copy.as_deref()))
+    })
+    .await?;
     Ok(Json(text))
 }
 

@@ -674,9 +674,57 @@ fn is_tile(index: &Index, key: &KeyQuery) -> Result<bool> {
         && field(plumb_resources::objd::field::MULTI_TILE_SUB_INDEX) != 0xFFFF)
 }
 
+/// The contents of the copy of `query` whose content hash is `hash` (32 hex digits), from the
+/// override stack or pack history: its package path, its hash and its contents.
+pub fn copy_contents(index: &Index, query: &KeyQuery, hash: &str) -> Result<(String, [u8; 16], Vec<u8>)> {
+    let hex = |h: &[u8; 16]| h.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let found = index
+        .copies(query)?
+        .into_iter()
+        .find(|c| c.hash.is_some_and(|h| hex(&h).eq_ignore_ascii_case(hash)));
+    let Some(found) = found else {
+        bail!(BadRequest(format!("{query} has no copy {hash}")));
+    };
+    let package = plumb_core::Package::open_mapped(&found.path)?;
+    let Some(entry) = package.entries.get(found.idx as usize) else {
+        bail!("{} has no entry {}", found.path, found.idx);
+    };
+    Ok((
+        found.path.clone(),
+        found.hash.unwrap_or_default(),
+        package.read(entry)?.into_owned(),
+    ))
+}
+
+/// A group view with one resource's contents replaced, to read a copy other than the winner.
+struct WithCopy<'a> {
+    base: &'a plumb_db::GroupView,
+    key: plumb_core::ResourceKey,
+    data: Vec<u8>,
+}
+
+impl plumb_source::Resources for WithCopy<'_> {
+    fn keys(&self) -> Vec<plumb_core::ResourceKey> {
+        self.base.keys()
+    }
+
+    fn get(&self, key: &plumb_core::ResourceKey) -> Option<std::borrow::Cow<'_, [u8]>> {
+        if *key == self.key {
+            Some(std::borrow::Cow::Borrowed(&self.data))
+        } else {
+            self.base.get(key)
+        }
+    }
+}
+
 /// The text form of the winning copy of `key`, written with names from its group, its
 /// semi-global library and the global group.
 pub fn read(index: &Index, key: &str) -> Result<api::ResourceText> {
+    read_copy(index, key, None)
+}
+
+/// [`read`], or of the copy whose content hash is `copy`.
+pub fn read_copy(index: &Index, key: &str, copy: Option<&str>) -> Result<api::ResourceText> {
     let query = parse_key(key)?;
     let Some(winner) = index.winner_of(&query)? else {
         bail!(BadRequest(format!("{query} is not loaded")));
@@ -700,7 +748,17 @@ pub fn read(index: &Index, key: &str) -> Result<api::ResourceText> {
     };
     let symbols = plumb_source::PackageSymbols::new(&view);
     let layout = plumb_source::Layout::new(&view, &symbols, Some(&[group]));
-    let Some(file) = layout.resource_file(&view, &symbols, resource_key) else {
+    let copied = copy.map(|h| copy_contents(index, &query, h)).transpose()?;
+    let with_copy = copied.as_ref().map(|(_, _, data)| WithCopy {
+        base: &view,
+        key: resource_key,
+        data: data.clone(),
+    });
+    let resources: &dyn plumb_source::Resources = match &with_copy {
+        Some(w) => w,
+        None => &view,
+    };
+    let Some(file) = layout.resource_file(resources, &symbols, resource_key) else {
         bail!("{query} can't be read");
     };
     let (form, note) = match &file.form {
@@ -718,6 +776,6 @@ pub fn read(index: &Index, key: &str) -> Result<api::ResourceText> {
         note,
         size: file.data.len() as u32,
         layer: layer(winner.layer),
-        package: winner.path,
+        package: copied.map_or(winner.path, |(path, _, _)| path),
     })
 }

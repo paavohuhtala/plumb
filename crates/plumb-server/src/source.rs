@@ -75,19 +75,9 @@ pub fn source(
     let mut reach = Reach::new(index, groups, key, owner)?;
     let content = match copy {
         Some(want) => {
-            let found = index
-                .copies(&reach.query)?
-                .into_iter()
-                .find(|c| c.hash.is_some_and(|h| hex(&h).eq_ignore_ascii_case(want)));
-            let Some(found) = found else {
-                bail!(BadRequest(format!("{} has no copy {want}", reach.query)));
-            };
-            let package = plumb_core::Package::open_mapped(&found.path)?;
-            let Some(entry) = package.entries.get(found.idx as usize) else {
-                bail!("{} has no entry {}", found.path, found.idx);
-            };
-            reach.copy = Some(Bhav::parse(&package.read(entry)?)?);
-            found.hash.unwrap_or_default()
+            let (_, hash, data) = crate::workspace::copy_contents(index, &reach.query, want)?;
+            reach.copy = Some(Bhav::parse(&data)?);
+            hash
         }
         None => reach.winner.hash,
     };
