@@ -102,6 +102,7 @@ test("a tree the decompiler can't structure shows as assembly, and says so", asy
       { severity: "error", code: "decompile_failed", message: "node 4 jumps out of its loop", range: null, nodes: [] },
     ],
     version: "0000000000000003",
+    annotations: null,
   };
   await page.route("**/api/source?*", (route) => route.fulfill({ json: failed }));
   await page.goto(open(tree.uri));

@@ -392,6 +392,37 @@ pub struct Source {
     pub diagnostics: Vec<SourceDiagnostic>,
     /// Changes whenever any input changes; the ETag.
     pub version: String,
+    /// The tree's annotation file, if it has one.
+    pub annotations: Option<SourceAnnotations>,
+}
+
+/// What a tree's annotation file holds.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SourceAnnotations {
+    pub path: String,
+    /// Written against another copy of the tree, so not applied.
+    pub stale: bool,
+    pub variables: Vec<VariableAnnotation>,
+    pub comments: Vec<NodeComment>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct VariableAnnotation {
+    /// `plumb:tree/<group>/<instance>#local[0]@n4`.
+    pub address: String,
+    pub name: Option<String>,
+    #[serde(rename = "type")]
+    #[ts(rename = "type")]
+    pub type_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct NodeComment {
+    pub node: u16,
+    pub text: String,
 }
 
 /// A range of a source's text with a syntax kind, and what it names.

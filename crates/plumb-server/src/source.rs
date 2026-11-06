@@ -113,6 +113,27 @@ pub fn source(
         }
         None => Default::default(),
     };
+    let applied = annotations.as_ref().map(|a| api::SourceAnnotations {
+        path: a.path.display().to_string(),
+        stale: !a.hash.eq_ignore_ascii_case(&hash),
+        variables: a
+            .variables
+            .iter()
+            .map(|(v, (name, type_name))| api::VariableAnnotation {
+                address: format!("{tree_uri}#{v}"),
+                name: name.clone(),
+                type_name: type_name.clone(),
+            })
+            .collect(),
+        comments: a
+            .comments
+            .iter()
+            .map(|(&node, text)| api::NodeComment {
+                node,
+                text: text.clone(),
+            })
+            .collect(),
+    });
     let mut version = std::collections::hash_map::DefaultHasher::new();
     (winner.hash, &owner_hex, syntax, env!("CARGO_PKG_VERSION")).hash(&mut version);
     annotations.as_ref().map(|a| &a.text).hash(&mut version);
@@ -201,6 +222,7 @@ pub fn source(
             map,
             diagnostics,
             version: version.clone(),
+            annotations: applied.clone(),
         }
     };
     if syntax != Syntax::Sima {
@@ -306,6 +328,7 @@ pub fn source(
         map,
         diagnostics,
         version,
+        annotations: applied,
     })
 }
 

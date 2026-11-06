@@ -664,7 +664,10 @@ pub fn read(index: &Index, key: &str) -> Result<api::ResourceText> {
     let groups = index.groups()?;
     let mut scopes = vec![scope];
     scopes.extend(groups.semiglobal_of(scope));
+    // A semi-global group is named by its users' GLOBs, which place it under `semiglobals/`.
+    scopes.extend(groups.users(scope).first());
     scopes.push(i64::from(plumb_db::GLOBAL_GROUP));
+    scopes.sort_unstable();
     scopes.dedup();
     let view = index.group_view(&scopes)?;
     let group = u32::try_from(scope).unwrap_or(u32::MAX);
