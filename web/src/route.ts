@@ -1,11 +1,14 @@
 // Routes: what an editor tab shows. The URL names the focused tab's route: `/`, `/catalog?path=…`,
-// `/package?path=…` or `/resource?key=plumb:…`, with `&part=…` for a view of an object or tree other than its first. Tabs and back and forward live in the editor store (lib/editors.ts).
+// `/package?path=…`, `/lua?at=…` or `/resource?key=plumb:…`, with `&part=…` for a view of an object or tree other
+// than its first. Tabs and back and forward live in the editor store (lib/editors.ts).
 
 export type Route =
   | { view: "home" }
   /** The objects under a catalog category; the empty path lists every object. */
   | { view: "catalog"; path: string }
   | { view: "package"; path: string }
+  /** The game's Lua API, at an owner (`globals` or a namespace or class name) or a function (its `plumb:lua/` id). */
+  | { view: "lua"; at?: string }
   /** `part` picks a view of an object or tree page; without it, the first. A tree's key can carry the object it
    *  runs for, `?owner=<group>`. */
   | { view: "resource"; key: string; part?: Part };
@@ -31,6 +34,7 @@ export function parse(pathname: string, search: string): Route {
   const key = q.get("key");
   if (pathname === "/catalog") return { view: "catalog", path: path ?? "" };
   if (pathname === "/package" && path) return { view: "package", path };
+  if (pathname === "/lua") return q.get("at") ? { view: "lua", at: q.get("at")! } : { view: "lua" };
   if (pathname === "/resource" && key) {
     const part = q.get("part");
     return isPart(part) ? { view: "resource", key, part } : { view: "resource", key };
@@ -46,14 +50,19 @@ export function href(route: Route): string {
       return route.path ? `/catalog?${new URLSearchParams({ path: route.path })}` : "/catalog";
     case "package":
       return `/package?${new URLSearchParams({ path: route.path })}`;
+    case "lua":
+      return route.at ? `/lua?${new URLSearchParams({ at: route.at })}` : "/lua";
     case "resource":
       return `/resource?${new URLSearchParams(route.part ? { key: route.key, part: route.part } : { key: route.key })}`;
   }
 }
 
-/** Whether two routes belong in the same tab: the views of one object share it. */
-export const sameTab = (a: Route, b: Route) =>
-  a.view === "resource" && b.view === "resource" ? a.key === b.key : href(a) === href(b);
+/** Whether two routes belong in the same tab: the views of one object share it, and the Lua API is one tab. */
+export function sameTab(a: Route, b: Route): boolean {
+  if (a.view === "resource" && b.view === "resource") return a.key === b.key;
+  if (a.view === "lua" && b.view === "lua") return true;
+  return href(a) === href(b);
+}
 
 export type OpenOptions = {
   /** Open in a new tab rather than the preview tab. */

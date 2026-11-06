@@ -6,6 +6,7 @@ import { get } from "../client";
 import type { Category } from "../api/Category";
 import type { Graph } from "../api/Graph";
 import type { LibraryEntity } from "../api/LibraryEntity";
+import type { LuaApi } from "../api/LuaApi";
 import type { Object as GameObject } from "../api/Object";
 import type { ObjectSummary } from "../api/ObjectSummary";
 import type { Package } from "../api/Package";
@@ -58,6 +59,10 @@ export const useGraph = (key: string, owner: string | null) =>
     queryKey: ["graph", key, owner],
     queryFn: () => get<Graph>("graph", { key, owner: owner ?? undefined }),
   });
+
+/** The game's Lua API. It is the executable's, so it doesn't change while the daemon runs. */
+export const useLua = () =>
+  useQuery({ queryKey: ["lua"], queryFn: () => get<LuaApi>("lua"), staleTime: Infinity, gcTime: Infinity });
 
 /** A semi-global library and its trees, by its group. */
 export function useLibrary(group: string, enabled = true) {

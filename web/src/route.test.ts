@@ -27,3 +27,11 @@ test("an object view round-trips, and the views of one object share a tab", () =
   expect(sameTab(route, { view: "resource", key: route.key })).toBe(true);
   expect(sameTab(route, { view: "resource", key: "plumb:object/0C1A39B4" })).toBe(false);
 });
+
+test("the Lua API round-trips at an owner or a function, and is one tab", () => {
+  const route = { view: "lua", at: "plumb:lua/nWorld.GetSnowLevel" } as const;
+  const url = new URL(href(route), "http://x");
+  expect(parse(url.pathname, url.search)).toEqual(route);
+  expect(parse("/lua", "")).toEqual({ view: "lua" });
+  expect(sameTab(route, { view: "lua", at: "Inventory" })).toBe(true);
+});
