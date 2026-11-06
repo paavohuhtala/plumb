@@ -52,6 +52,8 @@ pub struct Stats {
     pub assigned_prims: usize,
     /// `chance(p%)` tests.
     pub chances: usize,
+    /// Fused steps split into a step and a comparison.
+    pub steps: usize,
     /// Temps and locals that hold more than one variable in a tree.
     pub split_slots: usize,
     /// Temp and local tokens in node expressions without a variable: slots past the tree's count, or code after a
@@ -114,6 +116,7 @@ impl Stats {
         self.propagated += o.propagated;
         self.assigned_prims += o.assigned_prims;
         self.chances += o.chances;
+        self.steps += o.steps;
         self.split_slots += o.split_slots;
         self.unwebbed += o.unwebbed;
         self.round_trip_errors += o.round_trip_errors;
@@ -227,6 +230,7 @@ fn survey_package(file: &PackageFile) -> Stats {
         stats.propagated += d.stats.propagated;
         stats.assigned_prims += d.stats.assigned_prims;
         stats.chances += d.stats.chances;
+        stats.steps += d.stats.steps;
         stats.split_slots += webs.len() - slots.len();
         let unwebbed = text
             .tokens
@@ -335,7 +339,7 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     writeln!(w, "Every BHAV decompiled to Sima: structured code checked against the tree's live edges, then locals as variables, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 41] = [
+    let rows: [(&str, String, String); 42] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
         ("Nodes", install.nodes.to_string(), downloads.nodes.to_string()),
         ("Panics", install.panics.to_string(), downloads.panics.to_string()),
@@ -501,6 +505,11 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             "`chance(p%)` tests",
             install.chances.to_string(),
             downloads.chances.to_string(),
+        ),
+        (
+            "`x.inc_lt(y)` and `x.dec_gt(y)` split into `x += 1;` and `x < y`",
+            install.steps.to_string(),
+            downloads.steps.to_string(),
         ),
         (
             "Dead stores left out",

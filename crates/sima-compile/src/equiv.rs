@@ -14,7 +14,7 @@ use simantics_asm::owner::{DataRef, LITERAL, LOCAL, STACK_ID};
 use simantics_asm::prim::{Kind, Value};
 use simantics_ir::cfg::Exit;
 use simantics_ir::dataflow::{Flow, copies, dead_stores};
-use simantics_ir::semantics::FalseExit;
+use simantics_ir::semantics::{FalseExit, split_step};
 use simantics_ir::{Node, Op, Slot, Tree, commute, effects};
 
 /// The locals paired up while walking the two trees, for [`same_values`].
@@ -92,6 +92,8 @@ pub fn equivalent(original: &Bhav, compiled: &Bhav, callee_args: &dyn Fn(u16) ->
             .collect();
         Flow::new(t, &fx, |_| None)
     };
+    split_steps(&mut a);
+    split_steps(&mut b);
     propagate(&mut a, callee_args);
     propagate(&mut b, callee_args);
     reorder(&mut a);
@@ -200,6 +202,29 @@ fn propagate(t: &mut Tree, callee_args: &dyn Fn(u16) -> Option<u8>) {
                 }
             }
         }
+    }
+}
+
+/// Splits each `++x < y` (or `--x > y`) node into `x += 1` and then `x < y` (or `x -= 1` and
+/// `x > y`) where that does the same ([`split_step`]), so a tree with either form compares node
+/// for node: the compiler fuses the pairs it can.
+fn split_steps(t: &mut Tree) {
+    for u in 0..t.nodes.len() {
+        let Op::Expr(e) = t.nodes[u].op.clone() else { continue };
+        let Some((step, cmp)) = split_step(e) else { continue };
+        let node = &t.nodes[u];
+        let next = Node {
+            op: Op::Expr(cmp),
+            operands: cmp.encode(),
+            ..node.clone()
+        };
+        let at = t.nodes.len() as u16;
+        t.nodes.push(next);
+        let node = &mut t.nodes[u];
+        node.op = Op::Expr(step);
+        node.operands = step.encode();
+        node.on_true = Target::Node(at);
+        node.on_false = Target::Error;
     }
 }
 

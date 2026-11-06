@@ -852,6 +852,56 @@ pub fn output_field(p: &Prim, ops: &[u8; 16]) -> Option<&'static str> {
     }
 }
 
+/// `++x < y` (`0x0B`) as `x += 1` and then `x < y`, and `--x > y` (`0x11`) as `x -= 1` and then
+/// `x > y`: the same wherever `x` is a temp, param or local and `y` doesn't read it. The fused
+/// node reads `y` before the step, and on a motive compares the truncated value where a plain
+/// read rounds.
+pub fn split_step(e: Expr) -> Option<(Expr, Expr)> {
+    let (step, cmp) = match e.op {
+        0x0B => (0x03, 0x01),
+        0x11 => (0x04, 0x00),
+        _ => return None,
+    };
+    let x = match e.lhs.owner {
+        TEMP => Slot::Temp(e.lhs.value),
+        PARAM => Slot::Param(e.lhs.value),
+        LOCAL => Slot::Local(e.lhs.value),
+        _ => return None,
+    };
+    let reads = ref_reads(e.rhs);
+    let aliases = reads
+        .iter()
+        .any(|s| *s == x || matches!(s, Slot::AnyTemp | Slot::AnyParam | Slot::AnyLocal));
+    (!aliases && e.rhs != e.lhs).then_some((
+        Expr {
+            lhs: e.lhs,
+            op: step,
+            rhs: DataRef::new(LITERAL, 1),
+        },
+        Expr {
+            lhs: e.lhs,
+            op: cmp,
+            rhs: e.rhs,
+        },
+    ))
+}
+
+/// The one node that does what `step` and then `cmp` do, where [`split_step`] would split it
+/// into them.
+pub fn fuse_step(step: Expr, cmp: Expr) -> Option<Expr> {
+    let op = match (step.op, cmp.op) {
+        (0x03, 0x01) => 0x0B,
+        (0x04, 0x00) => 0x11,
+        _ => return None,
+    };
+    let fused = Expr {
+        lhs: step.lhs,
+        op,
+        rhs: cmp.rhs,
+    };
+    (split_step(fused) == Some((step, cmp))).then_some(fused)
+}
+
 /// The slots reading `r` reads, its address included.
 pub fn ref_reads(r: DataRef) -> Vec<Slot> {
     let mut e = Effects::new();

@@ -21,6 +21,7 @@ mod node;
 mod render;
 mod results;
 mod simplify;
+mod steps;
 mod structure;
 mod vars;
 
@@ -104,6 +105,8 @@ pub struct Stats {
     pub assigned_prims: usize,
     /// `chance(p%)` tests.
     pub chances: usize,
+    /// `x.inc_lt(y)` and `x.dec_gt(y)` split into a step and a comparison.
+    pub steps: usize,
 }
 
 pub struct Decompiled {
@@ -342,6 +345,7 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
         let copied = copies::propagate(&mut function, tree, fx);
         stats.propagated = copied.len();
         dead.extend(copied);
+        stats.steps = steps::introduce(&mut function);
         dead.sort_unstable();
         if let Some(temps) = env.result_temps(instance) {
             stats.results = results::introduce(&mut function, temps);

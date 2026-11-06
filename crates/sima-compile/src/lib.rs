@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use plumb_resources::bhav::{Bhav, FILENAME_LEN, Node};
 use sima::ast::{Assign, Block, Callee, Cond, File, Function, NodeExpr, OnFalse, Otherwise, Place, Stmt, StmtKind};
 use sima::print::Span;
-use simantics_asm::operands::EXPRESSION;
+use simantics_asm::operands::{EXPRESSION, Expr};
 use simantics_asm::owner::{DataRef, LITERAL, STACK_ID, TEMP};
 
 pub use encode::Op;
@@ -571,6 +571,58 @@ impl Lower<'_> {
 
     /// Resolves jumps, merges identical nodes and lays the nodes out; with the source spans
     /// of each node.
+    /// Fuses each `x += 1` (or `-= 1`) that only leads on to `x < y` (or `x > y`) into the one
+    /// node `++x < y` (or `--x > y`) where that does the same
+    /// ([`simantics_ir::semantics::fuse_step`]).
+    fn fuse_steps(&mut self, entry: usize) {
+        let mut preds = vec![0usize; self.v.len()];
+        preds[entry] += 1;
+        for v in &self.v {
+            if let V::Node { t, f, .. } = *v {
+                preds[t] += 1;
+                preds[f] += 1;
+            }
+        }
+        for u in 0..self.v.len() {
+            let V::Node { op, t: v, .. } = self.v[u] else { continue };
+            let V::Node {
+                op: next,
+                anchor: None,
+                t,
+                f,
+                ..
+            } = self.v[v]
+            else {
+                continue;
+            };
+            if v == u || preds[v] != 1 || op.opcode != EXPRESSION || next.opcode != EXPRESSION {
+                continue;
+            }
+            let (step, cmp) = (Expr::decode(&op.operands), Expr::decode(&next.operands));
+            // `x >= y` with its edges swapped is `x < y`, and `x <= y` is `x > y`.
+            let negated = Expr {
+                op: match cmp.op {
+                    0x0E => 0x01,
+                    0x0F => 0x00,
+                    _ => cmp.op,
+                },
+                ..cmp
+            };
+            let (fused, t, f) = match simantics_ir::semantics::fuse_step(step, cmp) {
+                Some(fused) => (fused, t, f),
+                None => match simantics_ir::semantics::fuse_step(step, negated) {
+                    Some(fused) if negated != cmp => (fused, f, t),
+                    _ => continue,
+                },
+            };
+            if let V::Node { op, t: ut, f: uf, .. } = &mut self.v[u] {
+                op.operands = fused.encode();
+                (*ut, *uf) = (t, f);
+            }
+            preds[v] = 0;
+        }
+    }
+
     fn finish(mut self, entry: usize) -> Result<Lowered, String> {
         // Every node's targets land on nodes or exits.
         for i in 0..self.v.len() {
@@ -602,6 +654,7 @@ impl Lower<'_> {
                 span: None,
             });
         }
+        self.fuse_steps(entry);
         // Merge identical nodes until none are left, so copied tails become one.
         let mut canon: Vec<usize> = (0..self.v.len()).collect();
         loop {

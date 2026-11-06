@@ -437,3 +437,44 @@ bhav 0x100B "Roll" {
     let parsed = sima::parse::parse(&bad, Default::default()).unwrap_or_else(|e| panic!("{e}\n{bad}"));
     assert!(compile(&parsed.functions[0], &|_: &str| None).is_err());
 }
+
+/// A fused step prints as the step and a comparison, and compiles to the one node again.
+#[test]
+fn steps_split_and_fuse_again() {
+    const COUNT: &str = r#"
+bhav 0x100C "Count" {
+    format 0x8009
+    args 0
+    locals 1
+
+n0:
+    temp[1] += 2
+    ++local[0] < 5                               -> n0 else true
+}
+"#;
+    let a = assemble(COUNT).unwrap_or_else(|e| panic!("{e}"));
+    let d = decompile(0x100C, &a[0].bhav, &Alone);
+    let text = sima::print::function(&d.function, Context::empty());
+    assert!(
+        text.contains(
+            "local0 += 1;
+        if local0 >= 5 {"
+        ),
+        "{text}"
+    );
+    let parsed = sima::parse::parse(&text, Default::default()).unwrap_or_else(|e| {
+        panic!(
+            "{e}
+{text}"
+        )
+    });
+    assert_eq!(parsed.functions[0], d.function);
+    let c = compile(&parsed.functions[0], &|_: &str| None).unwrap_or_else(|e| {
+        panic!(
+            "{e}
+{text}"
+        )
+    });
+    assert_eq!(c.bhav.nodes.len(), 2, "{text}");
+    assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
+}
