@@ -15,6 +15,7 @@ import { differing, filterMods, keyStatus, modFolder, modName, sharedText, type 
 import styles from "./ModsPage.module.css";
 import { bareKey } from "../../lib/keys";
 import { count, num } from "../../lib/format";
+import { compareRoute } from "../diff/side";
 
 const FILTERS = [
   ["all", "All"],
@@ -102,34 +103,31 @@ function Keys({
       {shown.length === 0 && <p className={styles.dim}>Every copy is identical to the one beneath.</p>}
       <table className={styles.table}>
         <tbody>
-          {shown.map((k) => (
-            <tr key={k.key} data-harmless={k.same_as_beneath || undefined}>
-              <td>
-                <button
-                  type="button"
-                  className={styles.name}
-                  onClick={() => navigate({ view: "resource", key: k.key })}
-                >
-                  {k.name ?? bareKey(k.key)}
-                </button>
-              </td>
-              <td className={styles.type}>{k.type_name}</td>
-              <td className={styles.dim}>{title === "Adds" ? "" : keyStatus(k, nameOf)}</td>
-              <td className={styles.act}>
-                {k.beneath?.hash && k.hash && !k.same_as_beneath && (
+          {shown.map((k) => {
+            const compare = k.same_as_beneath ? null : compareRoute(k.key, k.beneath?.hash, k.hash);
+            return (
+              <tr key={k.key} data-harmless={k.same_as_beneath || undefined}>
+                <td>
                   <button
                     type="button"
-                    className={styles.link}
-                    onClick={() =>
-                      navigate({ view: "diff", a: `${k.key}@${k.beneath!.hash}`, b: `${k.key}@${k.hash}` })
-                    }
+                    className={styles.name}
+                    onClick={() => navigate({ view: "resource", key: k.key })}
                   >
-                    Compare
+                    {k.name ?? bareKey(k.key)}
                   </button>
-                )}
-              </td>
-            </tr>
-          ))}
+                </td>
+                <td className={styles.type}>{k.type_name}</td>
+                <td className={styles.dim}>{title === "Adds" ? "" : keyStatus(k, nameOf)}</td>
+                <td className={styles.act}>
+                  {compare && (
+                    <button type="button" className={styles.link} onClick={() => navigate(compare)}>
+                      Compare
+                    </button>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
       {more > 0 && <p className={styles.dim}>And {num(more)} more</p>}

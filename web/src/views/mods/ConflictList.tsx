@@ -6,6 +6,7 @@ import { navigate } from "../../route";
 import styles from "./ModsPage.module.css";
 import { bareKey } from "../../lib/keys";
 import { count, num } from "../../lib/format";
+import { compareRoute } from "../diff/side";
 
 /** How many of the mods whose copies are hidden a row names. */
 const HIDDEN_SHOWN = 3;
@@ -42,6 +43,7 @@ export function ConflictList({ nameOf }: { nameOf: (path: string) => string }) {
           <tbody>
             {shown.map((k) => {
               const [winner, ...hidden] = k.copies;
+              const compare = k.identical ? null : compareRoute(k.key, hidden[0]?.hash, winner?.hash);
               return (
                 <tr key={k.key} data-harmless={k.identical || undefined}>
                   <td>
@@ -84,14 +86,8 @@ export function ConflictList({ nameOf }: { nameOf: (path: string) => string }) {
                     )}
                   </td>
                   <td className={styles.act}>
-                    {!k.identical && winner?.hash && hidden[0]?.hash && (
-                      <button
-                        type="button"
-                        className={styles.link}
-                        onClick={() =>
-                          navigate({ view: "diff", a: `${k.key}@${hidden[0].hash}`, b: `${k.key}@${winner.hash}` })
-                        }
-                      >
+                    {compare && (
+                      <button type="button" className={styles.link} onClick={() => navigate(compare)}>
                         Compare
                       </button>
                     )}

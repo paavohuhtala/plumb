@@ -1,11 +1,18 @@
 import { expect, test } from "vitest";
-import { changedSpan, markRange, parseSide, sideParam } from "./side";
+import { changedSpan, compareRoute, markRange, parseSide, sideParam } from "./side";
 
 test("a side is its key, or its key and a copy's hash", () => {
   expect(sideParam({ key: "plumb:OBJD/7F2785FB/41A9", copy: null })).toBe("plumb:OBJD/7F2785FB/41A9");
   const side = { key: "plumb:STR#/7F2785FB/12D", copy: "1a68" };
   expect(parseSide(sideParam(side))).toEqual(side);
   expect(parseSide("plumb:BHAV/7FD46CD0/118")).toEqual({ key: "plumb:BHAV/7FD46CD0/118", copy: null });
+});
+
+test("two copies compare older on the left, and only when both hashes are known", () => {
+  const key = "plumb:BHAV/7FD46CD0/118";
+  expect(compareRoute(key, "aa", "bb")).toEqual({ view: "diff", a: `${key}@aa`, b: `${key}@bb` });
+  expect(compareRoute(key, null, "bb")).toBeNull();
+  expect(compareRoute(key, "aa", undefined)).toBeNull();
 });
 
 test("the changed span of two lines is what lies between their common start and end", () => {

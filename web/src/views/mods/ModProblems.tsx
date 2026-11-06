@@ -3,6 +3,7 @@
 import { useConflicts, useModDetail, useMods } from "../../lib/queries";
 import { navigate, type Route } from "../../route";
 import { Icon } from "../../ui/Icon";
+import { compareRoute } from "../diff/side";
 import { keyStatus, modName } from "./mods";
 import styles from "../tree/Problems.module.css";
 import { bareKey } from "../../lib/keys";
@@ -33,10 +34,7 @@ export function useModProblems(route: Route | undefined): ModProblemState | unde
           key: k.key,
           label: k.name ?? bareKey(k.key),
           detail: keyStatus(k, nameOf),
-          compare:
-            k.beneath?.hash && k.hash
-              ? { view: "diff", a: `${k.key}@${k.beneath.hash}`, b: `${k.key}@${k.hash}` }
-              : null,
+          compare: compareRoute(k.key, k.beneath?.hash, k.hash),
         })),
     };
   return {
@@ -48,10 +46,7 @@ export function useModProblems(route: Route | undefined): ModProblemState | unde
           key: c.key,
           label: c.name ?? bareKey(c.key),
           detail: `${nameOf(winner.package)} hides ${hidden.map((h) => nameOf(h.package)).join(", ")}`,
-          compare:
-            winner.hash && hidden[0]?.hash
-              ? { view: "diff", a: `${c.key}@${hidden[0].hash}`, b: `${c.key}@${winner.hash}` }
-              : null,
+          compare: compareRoute(c.key, hidden[0]?.hash, winner.hash),
         };
       }),
   };

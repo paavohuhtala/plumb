@@ -8,6 +8,7 @@ import { ChangeList } from "./ChangeList";
 import styles from "./Overrides.module.css";
 import { hexDigits } from "../../lib/format";
 import { useOverrides } from "../../lib/queries";
+import { compareRoute } from "../diff/side";
 
 /** A copy, and the game's copy it sits over if it is user content, which a diff can compare it with. */
 function Copy({
@@ -22,6 +23,7 @@ function Copy({
   game?: LiveCopy;
 }) {
   const file = copy.rel.split("/").pop() ?? copy.rel;
+  const compare = compareRoute(resourceKey, game?.hash, copy.hash);
   return (
     <li className={styles.copy} data-used={used || undefined}>
       <Icon name={used ? "check" : "shadow"} label={used ? "In use" : "Hidden"} />
@@ -38,12 +40,8 @@ function Copy({
         {place(copy)}
         {copy.same_as_beneath && ", same as the copy beneath"}
       </span>
-      {game?.hash && copy.hash && game.hash !== copy.hash && (
-        <button
-          type="button"
-          className={styles.compare}
-          onClick={() => navigate({ view: "diff", a: `${resourceKey}@${game.hash}`, b: `${resourceKey}@${copy.hash}` })}
-        >
+      {compare && game?.hash !== copy.hash && (
+        <button type="button" className={styles.compare} onClick={() => navigate(compare)}>
           Compare with the game's
         </button>
       )}
