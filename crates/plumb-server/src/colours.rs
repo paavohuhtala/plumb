@@ -92,20 +92,33 @@ pub fn colours(index: &Index, generation: u64, key: &str) -> Result<api::ColourO
     }
     let mut swatches: Vec<api::Swatch> = families
         .into_iter()
-        .map(|(family, options)| api::Swatch {
-            family,
-            default: options.iter().any(|o| o.default),
-            materials: options
-                .iter()
-                .map(|o| api::SwatchMaterial {
-                    key: o.key.clone(),
-                    model: o.model.clone(),
-                    subset: o.subset.clone(),
-                    material: format!("{}_txmt", o.material),
-                })
-                .collect(),
+        .map(|(family, options)| -> Result<api::Swatch> {
+            Ok(api::Swatch {
+                family,
+                default: options.iter().any(|o| o.default),
+                materials: options
+                    .iter()
+                    .map(|o| -> Result<api::SwatchMaterial> {
+                        let material = format!("{}_txmt", o.material);
+                        let found = crate::image::find_named(
+                            index,
+                            TypeId(0x4959_6978),
+                            &plumb_db::GroupQuery::Group(0x1C05_32FA),
+                            &material,
+                            |d| plumb_resources::txmt::Txmt::parse(d).ok().map(|m| m.name),
+                        )?;
+                        Ok(api::SwatchMaterial {
+                            key: o.key.clone(),
+                            model: o.model.clone(),
+                            subset: o.subset.clone(),
+                            material_key: found.map(|(k, _)| k.to_string()),
+                            material,
+                        })
+                    })
+                    .collect::<Result<_>>()?,
+            })
         })
-        .collect();
+        .collect::<Result<_>>()?;
     swatches.sort_by_key(|s| !s.default);
     Ok(api::ColourOptions { guid, swatches })
 }

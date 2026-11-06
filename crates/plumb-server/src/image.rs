@@ -78,7 +78,7 @@ fn lifo(index: &Index, texture: &KeyQuery, name: &str) -> Result<Lifo> {
 /// instance is the CRC-24 of the lower-cased name, with or without the high byte `0xFF`, and its
 /// resource word the name's CRC-32/MPEG-2; the copies there are matched by the name `name_of`
 /// finds in them, in `near` and then in the shared scenegraph group.
-fn find_named(
+pub(crate) fn find_named(
     index: &Index,
     type_id: TypeId,
     near: &GroupQuery,

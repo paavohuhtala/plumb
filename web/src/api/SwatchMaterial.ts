@@ -11,4 +11,8 @@ key: string, model: string, subset: string,
 /**
  * The TXMT's resource name.
  */
-material: string, };
+material: string, 
+/**
+ * The TXMT's key, when it is loaded.
+ */
+material_key: string | null, };
