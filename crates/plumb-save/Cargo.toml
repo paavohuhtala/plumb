@@ -1,6 +1,6 @@
 [package]
 name = "plumb-save"
-description = "The Sims 2 neighbourhoods: their folders, consistent reads and the save resources sims, families, relationships, memories and lots are browsed from"
+description = "The Sims 2 neighbourhoods: their folders, consistent reads, the save resources sims, families, relationships, memories and lots are browsed from, and working copies with field edits"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -15,3 +15,6 @@ plumb-resources.workspace = true
 simantics-asm.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
+serde.workspace = true
+toml.workspace = true
+xxhash-rust.workspace = true

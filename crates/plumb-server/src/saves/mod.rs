@@ -104,17 +104,19 @@ impl Opened {
     }
 }
 
-fn origin(o: Origin) -> (api::HoodOrigin, Option<String>) {
+fn origin(o: &Origin) -> (api::HoodOrigin, Option<String>) {
     match o {
-        Origin::User => (api::HoodOrigin::User, None),
-        Origin::Template { pack } => (api::HoodOrigin::Template, Some(pack.to_owned())),
+        // Working copies are read through `?copy=` once phase 2's server half lands.
+        Origin::User | Origin::Copy(_) => (api::HoodOrigin::User, None),
+        Origin::Template { pack } => (api::HoodOrigin::Template, Some((*pack).to_owned())),
     }
 }
 
 fn href_of(folder: &HoodFolder, sub: Option<&str>) -> HoodRef {
-    let source = match folder.origin {
+    let source = match &folder.origin {
         Origin::User => Source::User,
-        Origin::Template { pack } => Source::Template(Some(pack.to_owned())),
+        Origin::Template { pack } => Source::Template(Some((*pack).to_owned())),
+        Origin::Copy(id) => Source::Copy(id.clone()),
     };
     HoodRef {
         id: folder.id.clone(),
@@ -250,7 +252,7 @@ impl Saves {
             .into_iter()
             .map(|folder| {
                 let hood = self.package(&folder.main_package()).ok();
-                let (origin, pack) = origin(folder.origin);
+                let (origin, pack) = origin(&folder.origin);
                 api::HoodSummary {
                     uri: href_of(&folder, None).uri(),
                     id: folder.id.clone(),
@@ -307,7 +309,7 @@ impl Saves {
             orphan_sdna: hood.sdna.difference(&pops).count() as u32,
             next_nid: hood.scid.as_ref().map(|s| u32::from(s.hint)),
         };
-        let (origin, pack) = origin(o.folder.origin);
+        let (origin, pack) = origin(&o.folder.origin);
         let idno = hood.idno.as_ref();
         let mut problems: Vec<api::SaveProblem> = hood.problems.iter().map(|p| problem(&o, p)).collect();
         problems.extend(o.characters.unreadable.iter().map(|(path, message)| api::SaveProblem {

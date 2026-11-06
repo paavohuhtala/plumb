@@ -3,12 +3,16 @@
 //! browsed from. Design: `docs/save-editing.md`; formats: `docs/formats/neighbourhood.md`.
 //!
 //! Every parser keeps the bytes it doesn't decode, so `parse` followed by `to_bytes` gives back
-//! its input. Nothing here writes a file: saves are opened read-only.
+//! its input. Saves are opened read-only: the only files written are working copies
+//! ([`copy`]), in Plumb's data directory.
 
 pub mod address;
 pub mod character;
+pub mod copy;
+pub mod edit;
 pub mod fami;
 pub mod famt;
+pub mod fields;
 #[cfg(any(test, feature = "fixture"))]
 pub mod fixture;
 pub mod hood;
@@ -18,6 +22,7 @@ pub mod ltxt;
 pub mod ngbh;
 pub mod pops;
 pub mod read;
+pub mod rebuild;
 pub mod scid;
 pub mod sdsc;
 pub mod srel;
@@ -25,6 +30,8 @@ mod text;
 
 pub use address::{Address, HoodRef, Source};
 pub use character::{Character, Characters};
+pub use copy::{Copies, EditRequest, WorkingCopy};
+pub use edit::{Edit, Edits};
 pub use fami::Fami;
 pub use famt::Famt;
 pub use hood::Hood;

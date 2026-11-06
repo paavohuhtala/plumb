@@ -432,6 +432,7 @@ pub struct PackageWriter {
     format: IndexFormat,
     resources: Vec<PendingResource>,
     keys: HashMap<ResourceKey, ()>,
+    duplicates: bool,
 }
 
 impl PackageWriter {
@@ -440,7 +441,15 @@ impl PackageWriter {
             format,
             resources: Vec::new(),
             keys: HashMap::new(),
+            duplicates: false,
         }
+    }
+
+    /// Accepts a key more than once, in the order added, so a package whose index lists a key
+    /// twice is rebuilt as it was. The game reads the first copy.
+    pub fn allow_duplicate_keys(mut self) -> Self {
+        self.duplicates = true;
+        self
     }
 
     /// Adds a resource from its uncompressed contents.
@@ -474,7 +483,7 @@ impl PackageWriter {
         if self.format == IndexFormat::Short && key.resource != 0 {
             return Err(WriteError::ResourceWordInShortIndex(key));
         }
-        if self.keys.insert(key, ()).is_some() {
+        if self.keys.insert(key, ()).is_some() && !self.duplicates {
             return Err(WriteError::DuplicateKey(key));
         }
         self.resources.push(PendingResource {
@@ -847,6 +856,19 @@ mod tests {
         );
         assert_eq!(
             package.read(package.find(&key(3, 0)).unwrap()).unwrap().as_ref(),
+            b"first"
+        );
+    }
+
+    #[test]
+    fn keeps_duplicate_keys_when_asked() {
+        let mut writer = PackageWriter::new(IndexFormat::Short).allow_duplicate_keys();
+        writer.add(key(1, 0), b"first", Compression::None).unwrap();
+        writer.add(key(1, 0), b"second", Compression::None).unwrap();
+        let package = Package::parse(writer.write().unwrap()).unwrap();
+        assert_eq!(package.entries.len(), 2);
+        assert_eq!(
+            package.read(package.find(&key(1, 0)).unwrap()).unwrap().as_ref(),
             b"first"
         );
     }

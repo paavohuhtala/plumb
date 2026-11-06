@@ -135,6 +135,62 @@ impl Sdsc {
     }
 }
 
+/// The person-data words each expansion added, by pack, as `sdsc_Read` stores them for the
+/// versions that have them (offsets from SimPE's `SDescWrapper.cs`, `SdscFreetime.cs` and
+/// `SdscApartment.cs`, which are this array plus `0x0C`; names from
+/// `simantics_asm::fields::PERSON_DATA`). University's grade and GPA and Pets' scratch decay
+/// sit among the base game's words.
+pub const BLOCKS: [(&str, &[usize]); 7] = [
+    (
+        "University",
+        &[0x04, 0x53, 0xAA, 0xAB, 0xAC, 0xAD, 0xAE, 0xAF, 0xB0, 0xB1, 0xB2],
+    ),
+    (
+        "Nightlife",
+        &[
+            0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xBB, 0xBC, 0xBD, 0xBE, 0xBF, 0xC0, 0xC1, 0xC2,
+        ],
+    ),
+    ("Open for Business", &[0xC3, 0xC4, 0xC5, 0xC6]),
+    ("Pets", &[0x6A, 0xC7]),
+    ("Bon Voyage", &[0xC8, 0xC9, 0xCA, 0xCB]),
+    (
+        "FreeTime",
+        &[
+            0xCC, 0xCD, 0xCE, 0xCF, 0xD0, 0xD1, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0xDA, 0xDB, 0xDC, 0xDD,
+            0xDE, 0xDF, 0xE0, 0xE1, 0xE2, 0xE3,
+        ],
+    ),
+    ("Apartment Life", &[0xE4, 0xE5, 0xE6]),
+];
+
+impl Sdsc {
+    /// The words of each pack's block that this description stores: a block whose words are all
+    /// past the stored ones is left out.
+    pub fn blocks(&self) -> impl Iterator<Item = (&'static str, Vec<(usize, u16)>)> + '_ {
+        BLOCKS.iter().filter_map(|&(pack, words)| {
+            let stored: Vec<(usize, u16)> = words
+                .iter()
+                .filter(|&&i| i < self.person_data.len())
+                .map(|&i| (i, self.person_data[i]))
+                .collect();
+            (!stored.is_empty()).then_some((pack, stored))
+        })
+    }
+
+    /// The byte after the relation list, from format `0x70`.
+    pub fn end_byte(&self) -> Option<u8> {
+        self.tail.first().copied()
+    }
+
+    /// The Bon Voyage collectibles, a bit per collectible, in the two words after the end byte
+    /// from format `0x71` (**SimPE** `SdscVoyage`).
+    pub fn collectibles(&self) -> Option<u64> {
+        let bytes = self.tail.get(1..9)?;
+        Some(u64::from_le_bytes(bytes.try_into().ok()?))
+    }
+}
+
 /// Person data indices the sim sheet reads. Names follow `simantics_asm::fields::PERSON_DATA`.
 pub mod field {
     pub const NICE: usize = 0x02;
@@ -338,6 +394,22 @@ pub(crate) mod tests {
         let bytes = sdsc.to_bytes();
         assert_eq!(u16::from_le_bytes([bytes[0x160], bytes[0x161]]), 7);
         assert_eq!(Sdsc::parse(&bytes).unwrap(), sdsc);
+    }
+
+    #[test]
+    fn reads_pack_blocks_and_the_tail() {
+        let mut sdsc = sample(1, 1, &[(field::REPUTATION, 7)], &[]);
+        sdsc.tail = vec![1, 0b101, 0, 0, 0, 0, 0, 0, 0];
+        let blocks: Vec<_> = sdsc.blocks().map(|(pack, _)| pack).collect();
+        assert_eq!(blocks.len(), 7);
+        let (_, apartment) = sdsc.blocks().last().unwrap();
+        assert_eq!(apartment[0], (field::REPUTATION, 7));
+        assert_eq!((sdsc.end_byte(), sdsc.collectibles()), (Some(1), Some(0b101)));
+        sdsc.person_data.truncate(170);
+        assert_eq!(
+            sdsc.blocks().map(|(pack, _)| pack).collect::<Vec<_>>(),
+            ["University", "Pets"]
+        );
     }
 
     #[test]

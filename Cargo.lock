@@ -1069,7 +1069,10 @@ dependencies = [
  "plumb-core",
  "plumb-resources",
  "rayon",
+ "serde",
  "simantics-asm",
+ "toml",
+ "xxhash-rust",
 ]
 
 [[package]]

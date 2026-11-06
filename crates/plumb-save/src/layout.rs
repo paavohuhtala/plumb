@@ -11,12 +11,14 @@ use std::path::{Path, PathBuf};
 use plumb_core::install::find_uc_packs;
 
 /// Where a neighbourhood folder comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Origin {
     /// The user's `Neighborhoods/`.
     User,
     /// A Maxis template in the install, never editable; the pack's code.
     Template { pack: &'static str },
+    /// A working copy in Plumb's data directory, by its ID.
+    Copy(String),
 }
 
 /// A neighbourhood folder.
@@ -26,6 +28,9 @@ pub struct HoodFolder {
     pub id: String,
     pub path: PathBuf,
     pub origin: Origin,
+    /// A folder whose files take the place of the same files under `path`: a working copy's
+    /// `work/` over its snapshot.
+    pub overlay: Option<PathBuf>,
 }
 
 /// A neighbourhood package of a folder: the main one or a sub-neighbourhood's.
@@ -59,12 +64,24 @@ impl HoodFolder {
             id,
             path: path.to_owned(),
             origin,
+            overlay: None,
         })
+    }
+
+    /// The file to read for `path`, a file under the folder: the overlay's copy if it has one.
+    pub fn resolve(&self, path: PathBuf) -> PathBuf {
+        let Some(overlay) = &self.overlay else {
+            return path;
+        };
+        match path.strip_prefix(&self.path) {
+            Ok(rel) if overlay.join(rel).is_file() => overlay.join(rel),
+            _ => path,
+        }
     }
 
     /// `<ID>_Neighborhood.package`.
     pub fn main_package(&self) -> PathBuf {
-        self.path.join(format!("{}_{MAIN}.package", self.id))
+        self.resolve(self.path.join(format!("{}_{MAIN}.package", self.id)))
     }
 
     /// The main package, then each sub-neighbourhood's, by file name.
@@ -75,10 +92,10 @@ impl HoodFolder {
             .filter_map(|path| {
                 let stem = path.file_stem()?.to_str()?.to_owned();
                 let sub = stem.strip_prefix(&prefix)?.to_owned();
-                (sub != MAIN).then_some(HoodPackage {
+                (sub != MAIN).then(|| HoodPackage {
                     stem,
                     sub: Some(sub),
-                    path,
+                    path: self.resolve(path),
                 })
             })
             .collect();
@@ -111,13 +128,13 @@ impl HoodFolder {
             .filter(|p| p.is_file() && has_extension(p, "package"))
             .collect();
         files.sort();
-        files
+        files.into_iter().map(|f| self.resolve(f)).collect()
     }
 
     /// The lot package of lot `lot`, if there is one.
     pub fn lot_package(&self, lot: u32) -> Option<PathBuf> {
         let path = self.lots_dir().join(format!("{}_Lot{lot}.package", self.id));
-        path.is_file().then_some(path)
+        path.is_file().then(|| self.resolve(path))
     }
 }
 
@@ -152,7 +169,7 @@ pub fn template_hoods(game_dir: &Path) -> Vec<HoodFolder> {
             .iter()
             .flat_map(|dir| read_dir(&pack.data_dir.join(dir)))
             .filter(|p| p.is_dir())
-            .filter_map(|p| HoodFolder::at(&p, origin))
+            .filter_map(|p| HoodFolder::at(&p, origin.clone()))
             .collect();
         found.sort_by(|a, b| a.id.cmp(&b.id));
         hoods.extend(found);
