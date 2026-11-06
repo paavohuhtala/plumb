@@ -1,6 +1,6 @@
 // The first tab: the install at a glance. Where the game and the user folder are, what is indexed, how many mods
 // there are and how many keys they differ on, where to start, and a way into the documentation.
-import { useConflicts, useMods, usePacks, useStatus } from "../../lib/queries";
+import { useMods, usePacks, useStatus } from "../../lib/queries";
 import { Label } from "../../ui/Label";
 import { Places, type Place } from "../../ui/Places";
 import { DOCS } from "../docs/docs";
@@ -21,10 +21,9 @@ export function HomePage() {
   const status = useStatus();
   const packs = usePacks();
   const mods = useMods();
-  const conflicts = useConflicts();
   const s = status.data;
   const game = packs.data?.filter((p) => p.layer === "game") ?? [];
-  const differ = conflicts.data ? conflicts.data.items.length + conflicts.data.more - conflicts.data.identical : null;
+  const differ = status.data?.differing_keys ?? null;
   const places: Place[] = [
     {
       route: { view: "catalog", path: "" },

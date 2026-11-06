@@ -26,7 +26,7 @@
   align-items: center;
   gap: 12px;
   padding: 10px 22px;
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .controls > fieldset {
@@ -37,7 +37,7 @@
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 12.5px;
+  font-size: var(--fs-md);
 }
 
 .table th {
@@ -87,12 +87,12 @@
 }
 
 .link {
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .folder {
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
 }
 
 /* A key whose copy is the same as the one beneath it changes nothing. */
@@ -108,7 +108,7 @@
   width: 60px;
   color: var(--muted);
   font-family: var(--code);
-  font-size: 11px;
+  font-size: var(--fs-sm);
 }
 
 .act {
@@ -130,7 +130,7 @@
 
 .hero h2 {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--fs-xl);
   font-weight: 600;
 }
 
@@ -149,7 +149,7 @@
 
 .facts dt {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .facts dd {
@@ -161,7 +161,7 @@
   margin: 0;
   color: var(--muted);
   font-family: var(--code);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
 }
 
 .sect {
@@ -178,7 +178,7 @@
 
 .sect > p {
   margin: 0 22px;
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .with {
@@ -188,7 +188,7 @@
   margin: 0 22px;
   padding: 0;
   list-style: none;
-  font-size: 12.5px;
+  font-size: var(--fs-md);
 }
 
 .with li {
@@ -204,7 +204,7 @@
   border: 0;
   background: none;
   color: var(--link);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .check {
@@ -221,5 +221,5 @@
   margin: 0 22px;
   padding-bottom: 6px;
   border-bottom: 1px solid var(--line-soft);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }

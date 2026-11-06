@@ -21,37 +21,7 @@ use simantics_ir::summary::Summary;
 use crate::cache::lock;
 use crate::workspace::{BadRequest, NotFound, parse_key};
 
-/// The syntaxes a tree can be read in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Syntax {
-    Sima,
-    /// `.sasm` with only what the game reads.
-    Sasm,
-    /// `.sasm` byte for byte, as source trees store it.
-    SasmExact,
-}
-
-impl Syntax {
-    pub fn name(self) -> &'static str {
-        match self {
-            Syntax::Sima => "sima",
-            Syntax::Sasm => "sasm",
-            Syntax::SasmExact => "sasm_exact",
-        }
-    }
-}
-
-impl std::str::FromStr for Syntax {
-    type Err = BadRequest;
-    fn from_str(s: &str) -> Result<Self, BadRequest> {
-        match s {
-            "sima" => Ok(Syntax::Sima),
-            "sasm" => Ok(Syntax::Sasm),
-            "sasm_exact" => Ok(Syntax::SasmExact),
-            _ => Err(BadRequest(format!("unknown syntax {s}: sima, sasm or sasm_exact"))),
-        }
-    }
-}
+pub use api::Syntax;
 
 /// A tree to read.
 #[derive(Debug, Clone, Copy)]
@@ -81,11 +51,14 @@ impl<'a> SourceRequest<'a> {
 
 /// What sources are read with besides the indexes: the annotations, and the sources already
 /// made from the index at `generation`.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Sources<'a> {
     pub annotations: &'a crate::annotations::Store,
     pub cache: &'a SourceCache,
     pub generation: u64,
+    /// The temps shared trees return results in over the whole load order, once computed;
+    /// without it they are computed over the scopes a tree reaches.
+    pub results: Option<std::sync::Arc<sima_decompile::Results>>,
 }
 
 /// The source `request` names. Comments from the tree's annotations print above their nodes
@@ -106,8 +79,11 @@ pub fn source(
         annotations: store,
         cache,
         generation,
+        results,
     } = sources;
     let mut reach = Reach::new(index, groups, key, owner)?;
+    let whole_program = results.is_some();
+    reach.results = results;
     let content = match copy {
         Some(want) => {
             let (_, hash, data) = crate::workspace::copy_contents(index, &reach.query, want)?;
@@ -123,11 +99,9 @@ pub fn source(
         ..
     } = &reach;
     let (instance, tree_group, owner) = (*instance, *tree_group, *owner);
-    let owner_hex = owner.map(|g| format!("{g:08X}"));
-    let tree_uri = format!(
-        "plumb:tree/{:X}/{instance:X}",
-        u32::try_from(tree_group).unwrap_or(u32::MAX)
-    );
+    let owner_hex = owner.map(|g| index.group_text(g)).transpose()?;
+    let tree_uri = format!("plumb:tree/{}/{instance:X}", reach.query.group);
+    let _ = tree_group;
     let hash = hex(&content);
     let annotations = store.get(&tree_uri);
     let mut notes = Vec::new();
@@ -144,7 +118,7 @@ pub fn source(
         Some(a) if a.hash.eq_ignore_ascii_case(&hash) => a.comments.clone(),
         Some(a) => {
             notes.push(diagnostic(
-                "warning",
+                api::Severity::Warning,
                 "stale_annotations",
                 format!(
                     "The annotations in {} were written against another copy of this tree and are not shown.",
@@ -187,6 +161,7 @@ pub fn source(
     )
         .hash(&mut version);
     annotations.as_ref().map(|a| &a.text).hash(&mut version);
+    whole_program.hash(&mut version);
     let version = format!("{:016x}", version.finish());
     if let Some(hit) = cache.get(&version) {
         return Ok(hit);
@@ -262,8 +237,8 @@ fn make(
             .collect();
         api::Source {
             key: query.to_string(),
-            syntax: syntax.name().to_owned(),
-            origin: "disassembled".to_owned(),
+            syntax,
+            origin: api::SourceOrigin::Disassembled,
             path: None,
             owner: owner_hex.clone(),
             partial: None,
@@ -281,7 +256,7 @@ fn make(
     let d = sima_decompile::decompile(instance as u16, &bhav, &env);
     if let Err(why) = &d.check {
         let failed = diagnostic(
-            "error",
+            api::Severity::Error,
             "decompile_failed",
             format!("The decompiler's structural check failed: {why}"),
         );
@@ -294,7 +269,7 @@ fn make(
         let Some(key) = web_key(address) else { continue };
         if !crate::annotations::is_variable_name(name) || !taken.insert(name.clone()) {
             notes.push(diagnostic(
-                "warning",
+                api::Severity::Warning,
                 "ignored_annotation",
                 format!(
                     "The name {name} for {address} is not used: it is not a variable name, or another variable has it."
@@ -312,11 +287,11 @@ fn make(
     let printed = sima::print::printed_with(&d.function, env.context(), &extras);
     let lines = Lines::new(&printed.text);
     let targets = Targets {
-        tree: format!("plumb:tree/{:X}/{instance:X}", group(tree_group)),
-        own: group(tree_group),
+        tree: format!("plumb:tree/{}/{instance:X}", query.group),
+        own: query.group.to_string(),
         scope,
-        object: object.map(group),
-        semiglobal: semiglobal.map(group),
+        object: object.map(|g| index.group_text(g)).transpose()?,
+        semiglobal: semiglobal.map(|g| index.group_text(g)).transpose()?,
         owner: owner_hex.clone(),
     };
     let tokens: Vec<api::Token> = printed
@@ -324,7 +299,7 @@ fn make(
         .iter()
         .map(|t| api::Token {
             range: lines.range(t.start, t.end),
-            kind: t.kind.name().to_owned(),
+            kind: token_kind(t.kind),
             target: t.refers.as_ref().and_then(|r| targets.of(r)),
         })
         .collect();
@@ -343,7 +318,7 @@ fn make(
     );
     if !lost.is_empty() {
         notes.push(diagnostic(
-            "warning",
+            api::Severity::Warning,
             "orphaned_annotation",
             format!(
                 "These annotations name nothing in this tree any more: {}.",
@@ -375,7 +350,7 @@ fn make(
         };
         diagnostics.push(api::SourceDiagnostic {
             nodes: d.dropped.clone(),
-            ..diagnostic("info", "unreachable", message)
+            ..diagnostic(api::Severity::Info, "unreachable", message)
         });
     }
     if !d.dead.is_empty() {
@@ -387,7 +362,7 @@ fn make(
         };
         diagnostics.push(api::SourceDiagnostic {
             nodes: d.dead.clone(),
-            ..diagnostic("info", "dead_store", message)
+            ..diagnostic(api::Severity::Info, "dead_store", message)
         });
     }
     let mut note = |n: usize, code: &str, one: &str, many: &str| {
@@ -397,7 +372,7 @@ fn make(
             } else {
                 many.replace('#', &n.to_string())
             };
-            diagnostics.push(diagnostic("info", code, what));
+            diagnostics.push(diagnostic(api::Severity::Info, code, what));
         }
     };
     note(
@@ -420,8 +395,8 @@ fn make(
     );
     Ok(api::Source {
         key: query.to_string(),
-        syntax: Syntax::Sima.name().to_owned(),
-        origin: "decompiled".to_owned(),
+        syntax: Syntax::Sima,
+        origin: api::SourceOrigin::Decompiled,
         path: None,
         owner: owner_hex.clone(),
         partial: None,
@@ -471,22 +446,23 @@ impl<'t> Lines<'t> {
 struct Targets {
     /// `plumb:tree/<group>/<instance>` of the tree shown.
     tree: String,
-    own: u32,
+    /// The groups as key URIs write them: `7FD46CD0`, or `local:<file stem>`.
+    own: String,
     scope: Option<Scope>,
-    object: Option<u32>,
-    semiglobal: Option<u32>,
+    object: Option<String>,
+    semiglobal: Option<String>,
     owner: Option<String>,
 }
 
 impl Targets {
     /// The group a reference in `scope` reaches from the tree shown.
-    fn group(&self, scope: Option<Scope>) -> Option<u32> {
+    fn group(&self, scope: Option<Scope>) -> Option<String> {
         match scope {
-            Some(Scope::Global) => Some(plumb_db::GLOBAL_GROUP),
-            Some(Scope::Semiglobal) => self.semiglobal,
+            Some(Scope::Global) => Some(format!("{:08X}", plumb_db::GLOBAL_GROUP)),
+            Some(Scope::Semiglobal) => self.semiglobal.clone(),
             Some(Scope::Private) | None => match self.scope {
-                Some(Scope::Private) | None => Some(self.own),
-                _ => self.object,
+                Some(Scope::Private) | None => Some(self.own.clone()),
+                _ => self.object.clone(),
             },
         }
     }
@@ -498,20 +474,20 @@ impl Targets {
                 let group = self.group(scope)?;
                 let shared = scope != Some(Scope::Private);
                 match (&self.owner, shared) {
-                    (Some(owner), true) => format!("plumb:tree/{group:X}/{instance:X}?owner={owner}"),
-                    _ => format!("plumb:tree/{group:X}/{instance:X}"),
+                    (Some(owner), true) => format!("plumb:tree/{group}/{instance:X}?owner={owner}"),
+                    _ => format!("plumb:tree/{group}/{instance:X}"),
                 }
             }
             Ref::Bcon { scope, instance, entry } => {
                 let group = self.group(*scope)?;
                 match entry {
-                    Some(e) => format!("plumb:BCON/{group:X}/{instance:X}#{e}"),
-                    None => format!("plumb:BCON/{group:X}/{instance:X}"),
+                    Some(e) => format!("plumb:BCON/{group}/{instance:X}#{e}"),
+                    None => format!("plumb:BCON/{group}/{instance:X}"),
                 }
             }
             Ref::String { scope, table, index } => {
                 let group = self.group(Some(*scope))?;
-                format!("plumb:STR#/{group:X}/{table:X}#{index}")
+                format!("plumb:STR#/{group}/{table:X}#{index}")
             }
             Ref::Guid(guid) => format!("plumb:object/{guid:08X}"),
             Ref::Slot {
@@ -552,10 +528,13 @@ pub(crate) struct Reach {
     pub scopes: Vec<i64>,
     /// A copy of the tree to read instead of the winning one.
     pub copy: Option<Bhav>,
+    /// The temps shared trees return results in over the whole load order.
+    pub results: Option<std::sync::Arc<sima_decompile::Results>>,
 }
 
 impl Reach {
-    /// `key` is a BHAV key or `plumb:tree/<group>/<instance>`; `owner` a group in hex.
+    /// `key` is a BHAV key or `plumb:tree/<group>/<instance>`; `owner` a group in hex or
+    /// `local:<file stem>`.
     pub fn new(index: &Index, groups: &plumb_db::Groups, key: &str, owner: Option<&str>) -> Result<Self> {
         let key = key.replacen("plumb:tree/", "plumb:BHAV/", 1);
         let query = parse_key(&key)?;
@@ -572,10 +551,13 @@ impl Reach {
             (Some(Scope::Private) | None, _) => Some(tree_group),
             (_, None) => None,
             (_, Some(o)) => {
-                let Ok(g) = u32::from_str_radix(o.trim_start_matches("0x"), 16) else {
-                    bail!(BadRequest(format!("owner {o} is not a group in hex")));
+                let g = match o.strip_prefix("local:") {
+                    Some(_) => format!("BHAV/{o}/0").parse::<plumb_db::KeyQuery>()?.scope(),
+                    None => match u32::from_str_radix(o.trim_start_matches("0x"), 16) {
+                        Ok(g) => i64::from(g),
+                        Err(_) => bail!(BadRequest(format!("owner {o} is not a group in hex or local:<stem>"))),
+                    },
                 };
-                let g = i64::from(g);
                 if scope == Some(Scope::Semiglobal) && groups.semiglobal_of(g) != Some(tree_group) {
                     bail!(BadRequest(format!("{g:08X} doesn't use the library of {query}")));
                 }
@@ -586,8 +568,15 @@ impl Reach {
             Some(Scope::Semiglobal) => Some(tree_group),
             _ => owner.and_then(|o| groups.semiglobal_of(o)),
         };
+        // Read for all users, a library's users share one view, where local groups' keys would
+        // collide (all are stored as group 0xFFFFFFFF), so only users in shared groups agree.
         let users: Vec<i64> = match (scope, owner) {
-            (Some(Scope::Semiglobal), None) => groups.users(tree_group).to_vec(),
+            (Some(Scope::Semiglobal), None) => groups
+                .users(tree_group)
+                .iter()
+                .copied()
+                .filter(|&u| u32::try_from(u).is_ok())
+                .collect(),
             _ => Vec::new(),
         };
         let mut scopes = vec![tree_group];
@@ -608,6 +597,7 @@ impl Reach {
             users,
             scopes,
             copy: None,
+            results: None,
         })
     }
 
@@ -618,12 +608,16 @@ impl Reach {
             None => symbols.for_tree(group(self.tree_group), self.instance),
         };
         let semiglobal = self.semiglobal.map(group);
+        let with_results = |env: OwnerEnv<'a>| match &self.results {
+            Some(r) => env.with_results(r.clone()),
+            None => env,
+        };
         SourceEnv {
-            owner: OwnerEnv::new(view, names, self.owner.map(group), semiglobal),
+            owner: with_results(OwnerEnv::new(view, names, self.owner.map(group), semiglobal)),
             users: self
                 .users
                 .iter()
-                .map(|&u| OwnerEnv::new(view, Symbols::default(), Some(group(u)), semiglobal))
+                .map(|&u| with_results(OwnerEnv::new(view, Symbols::default(), Some(group(u)), semiglobal)))
                 .collect(),
             agreed: RefCell::new(HashMap::new()),
         }
@@ -654,13 +648,30 @@ fn group(g: i64) -> u32 {
     u32::try_from(g).unwrap_or(u32::MAX)
 }
 
-fn diagnostic(severity: &str, code: &str, message: String) -> api::SourceDiagnostic {
+fn diagnostic(severity: api::Severity, code: &str, message: String) -> api::SourceDiagnostic {
     api::SourceDiagnostic {
-        severity: severity.to_owned(),
+        severity,
         code: code.to_owned(),
         message,
         range: None,
         nodes: Vec::new(),
+    }
+}
+
+fn token_kind(kind: sima::print::TokenKind) -> api::TokenKind {
+    use sima::print::TokenKind as K;
+    match kind {
+        K::Keyword => api::TokenKind::Keyword,
+        K::Name => api::TokenKind::Name,
+        K::Call => api::TokenKind::Call,
+        K::Primitive => api::TokenKind::Primitive,
+        K::Operator => api::TokenKind::Operator,
+        K::Number => api::TokenKind::Number,
+        K::String => api::TokenKind::String,
+        K::Comment => api::TokenKind::Comment,
+        K::Constant => api::TokenKind::Constant,
+        K::Label => api::TokenKind::Label,
+        K::Anchor => api::TokenKind::Anchor,
     }
 }
 
@@ -795,7 +806,7 @@ impl SourceEnv<'_> {
             };
             out.push(api::SourceDiagnostic {
                 nodes,
-                ..diagnostic("info", code, message)
+                ..diagnostic(api::Severity::Info, code, message)
             });
         }
         out

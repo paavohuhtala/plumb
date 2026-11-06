@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { LuaFunction } from "../../api/LuaFunction";
 import type { LuaOwner } from "../../api/LuaOwner";
+import type { LuaOwnerKind } from "../../api/LuaOwnerKind";
 import { filterOwners, signature } from "./lua";
 
 const fn = (over: Partial<LuaFunction>): LuaFunction => ({
@@ -17,7 +18,7 @@ const fn = (over: Partial<LuaFunction>): LuaFunction => ({
   address: "0x900000",
   ...over,
 });
-const owner = (name: string, kind: string, functions: LuaFunction[]): LuaOwner => ({
+const owner = (name: string, kind: LuaOwnerKind, functions: LuaFunction[]): LuaOwner => ({
   name,
   kind,
   functions,

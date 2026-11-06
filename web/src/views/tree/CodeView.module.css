@@ -4,14 +4,14 @@
   min-width: max-content;
   padding: 6px 0 28px;
   font-family: var(--code);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
   line-height: 21px;
 }
 
 .gutter {
   padding-right: 10px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   text-align: right;
   opacity: 0.55;
@@ -32,7 +32,7 @@
 .lines:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
-  border-radius: 6px;
+  border-radius: var(--r-md);
 }
 
 .lines > div.nodes {
@@ -52,7 +52,7 @@
 .ref {
   padding: 0;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--r-sm);
   background: none;
   color: inherit;
   font: inherit;
@@ -126,10 +126,10 @@
   padding: 10px 12px;
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   box-shadow: var(--floating);
   font-family: var(--ui);
-  font-size: 12.5px;
+  font-size: var(--fs-md);
   line-height: 1.4;
   color: var(--text);
 }
@@ -140,7 +140,7 @@
 
 .peekSub {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .peekFacts {
@@ -173,11 +173,11 @@
   height: 17px;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   background: var(--bg);
   color: var(--muted);
   font-family: var(--ui);
-  font-size: 12px;
+  font-size: var(--fs-md);
   line-height: 1;
 }
 
@@ -212,14 +212,14 @@
   width: min(60ch, 100%);
   padding: 2px 8px;
   border: 1px solid var(--accent);
-  border-radius: 7px;
+  border-radius: var(--r-md);
   background: var(--bg);
   color: var(--text);
-  font: 12px var(--ui);
+  font: var(--fs-md) var(--ui);
   outline: none;
 }
 
 .editError {
   color: var(--err);
-  font: 12px var(--ui);
+  font: var(--fs-md) var(--ui);
 }

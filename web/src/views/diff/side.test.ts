@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { changedSpan, compareRoute, markRange, parseSide, sideParam } from "./side";
+import type { Segment } from "../tree/code";
 
 test("a side is its key, or its key and a copy's hash", () => {
   expect(sideParam({ key: "plumb:OBJD/7F2785FB/41A9", copy: null })).toBe("plumb:OBJD/7F2785FB/41A9");
@@ -22,7 +23,7 @@ test("the changed span of two lines is what lies between their common start and 
 });
 
 test("a range cuts across runs, marking what lies inside", () => {
-  const segs = [
+  const segs: Segment[] = [
     { text: "format ", kind: "keyword", target: null },
     { text: "0x8007", kind: "number", target: null },
   ];

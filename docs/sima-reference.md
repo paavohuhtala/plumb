@@ -184,6 +184,9 @@ run_tree_by_name(name: 92, strings: global, how: push, skip_global, args: (local
 | `a = b;` and the other assignments | One Expression node |
 | `let x = v;`, `let mut x = v;` | Declares a variable and assigns it: one Expression node |
 | `let mut x;` | Declares a variable: no node |
+| `let (x, _) = f(…);` | Calls a function with results and declares a variable per result, `_` for one it doesn't keep; a false exit takes the Error exit |
+| `let x = f(…)?;` | The same; a false exit returns false (`None`) from this function |
+| `let Some(x) = f(…) else { … };` | The same; a false exit runs the block, which has to leave (`return`, `break`, `continue`, `goto`, `error()`) |
 | `f(…);` | Call or primitive; a false exit takes the Error exit, as in half of Maxis' calls |
 | `f(…)?;` | Call or primitive; a false exit returns false from this function |
 | `_ = e;` | Evaluates a node expression and continues on either exit |
@@ -230,6 +233,7 @@ values       = value | "(" value "," value { "," value } ")" ;
 statement    = { attribute } [ LABEL ":" ] stmt ;
 stmt         = ";"
              | "let" [ "mut" ] IDENT [ ":" type ] [ "=" value ] ";"
+             | "let" ( binds "=" node_call [ "?" ] | "Some" "(" binds ")" "=" node_call "else" block ) ";"
              | assignment ";"
              | node_call [ "?" ] ";"
              | "_" "=" node_expr ";"
@@ -270,6 +274,9 @@ arg          = value                                    (* positional: tree call
              | IDENT ;                                  (* a flag: intrinsics *)
 arg_value    = value | DECIMAL | "(" [ value { "," value } ] ")" ;
 
+binds        = bind | "(" bind "," bind { "," bind } ")" ;
+bind         = [ "mut" ] IDENT | "_" ;
+
 value        = INT | place ;
 place        = root { "." IDENT | "[" value "]" } ;
 root         = "me" | IDENT
@@ -304,6 +311,7 @@ An assignment can't exit false, so its false edge goes to Error, as Maxis writes
 - `while c { A }` is `c` with (*A*, after the loop), and *A* continues at `c`.
 - `loop { A }` continues at *A*.
 - `for o in objects(…) { A }` is `stack.id = 0`, then `set_to_next(…)` with its arguments, with (*A*, after the loop); *A* continues at the `set_to_next`. Inside *A*, `o` is `stack`, and nothing in *A* may move the stack object. The reset is left out where every write of the stack object that reaches the loop is `stack.id = 0`. The decompiler moves a reset down to its loop past assignments that commute with it, which the round trip allows; where anything else comes between, the reset stays where it runs and the `for` gets none of its own.
+- `let (x, y) = f(…)` is the call, with its true edge to `x = temp[i]`, then `y = temp[j]` for the callee's result temps *i*, *j*, in order (no node for `_`), and on to the next statement. Its false edge goes to Error, to the false exit with `?`, or to the `else` block. The compiler takes the result temps from the callee's signature.
 - `assert c` is `c` with (next statement, Error).
 - `return c` is `c` with (true exit, false exit).
 - `return Some((a, b))` (or `(a, b)` without `Option`) is `temp[i] = a`, then `temp[j] = b` for the result temps *i*, *j*, in order, then the true exit. A value that is its own result temp writes no node. `return None` is the false exit.

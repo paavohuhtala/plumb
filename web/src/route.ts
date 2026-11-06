@@ -4,8 +4,9 @@
 
 export type Route =
   | { view: "home" }
-  /** The documentation: references that are the same for every install. */
-  | { view: "docs" }
+  /** The documentation: its index, or a reference page (its path under docs/, such as `formats/bhav`), at a
+   *  heading's anchor. */
+  | { view: "docs"; page?: string; at?: string }
   /** The objects under a catalog category; the empty path lists every object. */
   | { view: "catalog"; path: string }
   | { view: "package"; path: string }
@@ -39,11 +40,34 @@ export const isObjectPart = (value: unknown): value is ObjectPart => OBJECT_PART
 export const isTreePart = (value: unknown): value is TreePart => TREE_PARTS.includes(value as TreePart);
 export const isResourcePart = (value: unknown): value is ResourcePart => RESOURCE_PARTS.includes(value as ResourcePart);
 
+/** Whether a value read back from storage is a route. */
+export function isRoute(value: unknown): value is Route {
+  if (typeof value !== "object" || value === null || !("view" in value)) return false;
+  const r = value as Record<string, unknown>;
+  return (
+    r.view === "home" ||
+    (r.view === "docs" &&
+      (r.page === undefined || typeof r.page === "string") &&
+      (r.at === undefined || typeof r.at === "string")) ||
+    ((r.view === "package" || r.view === "catalog") && typeof r.path === "string") ||
+    (r.view === "lua" && (r.at === undefined || typeof r.at === "string")) ||
+    (r.view === "diff" && typeof r.a === "string" && typeof r.b === "string") ||
+    (r.view === "mods" &&
+      (r.path === undefined || typeof r.path === "string") &&
+      (r.show ?? "conflicts") === "conflicts") ||
+    (r.view === "resource" && typeof r.key === "string" && (r.part === undefined || isPart(r.part)))
+  );
+}
+
 export function parse(pathname: string, search: string): Route {
   const q = new URLSearchParams(search);
   const path = q.get("path");
   const key = q.get("key");
-  if (pathname === "/docs") return { view: "docs" };
+  if (pathname === "/docs") {
+    const page = q.get("page");
+    if (!page) return { view: "docs" };
+    return q.get("at") ? { view: "docs", page, at: q.get("at")! } : { view: "docs", page };
+  }
   if (pathname === "/catalog") return { view: "catalog", path: path ?? "" };
   if (pathname === "/package" && path) return { view: "package", path };
   if (pathname === "/diff" && q.get("a") && q.get("b")) return { view: "diff", a: q.get("a")!, b: q.get("b")! };
@@ -64,7 +88,8 @@ export function href(route: Route): string {
     case "home":
       return "/";
     case "docs":
-      return "/docs";
+      if (!route.page) return "/docs";
+      return `/docs?${new URLSearchParams(route.at ? { page: route.page, at: route.at } : { page: route.page })}`;
     case "catalog":
       return route.path ? `/catalog?${new URLSearchParams({ path: route.path })}` : "/catalog";
     case "package":
@@ -81,11 +106,12 @@ export function href(route: Route): string {
   }
 }
 
-/** Whether two routes belong in the same tab: the views of one object share it, and the Lua API and the mods are a
- *  tab each. */
+/** Whether two routes belong in the same tab: the views of one object share it, and the documentation, the Lua API
+ *  and the mods are a tab each. */
 export function sameTab(a: Route, b: Route): boolean {
   if (a.view === "resource" && b.view === "resource") return a.key === b.key;
   if (a.view === "lua" && b.view === "lua") return true;
+  if (a.view === "docs" && b.view === "docs") return true;
   if (a.view === "mods" && b.view === "mods") return true;
   return href(a) === href(b);
 }

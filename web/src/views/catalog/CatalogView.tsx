@@ -80,8 +80,6 @@ export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
   }, [all, filter, sort, categories]);
 
   const scroller = useRef<HTMLDivElement>(null);
-  // The rule is about the React Compiler, which this app doesn't use.
-  // oxlint-disable-next-line react/incompatible-library
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,

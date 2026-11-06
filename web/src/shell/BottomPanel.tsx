@@ -1,3 +1,4 @@
+import { Tabs } from "@base-ui/react/tabs";
 import { describe, useDaemonEvents } from "../lib/events";
 import { useLayout, type BottomTab } from "../lib/layout";
 import { IconButton } from "../ui/IconButton";
@@ -27,28 +28,31 @@ function Output() {
 export function BottomPanel() {
   const current = useLayout((s) => s.bottomTab);
   return (
-    <section className={styles.bottom} aria-label="Bottom panel">
-      <div className={styles.tabs} role="tablist">
-        {tabs.map((t) => (
-          <button
-            key={t.tab}
-            type="button"
-            role="tab"
-            className={styles.tab}
-            aria-selected={current === t.tab}
-            onClick={() => useLayout.getState().setBottomTab(t.tab)}
-          >
-            {t.title}
-          </button>
-        ))}
-        <span className={styles.grow} />
+    <Tabs.Root
+      render={<section aria-label="Bottom panel" />}
+      className={styles.bottom}
+      value={current}
+      onValueChange={(tab: BottomTab) => useLayout.getState().setBottomTab(tab)}
+    >
+      <div className={styles.tabs}>
+        <Tabs.List className={styles.list}>
+          {tabs.map((t) => (
+            <Tabs.Tab key={t.tab} value={t.tab} className={styles.tab}>
+              {t.title}
+            </Tabs.Tab>
+          ))}
+        </Tabs.List>
         <IconButton icon="x" label="Close panel" onClick={() => useLayout.getState().setOpen("bottom", false)} />
       </div>
-      <div className={styles.body} role="tabpanel">
-        {current === "problems" && <Problems />}
-        {current === "references" && <ReferencesPanel />}
-        {current === "output" && <Output />}
-      </div>
-    </section>
+      <Tabs.Panel value="problems" className={styles.body}>
+        <Problems />
+      </Tabs.Panel>
+      <Tabs.Panel value="references" className={styles.body}>
+        <ReferencesPanel />
+      </Tabs.Panel>
+      <Tabs.Panel value="output" className={styles.body}>
+        <Output />
+      </Tabs.Panel>
+    </Tabs.Root>
   );
 }

@@ -1,11 +1,12 @@
 // The inspector beside a resource page: its key, its size and text form, and the copy the game uses.
+import type { ResourceForm } from "../../api/ResourceForm";
 import { place } from "../../lib/place";
 import { useOverrides, useRead } from "../../lib/queries";
 import { parseKey } from "../../lib/keys";
 import styles from "../../ui/Inspector.module.css";
 import { num } from "../../lib/format";
 
-const FORMS: Record<string, string> = { sasm: ".sasm", toml: "TOML", group: "TOML (group)", raw: "None" };
+const FORMS: Record<ResourceForm, string> = { sasm: ".sasm", toml: "TOML", group: "TOML (group)", raw: "None" };
 
 export function ResourceInspector({ resourceKey }: { resourceKey: string }) {
   const read = useRead(resourceKey);
@@ -25,7 +26,7 @@ export function ResourceInspector({ resourceKey }: { resourceKey: string }) {
             <dt>Size</dt>
             <dd>{num(read.data.size)} bytes</dd>
             <dt>Text form</dt>
-            <dd>{FORMS[read.data.form] ?? read.data.form}</dd>
+            <dd>{FORMS[read.data.form]}</dd>
           </>
         )}
         {used && (

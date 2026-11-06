@@ -1,11 +1,11 @@
 // Go to anything, as in mockup 02: one box for names, string text, GUIDs and keys, plus commands, with scopes to
 // narrow it. The daemon matches the text; each result says where it lives.
+import type { SearchKind } from "../api/SearchKind";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { Command } from "cmdk";
-import { goBack, goForward, takeFocusRequest } from "../lib/editors";
+import { takeFocusRequest } from "../lib/editors";
 import { ENGLISH, setLanguage, useLanguageMenu } from "../lib/language";
-import { effectiveTheme, useLayout } from "../lib/layout";
 import { setPaletteOpen, usePalette } from "../lib/palette";
 import { place } from "../lib/place";
 import { useSearch } from "../lib/queries";
@@ -13,6 +13,7 @@ import { navigate, type Route } from "../route";
 import type { SearchHit } from "../api/SearchHit";
 import { Icon, type IconName } from "../ui/Icon";
 import styles from "./Palette.module.css";
+import { COMMANDS, shortcutText } from "../lib/commands";
 
 type Scope = "all" | "objects" | "trees" | "strings" | "commands";
 
@@ -25,7 +26,7 @@ const SCOPES: [Scope, string][] = [
 ];
 
 /** Result groups in the order shown, by the kinds of hit they hold. */
-const GROUPS: { name: string; icon: IconName; scope: Scope; kinds: string[] }[] = [
+const GROUPS: { name: string; icon: IconName; scope: Scope; kinds: SearchKind[] }[] = [
   { name: "Keys", icon: "file", scope: "all", kinds: ["key"] },
   { name: "Objects", icon: "obj", scope: "objects", kinds: ["guid", "catalog", "object"] },
   { name: "Trees", icon: "code", scope: "trees", kinds: ["tree"] },
@@ -37,21 +38,11 @@ const GROUPS: { name: string; icon: IconName; scope: Scope; kinds: string[] }[] 
 
 type Cmd = { name: string; keys?: string; run: () => void };
 
-const COMMANDS: Cmd[] = [
-  { name: "Toggle sidebar", keys: "Ctrl B", run: () => useLayout.getState().toggle("left") },
-  { name: "Toggle bottom panel", keys: "Ctrl J", run: () => useLayout.getState().toggle("bottom") },
-  { name: "Toggle inspector", run: () => useLayout.getState().toggle("right") },
-  {
-    name: "Switch light and dark",
-    run: () => {
-      const { theme, setTheme } = useLayout.getState();
-      setTheme(effectiveTheme(theme) === "dark" ? "light" : "dark");
-    },
-  },
-  { name: "Go back", keys: "Alt ←", run: goBack },
-  { name: "Go forward", keys: "Alt →", run: goForward },
-  { name: "Open your game", run: () => navigate({ view: "home" }) },
-];
+const PALETTE_COMMANDS: Cmd[] = COMMANDS.filter((c) => c.listed !== false).map((c) => ({
+  name: c.name,
+  keys: c.shortcut && shortcutText(c.shortcut),
+  run: c.run,
+}));
 
 /** Commands that switch the game language: to the game's own or English at any time, to any other language when its
  *  name is typed. */
@@ -115,7 +106,7 @@ function Results({ query, scope, pick }: { query: string; scope: Scope; pick: Pi
   };
   const commands =
     scope === "all" || scope === "commands"
-      ? [...COMMANDS.filter((c) => c.name.toLowerCase().includes(typed.toLowerCase())), ...languageCommands]
+      ? [...PALETTE_COMMANDS.filter((c) => c.name.toLowerCase().includes(typed.toLowerCase())), ...languageCommands]
       : [];
   const groups = GROUPS.filter((g) => scope === "all" || g.scope === scope);
 

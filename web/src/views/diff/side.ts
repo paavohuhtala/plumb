@@ -2,7 +2,8 @@
 // a syntax, with tokens and its node map; any other resource as its text form.
 import { useMemo } from "react";
 import { entityKind } from "../../lib/keys";
-import { useRead, useSource, type Syntax } from "../../lib/queries";
+import type { Syntax } from "../../api/Syntax";
+import { useRead, useSource } from "../../lib/queries";
 import type { Route } from "../../route";
 import { codeLines, lineNodes, type Segment } from "../tree/code";
 

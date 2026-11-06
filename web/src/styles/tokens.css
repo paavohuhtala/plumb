@@ -7,6 +7,18 @@
   --panel2: #e6e8f0;
   --line: #c6cada;
   --line-soft: #d8dbe6;
+  /* Type sizes, smallest to largest: labels, small print, lists and tables, body text, headings. */
+  --fs-xs: 10px;
+  --fs-sm: 11.5px;
+  --fs-md: 12.5px;
+  --fs-base: 13px;
+  --fs-lg: 15px;
+  --fs-xl: 20px;
+  /* Corner radii: small marks, controls, cards and panels, pills. */
+  --r-sm: 4px;
+  --r-md: 7px;
+  --r-lg: 10px;
+  --r-pill: 999px;
   /* The checkerboard behind a picture with alpha. */
   --checker-a: #fff;
   --checker-b: #d9d6e3;

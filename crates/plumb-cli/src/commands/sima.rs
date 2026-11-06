@@ -1,6 +1,6 @@
 //! Sima for the CLI: decompiling trees in the context of a set of resources.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use plumb_core::ResourceKey;
 use plumb_resources::Bhav;
@@ -9,8 +9,8 @@ use sima::print::Printed;
 use sima_decompile::{Decompiled, Env, OwnerEnv, Results};
 
 /// The whole-package [`Results`] the survey decompiles with.
-pub fn package_results(resources: &dyn Resources, symbols: &PackageSymbols) -> Rc<Results> {
-    Rc::new(Results::new(resources, None, &|g| symbols.semiglobal_of(g)))
+pub fn package_results(resources: &dyn Resources, symbols: &PackageSymbols) -> Arc<Results> {
+    Arc::new(Results::new(resources, None, &|g| symbols.semiglobal_of(g)))
 }
 
 /// Decompiles a BHAV to `level` and prints it.
@@ -48,7 +48,7 @@ pub fn decompile_checked(
     key: ResourceKey,
     bhav: &Bhav,
     check: bool,
-    results: Option<Rc<Results>>,
+    results: Option<Arc<Results>>,
 ) -> (Printed, Decompiled, Checks) {
     let mut env = OwnerEnv::for_tree(resources, symbols, key.group, key.instance);
     if let Some(r) = results {
@@ -117,7 +117,7 @@ pub fn round_trip(printed: &Printed, d: &Decompiled, env: &OwnerEnv, bhav: &Bhav
     let mut nodes = 0;
     let compile = match parsed.functions.first() {
         None => Err("no function".to_owned()),
-        Some(f) => sima_compile::compile(f, &|n| env.names().tree_by_identifier(n))
+        Some(f) => sima_compile::compile(f, &Callees(env))
             .map_err(|e| format!("compile: {}", e.message))
             .and_then(|c| {
                 nodes = c.bhav.nodes.len();
@@ -130,6 +130,20 @@ pub fn round_trip(printed: &Printed, d: &Decompiled, env: &OwnerEnv, bhav: &Bhav
             }),
     };
     Checks { parse, compile, nodes }
+}
+
+/// The trees and results the compiler takes from an environment.
+struct Callees<'a, 'b>(&'a OwnerEnv<'b>);
+
+impl sima_compile::Callees for Callees<'_, '_> {
+    fn tree(&self, name: &str) -> Option<u16> {
+        self.0.names().tree_by_identifier(name)
+    }
+
+    fn results(&self, tree: u16) -> Option<Vec<u16>> {
+        let mask = self.0.result_temps(tree)?;
+        (mask != 0).then(|| (0..8).filter(|k| mask & (1 << k) != 0).collect())
+    }
 }
 
 /// The first line where two texts differ.

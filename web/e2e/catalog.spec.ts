@@ -1,9 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
-import { mockDaemon, object } from "./mock";
-
-test.beforeEach(async ({ page }) => {
-  await mockDaemon(page);
-});
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
+import { object } from "./mock";
 
 const sidebar = (page: Page) => page.getByRole("complementary", { name: "Browser" });
 const grid = (page: Page) => page.getByRole("grid", { name: "Objects" });
@@ -16,8 +13,8 @@ const rows = (page: Page) =>
 const loaded = (img: ReturnType<Page["locator"]>) =>
   expect.poll(() => img.evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
 
-test("a category in the browser opens everything under it", async ({ page }) => {
-  await page.goto("/#token=test");
+test("a category in the browser opens everything under it", async ({ page, visit }) => {
+  await visit({ view: "home" });
   await sidebar(page)
     .getByRole("button", { name: /^Electronics/ })
     .click();
@@ -33,13 +30,13 @@ test("a category in the browser opens everything under it", async ({ page }) => 
   await expect(sidebar(page).getByRole("button", { name: /^Audio/ })).toBeVisible();
 });
 
-test("rows show the game's thumbnail where it has one, asking once for each object", async ({ page }) => {
+test("rows show the game's thumbnail where it has one, asking once for each object", async ({ page, visit }) => {
   const asked = new Map<string, number>();
   page.on("request", (r) => {
     const key = r.url().includes("/api/thumbnail") ? new URL(r.url()).searchParams.get("key") : null;
     if (key) asked.set(key, (asked.get(key) ?? 0) + 1);
   });
-  await page.goto("/catalog?path=buy%2Felectronics#token=test");
+  await visit({ view: "catalog", path: "buy/electronics" });
   await expect(rows(page)).toHaveCount(3);
   await expect(rows(page).filter({ hasText: object.name! }).locator("img")).toHaveCount(1);
   await expect(grid(page).locator("img")).toHaveCount(1);
@@ -63,8 +60,8 @@ test("rows show the game's thumbnail where it has one, asking once for each obje
   await loaded(hero);
 });
 
-test("columns sort, and the filter narrows the list", async ({ page }) => {
-  await page.goto("/catalog?path=buy#token=test");
+test("columns sort, and the filter narrows the list", async ({ page, visit }) => {
+  await visit({ view: "catalog", path: "buy" });
   await expect(rows(page).first()).toContainText("SoMa Wall-Eye");
   await grid(page).getByRole("button", { name: "Price" }).click();
   await expect(rows(page).first()).toContainText("SoMa Wall-Eye");
@@ -77,8 +74,8 @@ test("columns sort, and the filter narrows the list", async ({ page }) => {
   await expect(page.getByText("2 of 3 objects")).toBeVisible();
 });
 
-test("a click shows an object in the inspector, and a double click opens it", async ({ page }) => {
-  await page.goto("/catalog?path=buy%2Felectronics%2Ftvs-and-computers#token=test");
+test("a click shows an object in the inspector, and a double click opens it", async ({ page, visit }) => {
+  await visit({ view: "catalog", path: "buy/electronics/tvs-and-computers" });
   await rows(page).filter({ hasText: object.name! }).click();
   const inspector = page.getByRole("complementary", { name: "Inspector" });
   await expect(inspector.getByRole("heading", { name: object.name! })).toBeVisible();
@@ -97,8 +94,8 @@ test("a click shows an object in the inspector, and a double click opens it", as
   await expect(inspector.getByText("Object", { exact: true })).toBeVisible();
 });
 
-test("a breadcrumb widens the list and keeps the filter", async ({ page }) => {
-  await page.goto("/catalog?path=buy%2Felectronics%2Ftvs-and-computers#token=test");
+test("a breadcrumb widens the list and keeps the filter", async ({ page, visit }) => {
+  await visit({ view: "catalog", path: "buy/electronics/tvs-and-computers" });
   await page.getByRole("searchbox", { name: "Filter by name, GUID or library" }).fill("o");
   await page.getByRole("navigation", { name: "Location" }).getByRole("button", { name: "Buy mode" }).click();
   await expect(page).toHaveURL(/\/catalog\?path=buy$/);

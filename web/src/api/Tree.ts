@@ -4,6 +4,7 @@ import type { Layer } from "./Layer";
 import type { Library } from "./Library";
 import type { Named } from "./Named";
 import type { Run } from "./Run";
+import type { Scope } from "./Scope";
 
 /**
  * A tree: a BHAV with its names, owners, and what runs it and what it calls.
@@ -14,9 +15,9 @@ export type Tree = {
  */
 uri: string, key: string, name: string | null, 
 /**
- * `private`, `semiglobal` or `global`, by the group it is in.
+ * Private, semi-global or global, by the group it is in.
  */
-scope: string, 
+scope: Scope, 
 /**
  * The objects of its group, for a private tree.
  */

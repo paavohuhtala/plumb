@@ -28,7 +28,7 @@
   overflow: hidden;
   white-space: nowrap;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--fs-md);
 }
 
 .crumb {
@@ -57,7 +57,7 @@
 .crumb button {
   padding: 1px 4px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--muted);
 }

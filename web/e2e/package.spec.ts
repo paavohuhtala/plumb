@@ -1,12 +1,8 @@
-import { expect, test } from "@playwright/test";
-import { FIX, mockDaemon } from "./mock";
+import { expect, test } from "./fixtures";
+import { FIX } from "./mock";
 
-test.beforeEach(async ({ page }) => {
-  await mockDaemon(page);
-});
-
-test("a mod's package lists its resources by type, and says what the mod does", async ({ page }) => {
-  await page.goto(`/package?path=${encodeURIComponent(FIX)}#token=test`);
+test("a mod's package lists its resources by type, and says what the mod does", async ({ page, visit }) => {
+  await visit({ view: "package", path: FIX });
   const editors = page.getByRole("region", { name: "Editors" });
   await expect(editors.getByRole("heading", { name: "tv-fix" })).toBeVisible();
   await expect(editors).toContainText("Mod, load order 1: adds 1, over the game 1, 1 shared, 1 differ.");
@@ -30,8 +26,8 @@ test("a mod's package lists its resources by type, and says what the mod does", 
   await expect(page).toHaveURL(/\/mods\?path=.*tv-fix\.package$/);
 });
 
-test("resources show their names, and the filter finds them by name", async ({ page }) => {
-  await page.goto(`/package?path=${encodeURIComponent(FIX)}#token=test`);
+test("resources show their names, and the filter finds them by name", async ({ page, visit }) => {
+  await visit({ view: "package", path: FIX });
   const editors = page.getByRole("region", { name: "Editors" });
   const grid = editors.getByRole("grid", { name: "Resources" });
   await editors.getByRole("searchbox", { name: "Filter by name, type or key" }).fill("television");

@@ -1,5 +1,37 @@
 import { expect, test } from "vitest";
-import { href, parse, sameTab } from "./route";
+import { href, isRoute, parse, sameTab, type Route } from "./route";
+
+/** One of every kind of route, with and without its optional parts. */
+const EVERY: Route[] = [
+  { view: "home" },
+  { view: "docs" },
+  { view: "docs", page: "formats/bhav" },
+  { view: "docs", page: "sima-reference", at: "lowering" },
+  { view: "catalog", path: "" },
+  { view: "catalog", path: "buy/electronics" },
+  { view: "package", path: "C:/Game/TSData/Res/Objects/objects.package" },
+  { view: "lua" },
+  { view: "lua", at: "plumb:lua/nWorld.GetSnowLevel" },
+  { view: "mods" },
+  { view: "mods", path: "C:/Mods/tv-fix.package" },
+  { view: "mods", show: "conflicts" },
+  { view: "diff", a: "plumb:BHAV/7FD46CD0/118@aa", b: "plumb:BHAV/7FD46CD0/118@bb" },
+  { view: "resource", key: "plumb:STR#/7F2785FB/12D" },
+  { view: "resource", key: "plumb:object/3738A2E9", part: "interactions" },
+  { view: "resource", key: "plumb:tree/7F92832C/200A?owner=7F2785FB", part: "graph" },
+  { view: "resource", key: "plumb:BCON/7F2785FB/1001", part: "copies" },
+];
+
+test("every route round-trips through its URL, and reads back as a route", () => {
+  for (const route of EVERY) {
+    const url = new URL(href(route), "http://x");
+    expect(parse(url.pathname, url.search)).toEqual(route);
+    expect(isRoute(JSON.parse(JSON.stringify(route)))).toBe(true);
+  }
+  expect(isRoute({ view: "resource" })).toBe(false);
+  expect(isRoute({ view: "mods", show: "everything" })).toBe(false);
+  expect(isRoute(null)).toBe(false);
+});
 
 test("a key URI goes in the query, escaped", () => {
   expect(href({ view: "resource", key: "plumb:BHAV/7F92832C/200A" })).toBe(

@@ -65,16 +65,16 @@
   gap: 14px;
   padding: 8px 14px 0 60px;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
 }
 
 .toggle {
   padding: 1px 8px;
   border: 1px solid var(--line-soft);
-  border-radius: 6px;
+  border-radius: var(--r-md);
   background: none;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
 }
 
 .toggle[aria-pressed="true"] {
@@ -89,9 +89,9 @@
   margin: 8px 14px 0 60px;
   padding: 6px 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   background: var(--panel);
-  font-size: 12.5px;
+  font-size: var(--fs-md);
 }
 
 .notice svg {
@@ -104,7 +104,7 @@
   border: 0;
   background: none;
   color: var(--link);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
 }
 
 .lensLink:hover {
@@ -118,10 +118,10 @@
   max-width: 260px;
   padding: 3px 8px;
   border: 1px solid var(--line-soft);
-  border-radius: 8px;
+  border-radius: var(--r-md);
   background: none;
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .owner span {
@@ -163,7 +163,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .calls {

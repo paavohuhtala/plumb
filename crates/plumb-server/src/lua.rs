@@ -61,12 +61,12 @@ pub fn api() -> &'static api::LuaApi {
 
 fn build(d: Data) -> api::LuaApi {
     let mut owners: BTreeMap<String, api::LuaOwner> = BTreeMap::new();
-    let owner = |owners: &mut BTreeMap<String, api::LuaOwner>, name: &str, kind: &str| {
+    let owner = |owners: &mut BTreeMap<String, api::LuaOwner>, name: &str, kind: api::LuaOwnerKind| {
         owners
             .entry(name.to_owned())
             .or_insert_with(|| api::LuaOwner {
                 name: name.to_owned(),
-                kind: kind.to_owned(),
+                kind,
                 functions: Vec::new(),
                 constants: Vec::new(),
             })
@@ -75,9 +75,17 @@ fn build(d: Data) -> api::LuaApi {
     };
     for f in d.functions {
         let (owner_name, kind, id) = match (&f.class, &f.table) {
-            (Some(c), _) => (c.clone(), "class", format!("plumb:lua/{c}:{}", f.name)),
-            (None, Some(t)) => (t.clone(), "namespace", format!("plumb:lua/{t}.{}", f.name)),
-            (None, None) => (String::new(), "global", format!("plumb:lua/{}", f.name)),
+            (Some(c), _) => (c.clone(), api::LuaOwnerKind::Class, format!("plumb:lua/{c}:{}", f.name)),
+            (None, Some(t)) => (
+                t.clone(),
+                api::LuaOwnerKind::Namespace,
+                format!("plumb:lua/{t}.{}", f.name),
+            ),
+            (None, None) => (
+                String::new(),
+                api::LuaOwnerKind::Global,
+                format!("plumb:lua/{}", f.name),
+            ),
         };
         owner(&mut owners, &owner_name, kind);
         let mut params: Vec<api::LuaParam> = f
@@ -109,7 +117,11 @@ fn build(d: Data) -> api::LuaApi {
     }
     for c in d.constants {
         let name = c.class.unwrap_or_default();
-        let kind = if name.is_empty() { "global" } else { "class" };
+        let kind = if name.is_empty() {
+            api::LuaOwnerKind::Global
+        } else {
+            api::LuaOwnerKind::Class
+        };
         owner(&mut owners, &name, kind);
         owners
             .get_mut(&name)
@@ -146,8 +158,8 @@ pub fn signature(owner: &api::LuaOwner, f: &api::LuaFunction) -> String {
     if f.variadic || f.params.is_empty() {
         params.push("...".to_owned());
     }
-    let head = match (owner.kind.as_str(), f.call.as_str()) {
-        ("global", _) => f.name.clone(),
+    let head = match (owner.kind, f.call.as_str()) {
+        (api::LuaOwnerKind::Global, _) => f.name.clone(),
         (_, "method") => format!("{}:{}", owner.name, f.name),
         _ => format!("{}.{}", owner.name, f.name),
     };
@@ -219,7 +231,7 @@ mod tests {
     fn groups_the_api_by_owner() {
         let api = api();
         let business = api.owners.iter().find(|o| o.name == "nBusiness").unwrap();
-        assert_eq!(business.kind, "namespace");
+        assert_eq!(business.kind, api::LuaOwnerKind::Namespace);
         let f = business.functions.iter().find(|f| f.name == "LotHasBusiness").unwrap();
         assert_eq!(f.id, "plumb:lua/nBusiness.LotHasBusiness");
         assert_eq!(

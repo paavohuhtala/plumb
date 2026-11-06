@@ -52,6 +52,8 @@ function forward(ws: boolean): ProxyOptions {
 export default defineConfig({
   plugins: [react()],
   server: {
+    // The Documentation view bundles references from the repo's docs/, beside web/.
+    fs: { allow: [".", "../docs"] },
     proxy: {
       "/api": forward(true),
       "/mcp": forward(false),

@@ -67,15 +67,8 @@ impl Address {
     }
 }
 
-fn group_text(group: &GroupQuery) -> String {
-    match group {
-        GroupQuery::Group(g) => format!("{g:08X}"),
-        GroupQuery::Local(stem) => format!("local:{stem}"),
-    }
-}
-
 fn tree_uri(key: &KeyQuery) -> String {
-    format!("plumb:tree/{}/{:X}", group_text(&key.group), key.instance)
+    format!("plumb:tree/{}/{:X}", key.group, key.instance)
 }
 
 /// String `i` of `table` in `lang`, falling back to US English, and the US English text where it
@@ -262,7 +255,7 @@ fn tree_link(index: &Index, groups: &Groups, own: i64, instance: u32) -> Result<
 fn library(index: &Index, groups: &Groups, group: i64) -> Result<api::Library> {
     let trees = Group::new(index, group)?.instances(TypeId::BHAV).len();
     Ok(api::Library {
-        group: group_text(&index.key_of(TypeId::BHAV, group, 0, 0)?.group),
+        group: index.group_text(group)?,
         name: index.semiglobal_name(group)?,
         trees: trees as u32,
         users: groups.users(group).len() as u32,
@@ -513,7 +506,7 @@ pub fn object(index: &Index, groups: &Groups, address: ObjectAddress, lang: u8) 
         price: field(objd::field::PRICE),
         category: catalog::category_path(&objd.fields),
         ratings: catalog::ratings(&objd.fields),
-        group: group_text(&key.group),
+        group: key.group.to_string(),
         layer: layer(winner.layer),
         pack: winner.pack,
         package: winner.path,
@@ -600,23 +593,23 @@ impl Labels {
     }
 }
 
-fn scope_class(groups: &Groups, scope: i64) -> &'static str {
+fn scope_class(groups: &Groups, scope: i64) -> api::Scope {
     if scope == GLOBAL {
-        "global"
+        api::Scope::Global
     } else if groups.is_semiglobal(scope) {
-        "semiglobal"
+        api::Scope::Semiglobal
     } else {
-        "private"
+        api::Scope::Private
     }
 }
 
-fn call_scope(instance: u32) -> &'static str {
-    match Scope::of_tree(instance) {
-        Some(Scope::Private) => "private",
-        Some(Scope::Semiglobal) => "semiglobal",
-        Some(Scope::Global) => "global",
-        None => "unknown",
-    }
+/// The scope of the trees a call to `instance` reaches; `None` outside the tree instances.
+fn call_scope(instance: u32) -> Option<api::Scope> {
+    Scope::of_tree(instance).map(|s| match s {
+        Scope::Private => api::Scope::Private,
+        Scope::Semiglobal => api::Scope::Semiglobal,
+        Scope::Global => api::Scope::Global,
+    })
 }
 
 /// The tree that a call to `instance` reaches when the object in group `owner` runs it, for
@@ -659,7 +652,7 @@ pub fn tree(
     let mut objects = Vec::new();
     let mut library_of = None;
     match class {
-        "private" => {
+        api::Scope::Private => {
             let group = Group::new(index, scope)?;
             for i in group.instances(TypeId::OBJD) {
                 let key = group.key(TypeId::OBJD, i)?;
@@ -669,7 +662,7 @@ pub fn tree(
                 });
             }
         }
-        "semiglobal" => library_of = Some(library(index, groups, scope)?),
+        api::Scope::Semiglobal => library_of = Some(library(index, groups, scope)?),
         _ => {}
     }
 
@@ -728,6 +721,7 @@ pub fn tree(
         if r.via != "call" || !called.insert(r.instance) {
             continue;
         }
+        let Some(scope) = call_scope(r.instance) else { continue };
         let target = match (r.targets.first(), owner) {
             (Some(t), _) => Some(t.clone()),
             (None, Some(o)) if r.depends_on_object => owned_call(index, groups, o, r.instance)?,
@@ -741,7 +735,7 @@ pub fn tree(
             None => None,
         };
         callees.push(api::Callee {
-            scope: call_scope(r.instance).to_owned(),
+            scope,
             instance: r.instance,
             tree,
             depends_on_object: r.depends_on_object,
@@ -753,7 +747,7 @@ pub fn tree(
         uri: tree_uri(&key),
         name: index.name_of(&key)?,
         key: key.to_string(),
-        scope: class.to_owned(),
+        scope: class,
         objects,
         library: library_of,
         args: u32::from(bhav.arg_count),
@@ -875,10 +869,13 @@ impl Calls<'_> {
                             key: None,
                             name: None,
                             via: r.via,
-                            label: Some(if r.depends_on_object {
-                                format!("{} 0x{:04X} of the running object", call_scope(r.instance), r.instance)
-                            } else {
-                                format!("{} 0x{:04X}, not loaded", call_scope(r.instance), r.instance)
+                            label: Some({
+                                let scope = call_scope(r.instance).map_or("unknown", api::Scope::as_str);
+                                if r.depends_on_object {
+                                    format!("{scope} 0x{:04X} of the running object", r.instance)
+                                } else {
+                                    format!("{scope} 0x{:04X}, not loaded", r.instance)
+                                }
                             }),
                             expand: false,
                         },
@@ -1190,7 +1187,7 @@ fi = [\"Käytä\"]",
         let found = crate::workspace::search(&index, &index.groups().unwrap(), "juttu", 10, 11).unwrap();
         let catalog_hits: Vec<(&str, &str, Option<&str>)> = found
             .iter()
-            .filter(|h| h.kind == "catalog")
+            .filter(|h| h.kind == api::SearchKind::Catalog)
             .map(|h| (h.key.as_str(), h.text.as_str(), h.language.as_deref()))
             .collect();
         assert_eq!(catalog_hits, [("plumb:OBJD/7F000001/41A7", "Juttu", Some("fi"))]);
@@ -1209,12 +1206,12 @@ fi = [\"Käytä\"]",
         assert_eq!((o.events[0].event.as_str(), o.trees.len()), ("main", 2));
 
         let t = tree_of(&index, "plumb:tree/7F000001/1001");
-        assert_eq!(t.scope, "private");
+        assert_eq!(t.scope, api::Scope::Private);
         assert_eq!(t.callers[0].key, "plumb:BHAV/7F000001/1000");
         let runs: Vec<(&str, Option<&str>)> = t.runs.iter().map(|r| (r.via.as_str(), r.label.as_deref())).collect();
         assert_eq!(runs, [("action", Some("Use"))]);
         let shared = tree_of(&index, &format!("BHAV/{semiglobal:08X}/2000"));
-        assert_eq!(shared.scope, "semiglobal");
+        assert_eq!(shared.scope, api::Scope::Semiglobal);
         assert!(shared.callees[0].depends_on_object);
         assert!(shared.callees[0].tree.is_none());
         let Ok(Address::Tree(key)) = Address::parse(&format!("BHAV/{semiglobal:08X}/2000")) else {

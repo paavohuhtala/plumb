@@ -7,6 +7,7 @@
 //! by the dominator tree ([`structure`]); jumps resolved to fall-through, `break`, `continue`
 //! or `goto` ([`render`]); and rewrites to early exits and `while` ([`simplify`]).
 
+mod calls;
 mod check;
 pub mod env;
 pub use env::{OwnerEnv, Results};
@@ -83,6 +84,8 @@ pub struct Stats {
     pub fors: usize,
     /// Whether the function returns results in temps.
     pub results: bool,
+    /// Calls whose results go to new variables.
+    pub let_calls: usize,
     /// Stores into locals nothing reads, left out.
     pub dead_stores: usize,
 }
@@ -311,6 +314,7 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
             stats.results = results::introduce(&mut function, temps);
         }
         lets::introduce(&mut function, tree, fx, &prepared.yields);
+        stats.let_calls = calls::introduce(&mut function, env);
         stats.matches = matches::introduce(&mut function.body);
         stats.fors = fors::introduce(&mut function.body, tree, fx);
     }

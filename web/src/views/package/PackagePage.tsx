@@ -10,6 +10,7 @@ import { navigate, type Route } from "../../route";
 import { LocationBar } from "../../ui/LocationBar";
 import { SearchField } from "../../ui/SearchField";
 import { sharedText } from "../mods/mods";
+import { filterEntries, typeCounts } from "./entries";
 import styles from "./PackagePage.module.css";
 import { hexDigits, num } from "../../lib/format";
 import { useGridSelection } from "../../lib/grid";
@@ -26,26 +27,6 @@ const ROLES: Record<string, string> = {
   locale: "Translations",
   template: "Save data templates",
 };
-
-/** The resources whose name, type, group or instance contains `text`, ignoring case, of type `type` if one is picked. */
-export function filterEntries(entries: Entry[], text: string, type: string): Entry[] {
-  const q = text.trim().toLowerCase();
-  return entries.filter(
-    (e) =>
-      (!type || e.type_name === type) &&
-      (!q ||
-        e.key.toLowerCase().includes(q) ||
-        e.type_name.toLowerCase().includes(q) ||
-        !!e.name?.toLowerCase().includes(q)),
-  );
-}
-
-/** Types by how many of a package's resources they are, the commonest first. */
-export function typeCounts(entries: Entry[]): [string, number][] {
-  const counts = new Map<string, number>();
-  for (const e of entries) counts.set(e.type_name, (counts.get(e.type_name) ?? 0) + 1);
-  return [...counts].toSorted((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-}
 
 function ModSummary({ path }: { path: string }) {
   const mods = useMods();
@@ -74,8 +55,6 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
   const pick = useEditors((s) => s.pick);
   const selected = usePicked(tabId, route, "entry")?.entry.idx;
   const scroller = useRef<HTMLDivElement>(null);
-  // The rule is about the React Compiler, which this app doesn't use.
-  // oxlint-disable-next-line react/incompatible-library
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
@@ -126,7 +105,7 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
         {pkg?.layer === "user" && <ModSummary path={path} />}
       </div>
       <div className={styles.toolbar}>
-        <SearchField label="Filter by name, type or key" value={text} onChange={setText} />
+        <SearchField className={styles.filter} label="Filter by name, type or key" value={text} onChange={setText} />
         <Select aria-label="Type" value={type} onChange={(e) => setType(e.target.value)}>
           <option value="">All types</option>
           {types.map(([t, count]) => (

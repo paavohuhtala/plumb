@@ -1,9 +1,10 @@
 // A peek at a called tree, shown on hover over its name: what it is, its parameters and its size.
+import type { Scope } from "../../api/Scope";
 import { useTree } from "../../lib/queries";
 import styles from "./CodeView.module.css";
 import { bareKey } from "../../lib/keys";
 
-const SCOPE: Record<string, string> = { private: "Private", semiglobal: "Semi-global", global: "Global" };
+const SCOPE: Partial<Record<Scope, string>> = { private: "Private", semiglobal: "Semi-global", global: "Global" };
 
 export function TreePeek({ target }: { target: string }) {
   const tree = useTree(target);

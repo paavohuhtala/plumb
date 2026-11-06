@@ -8,6 +8,7 @@
 // Decompiled code takes annotations, with the keys reverse-engineering tools share: ; comments on the selected
 // node, N renames and Y retypes the variable last clicked, and + beside a line comments on its first node. A double
 // click on a comment edits it.
+import type { TokenKind } from "../../api/TokenKind";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { PreviewCard } from "@base-ui/react/preview-card";
 import type { Source } from "../../api/Source";
@@ -29,7 +30,7 @@ import { TreePeek } from "./TreePeek";
 import styles from "./CodeView.module.css";
 
 /** Classes for token kinds; operators and plain text take the line's colour. The diff view uses them too. */
-export const KIND: Record<string, string | undefined> = {
+export const KIND: Partial<Record<TokenKind, string>> = {
   keyword: styles.kw,
   name: styles.var,
   call: styles.fn,

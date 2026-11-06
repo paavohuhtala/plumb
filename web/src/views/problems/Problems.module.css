@@ -2,7 +2,7 @@
   margin: 0;
   padding: 2px 14px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .list {
@@ -11,7 +11,7 @@
   margin: 0;
   padding: 0 6px;
   list-style: none;
-  font-size: 12.5px;
+  font-size: var(--fs-md);
 }
 
 .list li {
@@ -20,7 +20,7 @@
   gap: 8px;
   min-height: 24px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: var(--r-md);
 }
 
 .list li svg {
@@ -55,14 +55,14 @@
 .nodes {
   color: var(--muted);
   font-family: var(--code);
-  font-size: 11px;
+  font-size: var(--fs-sm);
 }
 
 .path {
   overflow: hidden;
   color: var(--muted);
   font-family: var(--code);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -74,15 +74,15 @@
 
 .error {
   color: var(--err);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .copy {
   flex: none;
   padding: 1px 8px;
   border: 1px solid var(--line-soft);
-  border-radius: 6px;
+  border-radius: var(--r-md);
   background: none;
   color: var(--link);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }

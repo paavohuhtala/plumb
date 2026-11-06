@@ -58,15 +58,25 @@ impl Index {
     /// The winning live copies of every key in the groups with these scopes (local groups by
     /// their scope; their keys keep group 0xFFFFFFFF, as stored).
     pub fn group_view(&self, scopes: &[i64]) -> Result<GroupView> {
+        let list = scopes.iter().map(i64::to_string).collect::<Vec<_>>().join(", ");
+        self.view_where(&format!("e.scope IN ({list})"))
+    }
+
+    /// The winning live copies of every key of `type_id` in the shared groups, local groups
+    /// left out, since their keys share group 0xFFFFFFFF.
+    pub fn type_view(&self, type_id: TypeId) -> Result<GroupView> {
+        self.view_where(&format!("e.type = {} AND e.scope < 4294967296", type_id.0))
+    }
+
+    fn view_where(&self, filter: &str) -> Result<GroupView> {
         let mut sources: HashMap<ResourceKey, (String, usize)> = HashMap::new();
         let mut tree_names = HashMap::new();
-        let list = scopes.iter().map(i64::to_string).collect::<Vec<_>>().join(", ");
         for (schema, _) in self.schemas() {
             let mut stmt = self.conn.prepare(&format!(
                 "SELECT e.type, e.grp, e.instance, e.resource, p.path, e.idx,
                         (SELECT n.name FROM {schema}.name n WHERE n.hash = e.hash AND n.kind = 'tree')
                  FROM {schema}.entry e JOIN {schema}.package p ON p.id = e.package
-                 WHERE e.scope IN ({list}) AND p.role = 'live'
+                 WHERE {filter} AND p.role = 'live'
                  ORDER BY p.position DESC, e.idx"
             ))?;
             let rows = stmt.query_map([], |r| {

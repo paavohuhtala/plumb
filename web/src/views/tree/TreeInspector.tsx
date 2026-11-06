@@ -1,5 +1,6 @@
 // The inspector beside a tree page: what the tree is, where it lives, who it is read for, and the annotations on
 // what is selected in it.
+import type { Scope } from "../../api/Scope";
 import { useSelectedNodes, useSelectedTarget } from "../../lib/selection";
 import { useSource, useTree } from "../../lib/queries";
 import { treeRef } from "../../lib/tree";
@@ -10,7 +11,7 @@ import { Annotations } from "./Annotations";
 import styles from "../../ui/Inspector.module.css";
 import { bareKey } from "../../lib/keys";
 
-const SCOPE: Record<string, string> = {
+const SCOPE: Partial<Record<Scope, string>> = {
   private: "Private tree",
   semiglobal: "Semi-global tree",
   global: "Global tree",
