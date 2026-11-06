@@ -39,9 +39,8 @@ impl std::str::FromStr for KeyQuery {
             [t, g, i, r] => (*t, *g, hex(i)?, Some(hex(r)?)),
             _ => bail!("{s}: expected TYPE/GROUP/INSTANCE[/RESOURCE]"),
         };
-        let type_id = match type_token.as_bytes() {
-            [a, b, c, d] => TypeId::fourcc(&[*a, *b, *c, *d]),
-            _ => TypeId(hex(type_token)?),
+        let Some(type_id) = TypeId::from_name(type_token) else {
+            bail!("{type_token} is not a type name, FourCC or hex ID");
         };
         let group = match group.strip_prefix("local:") {
             Some(stem) => GroupQuery::Local(stem.to_ascii_lowercase()),

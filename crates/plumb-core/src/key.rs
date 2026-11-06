@@ -74,12 +74,47 @@ impl TypeId {
 
     /// Short human-readable name: a known name, the FourCC, or the hex value.
     pub fn name(self) -> String {
-        match self {
-            Self::DIR => "DIR".to_owned(),
-            _ => self.as_fourcc().unwrap_or_else(|| format!("{:08X}", self.0)),
+        match self.known_name() {
+            Some(name) => name.to_owned(),
+            None => self.as_fourcc().unwrap_or_else(|| format!("{:08X}", self.0)),
+        }
+    }
+
+    /// The usual name of a type whose ID isn't its FourCC (`docs/formats/resource-types.md`).
+    pub fn known_name(self) -> Option<&'static str> {
+        KNOWN.iter().find(|(id, _)| *id == self.0).map(|(_, name)| *name)
+    }
+
+    /// The type a name gives: a known name, a FourCC, or a hex value.
+    pub fn from_name(name: &str) -> Option<Self> {
+        if let Some((id, _)) = KNOWN.iter().find(|(_, n)| n.eq_ignore_ascii_case(name)) {
+            return Some(Self(*id));
+        }
+        match name.as_bytes() {
+            [a, b, c, d] => Some(Self::fourcc(&[*a, *b, *c, *d])),
+            _ => u32::from_str_radix(name.trim_start_matches("0x"), 16).ok().map(Self),
         }
     }
 }
+
+/// Types named by something other than their ID's FourCC.
+const KNOWN: &[(u32, &str)] = &[
+    (0xE86B_1EEF, "DIR"),
+    (0x1C4A_276C, "TXTR"),
+    (0xED53_4136, "LIFO"),
+    (0xAC4F_8687, "GMDC"),
+    (0x7BA3_838C, "GMND"),
+    (0xFC6E_B1F7, "SHPE"),
+    (0xE519_C933, "CRES"),
+    (0x4959_6978, "TXMT"),
+    (0xFB00_791E, "ANIM"),
+    (0xAC50_6764, "3IDR"),
+    (0xEBCF_3E27, "GZPS"),
+    (0x856D_DBAC, "IMG"),
+    (0xAC59_8EAC, "AGED"),
+    (0x0C56_0F39, "BINX"),
+    (0x4C69_7E5A, "MMAT"),
+];
 
 impl fmt::Display for TypeId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -103,5 +138,9 @@ mod tests {
         assert_eq!(TypeId::STR.name(), "STR#");
         assert_eq!(TypeId::DIR.name(), "DIR");
         assert_eq!(TypeId(0x0000_0001).name(), "00000001");
+        assert_eq!(TypeId(0x1C4A_276C).name(), "TXTR");
+        assert_eq!(TypeId::from_name("TXTR"), Some(TypeId(0x1C4A_276C)));
+        assert_eq!(TypeId::from_name("BHAV"), Some(TypeId::BHAV));
+        assert_eq!(TypeId::from_name("1C4A276C"), Some(TypeId(0x1C4A_276C)));
     }
 }
