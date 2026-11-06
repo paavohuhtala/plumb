@@ -1,4 +1,5 @@
-// A package: where it is, what it is to the game, its resources by type and, for user content, what the mod does.
+// A package: where it is, what it is to the game, its resources by type and what the mod does, for user content and
+// for game packages that aren't Maxis's.
 // The resources list is virtualized, so a package of thousands scrolls as fast as one of ten; a click shows one in
 // the inspector, a double click or Enter opens it.
 import { ObjectMark } from "../../ui/ObjectMark";
@@ -6,7 +7,9 @@ import { useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { Entry } from "../../api/Entry";
 import { useEditors, usePicked } from "../../lib/editors";
-import { useEntries, useMods, usePackages } from "../../lib/queries";
+import { useEntries, useGameMods, useMods, usePackages } from "../../lib/queries";
+import type { Package } from "../../api/Package";
+import { capital, evidenceText, originText } from "../mods/gameMods";
 import { navigate, type Route } from "../../route";
 import { LocationBar } from "../../ui/LocationBar";
 import { SearchField } from "../../ui/SearchField";
@@ -39,6 +42,23 @@ function ModSummary({ path }: { path: string }) {
       {mod.overrides_game > 0 && `, over the game ${num(mod.overrides_game)}`}
       {mod.conflicts > 0 && `, ${sharedText(mod)}`}.{" "}
       <LinkButton onClick={() => navigate({ view: "mods", path })}>Open in Mods</LinkButton>
+    </p>
+  );
+}
+
+/** Where a game package that isn't Maxis's comes from, the mod it belongs to and why the index thinks so. */
+function Provenance({ pkg }: { pkg: Package }) {
+  const game = useGameMods();
+  const origin = originText(pkg);
+  if (!origin) return null;
+  const group = game.data?.groups.find((g) => g.packages.some((p) => p.path === pkg.path));
+  const mod = group?.kind === "known" ? group.name : null;
+  const why = evidenceText(pkg, !mod);
+  return (
+    <p className={styles.mod}>
+      {capital(origin)}
+      {mod && `, part of ${mod}`}
+      {why && `: ${why}`}. <LinkButton onClick={() => navigate({ view: "mods" })}>Open in Mods</LinkButton>
     </p>
   );
 }
@@ -104,6 +124,7 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
           </Note>
         )}
         {pkg?.layer === "user" && <ModSummary path={path} />}
+        {pkg?.layer === "game" && <Provenance pkg={pkg} />}
       </div>
       <div className={styles.toolbar}>
         <SearchField className={styles.filter} label="Filter by name, type or key" value={text} onChange={setText} />
