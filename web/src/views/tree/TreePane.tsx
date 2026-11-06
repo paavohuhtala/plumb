@@ -1,9 +1,11 @@
 // One pane of a tree page: its code in a syntax, the assembly, the graph, the calls or the overrides.
+import type { SourceOrigin } from "../../api/SourceOrigin";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Tree } from "../../api/Tree";
 import { useLayout } from "../../lib/layout";
 import { selectNodes, selectTarget, useSelectedNodes, useSelectedTarget } from "../../lib/selection";
-import { useSource, type Syntax } from "../../lib/queries";
+import type { Syntax } from "../../api/Syntax";
+import { useSource } from "../../lib/queries";
 import { type TreePart } from "../../route";
 import { Icon } from "../../ui/Icon";
 import { Overrides } from "../overrides/Overrides";
@@ -17,7 +19,11 @@ import { Note } from "../../ui/Note";
 
 export type View = TreePart | "sima";
 
-const ORIGIN: Record<string, string> = { decompiled: "Decompiled", disassembled: "Disassembled", project: "Project" };
+const ORIGIN: Record<SourceOrigin, string> = {
+  decompiled: "Decompiled",
+  disassembled: "Disassembled",
+  project: "Project",
+};
 
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 

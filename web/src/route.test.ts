@@ -5,6 +5,8 @@ import { href, isRoute, parse, sameTab, type Route } from "./route";
 const EVERY: Route[] = [
   { view: "home" },
   { view: "docs" },
+  { view: "docs", page: "formats/bhav" },
+  { view: "docs", page: "sima-reference", at: "lowering" },
   { view: "catalog", path: "" },
   { view: "catalog", path: "buy/electronics" },
   { view: "package", path: "C:/Game/TSData/Res/Objects/objects.package" },

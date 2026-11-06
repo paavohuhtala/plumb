@@ -1,6 +1,7 @@
 // Hooks over the daemon's API: every request goes through one. Query keys start with what is asked for and then
 // its key URI, so the same request from two components is fetched once. Requests with game text carry the language
 // it is shown in, and wait until that is known. Annotation edits are in annotations.ts.
+import type { Syntax } from "../api/Syntax";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { ApiFailure, getBytes, post } from "../client";
 import type { OpenFile } from "../api/OpenFile";
@@ -29,9 +30,6 @@ export function useTree(uri: string, enabled = true) {
     enabled: enabled && !!lang,
   });
 }
-
-/** The syntaxes a tree's code can be read in: Sima, `.sasm` with what the game reads, or every byte. */
-export type Syntax = "sima" | "sasm" | "sasm_exact";
 
 /** A tree's code in `syntax`, for the object in group `owner` or, without one, for all its users. Tree and symbol
  *  names are English whatever the game language. `copy` reads the copy with that content hash, not the one in use. */

@@ -3,9 +3,10 @@
 import type { NodeSpans } from "../../api/NodeSpans";
 import type { TextRange } from "../../api/TextRange";
 import type { Token } from "../../api/Token";
+import type { TokenKind } from "../../api/TokenKind";
 
 /** A run of a line: a token's text with its kind and target, or plain text between tokens. */
-export type Segment = { text: string; kind: string | null; target: string | null };
+export type Segment = { text: string; kind: TokenKind | null; target: string | null };
 
 /** The lines a range touches; an end at column 0 of a later line leaves that line out. */
 function linesOf({ start, end }: TextRange): number[] {

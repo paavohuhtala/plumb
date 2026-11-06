@@ -1,6 +1,7 @@
 // The Problems panel: what the decompiler says about the focused tree (jumps it couldn't structure, copied nodes,
 // calls that differ between users, why it failed), or the conflicts of the focused Mods tab. A row with nodes
 // selects them in the tree's code.
+import type { Severity } from "../../api/Severity";
 import { useState } from "react";
 import type { Source } from "../../api/Source";
 import { errorMessage } from "../../client";
@@ -9,7 +10,7 @@ import { useEditors } from "../../lib/editors";
 import { useOpenFile, useSource } from "../../lib/queries";
 import { selectNodes, useFocusedTree } from "../../lib/selection";
 import { navigate } from "../../route";
-import { Icon } from "../../ui/Icon";
+import { Icon, type IconName } from "../../ui/Icon";
 import { ModProblems, useModProblems } from "./ModProblems";
 import styles from "./Problems.module.css";
 import { count } from "../../lib/format";
@@ -75,7 +76,7 @@ function FilePath({ path }: { path: string }) {
   );
 }
 
-const ICON = { error: "err", warning: "alert", info: "info" } as const;
+const ICON: Record<Severity, IconName> = { error: "err", warning: "alert", info: "info" };
 
 export function Problems() {
   const tree = useFocusedTree();
@@ -98,7 +99,7 @@ export function Problems() {
         // Diagnostics come in the daemon's order, and the same code can repeat.
         // oxlint-disable-next-line react/no-array-index-key
         <li key={i} data-severity={d.severity}>
-          <Icon name={ICON[d.severity] ?? "info"} size={13} />
+          <Icon name={ICON[d.severity]} size={13} />
           {d.nodes.length > 0 ? (
             <button type="button" className={styles.row} onClick={() => select(d.nodes)}>
               {d.message}

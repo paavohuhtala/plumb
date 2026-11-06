@@ -3,7 +3,7 @@
 // in behaviour, with every byte or Sima a click away; any other resource compares as its text form.
 import { useMemo, useState } from "react";
 import { entityKind } from "../../lib/keys";
-import type { Syntax } from "../../lib/queries";
+import type { Syntax } from "../../api/Syntax";
 import { Segmented } from "../../ui/Segmented";
 import { DiffTable } from "./DiffTable";
 import { useSideText } from "./side";

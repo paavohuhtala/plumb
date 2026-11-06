@@ -1,6 +1,7 @@
 // A tree's control flow laid out with ELK's layered algorithm, top to bottom: blocks of .sasm lines, the exits that
 // leave the tree, and the edges between them with rounded corners. Each block has one port in, so edges into it
 // merge, and one port out per exit, true to the left of false.
+import type { ExitKind } from "../../../api/ExitKind";
 import type { ElkExtendedEdge, ElkNode, ElkPoint } from "elkjs/lib/elk-api";
 import type { Graph } from "../../../api/Graph";
 
@@ -30,7 +31,7 @@ const PAD_X = 14;
 const PAD_Y = 12;
 const WRAP = 56;
 
-const KIND: Record<string, EdgeKind> = { true: "t", false: "f", single: "x" };
+const KIND: Record<ExitKind, EdgeKind> = { true: "t", false: "f", single: "x" };
 
 const OPTIONS = {
   "elk.algorithm": "layered",
@@ -161,7 +162,7 @@ export async function layoutFlow(
         id: `e${bi}.${k}`,
         sources: [`b${bi}.${k}`],
         targets: [target],
-        kind: KIND[e.kind] ?? "x",
+        kind: KIND[e.kind],
         from: bi,
         to: e.block,
       });

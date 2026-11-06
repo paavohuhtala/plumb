@@ -4,6 +4,7 @@ import { useCatalog, useLua, useMods, useStatus } from "../lib/queries";
 import { Section } from "../ui/Section";
 import { SidePanel } from "../ui/SidePanel";
 import { CatalogTree } from "./CatalogTree";
+import { DocsTree } from "./DocsTree";
 import { LuaTree } from "./LuaTree";
 import { ModsRow } from "./ModsRow";
 import { PackageBrowser } from "./PackageBrowser";
@@ -43,9 +44,17 @@ function Docs() {
   const lua = useLua();
   const functions = lua.data?.owners.reduce((n, o) => n + o.functions.length, 0);
   return (
-    <Section title="Lua API" count={functions === undefined ? undefined : num(functions)}>
-      <LuaTree />
-    </Section>
+    <>
+      <Section title="Language">
+        <DocsTree prefix="sima-reference" />
+      </Section>
+      <Section title="Formats">
+        <DocsTree prefix="formats" />
+      </Section>
+      <Section title="Lua API" count={functions === undefined ? undefined : num(functions)}>
+        <LuaTree />
+      </Section>
+    </>
   );
 }
 
