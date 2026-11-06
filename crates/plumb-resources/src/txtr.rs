@@ -31,19 +31,28 @@ pub struct Lifo {
     pub data: Vec<u8>,
 }
 
-/// The byte size of a `w × h` level in `format`, if the format is known.
+/// The byte size of a `w × h` level in `format`, if the format is known and the size fits in
+/// memory.
 pub fn level_size(format: u32, w: u32, h: u32) -> Option<usize> {
-    let (w, h) = (w as usize, h as usize);
+    level_bytes(format, w, h).ok()
+}
+
+/// The byte size of a `w × h` level in `format`, or why it has none.
+fn level_bytes(format: u32, w: u32, h: u32) -> Result<usize> {
+    let (w, h) = (u64::from(w), u64::from(h));
+    let pixels = w * h;
     let blocks = w.div_ceil(4) * h.div_ceil(4);
-    Some(match format {
-        1 => 4 * w * h,
-        2 | 9 => 3 * w * h,
-        3 | 6 => w * h,
-        7 => 2 * w * h,
-        4 => 8 * blocks,
-        5 | 8 => 16 * blocks,
-        _ => return None,
-    })
+    let size = match format {
+        1 => pixels.checked_mul(4),
+        2 | 9 => pixels.checked_mul(3),
+        3 | 6 => Some(pixels),
+        7 => pixels.checked_mul(2),
+        4 => blocks.checked_mul(8),
+        5 | 8 => blocks.checked_mul(16),
+        _ => return Err(Error::Invalid("unknown texture format")),
+    };
+    size.and_then(|s| usize::try_from(s).ok())
+        .ok_or(Error::Invalid("texture is too large"))
 }
 
 /// The sides of each level of a chain, level 0 first (`docs/formats/txtr.md#mip-chain`).
@@ -95,7 +104,7 @@ impl Txtr {
             } else {
                 r.u32()?; // byte count, which the game ignores
                 for &(w, h) in &chain {
-                    let size = level_size(format, w, h).ok_or(Error::Invalid("unknown texture format"))?;
+                    let size = level_bytes(format, w, h)?;
                     levels.push(Level::Inline(r.bytes(size)?.to_vec()));
                 }
             }
@@ -167,12 +176,13 @@ pub fn has_alpha(format: u32) -> bool {
 /// A `w × h` level in `format` as RGBA8 rows, top first. Alpha-only textures show their alpha
 /// as white with that alpha; luminance as grey.
 pub fn decode(format: u32, w: u32, h: u32, data: &[u8]) -> Result<Vec<u8>> {
-    let need = level_size(format, w, h).ok_or(Error::Invalid("unknown texture format"))?;
+    let need = level_bytes(format, w, h)?;
     if data.len() < need {
         return Err(Error::Invalid("texture data is too short"));
     }
+    let out_len = level_bytes(1, w, h)?; // RGBA8 is as large as ARGB8
     let (w, h) = (w as usize, h as usize);
-    let mut out = vec![0u8; 4 * w * h];
+    let mut out = vec![0u8; out_len];
     match format {
         1 => {
             for (px, s) in out.as_chunks_mut::<4>().0.iter_mut().zip(data.as_chunks::<4>().0) {
@@ -323,6 +333,22 @@ mod tests {
         assert_eq!(&px[0..4], &[0, 0, 0, 255]);
         assert_eq!(&px[4..8], &[255, 255, 255, 255]);
         assert_eq!(&px[12..16], &[0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn rejects_sizes_that_overflow() {
+        assert_eq!(level_size(1, u32::MAX, u32::MAX), None);
+        assert_eq!(level_size(8, u32::MAX, u32::MAX), None);
+        assert_eq!(level_size(4, 5, 5), Some(8 * 4));
+        assert_eq!(level_size(10, 1, 1), None);
+        assert!(matches!(
+            decode(1, u32::MAX, u32::MAX, &[]),
+            Err(Error::Invalid("texture is too large"))
+        ));
+        assert!(matches!(
+            decode(4, 0x1_0000, 0x1_0000, &[0; 8]),
+            Err(Error::Invalid("texture data is too short"))
+        ));
     }
 
     #[test]

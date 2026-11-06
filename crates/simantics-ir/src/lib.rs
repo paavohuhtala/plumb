@@ -10,5 +10,5 @@ pub mod semantics;
 pub mod summary;
 
 pub use ir::{Node, Op, Tree};
-pub use semantics::{Effects, FalseExit, Push, Slot, World, Write, effects};
+pub use semantics::{Effects, FalseExit, Push, Slot, World, Write, commute, effects};
 pub use summary::{Summary, Unit, summarize};

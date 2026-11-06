@@ -3,6 +3,8 @@
 //!
 //! Only the binary layout is decoded; an XML property set (`<?xml …`) is kept as bytes.
 
+use std::ops::Range;
+
 use crate::bin::{Put, Reader, Result};
 
 /// `E0 50 E7 CB` on disk.
@@ -149,8 +151,8 @@ impl Cpf {
     /// A 32-bit property, from the binary or the XML form.
     pub fn get_u32(&self, name: &str) -> Option<u32> {
         if let Self::Opaque(bytes) = self {
-            let (range, _) = xml_value(bytes, name)?;
-            return parse_xml_u32(std::str::from_utf8(&bytes[range]).ok()?);
+            let text = xml_value(bytes, name)?;
+            return parse_xml_u32(std::str::from_utf8(text.get(bytes)).ok()?);
         }
         match self.get(name)? {
             Value::U32(v) => Some(*v),
@@ -162,8 +164,8 @@ impl Cpf {
     /// A string property, from the binary or the XML form.
     pub fn get_text(&self, name: &str) -> Option<String> {
         if let Self::Opaque(bytes) = self {
-            let (range, _) = xml_value(bytes, name)?;
-            return Some(xml_unescape(&String::from_utf8_lossy(&bytes[range])));
+            let text = xml_value(bytes, name)?;
+            return Some(xml_unescape(&String::from_utf8_lossy(text.get(bytes))));
         }
         match self.get(name)? {
             Value::String(s) => Some(String::from_utf8_lossy(s).into_owned()),
@@ -174,8 +176,8 @@ impl Cpf {
     /// A boolean property, from the binary or the XML form.
     pub fn get_bool(&self, name: &str) -> Option<bool> {
         if let Self::Opaque(bytes) = self {
-            let (range, _) = xml_value(bytes, name)?;
-            return match String::from_utf8_lossy(&bytes[range]).trim() {
+            let text = xml_value(bytes, name)?;
+            return match String::from_utf8_lossy(text.get(bytes)).trim() {
                 "true" | "1" => Some(true),
                 "false" | "0" => Some(false),
                 _ => None,
@@ -191,10 +193,10 @@ impl Cpf {
     /// rewritten in decimal, as Maxis writes it.
     pub fn set_u32(&mut self, name: &str, value: u32) -> bool {
         if let Self::Opaque(bytes) = self {
-            let Some((range, _)) = xml_value(bytes, name) else {
+            let Some(text) = xml_value(bytes, name) else {
                 return false;
             };
-            bytes.splice(range, value.to_string().into_bytes());
+            text.set(bytes, value.to_string().as_bytes());
             return true;
         }
         match self.get_mut(name) {
@@ -206,13 +208,60 @@ impl Cpf {
     }
 }
 
-/// The byte range of the text of the XML element `key="name"`, and the element's start.
-fn xml_value(bytes: &[u8], name: &str) -> Option<(std::ops::Range<usize>, usize)> {
+/// Where the text of an XML property is.
+enum XmlText {
+    /// The byte range of the element's text.
+    Content(Range<usize>),
+    /// A self-closing element (`<AnyString key="name" … />`), whose text is empty: the range of
+    /// its `/>` and of its element name.
+    Empty { close: Range<usize>, element: Range<usize> },
+}
+
+impl XmlText {
+    fn get<'a>(&self, bytes: &'a [u8]) -> &'a [u8] {
+        match self {
+            Self::Content(range) => &bytes[range.clone()],
+            Self::Empty { .. } => &[],
+        }
+    }
+
+    /// Replaces the element's text, giving a self-closing element a closing tag.
+    fn set(&self, bytes: &mut Vec<u8>, text: &[u8]) {
+        match self {
+            Self::Content(range) => {
+                bytes.splice(range.clone(), text.iter().copied());
+            }
+            Self::Empty { close, element } => {
+                let mut replacement = vec![b'>'];
+                replacement.extend_from_slice(text);
+                replacement.extend_from_slice(b"</");
+                replacement.extend_from_slice(&bytes[element.clone()]);
+                replacement.push(b'>');
+                bytes.splice(close.clone(), replacement);
+            }
+        }
+    }
+}
+
+/// The text of the XML element `key="name"`.
+fn xml_value(bytes: &[u8], name: &str) -> Option<XmlText> {
     let attr = format!("key=\"{name}\"");
     let at = bytes.windows(attr.len()).position(|w| w == attr.as_bytes())?;
-    let start = at + bytes[at..].iter().position(|&b| b == b'>')? + 1;
+    let tag_end = at + bytes[at..].iter().position(|&b| b == b'>')?;
+    if bytes[tag_end - 1] == b'/' {
+        let open = bytes[..at].iter().rposition(|&b| b == b'<')? + 1;
+        let len = bytes[open..at]
+            .iter()
+            .position(|b| b.is_ascii_whitespace())
+            .unwrap_or(at - open);
+        return Some(XmlText::Empty {
+            close: tag_end - 1..tag_end + 1,
+            element: open..open + len,
+        });
+    }
+    let start = tag_end + 1;
     let end = start + bytes[start..].iter().position(|&b| b == b'<')?;
-    Some((start..end, at))
+    Some(XmlText::Content(start..end))
 }
 
 fn xml_unescape(text: &str) -> String {
@@ -290,6 +339,54 @@ mod tests {
         assert_eq!(cpf.get_text("name").as_deref(), Some("lamp & shade"));
         assert_eq!(cpf.get_bool("defaultMaterial"), Some(true));
         assert_eq!(cpf.get_text("missing"), None);
+    }
+
+    #[test]
+    fn reads_self_closing_xml_elements_as_empty() {
+        let xml = b"<cGZPropertySetString>
+  <AnyString key=\"name\" type=\"0x0b8bea18\" />
+  <AnyBoolean key=\"flag\" type=\"0xcba908e1\"/>
+  <AnyString key=\"after\" type=\"0x0b8bea18\">text</AnyString>
+  <AnyUint32 key=\"empty\" type=\"0xeb61e4f7\"></AnyUint32>
+</cGZPropertySetString>";
+        let cpf = Cpf::parse(xml).unwrap();
+        assert_eq!(cpf.get_text("name").as_deref(), Some(""));
+        assert_eq!(cpf.get_bool("flag"), None);
+        assert_eq!(cpf.get_u32("name"), None);
+        assert_eq!(cpf.get_text("after").as_deref(), Some("text"));
+        assert_eq!(cpf.get_text("empty").as_deref(), Some(""));
+        assert_eq!(cpf.get_u32("empty"), None);
+    }
+
+    #[test]
+    fn sets_self_closing_xml_elements() {
+        let xml =
+            b"<cGZPropertySetString>\n  <AnyUint32 key=\"objectGUID\" type=\"0xeb61e4f7\" />\n</cGZPropertySetString>";
+        let mut cpf = Cpf::parse(xml).unwrap();
+        assert!(cpf.set_u32("objectGUID", 7));
+        assert_eq!(cpf.get_u32("objectGUID"), Some(7));
+        assert_eq!(
+            String::from_utf8(cpf.to_bytes()).unwrap(),
+            "<cGZPropertySetString>\n  <AnyUint32 key=\"objectGUID\" type=\"0xeb61e4f7\" >7</AnyUint32>\n</cGZPropertySetString>"
+        );
+    }
+
+    #[test]
+    fn reads_xml_numbers_and_booleans_in_every_spelling() {
+        let xml = b"<cGZPropertySetString>
+  <AnyUint32 key=\"hex\" type=\"0xeb61e4f7\">0x1A</AnyUint32>
+  <AnySint32 key=\"negative\" type=\"0x0c264712\"> -1 </AnySint32>
+  <AnyBoolean key=\"one\" type=\"0xcba908e1\">1</AnyBoolean>
+  <AnyBoolean key=\"no\" type=\"0xcba908e1\">false</AnyBoolean>
+  <AnyBoolean key=\"odd\" type=\"0xcba908e1\">maybe</AnyBoolean>
+</cGZPropertySetString>";
+        let cpf = Cpf::parse(xml).unwrap();
+        assert_eq!(cpf.get_u32("hex"), Some(0x1A));
+        assert_eq!(cpf.get_u32("negative"), Some(u32::MAX));
+        assert_eq!(cpf.get_bool("one"), Some(true));
+        assert_eq!(cpf.get_bool("no"), Some(false));
+        assert_eq!(cpf.get_bool("odd"), None);
+        assert_eq!(cpf.get_bool("missing"), None);
     }
 
     #[test]

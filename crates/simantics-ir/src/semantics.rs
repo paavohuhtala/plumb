@@ -795,6 +795,61 @@ fn classify(e: &mut Effects, p: &Prim, ops: &[u8; 16]) {
     };
 }
 
+/// Whether two nodes that run one right after the other can swap places unobservably: both are
+/// plain `:=` assignments, neither writes what the other reads or writes, and at most one can
+/// raise an error. When one can, the other writes only locals or the stack object, which belong
+/// to the frame and so are gone after an error.
+pub fn commute(tree: &crate::ir::Tree, a: &Node, b: &Node) -> bool {
+    let (&Op::Expr(x), &Op::Expr(y)) = (&a.op, &b.op) else {
+        return false;
+    };
+    if x.op != 0x05 || y.op != 0x05 {
+        return false;
+    }
+    let (ea, eb) = (effects(a, None), effects(b, None));
+    let plain = |e: &Effects| {
+        e.error.is_none()
+            && e.world_writes.is_empty()
+            && e.push == Push::None
+            && !e.yields
+            && e.reads
+                .iter()
+                .chain(e.writes.iter().map(|(s, _)| s))
+                .all(|s| !matches!(s, Slot::AnyTemp | Slot::AnyParam | Slot::AnyLocal))
+    };
+    if !plain(&ea) || !plain(&eb) {
+        return false;
+    }
+    let hits = |w: &Effects, o: &Effects| {
+        w.writes
+            .iter()
+            .any(|(s, _)| o.reads.contains(s) || o.writes.iter().any(|(t, _)| t == s))
+    };
+    if hits(&ea, &eb) || hits(&eb, &ea) {
+        return false;
+    }
+    let safe = |r: DataRef| match r.owner {
+        LITERAL => true,
+        TEMP => r.value < 8,
+        PARAM => r.value < u16::from(tree.args),
+        LOCAL => r.value < u16::from(tree.locals),
+        STACK_ID => true,
+        _ => false,
+    };
+    let can_fail = |x: Expr| !(safe(x.lhs) && safe(x.rhs));
+    let frame = |e: &Effects| {
+        e.writes
+            .iter()
+            .all(|(s, _)| matches!(s, Slot::Local(_) | Slot::StackObject))
+    };
+    match (can_fail(x), can_fail(y)) {
+        (false, false) => true,
+        (true, false) => frame(&eb),
+        (false, true) => frame(&ea),
+        (true, true) => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use plumb_resources::bhav::Target;

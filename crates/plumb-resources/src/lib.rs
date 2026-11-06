@@ -1,9 +1,14 @@
-//! Typed, byte-exact parsing and serialization of the coding-relevant Sims 2 resources.
-//! Each format is documented under `docs/formats/`.
+//! Typed, byte-exact parsing and serialization of the coding-relevant Sims 2 resources, and
+//! read-only views of the scenegraph resources previews need. Each module names the document
+//! that describes its format.
 //!
-//! Every parser keeps all stored bytes, so `parse` followed by `to_bytes` reproduces its input.
-//! Structures a parser recognises but doesn't decode are kept as opaque bytes; input that
-//! contradicts its own header is an error.
+//! Every coding-resource parser keeps all stored bytes, so `parse` followed by `to_bytes`
+//! reproduces its input. Structures a parser recognises but doesn't decode are kept as opaque
+//! bytes; input that contradicts its own header is an error.
+//!
+//! The scenegraph resources are read-only views: [`txtr::Txtr`], [`txtr::Lifo`] and
+//! [`txmt::Txmt`] decode only what they show and have no `to_bytes`, and [`rcol`] holds the
+//! helpers their readers share.
 
 pub mod bcon;
 pub mod bhav;

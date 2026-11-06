@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::collections::hash_map::Entry::{Occupied, Vacant};
 use std::path::Path;
 
 use thiserror::Error;
@@ -224,60 +225,64 @@ impl Package {
         let format = header.index_format();
         let mut anomalies = Vec::new();
 
-        let expected_len = header.index_count * format.entry_len() as u32;
+        // A corrupt count can make the length overflow 32 bits; such an index can't fit the file.
+        let expected_len = u64::from(header.index_count) * format.entry_len() as u64;
+        let index = slice(&data, "index", header.index_offset, expected_len)?;
+        let expected_len = u32::try_from(expected_len)
+            .map_err(|_| out_of_bounds(&data, "index", header.index_offset, expected_len))?;
         if header.index_len != expected_len {
             anomalies.push(Anomaly::IndexLenMismatch {
                 declared: header.index_len,
                 expected: expected_len,
             });
         }
-        let index = slice(&data, "index", header.index_offset, expected_len)?;
         let mut entries: Vec<Entry> = index
             .chunks_exact(format.entry_len())
             .map(|chunk| {
-                let w: Vec<u32> = words(chunk).collect();
-                let (resource, rest) = match format {
-                    IndexFormat::Short => (0, &w[3..]),
-                    IndexFormat::Long => (w[3], &w[4..]),
+                let w = words6(chunk);
+                let (resource, offset, size) = match format {
+                    IndexFormat::Short => (0, w[3], w[4]),
+                    IndexFormat::Long => (w[3], w[4], w[5]),
                 };
                 Entry {
                     key: ResourceKey::new(TypeId(w[0]), w[1], w[2], resource),
-                    offset: rest[0],
-                    size: rest[1],
+                    offset,
+                    size,
                     dir_size: None,
                 }
             })
             .collect();
         for entry in &entries {
-            slice(&data, "resource", entry.offset, entry.size)?;
+            slice(&data, "resource", entry.offset, entry.size.into())?;
         }
 
-        let holes = slice(&data, "hole index", header.hole_offset, header.hole_count * 8)?
+        let hole_len = u64::from(header.hole_count) * 8;
+        let holes = slice(&data, "hole index", header.hole_offset, hole_len)?
             .as_chunks::<8>()
             .0
             .iter()
             .map(|c| {
-                let mut w = words(c);
+                let w = words6(c);
                 Hole {
-                    offset: w.next().unwrap(),
-                    size: w.next().unwrap(),
+                    offset: w[0],
+                    size: w[1],
                 }
             })
             .collect();
 
-        let mut seen = HashMap::with_capacity(entries.len());
-        for entry in &entries {
-            if seen.insert(entry.key, ()).is_some() {
-                anomalies.push(Anomaly::DuplicateKey(entry.key));
+        // Each key's first entry; the game uses that one.
+        let mut by_key = HashMap::with_capacity(entries.len());
+        for (i, entry) in entries.iter().enumerate() {
+            match by_key.entry(entry.key) {
+                Occupied(_) => anomalies.push(Anomaly::DuplicateKey(entry.key)),
+                Vacant(slot) => {
+                    slot.insert(i);
+                }
             }
         }
 
         apply_compression_directory(&data, format, &mut entries, &mut anomalies);
 
-        let mut by_key = HashMap::with_capacity(entries.len());
-        for (i, e) in entries.iter().enumerate() {
-            by_key.entry(e.key).or_insert(i);
-        }
         Ok(Self {
             header,
             entries,
@@ -290,7 +295,7 @@ impl Package {
 
     /// The bytes of a resource as stored, compressed or not.
     pub fn raw(&self, entry: &Entry) -> &[u8] {
-        &self.data[entry.offset as usize..(entry.offset + entry.size) as usize]
+        &self.data[stored_range(entry)]
     }
 
     /// True if the game will decompress this resource on load.
@@ -476,28 +481,45 @@ fn push_key(out: &mut Vec<u8>, key: &ResourceKey, format: IndexFormat) {
     }
 }
 
-fn words(bytes: &[u8]) -> impl Iterator<Item = u32> + '_ {
-    bytes.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b))
+/// The first six little-endian words of `bytes`, zero past its end: enough for any index entry
+/// or directory record.
+fn words6(bytes: &[u8]) -> [u32; 6] {
+    let mut w = [0; 6];
+    for (word, b) in w.iter_mut().zip(bytes.as_chunks::<4>().0) {
+        *word = u32::from_le_bytes(*b);
+    }
+    w
 }
 
-fn slice<'a>(data: &'a [u8], what: &'static str, offset: u32, len: u32) -> Result<&'a [u8], DbpfError> {
-    let (start, end) = (offset as u64, offset as u64 + len as u64);
-    if end > data.len() as u64 {
-        return Err(DbpfError::OutOfBounds {
-            what,
-            offset: start,
-            len: len as u64,
-            file_len: data.len(),
-        });
+/// The byte range of an entry's stored data. [`Package::parse`] has checked that it lies within
+/// the file, so the sum can't overflow.
+fn stored_range(entry: &Entry) -> std::ops::Range<usize> {
+    let start = entry.offset as usize;
+    start..start + entry.size as usize
+}
+
+fn out_of_bounds(data: &[u8], what: &'static str, offset: u32, len: u64) -> DbpfError {
+    DbpfError::OutOfBounds {
+        what,
+        offset: offset.into(),
+        len,
+        file_len: data.len(),
     }
-    Ok(&data[start as usize..end as usize])
+}
+
+fn slice<'a>(data: &'a [u8], what: &'static str, offset: u32, len: u64) -> Result<&'a [u8], DbpfError> {
+    let start = u64::from(offset);
+    match start.checked_add(len) {
+        Some(end) if end <= data.len() as u64 => Ok(&data[start as usize..end as usize]),
+        _ => Err(out_of_bounds(data, what, offset, len)),
+    }
 }
 
 /// Parses the compression directory records in the given format.
 fn parse_dir(dir: &[u8], format: IndexFormat) -> Vec<(ResourceKey, u32)> {
     dir.chunks_exact(format.dir_entry_len())
         .map(|chunk| {
-            let w: Vec<u32> = words(chunk).collect();
+            let w = words6(chunk);
             match format {
                 IndexFormat::Short => (ResourceKey::new(TypeId(w[0]), w[1], w[2], 0), w[3]),
                 IndexFormat::Long => (ResourceKey::new(TypeId(w[0]), w[1], w[2], w[3]), w[4]),
@@ -512,7 +534,7 @@ fn apply_compression_directory(data: &[u8], format: IndexFormat, entries: &mut [
     if dirs.next().is_some() {
         anomalies.push(Anomaly::MultipleDirs);
     }
-    let dir = &data[dir_entry.offset as usize..(dir_entry.offset + dir_entry.size) as usize];
+    let dir = &data[stored_range(&dir_entry)];
 
     // Keys match ignoring the resource word when either side uses the short format.
     let short_key = |k: &ResourceKey| (k.type_id, k.group, k.instance);
@@ -570,7 +592,7 @@ fn apply_compression_directory(data: &[u8], format: IndexFormat, entries: &mut [
         if entry.key.type_id == TypeId::DIR {
             continue;
         }
-        let raw = &data[entry.offset as usize..(entry.offset + entry.size) as usize];
+        let raw = &data[stored_range(entry)];
         match (entry.dir_size, refpack::Header::parse(raw)) {
             (Some(_), Err(_)) => anomalies.push(Anomaly::DirEntryNotCompressed(entry.key)),
             (None, Ok(_)) => anomalies.push(Anomaly::UndeclaredCompression(entry.key)),
@@ -627,6 +649,59 @@ mod tests {
         let package = Package::parse(writer.write().unwrap()).unwrap();
         assert_eq!(package.entries.len(), 1);
         assert_eq!(package.anomalies, []);
+    }
+
+    /// A small valid package with one header word replaced.
+    fn corrupt(offset: usize, value: u32) -> Result<Package, DbpfError> {
+        let mut writer = PackageWriter::new(IndexFormat::Long);
+        writer.add(key(1, 0), b"plain", Compression::None).unwrap();
+        let mut bytes = writer.write().unwrap();
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        Package::parse(bytes)
+    }
+
+    fn out_of_bounds_what(result: Result<Package, DbpfError>) -> &'static str {
+        match result {
+            Err(DbpfError::OutOfBounds { what, .. }) => what,
+            Err(e) => panic!("unexpected error {e}"),
+            Ok(_) => panic!("a corrupt package parsed"),
+        }
+    }
+
+    #[test]
+    fn rejects_corrupt_headers() {
+        // Counts whose byte lengths overflow 32 bits.
+        assert_eq!(out_of_bounds_what(corrupt(36, u32::MAX)), "index");
+        assert_eq!(out_of_bounds_what(corrupt(36, 0x0AAA_AAAB)), "index");
+        assert_eq!(out_of_bounds_what(corrupt(48, 0x2000_0000)), "hole index");
+        assert_eq!(out_of_bounds_what(corrupt(48, u32::MAX)), "hole index");
+        // An index starting past the end of the file.
+        assert_eq!(out_of_bounds_what(corrupt(40, 0x10_0000)), "index");
+        assert_eq!(out_of_bounds_what(corrupt(40, u32::MAX)), "index");
+    }
+
+    #[test]
+    fn reports_duplicate_keys() {
+        let mut writer = PackageWriter::new(IndexFormat::Long);
+        writer.add(key(1, 0), b"first", Compression::None).unwrap();
+        writer.add(key(2, 0), b"second", Compression::None).unwrap();
+        writer.add(key(3, 0), b"third", Compression::None).unwrap();
+        let mut bytes = writer.write().unwrap();
+        // Give the second and third entries the first one's instance.
+        let index = u32::from_le_bytes(bytes[40..44].try_into().unwrap()) as usize;
+        for entry in 1..3 {
+            let at = index + 24 * entry + 8;
+            bytes[at..at + 4].copy_from_slice(&1u32.to_le_bytes());
+        }
+        let package = Package::parse(bytes).unwrap();
+        assert_eq!(
+            package.anomalies,
+            [Anomaly::DuplicateKey(key(1, 0)), Anomaly::DuplicateKey(key(1, 0))]
+        );
+        assert_eq!(
+            package.read(package.find(&key(1, 0)).unwrap()).unwrap().as_ref(),
+            b"first"
+        );
     }
 
     #[test]
