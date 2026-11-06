@@ -1,6 +1,6 @@
 // The accessibility pass: axe over each main view, in the light and the dark theme. A rule that is wrong about a
 // view is turned off below with the reason.
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import type { Route } from "../src/route";
 import { expect, test } from "./fixtures";
