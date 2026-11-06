@@ -9,6 +9,8 @@ export type Route =
   | { view: "package"; path: string }
   /** The game's Lua API, at an owner (`globals` or a namespace or class name) or a function (its `plumb:lua/` id). */
   | { view: "lua"; at?: string }
+  /** The installed mods in load order, what one of them (by its package path) does, or the keys they collide on. */
+  | { view: "mods"; path?: string; show?: "conflicts" }
   /** Two resources compared side by side, each `key` or `key@hash` for one copy of it. */
   | { view: "diff"; a: string; b: string }
   /** `part` picks a view of an object or tree page; without it, the first. A tree's key can carry the object it
@@ -37,6 +39,10 @@ export function parse(pathname: string, search: string): Route {
   if (pathname === "/catalog") return { view: "catalog", path: path ?? "" };
   if (pathname === "/package" && path) return { view: "package", path };
   if (pathname === "/diff" && q.get("a") && q.get("b")) return { view: "diff", a: q.get("a")!, b: q.get("b")! };
+  if (pathname === "/mods") {
+    if (q.get("path")) return { view: "mods", path: q.get("path")! };
+    return q.get("show") === "conflicts" ? { view: "mods", show: "conflicts" } : { view: "mods" };
+  }
   if (pathname === "/lua") return q.get("at") ? { view: "lua", at: q.get("at")! } : { view: "lua" };
   if (pathname === "/resource" && key) {
     const part = q.get("part");
@@ -55,6 +61,9 @@ export function href(route: Route): string {
       return `/package?${new URLSearchParams({ path: route.path })}`;
     case "diff":
       return `/diff?${new URLSearchParams({ a: route.a, b: route.b })}`;
+    case "mods":
+      if (route.path) return `/mods?${new URLSearchParams({ path: route.path })}`;
+      return route.show ? `/mods?show=${route.show}` : "/mods";
     case "lua":
       return route.at ? `/lua?${new URLSearchParams({ at: route.at })}` : "/lua";
     case "resource":
@@ -62,10 +71,12 @@ export function href(route: Route): string {
   }
 }
 
-/** Whether two routes belong in the same tab: the views of one object share it, and the Lua API is one tab. */
+/** Whether two routes belong in the same tab: the views of one object share it, and the Lua API and the mods are a
+ *  tab each. */
 export function sameTab(a: Route, b: Route): boolean {
   if (a.view === "resource" && b.view === "resource") return a.key === b.key;
   if (a.view === "lua" && b.view === "lua") return true;
+  if (a.view === "mods" && b.view === "mods") return true;
   return href(a) === href(b);
 }
 

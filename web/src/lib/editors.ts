@@ -72,6 +72,9 @@ function isRoute(value: unknown): value is Route {
     ((r.view === "package" || r.view === "catalog") && typeof r.path === "string") ||
     (r.view === "lua" && (r.at === undefined || typeof r.at === "string")) ||
     (r.view === "diff" && typeof r.a === "string" && typeof r.b === "string") ||
+    (r.view === "mods" &&
+      (r.path === undefined || typeof r.path === "string") &&
+      (r.show ?? "conflicts") === "conflicts") ||
     (r.view === "resource" && typeof r.key === "string" && (r.part === undefined || isPart(r.part)))
   );
 }

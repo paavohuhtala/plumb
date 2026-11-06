@@ -1,9 +1,10 @@
 import { useLayout } from "../lib/layout";
-import { useCatalog, useLua, usePackages } from "../lib/queries";
+import { useCatalog, useLua, useMods, usePackages } from "../lib/queries";
 import { Section } from "../ui/Section";
 import { SidePanel } from "../ui/SidePanel";
 import { CatalogTree } from "./CatalogTree";
 import { LuaTree } from "./LuaTree";
+import { ModsRow } from "./ModsRow";
 import { PackageBrowser } from "./PackageBrowser";
 
 const titles = { browser: "Browser", search: "Search", project: "Project", agents: "Agents" } as const;
@@ -13,6 +14,7 @@ function Browser() {
   const packages = usePackages();
   const objects = catalog.data?.reduce((n, c) => n + c.count, 0);
   const lua = useLua();
+  const mods = useMods();
   const functions = lua.data?.owners.reduce((n, o) => n + o.functions.length, 0);
   return (
     <>
@@ -21,6 +23,9 @@ function Browser() {
       </Section>
       <Section title="Packages" count={packages.data?.total.toLocaleString("en-US")} defaultOpen={false}>
         <PackageBrowser />
+      </Section>
+      <Section title="Mods" count={mods.data?.packages.length.toLocaleString("en-US")}>
+        <ModsRow />
       </Section>
       <Section title="Lua API" count={functions} defaultOpen={false}>
         <LuaTree />

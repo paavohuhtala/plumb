@@ -3,11 +3,15 @@ import type { Page } from "@playwright/test";
 import type { CallTree } from "../src/api/CallTree";
 import type { Annotate } from "../src/api/Annotate";
 import type { Category } from "../src/api/Category";
+import type { Conflicts } from "../src/api/Conflicts";
 import type { Graph } from "../src/api/Graph";
 import type { Languages } from "../src/api/Languages";
 import type { LibraryEntity } from "../src/api/LibraryEntity";
 import type { LuaApi } from "../src/api/LuaApi";
 import type { LuaFunction } from "../src/api/LuaFunction";
+import type { ModDetail } from "../src/api/ModDetail";
+import type { ModKey } from "../src/api/ModKey";
+import type { Mods } from "../src/api/Mods";
 import type { Object as GameObject } from "../src/api/Object";
 import type { ObjectSummary } from "../src/api/ObjectSummary";
 import type { OpenFile } from "../src/api/OpenFile";
@@ -608,6 +612,118 @@ const referencesOf = (key: string): References => ({
   ],
 });
 
+const FIX = "C:/Users/me/Documents/EA Games/The Sims 2/Downloads/Fixes/tv-fix.package";
+const SET = "C:/Users/me/Documents/EA Games/The Sims 2/Downloads/Sets/tv-set.package";
+
+/** Two mods: a fix over the game's strings, and a set that shares the fix's tuning and wins it. */
+export const mods: Mods = {
+  packages: [
+    {
+      path: FIX,
+      rel: "Downloads/Fixes/tv-fix.package",
+      position: 0 as unknown as bigint,
+      entries: 3,
+      adds: 1,
+      overrides_game: 1,
+      conflicts: 1,
+      wins: 0,
+      types: [
+        { type_name: "STR#", count: 2 },
+        { type_name: "BCON", count: 1 },
+      ],
+      with: [{ path: SET, keys: 1, wins: 0 }],
+    },
+    {
+      path: SET,
+      rel: "Downloads/Sets/tv-set.package",
+      position: 1 as unknown as bigint,
+      entries: 2,
+      adds: 1,
+      overrides_game: 0,
+      conflicts: 1,
+      wins: 1,
+      types: [{ type_name: "BCON", count: 2 }],
+      with: [{ path: FIX, keys: 1, wins: 1 }],
+    },
+  ],
+};
+
+/** The keys the two mods collide on: their tuning differs, a shared texture is identical. */
+const conflicts: Conflicts = {
+  items: [
+    {
+      key: `plumb:BCON/${TV}/1001`,
+      name: "Tuning",
+      type_name: "BCON",
+      copies: [
+        { package: SET, hash: "d".repeat(32), position: 1 as unknown as bigint },
+        { package: FIX, hash: OLDER, position: 0 as unknown as bigint },
+      ],
+      identical: false,
+      overrides_game: true,
+    },
+    {
+      key: "plumb:TXTR/1C0532FA/77",
+      name: "tv-screen",
+      type_name: "TXTR",
+      copies: [
+        { package: SET, hash: "e".repeat(32), position: 1 as unknown as bigint },
+        { package: FIX, hash: "e".repeat(32), position: 0 as unknown as bigint },
+      ],
+      identical: true,
+      overrides_game: false,
+    },
+  ],
+  more: 0,
+  identical: 1,
+};
+
+const modKey = (over: Partial<ModKey> & Pick<ModKey, "key">): ModKey => ({
+  name: null,
+  type_name: over.key.replace(/^plumb:/, "").split("/")[0],
+  wins: true,
+  winner: null,
+  beneath: null,
+  hash: "d".repeat(32),
+  same_as_beneath: false,
+  ...over,
+});
+
+/** What a mod does with each of its keys. */
+function modDetail(path: string): ModDetail {
+  const tuning = `plumb:BCON/${TV}/1001`;
+  if (path === SET)
+    return {
+      path,
+      adds: [modKey({ key: `plumb:BCON/${TV}/1002`, name: "Set tuning" })],
+      overrides_game: [],
+      conflicts: [modKey({ key: tuning, name: "Tuning", beneath: { package: FIX, layer: "user", hash: OLDER } })],
+      more: { adds: 0, overrides_game: 0, conflicts: 0 },
+    };
+  return {
+    path,
+    adds: [modKey({ key: `plumb:STR#/${TV}/0200`, name: "Fix strings" })],
+    overrides_game: [
+      modKey({
+        key: `plumb:STR#/${TV}/012D`,
+        beneath: { package: PACKAGE, layer: "game", hash: "0".repeat(32) },
+        hash: MOD,
+      }),
+    ],
+    conflicts: [
+      modKey({
+        key: tuning,
+        name: "Tuning",
+        wins: false,
+        winner: SET,
+        hash: OLDER,
+        beneath: { package: PACKAGE, layer: "game", hash: "0".repeat(32) },
+      }),
+    ],
+    more: { adds: 0, overrides_game: 0, conflicts: 0 },
+  };
+}
+
 /** The per-user annotation folder, and the tree's annotation file in it; the daemon gives paths absolute. */
 const ANNOTATIONS = "C:/Plumb/annotations/";
 export const ANNOTATION_FILE = `${ANNOTATIONS}semiglobals/televisionglobals/2010 interaction-watch.toml`;
@@ -666,6 +782,9 @@ export async function mockDaemon(page: Page) {
       catalog,
       languages,
       lua,
+      mods,
+      conflicts,
+      "mods/package": modDetail(url.searchParams.get("path") ?? ""),
       objects: objectsIn(url.searchParams.get("category") ?? "", lang),
       search: search(url.searchParams.get("text") ?? ""),
     };
