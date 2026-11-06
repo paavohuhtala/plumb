@@ -19,6 +19,8 @@ struct P<'a> {
     vars: Vec<Var>,
     /// Per open block, the names its `let`s declared so far.
     scopes: Vec<Vec<(String, u16)>>,
+    /// The function's results, which its exits give.
+    results: Option<Results>,
 }
 
 impl<'a> Deref for P<'a> {
@@ -62,6 +64,7 @@ pub fn parse(src: &str, symbols: Symbols) -> Result<File, AsmError> {
         c: Cursor::new(&src),
         vars: Vec::new(),
         scopes: Vec::new(),
+        results: None,
     };
     c.symbols = symbols;
     let mut functions = Vec::new();
@@ -113,10 +116,27 @@ fn blank_block_comments(src: &str) -> String {
 
 fn function(c: &mut P) -> Result<Function, AsmError> {
     let mut header = None;
+    let mut temps: Option<(usize, Vec<u16>)> = None;
     while c.eat("#[") {
         let at = c.pos();
         match c.ident() {
             Some("bhav") => header = Some(bhav_attr(c)?),
+            Some("results") => {
+                c.expect("(")?;
+                let mut list = Vec::new();
+                while !c.eat(")") {
+                    if !list.is_empty() {
+                        c.expect(",")?;
+                    }
+                    c.skip_ws();
+                    let r = DataRef::parse(&mut c.c)?;
+                    if r.owner != simantics_asm::owner::TEMP || r.value >= 8 {
+                        return Err(c.error("results are temps 0 to 7"));
+                    }
+                    list.push(r.value);
+                }
+                temps = Some((at, list));
+            }
             Some(other) => return Err(c.error_at(at, format!("unknown attribute `{other}`"))),
             None => return Err(c.error("expected an attribute")),
         }
@@ -154,10 +174,49 @@ fn function(c: &mut P) -> Result<Function, AsmError> {
         params.push((p != "_").then(|| p.to_owned()));
     }
     c.expect("->")?;
-    if !c.eat_keyword("bool") {
-        return Err(c.error("functions return `bool`"));
+    let results = if c.eat_keyword("bool") {
+        None
+    } else {
+        let option = c.eat_keyword("Option");
+        if option {
+            c.expect("<")?;
+        }
+        let n = if c.eat("(") {
+            let mut n = 0;
+            while !c.eat(")") {
+                if n > 0 {
+                    c.expect(",")?;
+                }
+                if !c.eat_keyword("i16") {
+                    return Err(c.error("results are `i16`"));
+                }
+                n += 1;
+            }
+            if n < 2 {
+                return Err(c.error("a tuple has two results or more"));
+            }
+            n
+        } else if c.eat_keyword("i16") {
+            1
+        } else {
+            return Err(c.error("expected `bool`, `i16`, a tuple or `Option`"));
+        };
+        if option {
+            c.expect(">")?;
+        }
+        let temps = match temps.take() {
+            Some((_, list)) if list.len() == n => list,
+            Some((at, _)) => return Err(c.error_at(at, "`#[results(…)]` names a temp per result")),
+            None if n > 8 => return Err(c.error("at most 8 results")),
+            None => (0..n as u16).collect(),
+        };
+        Some(Results { temps, option })
+    };
+    if let Some((at, _)) = temps {
+        return Err(c.error_at(at, "`#[results(…)]` needs results"));
     }
     c.vars.clear();
+    c.results = results.clone();
     let body = block(c)?;
     Ok(Function {
         header: header.unwrap_or_default(),
@@ -165,6 +224,7 @@ fn function(c: &mut P) -> Result<Function, AsmError> {
         me,
         params,
         vars: std::mem::take(&mut c.vars),
+        results,
         body,
     })
 }
@@ -276,7 +336,7 @@ fn item(c: &mut P) -> Result<Item, AsmError> {
                 | "match"
                 | "for"
         )
-    ) && let Ok(cond) = condition(c)
+    ) && let Ok(cond) = exit(c)
         && c.peek() == Some('}')
     {
         return Ok(Item::Tail(cond));
@@ -441,7 +501,7 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
         }
         Some("return") => {
             c.ident();
-            StmtKind::Return(condition(c)?)
+            StmtKind::Return(exit(c)?)
         }
         Some("assert") => {
             c.ident();
@@ -600,6 +660,49 @@ fn condition(c: &mut P) -> Result<Cond, AsmError> {
     } else {
         Cond::Or(items)
     })
+}
+
+/// What an exit returns: a condition, or the function's results.
+fn exit(c: &mut P) -> Result<Cond, AsmError> {
+    let Some(r) = c.results.clone() else {
+        return condition(c);
+    };
+    c.skip_ws();
+    if r.option {
+        if c.eat_keyword("None") {
+            return Ok(Cond::False);
+        }
+        if !c.eat_keyword("Some") {
+            return Err(c.error("expected `Some(…)` or `None`"));
+        }
+        c.expect("(")?;
+    }
+    let tuple = r.temps.len() > 1;
+    if tuple {
+        c.expect("(")?;
+    }
+    let mut values = Vec::new();
+    for (i, &t) in r.temps.iter().enumerate() {
+        if i > 0 {
+            c.expect(",")?;
+        }
+        c.skip_ws();
+        let start = c.pos();
+        let rhs = place(c)?;
+        values.push(Assign {
+            lhs: Place::Ref(DataRef::new(simantics_asm::owner::TEMP, t)),
+            op: 0x05,
+            rhs,
+            at: Origin::span(start, c.end()),
+        });
+    }
+    if tuple {
+        c.expect(")")?;
+    }
+    if r.option {
+        c.expect(")")?;
+    }
+    Ok(Cond::Values(values))
 }
 
 fn and_cond(c: &mut P) -> Result<Cond, AsmError> {

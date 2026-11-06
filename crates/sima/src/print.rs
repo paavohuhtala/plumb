@@ -184,11 +184,22 @@ pub fn printed_with(f: &Function, cx: Context, extras: &Extras) -> Printed {
             names: &extras.names,
             webs: &extras.webs,
             node: Cell::new(None),
+            option: f.results.as_ref().is_some_and(|r| r.option),
         },
         out: Text::default(),
         comments: &extras.comments,
     };
     p.e.header(&mut p.out, &f.header);
+    if let Some(r) = f.results.as_ref().filter(|r| !r.in_order()) {
+        p.out.plain("#[").kw("results").plain("(");
+        for (i, &t) in r.temps.iter().enumerate() {
+            if i > 0 {
+                p.out.plain(", ");
+            }
+            p.e.value(&mut p.out, &Place::Ref(DataRef::new(simantics_asm::owner::TEMP, t)));
+        }
+        p.out.plain(")]\n");
+    }
     let o = &mut p.out;
     o.kw("fn").plain(" ").tok(TokenKind::Name, &f.name, None).plain("(");
     if f.me {
@@ -212,7 +223,34 @@ pub fn printed_with(f: &Function, cx: Context, extras: &Extras) -> Printed {
         };
         o.plain(": ").kw("i16");
     }
-    o.plain(") ").op("->").plain(" ").kw("bool").plain(" ");
+    o.plain(") ").op("->").plain(" ");
+    match &f.results {
+        None => {
+            o.kw("bool");
+        }
+        Some(r) => {
+            if r.option {
+                o.kw("Option").plain("<");
+            }
+            let n = r.temps.len();
+            if n > 1 {
+                o.plain("(");
+            }
+            for i in 0..n {
+                if i > 0 {
+                    o.plain(", ");
+                }
+                o.kw("i16");
+            }
+            if n > 1 {
+                o.plain(")");
+            }
+            if r.option {
+                o.plain(">");
+            }
+        }
+    }
+    o.plain(" ");
     p.block_body(&f.body, 0, Vec::new());
     p.out.plain("\n");
     let Text { s, tokens, spans } = p.out;
@@ -342,6 +380,8 @@ struct Exprs<'a> {
     webs: &'a BTreeMap<(u16, SlotKind, u16), DefSite>,
     /// The node whose expression is being printed.
     node: Cell<Option<u16>>,
+    /// Whether the function returns `Option`, so its false exit is `None`.
+    option: bool,
 }
 
 /// A condition as printed pieces: the operator joining them at the top level, and each piece
@@ -721,6 +761,7 @@ impl Exprs<'_> {
             Cond::Node(e) => out.extend(self.notes(e)),
             Cond::Not(c) => self.collect_notes(c, out),
             Cond::And(v) | Cond::Or(v) => v.iter().for_each(|c| self.collect_notes(c, out)),
+            Cond::Values(v) => out.extend(self.constant_notes(&v.iter().map(|a| a.rhs).collect::<Vec<_>>())),
             Cond::True | Cond::False => {}
         }
     }
@@ -753,8 +794,36 @@ impl Exprs<'_> {
             Cond::True => {
                 t.kw("true");
             }
+            // Only exits hold `false` in a function returning `Option`.
+            Cond::False if self.option => {
+                t.kw("None");
+            }
             Cond::False => {
                 t.kw("false");
+            }
+            Cond::Values(v) => {
+                if self.option {
+                    t.kw("Some").plain("(");
+                }
+                if v.len() > 1 {
+                    t.plain("(");
+                }
+                for (i, a) in v.iter().enumerate() {
+                    if i > 0 {
+                        t.plain(", ");
+                    }
+                    let start = t.len();
+                    let outer = self.node.replace(a.at.0.node);
+                    self.value(&mut t, &a.rhs);
+                    t.span(a.at.0, start);
+                    self.node.set(outer);
+                }
+                if v.len() > 1 {
+                    t.plain(")");
+                }
+                if self.option {
+                    t.plain(")");
+                }
             }
             Cond::Node(e) => self.node_expr(&mut t, e),
             Cond::Not(inner) => match &**inner {

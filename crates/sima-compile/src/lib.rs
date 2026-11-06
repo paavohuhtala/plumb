@@ -138,7 +138,7 @@ fn first_anchor(s: &Stmt) -> Option<u32> {
             Cond::Node(e) => Some(e),
             Cond::Not(c) => first(c),
             Cond::And(v) | Cond::Or(v) => first(v.first()?),
-            Cond::True | Cond::False => None,
+            Cond::True | Cond::False | Cond::Values(_) => None,
         }
     }
     match &s.kind {
@@ -445,6 +445,19 @@ impl Lower<'_> {
         Ok(match c {
             Cond::True => t,
             Cond::False => f,
+            Cond::Values(v) => {
+                let mut next = t;
+                for a in v.iter().rev().filter(|a| a.lhs != a.rhs) {
+                    next = self.add(V::Node {
+                        op: encode::assign(a, self.slots),
+                        anchor: None,
+                        t: next,
+                        f: ERROR,
+                        span: a.at.0.span,
+                    });
+                }
+                next
+            }
             Cond::Node(e) => self.node(e, t, f)?,
             Cond::Not(c) => self.cond(c, f, t)?,
             Cond::And(items) => {

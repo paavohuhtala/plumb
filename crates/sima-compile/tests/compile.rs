@@ -293,3 +293,53 @@ n4:
     assert_eq!(compiled.nodes.len(), original.nodes.len());
     assert_eq!(equivalent(&original, &compiled, &|_| None), Ok(()));
 }
+
+/// Results its callers read: the writes before each `true` exit become its values, a result
+/// not written there is the temp itself, and the round trip gives back the same nodes.
+#[test]
+fn results_in_temps_round_trip() {
+    struct Results;
+    impl Env for Results {
+        fn context(&self) -> Context<'_> {
+            Context::empty()
+        }
+        fn result_temps(&self, _tree: u16) -> Option<u8> {
+            Some(0b110)
+        }
+    }
+    const PAIR: &str = r#"
+bhav 0x100A "Pair" {
+    format 0x8009
+    args 1
+    locals 0
+
+    param[0] == 0                                -> n1 else n3
+n1:
+    temp[1] = 5
+    temp[2] = param[0]                           -> true
+n3:
+    param[0] == 1                                -> n4 else false
+n4:
+    temp[2] = 7
+    temp[1] += 1                                 -> true
+}
+"#;
+    let a = assemble(PAIR).unwrap_or_else(|e| panic!("{e}"));
+    let d = decompile(0x100A, &a[0].bhav, &Results);
+    let text = sima::print::function(&d.function, Context::empty());
+    assert!(
+        text.contains("#[results(temp[1], temp[2])]\nfn pair(_: i16) -> Option<(i16, i16)> {"),
+        "{text}"
+    );
+    assert!(text.contains("return Some((5, param[0]));"), "{text}");
+    assert!(
+        text.contains("Some((temp[1], temp[2]))") || text.contains("return Some((temp[1], temp[2]));"),
+        "{text}"
+    );
+    assert!(text.contains("None"), "{text}");
+    let parsed = sima::parse::parse(&text, Default::default()).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(parsed.functions[0], d.function);
+    let c = compile(&parsed.functions[0], &|_| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(c.bhav.nodes.len(), a[0].bhav.nodes.len());
+    assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
+}

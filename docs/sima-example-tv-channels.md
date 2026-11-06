@@ -186,7 +186,7 @@ fn channel_find_max_fun_channel(me, _param_0) -> Option<(i16, Object)> {     // 
 // TVGlobals 0x2016 "Channel - Get Fun" · UC
 // effects: writes temp 0–2 · world reads · dynamic call · no yield
 #[bhav(0x2016)]
-#[results(temp1, temp2)]                                       // temp 0 is left holding the like value
+#[results(temp[1], temp[2])]                                   // temp 0 is left holding the like value
 fn channel_get_fun(me, param_0: Object) -> (i16, i16) {
     if verify_object_id(param_0) {
         let obj = param_0;
@@ -211,7 +211,7 @@ fn channel_get_fun(me, param_0: Object) -> (i16, i16) {
 - **The loop's input.** `set_to_next(search: category_in_param0)` reads the category from param 0. `param[0]` is written once before the loop and nowhere else, so the write folds into `objects(category: …)`. That also shows the parameter is dead on entry: the tree declares one argument only to have a slot for the search. The signature marks it `_param_0`.
 - **The stack object is not an input.** `0x200A` overwrites it before reading it, so it isn't an implicit parameter. In `0x2016`, `local[0] = stack.id` saves the caller's stack object and never reads it back. Because the stack object is per frame (the caller gets its own back on return), the save was never needed, and the decompiler drops it as a dead store.
 - **Copy propagation.** `local[1]` only copies `stack.id` between `n11` and `n10`, with no write to the stack object in between, so `local_3 = obj`.
-- **Results in temps.** Every path to the true exit writes temps 0 and 1. Callers read temp 1 after the call. The false exit is reached only when nothing was found, so the result reads as `Option`: false is `None`, not an error. In `0x2016`, temps 1 and 2 are written on every true path while temp 0 still holds the callback's result. That gives the explicit `#[results(temp1, temp2)]`: the ABI is kept as found, not renumbered.
+- **Results in temps.** Every path to the true exit writes temps 0 and 1. Callers read temp 1 after the call. The false exit is reached only when nothing was found, so the result reads as `Option`: false is `None`, not an error. In `0x2016`, temps 1 and 2 are written on every true path while temp 0 still holds the callback's result. That gives the explicit `#[results(temp[1], temp[2])]`: the ABI is kept as found, not renumbered.
 - **Types from use.** The temp 1 result came from the stack object, so it is an `Object`. The temp 0 result is compared against `tv_channel_like_values`, so it is "a like value", but that's only an `i16` until a name for the table's type exists.
 - **`random(100) >= 40`.** This comes from `random(into: temp[0], below: 100); temp[0] < 40 → skip`. The expression hides that it uses temp 0, but the effect summary keeps "writes temp 0". On the false exit, temp 0 holds whatever the last iteration put there, and recompiling has to reproduce exactly that.
 - **Run Tree by Name.** The name comes from STR# `0x12F` entry 4, and the operand says it searches only the stack object's private trees, synchronously, in Me's thread. The result convention (temp 0, true exit) comes from a database query, not from this tree. All 17 BHAVs named "CT - Get Like Value" in UC's `objects.package` write temp 0 and never exit false, which is enough to propose an interface signature (below).
@@ -321,7 +321,7 @@ impl TVGlobals {
 
     /// Fun cap and fun gain for watching `channel`, adjusted by the channel's modifiers.
     #[bhav(0x2016)]
-    #[results(temp1, temp2)]
+    #[results(temp[1], temp[2])]
     fn channel_fun(me: Person, channel: Channel) -> (i16, i16) {
         let fallback = (ChannelTuning.fun_max[Like::Enjoy], ChannelTuning.fun_inc[Like::Enjoy]);
         if !verify_object_id(channel) {
@@ -375,6 +375,6 @@ impl ChildrensChannel: Channel {
 - An enum that **reads its variants from a BCON** has to allow variants with equal values, and `match` has to test arms in order. Generated enums can't assume distinct values.
 - **Tables** (`table ChannelTuning`) give names to BCON layouts: fields in order, `@ n` for an explicit entry, and columns indexed by an enum. `[i16; Like]` has one entry per variant and is indexed by variant, not by number. Entries a declaration leaves out stay reachable by index.
 - **`interface` plus `#[tree_name]`** covers Run Tree by Name protocols. The database can propose an interface by summarising all trees with the same name across objects.
-- **`#[results(tempN, …)]`** declares results that don't start at temp 0.
+- **`#[results(temp[N], …)]`** declares results that don't start at temp 0.
 - **Static versus dynamic calls** is decided by whose tree table the callee belongs to, not by the receiver: `channel.like_value(me)` is dynamic because it runs the channel's own tree, while `tv.is_tv_on()` is a static semi-global call with the TV as `self`.
 - The TV and channel semi-globals each carry a copy of the like table (`0x2002` and `0x2001`). Mixing them is a latent tuning bug, which a lint can flag: "compared against a different table than it was assigned from".
