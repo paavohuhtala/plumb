@@ -2,7 +2,7 @@ import { describe, useDaemonEvents } from "../lib/events";
 import { useLayout, type BottomTab } from "../lib/layout";
 import { IconButton } from "../ui/IconButton";
 import { ReferencesPanel } from "../views/references/ReferencesPanel";
-import { Problems } from "../views/tree/Problems";
+import { Problems } from "../views/problems/Problems";
 import styles from "./BottomPanel.module.css";
 
 const tabs: { tab: BottomTab; title: string }[] = [

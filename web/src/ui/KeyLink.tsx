@@ -1,11 +1,11 @@
-// Links from an object's parts to the resources and trees they name.
-import type { Named } from "../../api/Named";
-import type { TreeLink } from "../../api/TreeLink";
-import { treeFor } from "../../lib/tree";
-import { navigate } from "../../route";
-import styles from "./links.module.css";
-import { hex } from "../../lib/format";
-import { bareKey } from "../../lib/keys";
+// Links to the resources and trees a page names.
+import type { Named } from "../api/Named";
+import type { TreeLink } from "../api/TreeLink";
+import { treeFor } from "../lib/tree";
+import { navigate } from "../route";
+import styles from "./KeyLink.module.css";
+import { hex } from "../lib/format";
+import { bareKey } from "../lib/keys";
 
 export function KeyLink({ named }: { named: Named }) {
   return (

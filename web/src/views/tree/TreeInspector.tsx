@@ -5,7 +5,7 @@ import { useSource, useTree } from "../../lib/queries";
 import { treeRef } from "../../lib/tree";
 import { showReferences } from "../../lib/references";
 import { Button } from "../../ui/Button";
-import { KeyLink } from "../object/links";
+import { KeyLink } from "../../ui/KeyLink";
 import { Annotations } from "./Annotations";
 import styles from "../../ui/Inspector.module.css";
 import { bareKey } from "../../lib/keys";

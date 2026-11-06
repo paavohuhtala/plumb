@@ -5,7 +5,7 @@ import type { Tree } from "../../api/Tree";
 import { useCalls } from "../../lib/queries";
 import { Label } from "../../ui/Label";
 import { Segmented } from "../../ui/Segmented";
-import { KeyLink } from "../object/links";
+import { KeyLink } from "../../ui/KeyLink";
 import { CallGraphView } from "./graph/CallGraphView";
 import styles from "./TreePage.module.css";
 import { bareKey } from "../../lib/keys";

@@ -10,7 +10,7 @@ import { useOpenFile, useSource } from "../../lib/queries";
 import { selectNodes, useFocusedTree } from "../../lib/selection";
 import { navigate } from "../../route";
 import { Icon } from "../../ui/Icon";
-import { ModProblems, useModProblems } from "../mods/ModProblems";
+import { ModProblems, useModProblems } from "./ModProblems";
 import styles from "./Problems.module.css";
 import { count } from "../../lib/format";
 import { Note } from "../../ui/Note";

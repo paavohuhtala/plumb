@@ -1,0 +1,155 @@
+// One mod: what it adds, what it overrides and what it shares, each key with the copy the game uses.
+import { useState } from "react";
+import type { ModKey } from "../../api/ModKey";
+import type { ModPackage } from "../../api/ModPackage";
+import { useModDetail } from "../../lib/queries";
+import { navigate } from "../../route";
+import { Label } from "../../ui/Label";
+import { keyStatus, modFolder, modName, sharedText } from "./mods";
+import styles from "./ModsPage.module.css";
+import { bareKey } from "../../lib/keys";
+import { count, num } from "../../lib/format";
+import { compareRoute } from "../diff/side";
+import { Note } from "../../ui/Note";
+
+const openMod = (path: string) => navigate({ view: "mods", path });
+
+function Keys({
+  title,
+  keys,
+  more,
+  nameOf,
+}: {
+  title: string;
+  keys: ModKey[];
+  more: number;
+  nameOf: (p: string) => string;
+}) {
+  // Keys identical to the copy beneath change nothing; they show on request where there are any.
+  const identical = keys.filter((k) => k.same_as_beneath).length;
+  const [differsOnly, setDiffersOnly] = useState(true);
+  const shown = differsOnly ? keys.filter((k) => !k.same_as_beneath) : keys;
+  if (!keys.length) return null;
+  return (
+    <section className={styles.sect} aria-label={title}>
+      <div className={styles.sectHead}>
+        <Label as="h3">{title}</Label>
+        {identical > 0 && (
+          <label className={styles.check}>
+            <input type="checkbox" checked={!differsOnly} onChange={(e) => setDiffersOnly(!e.target.checked)} />
+            Show {num(identical)} identical to the copy beneath
+          </label>
+        )}
+      </div>
+      {shown.length === 0 && <p className={styles.dim}>Every copy is identical to the one beneath.</p>}
+      <table className={styles.table}>
+        <tbody>
+          {shown.map((k) => {
+            const compare = k.same_as_beneath ? null : compareRoute(k.key, k.beneath?.hash, k.hash);
+            return (
+              <tr key={k.key} data-harmless={k.same_as_beneath || undefined}>
+                <td>
+                  <button
+                    type="button"
+                    className={styles.name}
+                    onClick={() => navigate({ view: "resource", key: k.key })}
+                  >
+                    {k.name ?? bareKey(k.key)}
+                  </button>
+                </td>
+                <td className={styles.type}>{k.type_name}</td>
+                <td className={styles.dim}>{title === "Adds" ? "" : keyStatus(k, nameOf)}</td>
+                <td className={styles.act}>
+                  {compare && (
+                    <button type="button" className={styles.link} onClick={() => navigate(compare)}>
+                      Compare
+                    </button>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {more > 0 && <p className={styles.dim}>And {num(more)} more</p>}
+    </section>
+  );
+}
+
+/** How many of the mods a package shares keys with show before a button shows the rest. */
+const WITH_SHOWN = 10;
+
+export function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: string) => string }) {
+  const detail = useModDetail(mod.path);
+  const d = detail.data;
+  const [allWith, setAllWith] = useState(false);
+  const withShown = allWith ? mod.with : mod.with.slice(0, WITH_SHOWN);
+  return (
+    <div className={styles.detail}>
+      <header className={styles.hero}>
+        <h2>{modName(mod.rel)}</h2>
+        <div className={styles.dim}>
+          {modFolder(mod.rel) || "User folder"}, load order {mod.position + 1}
+        </div>
+      </header>
+      <dl className={styles.facts}>
+        <div>
+          <dt>Resources</dt>
+          <dd>{num(mod.entries)}</dd>
+        </div>
+        <div>
+          <dt>Adds</dt>
+          <dd>{num(mod.adds)}</dd>
+        </div>
+        <div>
+          <dt>Over the game</dt>
+          <dd>{num(mod.overrides_game)}</dd>
+        </div>
+        <div>
+          <dt>Shared with mods</dt>
+          <dd>
+            {mod.conflicts ? sharedText(mod) : "None"}
+            {mod.conflicts > 0 && <span className={styles.dim}>, wins {num(mod.wins)}</span>}
+          </dd>
+        </div>
+      </dl>
+      {mod.types.length > 0 && (
+        <p className={styles.types}>{mod.types.map((t) => `${t.type_name} ${num(t.count)}`).join(", ")}</p>
+      )}
+      {mod.with.length > 0 && (
+        <section className={styles.sect} aria-label="Shares keys with">
+          <Label as="h3">Shares keys with</Label>
+          <ul className={styles.with}>
+            {withShown.map((w) => (
+              <li key={w.path}>
+                <button type="button" className={styles.name} onClick={() => openMod(w.path)}>
+                  {nameOf(w.path)}
+                </button>
+                <span className={styles.dim}>
+                  {count(w.keys, "key")}, wins {num(w.wins)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {withShown.length < mod.with.length && (
+            <button type="button" className={styles.more} onClick={() => setAllWith(true)}>
+              {num(mod.with.length - withShown.length)} more
+            </button>
+          )}
+        </section>
+      )}
+      {detail.error && (
+        <Note kind="error" className={styles.note}>
+          {detail.error.message}
+        </Note>
+      )}
+      {d && (
+        <>
+          <Keys title="Shared with other mods" keys={d.conflicts} more={d.more.conflicts} nameOf={nameOf} />
+          <Keys title="Over the game" keys={d.overrides_game} more={d.more.overrides_game} nameOf={nameOf} />
+          <Keys title="Adds" keys={d.adds} more={d.more.adds} nameOf={nameOf} />
+        </>
+      )}
+    </div>
+  );
+}
