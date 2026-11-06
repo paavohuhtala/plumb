@@ -137,6 +137,17 @@ pub fn post_message(kind: u32, data1: u32, data2: u32) -> Result<(), String> {
     Ok(())
 }
 
+/// Where [`GAME_MANAGER`] caches the state machine (its `mov eax, [0x014890C0]`).
+const GAME_MANAGER_CACHE: usize = 0x0148_90c0;
+
+/// The current game state ID, without creating the state machine when it doesn't exist yet.
+pub fn game_state_if_created() -> Option<u32> {
+    unsafe {
+        let manager = *(GAME_MANAGER_CACHE as *const usize);
+        (manager != 0).then(|| call0(manager, GAME_STATE) as u32)
+    }
+}
+
 /// The current game state ID, if the state machine exists yet.
 pub fn game_state() -> Option<u32> {
     unsafe {

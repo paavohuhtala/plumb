@@ -14,7 +14,9 @@ mod control;
 mod game;
 mod hooks;
 mod log;
+mod profile;
 mod testing;
+mod timers;
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -46,6 +48,7 @@ pub unsafe extern "system" fn DllMain(module: HINSTANCE, reason: u32, _reserved:
 }
 
 fn run() {
+    profile::own_thread();
     log::open(MODULE.load(Ordering::Relaxed));
     log::line(format_args!("plumb-debugger {} loaded", env!("CARGO_PKG_VERSION")));
     if let Err(problem) = game::check_executable() {
@@ -60,7 +63,15 @@ fn run() {
     }
     // Before the VM hooks, so the intro hook is in place before the game's main thread runs.
     match automation::install() {
-        Ok(()) => control::start(),
+        Ok(()) => {
+            if let Err(problem) = profile::install(automation::main_thread()) {
+                log::line(format_args!("load profile unavailable: {problem}"));
+            }
+            if let Err(problem) = timers::install(automation::main_thread()) {
+                log::line(format_args!("function timers unavailable: {problem}"));
+            }
+            control::start();
+        }
         Err(problem) => log::line(format_args!("automation unavailable: {problem}")),
     }
     if let Err(problem) = hooks::install() {

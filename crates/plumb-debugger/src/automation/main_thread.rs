@@ -53,6 +53,11 @@ pub fn install() -> Result<(), String> {
     Ok(())
 }
 
+/// The game's main thread, once [`install`] has found it.
+pub fn id() -> u32 {
+    MAIN_THREAD.load(Ordering::Relaxed)
+}
+
 /// Runs `job` on the main thread and waits for its result.
 pub fn run<T: Send + 'static>(timeout: Duration, job: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     let (sender, receiver) = mpsc::channel();
@@ -71,6 +76,7 @@ pub fn run<T: Send + 'static>(timeout: Duration, job: impl FnOnce() -> T + Send 
 unsafe extern "system" fn peek_hook(msg: *mut MSG, window: HWND, first: u32, last: u32, remove: u32) -> i32 {
     if unsafe { GetCurrentThreadId() } == MAIN_THREAD.load(Ordering::Relaxed) && !RUNNING.swap(true, Ordering::Acquire)
     {
+        crate::profile::on_pump();
         loop {
             let job = QUEUE.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
             let Some(job) = job else { break };
