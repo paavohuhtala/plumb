@@ -36,7 +36,6 @@ use simantics_asm::Context;
 
 use simantics_asm::symbols::{Scope, identifier};
 use simantics_ir::dataflow::CallSummary;
-use simantics_ir::semantics::Push;
 use simantics_ir::{Effects, Op, Tree, effects};
 
 use graph::{Graph, Kind};
@@ -184,14 +183,7 @@ impl Prepared {
         let yields: Vec<bool> = fx
             .iter()
             .zip(&callable)
-            .map(|(e, &c)| {
-                c && match e.push {
-                    Push::None => e.yields,
-                    Push::Tree(id) => env.callee_yields(id).unwrap_or(true),
-                    Push::NamedSync => false,
-                    _ => true,
-                }
-            })
+            .map(|(e, &c)| c && e.push.yields(e.yields, |id| env.callee_yields(id)).unwrap_or(true))
             .collect();
         // Stop points keep their indices; so does every node a switch tree can start at.
         let switch = bhav.tree_type == 4;

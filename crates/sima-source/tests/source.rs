@@ -127,3 +127,33 @@ fn a_sima_tree_without_declared_results_returns_what_its_callers_read() {
     let a = plumb_resources::Bhav::parse(a).unwrap();
     assert_eq!(a.nodes.len(), 3, "the call, the copy of temp 0 and the write");
 }
+
+/// A guard that reaches a yielding primitive, here through a call, is reported; one that
+/// doesn't isn't.
+#[test]
+fn guards_that_can_yield_are_found() {
+    let mut tree = sasm_tree();
+    for (path, text) in [
+        (
+            "o/bhav/1002 wait.sasm",
+            "bhav 0x1002 \"Wait\" {\n    args 1\n\n    idle_for_input(ticks: param[0]) -> true else true\n}\n",
+        ),
+        (
+            "o/bhav/1003 guard.sasm",
+            "bhav 0x1003 \"Guard\" {\n    call private 0x1002 () -> true else false\n}\n",
+        ),
+        (
+            "o/ttab/81.toml",
+            "instance = 0x81\nformat = 0x54\n[[interaction]]\naction = 0x1000\nguard = 0x1001\n[[interaction]]\naction = 0x1000\nguard = 0x1003\n",
+        ),
+    ] {
+        tree.files.insert(path.to_owned(), text.as_bytes().to_vec());
+    }
+    let package = package(&tree);
+    let symbols = PackageSymbols::new(&package);
+    let guards = sima_source::yielding_guards(&package, &symbols);
+    assert_eq!(
+        guards.iter().map(|g| (g.interaction, g.guard)).collect::<Vec<_>>(),
+        [(1, 0x1003)]
+    );
+}

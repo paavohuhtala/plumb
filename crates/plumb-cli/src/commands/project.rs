@@ -135,6 +135,18 @@ impl Check {
             self.source.display(),
             built.resources.len()
         );
+        let resources = source::sima::Map(&built.resources);
+        let symbols = PackageSymbols::layered(&resources, base.as_ref());
+        for g in sima_source::yielding_guards(&resources, &symbols) {
+            let file = built.origin.get(&g.ttab).copied().unwrap_or_default();
+            let text = String::from_utf8_lossy(tree.files.get(file).map_or(&[][..], |d| d.as_slice()));
+            let message = format!(
+                "the guard 0x{:04X} can yield, and the game runs guards at once: error 1105",
+                g.guard
+            );
+            let key = format!("interaction[{}].guard", g.interaction);
+            println!("warning: {}", source::Diagnostic::at_key(file, &text, &key, message));
+        }
         Ok(())
     }
 }

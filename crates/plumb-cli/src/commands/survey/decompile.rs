@@ -113,6 +113,8 @@ pub struct Stats {
     pub methods: usize,
     /// Method calls passing arguments.
     pub method_args: usize,
+    /// Method calls that push their tree: `await o.m()`.
+    pub method_awaits: usize,
     /// Calls whose results bind in `if let`.
     pub if_lets: usize,
     /// Loops whose objects take their type from the methods called on them.
@@ -196,6 +198,7 @@ impl Stats {
         self.methods += o.methods;
         self.if_lets += o.if_lets;
         self.method_args += o.method_args;
+        self.method_awaits += o.method_awaits;
         self.method_typed += o.method_typed;
         for (h, t) in o.goto_trees {
             self.goto_trees.entry(h).or_insert(t);
@@ -369,6 +372,11 @@ fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats
             if !after.starts_with("()") && !after.starts_with("(me)") {
                 stats.method_args += 1;
             }
+            let receiver =
+                text.text[..t.start as usize - 1].trim_end_matches(|c: char| c.is_alphanumeric() || c == '_');
+            if receiver.ends_with("await ") {
+                stats.method_awaits += 1;
+            }
         }
         stats.if_lets += text.text.matches("if let Some(").count();
         stats.method_typed += text.text.matches(": Dyn in objects(").count();
@@ -497,11 +505,13 @@ fn synthetic_types(d: &sima_decompile::Decompiled, object: Option<String>) -> si
 /// the decompiler makes up) and `me` typed on even IDs, printed as declarations; an object type
 /// for each object, its attribute 0 `flag0: bool`; and the literal enum `E`.
 /// An interface with a method for each tree name and search that Run Tree by Name nodes of
-/// `package` run in the caller's thread. Every other method has a result in temp 0, every third
+/// `package` run in the caller's thread or push onto it, the pushed ones `#[effects(yield)]`.
+/// Every other method has a result in temp 0, every third
 /// declares `me` and every fourth the parameters `x: i16, y: bool, z: E`.
 fn synthetic_methods(package: &Package, symbols: &PackageSymbols, out: &mut String) {
     use simantics_asm::prim::Value;
-    let mut found: std::collections::BTreeSet<(String, bool, bool)> = std::collections::BTreeSet::new();
+    // Tree name, search, and whether the node pushes the tree.
+    let mut found: std::collections::BTreeSet<(String, bool, bool, bool)> = std::collections::BTreeSet::new();
     for entry in package.entries_of_type(TypeId::BHAV) {
         let Ok(data) = package.read(entry) else { continue };
         let Ok(bhav) = Bhav::parse(&data) else { continue };
@@ -516,7 +526,7 @@ fn synthetic_methods(package: &Package, symbols: &PackageSymbols, out: &mut Stri
                 _ => None,
             };
             let flag = |n: &str| matches!(p.value(n), Some(Value::Flag(true)));
-            if num("how") != Some(0) {
+            if !matches!(num("how"), Some(0 | 2)) {
                 continue;
             }
             let (Some(index), Some(strings)) = (num("name").and_then(|n| n.checked_sub(1)), num("strings")) else {
@@ -531,14 +541,22 @@ fn synthetic_methods(package: &Package, symbols: &PackageSymbols, out: &mut Stri
             let Some(text) = names.string(scope, 0x12F, index as usize) else {
                 continue;
             };
-            found.insert((text.to_owned(), !flag("skip_semiglobal"), !flag("skip_global")));
+            let push = num("how") == Some(2);
+            found.insert((text.to_owned(), !flag("skip_semiglobal"), !flag("skip_global"), push));
         }
     }
+    // A tree name some nodes run and others push gets the method that runs it.
+    let run: std::collections::BTreeSet<(String, bool, bool)> = found
+        .iter()
+        .filter(|f| !f.3)
+        .map(|(t, s, g, _)| (t.clone(), *s, *g))
+        .collect();
+    found.retain(|(t, s, g, push)| !push || !run.contains(&(t.clone(), *s, *g)));
     if found.is_empty() {
         return;
     }
     writeln!(out, "interface Dyn {{").unwrap();
-    for (k, (text, semiglobal, global)) in found.iter().enumerate() {
+    for (k, (text, semiglobal, global, push)) in found.iter().enumerate() {
         let mut scopes = String::from(", private");
         if *semiglobal {
             scopes.push_str(", semiglobal");
@@ -552,9 +570,10 @@ fn synthetic_methods(package: &Package, symbols: &PackageSymbols, out: &mut Stri
         let params: Vec<&str> = me.into_iter().chain(params).collect();
         let params = params.join(", ");
         let name = ::sima::print::quote(text.as_bytes());
+        let effects = if *push { "#[effects(yield)]\n    " } else { "" };
         writeln!(
             out,
-            "    #[tree_name({name}{scopes})]\n    fn m{k}({params}) -> {results};"
+            "    {effects}#[tree_name({name}{scopes})]\n    fn m{k}({params}) -> {results};"
         )
         .unwrap();
     }
@@ -713,7 +732,7 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     writeln!(w, "Every BHAV decompiled to Sima: structured code checked against the tree's live edges, then locals as variables, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 54] = [
+    let rows: [(&str, String, String); 55] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
         (
             "Declarations followed",
@@ -759,6 +778,11 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             "Run Tree by Name as method calls",
             install.methods.to_string(),
             downloads.methods.to_string(),
+        ),
+        (
+            "Method calls that push their tree, `await`",
+            install.method_awaits.to_string(),
+            downloads.method_awaits.to_string(),
         ),
         (
             "Method calls with arguments",

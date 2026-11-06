@@ -192,6 +192,8 @@ pub struct Method {
     pub semiglobal: bool,
     pub global: bool,
     pub me: bool,
+    /// Whether calls push the tree (it may yield) instead of running it at once.
+    pub yields: bool,
     /// The parameters' types; `None` is `i16`.
     pub params: Vec<Option<Type>>,
     pub results: Vec<u16>,
@@ -202,12 +204,13 @@ pub struct Method {
 impl Method {
     /// What a call of it is: methods that agree on it call alike.
     #[allow(clippy::type_complexity)]
-    fn protocol(&self) -> (&str, bool, bool, bool, &[Option<Type>], &[u16], &[Option<Type>]) {
+    fn protocol(&self) -> (&str, bool, bool, bool, bool, &[Option<Type>], &[u16], &[Option<Type>]) {
         (
             &self.tree_name,
             self.semiglobal,
             self.global,
             self.me,
+            self.yields,
             &self.params,
             &self.results,
             &self.types,
@@ -321,6 +324,7 @@ impl Types {
                     semiglobal: m.semiglobal,
                     global: m.global,
                     me: m.me.is_some(),
+                    yields: m.yields,
                     params: m.params.iter().map(|p| p.ty.clone().stored()).collect(),
                     results: m.results.as_ref().map_or(Vec::new(), |r| r.temps.clone()),
                     types: m
@@ -381,7 +385,10 @@ impl Types {
         let mut args = vec![
             Arg::Named("name".to_owned(), ArgValue::Int(index? as i64)),
             Arg::Named("strings".to_owned(), ArgValue::Ident(scope.name().to_owned())),
-            Arg::Named("how".to_owned(), ArgValue::Ident("run".to_owned())),
+            Arg::Named(
+                "how".to_owned(),
+                ArgValue::Ident(if m.yields { "push" } else { "run" }.to_owned()),
+            ),
         ];
         if !m.global {
             args.push(Arg::Flag("skip_global".to_owned()));

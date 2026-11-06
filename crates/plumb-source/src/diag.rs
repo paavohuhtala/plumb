@@ -80,6 +80,16 @@ impl Diagnostic {
         Self::at(file, text, span, message)
     }
 
+    /// A problem at the item `key` (`interaction[2].guard`) of the TOML `text`, or with the
+    /// file as a whole if the item isn't there.
+    pub fn at_key(file: &str, text: &str, key: &str, message: impl fmt::Display) -> Self {
+        let normalized = simantics_asm::forms::normalize_newlines(text);
+        match key_span(&normalized, key) {
+            Some(span) => Self::in_toml(file, text, span, message),
+            None => Self::file(file, message),
+        }
+    }
+
     /// A TOML form's error, at its key in `text` if it names one that is there.
     pub(crate) fn form(file: &str, text: &str, e: &simantics_asm::forms::FormError) -> Self {
         let normalized = simantics_asm::forms::normalize_newlines(text);
