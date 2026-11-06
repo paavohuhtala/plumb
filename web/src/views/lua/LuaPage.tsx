@@ -10,6 +10,7 @@ import { LocationBar } from "../../ui/LocationBar";
 import { SearchField } from "../../ui/SearchField";
 import { effectName, filterOwners, ownerAnchor, ownerKind, ownerTitle, signature } from "./lua";
 import styles from "./LuaPage.module.css";
+import { Note, QueryState } from "../../ui/Note";
 
 const ORDER: Record<string, number> = { global: 0, namespace: 1, class: 2 };
 
@@ -94,8 +95,7 @@ export function LuaPage({ tabId, at }: { tabId: string; at?: string }) {
         <SearchField className={styles.filter} label="Filter functions" value={filter} onChange={setFilter} />
       </LocationBar>
       <div className={styles.scroller} ref={body}>
-        {lua.isPending && <p className={styles.note}>Loading</p>}
-        {lua.error && <p className={styles.error}>{lua.error.message}</p>}
+        <QueryState query={lua} className={styles.note} />
         {api && (
           <div className={styles.page}>
             <dl className={styles.intro}>
@@ -110,7 +110,7 @@ export function LuaPage({ tabId, at }: { tabId: string; at?: string }) {
                 </div>
               ))}
             </dl>
-            {owners.length === 0 && <p className={styles.note}>No functions match.</p>}
+            {owners.length === 0 && <Note className={styles.note}>No functions match.</Note>}
             {owners.map((o) => (
               <Owner key={ownerAnchor(o)} owner={o} tabId={tabId} route={route} />
             ))}

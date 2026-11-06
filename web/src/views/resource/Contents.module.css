@@ -21,11 +21,6 @@
   color: var(--muted);
 }
 
-.error {
-  margin: 0;
-  color: var(--err);
-}
-
 .text {
   max-height: min(60vh, 520px);
   margin: 0;

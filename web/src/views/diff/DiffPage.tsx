@@ -13,6 +13,7 @@ import { SYNTAXES } from "./VersionDiff";
 import styles from "./Diff.module.css";
 import { bareKey } from "../../lib/keys";
 import { useOverrides } from "../../lib/queries";
+import { Note } from "../../ui/Note";
 
 /** A side's key, and where its copy lives. */
 function SideName({ side }: { side: DiffSide }) {
@@ -49,7 +50,11 @@ export function DiffPage({ a, b }: { a: string; b: string }) {
             <SideName side={left} />
             <SideName side={right} />
           </div>
-          {(l.error ?? r.error) && <p className={styles.error}>{(l.error ?? r.error)!.message}</p>}
+          {(l.error ?? r.error) && (
+            <Note kind="error" className={styles.note}>
+              {(l.error ?? r.error)!.message}
+            </Note>
+          )}
           {l.data && r.data && (
             <DiffTable
               left={l.data}

@@ -1,0 +1,145 @@
+// One pane of a tree page: its code in a syntax, the assembly, the graph, the calls or the overrides.
+import { useState, type KeyboardEvent, type ReactNode } from "react";
+import type { Tree } from "../../api/Tree";
+import { useLayout } from "../../lib/layout";
+import { selectNodes, selectTarget, useSelectedNodes, useSelectedTarget } from "../../lib/selection";
+import { useSource, type Syntax } from "../../lib/queries";
+import { type TreePart } from "../../route";
+import { Icon } from "../../ui/Icon";
+import { Overrides } from "../overrides/Overrides";
+import { CodeView } from "./CodeView";
+import { VersionDiff } from "../diff/VersionDiff";
+import { GraphView } from "./graph/GraphView";
+import { TreeCalls } from "./TreeCalls";
+import styles from "./TreePage.module.css";
+import { count } from "../../lib/format";
+import { Note } from "../../ui/Note";
+
+export type View = TreePart | "sima";
+
+const ORIGIN: Record<string, string> = { decompiled: "Decompiled", disassembled: "Disassembled", project: "Project" };
+
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function Code({
+  tabId,
+  treeKey,
+  owner,
+  syntax,
+  children,
+}: {
+  tabId: string;
+  treeKey: string;
+  owner: string | null;
+  syntax: Syntax;
+  children?: ReactNode;
+}) {
+  const query = useSource(treeKey, syntax, owner);
+  const selected = useSelectedNodes(tabId, treeKey);
+  const lit = useSelectedTarget(tabId, treeKey);
+  const source = query.data;
+  if (query.error)
+    return (
+      <Note kind="error" className={styles.note}>
+        {query.error.message}
+      </Note>
+    );
+  if (!source)
+    return (
+      <Note kind="loading" className={styles.note}>
+        Loading
+      </Note>
+    );
+  const failed = source.diagnostics.find((d) => d.code === "decompile_failed");
+  const hints = source.diagnostics.length - (failed ? 1 : 0);
+  return (
+    <>
+      <div className={styles.lens}>
+        <span>{source.origin === "project" && source.path ? source.path : ORIGIN[source.origin]}</span>
+        {source.partial && <span>{sentence(source.partial)}</span>}
+        {hints > 0 && (
+          <button
+            type="button"
+            className={styles.lensLink}
+            onClick={() => useLayout.getState().setBottomTab("problems")}
+          >
+            {count(hints, "hint")}
+          </button>
+        )}
+        {children}
+      </div>
+      {failed && (
+        <p className={styles.notice} title={failed.message}>
+          <Icon name="alert" size={14} />
+          <span>The decompiler couldn't structure this tree, so it shows as assembly.</span>
+        </p>
+      )}
+      <CodeView
+        source={source}
+        label={source.syntax === "sima" ? "Sima" : "Assembly"}
+        selected={selected}
+        onSelect={(nodes) => selectNodes(tabId, treeKey, nodes)}
+        lit={lit}
+        onLight={(target) => selectTarget(tabId, treeKey, target)}
+        annotatable={source.origin !== "project"}
+      />
+    </>
+  );
+}
+
+/** One view of the tree. Space switches between Assembly and Graph, the two forms of the same nodes. */
+export function Pane({
+  tabId,
+  treeKey,
+  owner,
+  tree,
+  view,
+  onView,
+  label,
+}: {
+  tabId: string;
+  treeKey: string;
+  owner: string | null;
+  tree: Tree | undefined;
+  view: View;
+  onView: (view: View) => void;
+  label: string;
+}) {
+  const selected = useSelectedNodes(tabId, treeKey);
+  const [exact, setExact] = useState(false);
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== " " || (e.target as HTMLElement).closest("input, textarea")) return;
+    if (view !== "assembly" && view !== "graph") return;
+    e.preventDefault();
+    onView(view === "graph" ? "assembly" : "graph");
+  };
+  return (
+    // Space reaches the pane from the code or graph inside it, which take focus.
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions
+    <div className={styles.scroller} data-pane={label} onKeyDown={onKeyDown}>
+      {view === "sima" && <Code tabId={tabId} treeKey={treeKey} owner={owner} syntax="sima" />}
+      {view === "assembly" && (
+        <Code tabId={tabId} treeKey={treeKey} owner={owner} syntax={exact ? "sasm_exact" : "sasm"}>
+          <button type="button" className={styles.toggle} aria-pressed={exact} onClick={() => setExact(!exact)}>
+            Every byte
+          </button>
+        </Code>
+      )}
+      {view === "graph" && (
+        <GraphView
+          treeKey={treeKey}
+          owner={owner}
+          selected={selected}
+          onSelect={(nodes) => selectNodes(tabId, treeKey, nodes)}
+        />
+      )}
+      {view === "calls" && tree && <TreeCalls tree={tree} owner={owner} />}
+      {view === "overrides" && (
+        <div className={styles.page}>
+          <Overrides resourceKey={treeKey} fields={false} />
+          <VersionDiff resourceKey={treeKey} owner={owner} />
+        </div>
+      )}
+    </div>
+  );
+}

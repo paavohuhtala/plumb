@@ -1,10 +1,11 @@
 import type { Changes } from "../../api/Changes";
 import styles from "./Overrides.module.css";
+import { Note } from "../../ui/Note";
 
 /** The fields one copy changes in the copy beneath it. */
 export function ChangeList({ changes }: { changes: Changes | null }) {
   if (!changes) return null;
-  if (changes.kind === "none") return <p className={styles.muted}>No fields to compare</p>;
+  if (changes.kind === "none") return <Note className={styles.muted}>No fields to compare</Note>;
   return (
     <ul className={styles.changes}>
       {changes.fields.map((c) => (

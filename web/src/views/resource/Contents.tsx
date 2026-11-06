@@ -9,6 +9,7 @@ import { ImageView } from "./ImageView";
 import { MaterialView } from "./MaterialView";
 import styles from "./Contents.module.css";
 import { num } from "../../lib/format";
+import { Note } from "../../ui/Note";
 
 type View = "image" | "material" | "text" | "bytes";
 
@@ -50,7 +51,7 @@ export function Contents({ resourceKey }: { resourceKey: string }) {
           </span>
         )}
       </div>
-      {read.error && <p className={styles.error}>{read.error.message}</p>}
+      {read.error && <Note kind="error">{read.error.message}</Note>}
       {view === "image" && <ImageView resourceKey={resourceKey} />}
       {view === "material" && <MaterialView resourceKey={resourceKey} />}
       {view === "text" &&

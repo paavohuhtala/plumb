@@ -7,6 +7,7 @@ import { Label } from "../../ui/Label";
 import { useObjectUrl } from "../../ui/objectUrl";
 import { slotName, swatch, thumbMip } from "./material";
 import styles from "./MaterialView.module.css";
+import { Note } from "../../ui/Note";
 
 const THUMB = 128;
 
@@ -44,7 +45,7 @@ function Thumb({ texture }: { texture: MaterialTexture }) {
 export function MaterialView({ resourceKey, copy = null }: { resourceKey: string; copy?: string | null }) {
   const material = useMaterial(resourceKey, copy);
   const m = material.data;
-  if (material.error) return <p className={styles.error}>{material.error.message}</p>;
+  if (material.error) return <Note kind="error">{material.error.message}</Note>;
   if (!m) return <p className={styles.dim}>Loading</p>;
   return (
     <div className={styles.material}>

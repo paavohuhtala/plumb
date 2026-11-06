@@ -13,6 +13,7 @@ import { sharedText } from "../mods/mods";
 import styles from "./PackagePage.module.css";
 import { hexDigits, num } from "../../lib/format";
 import { useGridSelection } from "../../lib/grid";
+import { Note, QueryState } from "../../ui/Note";
 
 const ROW_HEIGHT = 30;
 
@@ -117,7 +118,11 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
           {path}
         </div>
         {pkg && ROLES[pkg.role] && <div className={styles.dim}>{ROLES[pkg.role]}</div>}
-        {pkg?.error && <p className={styles.error}>{pkg.error}</p>}
+        {pkg?.error && (
+          <Note kind="error" className={styles.headError}>
+            {pkg.error}
+          </Note>
+        )}
         {pkg?.layer === "user" && <ModSummary path={path} />}
       </div>
       <div className={styles.toolbar}>
@@ -136,9 +141,8 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
           </span>
         )}
       </div>
-      {entries.isPending && <p className={styles.note}>Loading</p>}
-      {entries.error && <p className={styles.error}>{entries.error.message}</p>}
-      {entries.data && rows.length === 0 && <p className={styles.note}>No resources match.</p>}
+      <QueryState query={entries} className={styles.note} />
+      {entries.data && rows.length === 0 && <Note className={styles.note}>No resources match.</Note>}
       {rows.length > 0 && (
         <div ref={scroller} className={styles.scroller}>
           <table className={styles.table} aria-label="Resources" aria-rowcount={rows.length + 1} {...grid.grid}>

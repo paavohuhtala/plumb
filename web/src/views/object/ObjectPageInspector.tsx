@@ -6,8 +6,8 @@ import type { ObjectPart } from "../../route";
 import { money } from "../catalog/objects";
 import { advertLong, otherFlags, whoText } from "./interactions";
 import { hex } from "../../lib/format";
-import { TreeLinkView } from "./links";
-import { ModLink } from "./ObjectPage";
+import { TreeLinkView } from "../../ui/KeyLink";
+import { ModLink } from "./ModLink";
 import styles from "../../ui/Inspector.module.css";
 
 export function ObjectPageInspector({ uri, part }: { uri: string; part?: ObjectPart }) {

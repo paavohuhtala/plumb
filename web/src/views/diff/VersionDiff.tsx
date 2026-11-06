@@ -10,6 +10,7 @@ import { useSideText } from "./side";
 import { defaultPair, versionsOf, type Version } from "./versions";
 import styles from "./Diff.module.css";
 import { useHistory, useOverrides } from "../../lib/queries";
+import { Note } from "../../ui/Note";
 
 export const SYNTAXES = [
   ["sasm", "Assembly"],
@@ -53,9 +54,14 @@ export function VersionDiff({ resourceKey, owner = null }: { resourceKey: string
   const b = useSideText(right ? { key: resourceKey, copy: right } : null, syntax, owner);
 
   const failed = stack.error ?? history.error;
-  if (failed) return <p className={styles.error}>{failed.message}</p>;
+  if (failed)
+    return (
+      <Note kind="error" className={styles.note}>
+        {failed.message}
+      </Note>
+    );
   if (stack.isPending || history.isPending) return null;
-  if (versions.length < 2) return <p className={styles.note}>Every copy is the same version.</p>;
+  if (versions.length < 2) return <Note className={styles.note}>Every copy is the same version.</Note>;
   return (
     <section className={styles.diff} aria-label="Compare versions">
       <div className={styles.controls}>
@@ -65,7 +71,11 @@ export function VersionDiff({ resourceKey, owner = null }: { resourceKey: string
         <span className={styles.grow} />
         {tree && <Segmented label="Syntax" options={SYNTAXES} value={syntax} onChange={setSyntax} />}
       </div>
-      {(a.error ?? b.error) && <p className={styles.error}>{(a.error ?? b.error)!.message}</p>}
+      {(a.error ?? b.error) && (
+        <Note kind="error" className={styles.note}>
+          {(a.error ?? b.error)!.message}
+        </Note>
+      )}
       {a.data && b.data && (
         <DiffTable
           left={a.data}

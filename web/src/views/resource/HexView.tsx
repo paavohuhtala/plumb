@@ -6,6 +6,7 @@ import { useBytes } from "../../lib/queries";
 import { ROW, asciiChar, hexByte, moveCursor, offsetText, valuesAt } from "./hex";
 import styles from "./HexView.module.css";
 import { num } from "../../lib/format";
+import { Note } from "../../ui/Note";
 
 const ROW_HEIGHT = 20;
 
@@ -27,9 +28,19 @@ export function HexView({ resourceKey, copy = null }: { resourceKey: string; cop
     overscan: 12,
   });
 
-  if (data.error) return <p className={styles.error}>{data.error.message}</p>;
-  if (!bytes) return <p className={styles.note}>Loading</p>;
-  if (!bytes.length) return <p className={styles.note}>No bytes.</p>;
+  if (data.error)
+    return (
+      <Note kind="error" className={styles.note}>
+        {data.error.message}
+      </Note>
+    );
+  if (!bytes)
+    return (
+      <Note kind="loading" className={styles.note}>
+        Loading
+      </Note>
+    );
+  if (!bytes.length) return <Note className={styles.note}>No bytes.</Note>;
 
   const pick = (e: MouseEvent) => {
     const cell = (e.target as HTMLElement).closest<HTMLElement>("[data-offset]");

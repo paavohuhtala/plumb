@@ -82,9 +82,15 @@ export function roundedPath(points: ElkPoint[], r = 7): string {
 
 let elk: Promise<{ layout: (graph: ElkNode) => Promise<ElkNode> }> | undefined;
 
-/** ELK, loaded on first use. */
+/** ELK, loaded on first use. It lays out in a worker, off the main thread; where there are no workers, as in the
+ *  unit tests, the bundled build lays out in place. */
 export function loadElk() {
-  elk ??= import("elkjs/lib/elk.bundled.js").then(({ default: ELK }) => new ELK());
+  elk ??=
+    typeof Worker === "undefined"
+      ? import("elkjs/lib/elk.bundled.js").then(({ default: ELK }) => new ELK())
+      : Promise.all([import("elkjs/lib/elk-api.js"), import("elkjs/lib/elk-worker.min.js?url")]).then(
+          ([{ default: ELK }, { default: url }]) => new ELK({ workerFactory: () => new Worker(url) }),
+        );
   return elk;
 }
 

@@ -4,12 +4,13 @@ import { Label } from "../../ui/Label";
 import { ChangeList } from "../overrides/ChangeList";
 import styles from "./ResourcePage.module.css";
 import { useHistory } from "../../lib/queries";
+import { Note } from "../../ui/Note";
 
 const packRange = (packs: string[]) => (packs.length > 1 ? `${packs[0]} to ${packs.at(-1)}` : packs[0]);
 
 export function PackHistory({ resourceKey }: { resourceKey: string }) {
   const history = useHistory(resourceKey);
-  if (history.error) return <p className={styles.error}>{history.error.message}</p>;
+  if (history.error) return <Note kind="error">{history.error.message}</Note>;
   if (!history.data?.files.length) return null;
   return (
     <section className={styles.sect} aria-label="History">

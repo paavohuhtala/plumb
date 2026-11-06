@@ -7,6 +7,7 @@ import styles from "./ModsPage.module.css";
 import { bareKey } from "../../lib/keys";
 import { count, num } from "../../lib/format";
 import { compareRoute } from "../diff/side";
+import { Note, QueryState } from "../../ui/Note";
 
 /** How many of the mods whose copies are hidden a row names. */
 const HIDDEN_SHOWN = 3;
@@ -14,8 +15,8 @@ const HIDDEN_SHOWN = 3;
 export function ConflictList({ nameOf }: { nameOf: (path: string) => string }) {
   const conflicts = useConflicts();
   const [identical, setIdentical] = useState(false);
-  if (conflicts.isPending) return <p className={styles.note}>Reading every mod</p>;
-  if (conflicts.error) return <p className={styles.error}>{conflicts.error.message}</p>;
+  if (conflicts.isPending || conflicts.error)
+    return <QueryState query={conflicts} loading="Reading every mod" className={styles.note} />;
   const c = conflicts.data;
   const shown = identical ? c.items : c.items.filter((k) => !k.identical);
   const total = c.items.length + c.more;
@@ -28,7 +29,7 @@ export function ConflictList({ nameOf }: { nameOf: (path: string) => string }) {
           Show {num(c.identical)} with identical copies
         </label>
       </div>
-      {shown.length === 0 && <p className={styles.note}>No mods differ on a shared key.</p>}
+      {shown.length === 0 && <Note className={styles.note}>No mods differ on a shared key.</Note>}
       {shown.length > 0 && (
         <table className={styles.table} aria-label="Conflicts">
           <thead>
@@ -98,7 +99,7 @@ export function ConflictList({ nameOf }: { nameOf: (path: string) => string }) {
           </tbody>
         </table>
       )}
-      {c.more > 0 && <p className={styles.note}>And {num(c.more)} more</p>}
+      {c.more > 0 && <Note className={styles.note}>And {num(c.more)} more</Note>}
     </>
   );
 }

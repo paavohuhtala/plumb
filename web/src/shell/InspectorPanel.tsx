@@ -9,6 +9,7 @@ import { InteractionInspector, ObjectPageInspector } from "../views/object/Objec
 import { LuaInspector } from "../views/lua/LuaInspector";
 import { ResourceInspector } from "../views/resource/ResourceInspector";
 import { TreeInspector } from "../views/tree/TreeInspector";
+import { Note } from "../ui/Note";
 
 /** The inspector: details of what is picked in the focused tab, or of the object or tree it shows. */
 export function InspectorPanel() {
@@ -34,7 +35,9 @@ export function InspectorPanel() {
       {!item && tree && tabId && <TreeInspector uri={tree.key} tabId={tabId} />}
       {!item && route?.view === "resource" && kind === "resource" && <ResourceInspector resourceKey={route.key} />}
       {item?.kind === "entry" && <EntryInspector entry={item.entry} />}
-      {!item && route?.view !== "resource" && <p className={styles.empty}>Select something to see its details.</p>}
+      {!item && route?.view !== "resource" && (
+        <Note className={styles.empty}>Select something to see its details.</Note>
+      )}
     </SidePanel>
   );
 }
