@@ -31,6 +31,15 @@ test("an object page reads like the catalog, and its parts open their views", as
   await expect(page.getByRole("region", { name: "Editors" }).getByRole("tab")).toHaveCount(1);
 });
 
+test("an object's colour options list each swatch's materials, the default first", async ({ page }) => {
+  await page.goto(open(object.uri));
+  const colours = page.getByRole("region", { name: "Colours" });
+  await expect(colours.getByRole("listitem").filter({ hasText: "Default" })).toContainText("bodytv_cheap_wood");
+  await expect(colours).toContainText("Option 1");
+  await colours.getByRole("button", { name: "tv_cheap_black" }).click();
+  await expect(page).toHaveURL(/key=plumb%3AMMAT%2F7F2785FB%2F3/);
+});
+
 test("an interaction shows in the inspector, and its trees open", async ({ page }) => {
   await page.goto(`/resource?key=${encodeURIComponent(object.uri)}&part=interactions#token=test`);
   const grid = page.getByRole("grid", { name: "Interactions" });

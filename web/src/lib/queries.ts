@@ -5,6 +5,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { get, getBytes } from "../client";
 import type { CallTree } from "../api/CallTree";
 import type { Category } from "../api/Category";
+import type { ColourOptions } from "../api/ColourOptions";
 import type { Conflicts } from "../api/Conflicts";
 import type { Graph } from "../api/Graph";
 import type { LibraryEntity } from "../api/LibraryEntity";
@@ -103,6 +104,10 @@ export const useThumbnail = (key: string) =>
     gcTime: 10 * 60 * 1000,
     retry: false,
   });
+
+/** An object's colour options, by its OBJD key: the swatches its MMATs offer, the default first. */
+export const useColours = (key: string) =>
+  useQuery({ queryKey: ["colours", key], queryFn: () => get<ColourOptions>("colours", { key }), staleTime: Infinity });
 
 /** A material definition (TXMT): its shader family, properties and the textures it samples. */
 export const useMaterial = (key: string, copy: string | null = null) =>

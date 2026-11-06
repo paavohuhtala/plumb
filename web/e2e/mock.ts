@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import type { CallTree } from "../src/api/CallTree";
 import type { Annotate } from "../src/api/Annotate";
 import type { Category } from "../src/api/Category";
+import type { ColourOptions } from "../src/api/ColourOptions";
 import type { Conflicts } from "../src/api/Conflicts";
 import type { Entry } from "../src/api/Entry";
 import type { Graph } from "../src/api/Graph";
@@ -796,6 +797,29 @@ const PNG = Buffer.from(
 );
 
 /** Any texture's size, format and mips. */
+/** The television's colour options: its default wood and a black one, each over the body and the screen. */
+const colourOptions = (key: string): ColourOptions => ({
+  guid: object.guid,
+  swatches:
+    key === object.key
+      ? [
+          {
+            family: "{A1}",
+            default: true,
+            materials: [
+              { key: `plumb:MMAT/${TV}/1`, model: "tv_cheap", subset: "body", material: "tv_cheap_wood" },
+              { key: `plumb:MMAT/${TV}/2`, model: "tv_cheap", subset: "screen", material: "tv_cheap_screen" },
+            ],
+          },
+          {
+            family: "{B2}",
+            default: false,
+            materials: [{ key: `plumb:MMAT/${TV}/3`, model: "tv_cheap", subset: "body", material: "tv_cheap_black" }],
+          },
+        ]
+      : [],
+});
+
 /** The key of the television screen's texture. */
 export const SCREEN = "plumb:TXTR/1C0532FA/FF9696D7/D14C2A38";
 
@@ -908,6 +932,7 @@ export async function mockDaemon(page: Page) {
       lua,
       texture,
       material,
+      colours: colourOptions(key),
       mods,
       conflicts,
       "mods/package": modDetail(url.searchParams.get("path") ?? ""),

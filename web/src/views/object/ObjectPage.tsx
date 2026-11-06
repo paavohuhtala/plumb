@@ -17,6 +17,7 @@ import { Segmented } from "../../ui/Segmented";
 import { money, needName } from "../catalog/objects";
 import { modName } from "../mods/mods";
 import { Overrides } from "../overrides/Overrides";
+import { Colours } from "./Colours";
 import { advertShort, whoText } from "./interactions";
 import { KeyLink, TreeLinkView, hex, instanceOf } from "./links";
 import styles from "./ObjectPage.module.css";
@@ -143,6 +144,7 @@ function Overview({ o, show }: { o: GameObject; show: (view: View) => void }) {
           ))}
         </dl>
       </Sect>
+      <Colours objectKey={o.key} />
       <Sect label="Identity">
         <dl className={styles.facts}>
           <Fact term="GUID" code>
