@@ -1,18 +1,19 @@
 // The objects under a catalog category, as in mockup 03: breadcrumbs that widen the list, a filter, and a table
 // sorted by any column. A click shows an object in the inspector; a double click or Enter opens it.
-import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { ObjectSummary } from "../../api/ObjectSummary";
 import { ALL_OBJECTS, byPath, catalogCrumbs } from "../../lib/catalog";
-import { useEditors } from "../../lib/editors";
+import { useEditors, usePicked } from "../../lib/editors";
 import { useCatalog, useObjects } from "../../lib/queries";
-import { navigate } from "../../route";
+import { navigate, type Route } from "../../route";
 import { LocationBar } from "../../ui/LocationBar";
 import { SearchField } from "../../ui/SearchField";
 import { Thumbnail } from "../../ui/Thumbnail";
 import { NEEDS, firstDesc, matches, money, packOf, rating, sortObjects, type Sort, type SortKey } from "./objects";
 import styles from "./CatalogView.module.css";
 import { num } from "../../lib/format";
+import { useGridSelection } from "../../lib/grid";
 
 const ROW_HEIGHT = 40;
 
@@ -22,16 +23,10 @@ const NAME_WIDTH = 280;
 const WIDTHS = { category: 170, price: 84, need: 88, environment: 108, pack: 72, library: 200 };
 const needWidth = (need: string) => (need === "environment" ? WIDTHS.environment : WIDTHS.need);
 
-const open = (o: ObjectSummary | undefined) => o && navigate({ view: "resource", key: o.uri });
+const open = (o: ObjectSummary) => navigate({ view: "resource", key: o.uri });
 
 /** Which object a row is: several definitions can share a GUID, so the OBJD's key goes with it. */
 const idOf = (o: ObjectSummary) => `${o.key} ${o.uri}`;
-
-/** The index of the row a click landed in, or -1. */
-function rowOf(e: MouseEvent) {
-  const tr = (e.target as HTMLElement).closest<HTMLElement>("tr[data-index]");
-  return tr ? Number(tr.dataset.index) : -1;
-}
 
 function Header({
   label,
@@ -68,8 +63,9 @@ export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
   const [filter, setFilter] = useState("");
   const [sort, setSort] = useState<Sort>({ key: "name", desc: false });
   // The selection belongs to the list it was made in; widening the list drops it, as it does in the inspector.
-  const [picked, setPicked] = useState<{ path: string; id: string }>();
-  const selected = picked?.path === path ? picked.id : undefined;
+  const route: Route = { view: "catalog", path };
+  const picked = usePicked(tabId, route, "object");
+  const selected = picked && idOf(picked.object);
 
   const categories = useMemo(() => byPath(catalog.data ?? []), [catalog.data]);
   const categoryName = (p: string) => categories.get(p)?.name ?? p;
@@ -96,31 +92,17 @@ export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
   const bottom = virtual.getTotalSize() - (items.at(-1)?.end ?? 0);
   const at = rows.findIndex((o) => idOf(o) === selected);
 
-  const select = (index: number) => {
-    const o = rows[index];
-    if (!o) return;
-    setPicked({ path, id: idOf(o) });
-    pick(tabId, { view: "catalog", path }, { kind: "object", object: o });
-    virtual.scrollToIndex(index);
-  };
-  const onKeyDown = (e: KeyboardEvent) => {
-    const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / ROW_HEIGHT) - 1);
-    const moves: Record<string, number> = {
-      ArrowDown: at + 1,
-      ArrowUp: Math.max(0, at - 1),
-      PageDown: at + page,
-      PageUp: Math.max(0, at - page),
-      Home: 0,
-      End: rows.length - 1,
-    };
-    if (e.key in moves) {
-      e.preventDefault();
-      select(Math.min(rows.length - 1, moves[e.key]));
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      open(rows[at]);
-    }
-  };
+  const grid = useGridSelection({
+    id: `${tabId}-objects`,
+    rows,
+    at,
+    select: (index) => {
+      pick(tabId, route, { kind: "object", object: rows[index] });
+      virtual.scrollToIndex(index);
+    },
+    open,
+    page: () => Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / ROW_HEIGHT) - 1),
+  });
   const onSort = (key: SortKey) =>
     setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: firstDesc(key) }));
 
@@ -162,14 +144,9 @@ export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
                 WIDTHS.pack +
                 WIDTHS.library,
             }}
-            role="grid"
             aria-label="Objects"
             aria-rowcount={rows.length + 1}
-            aria-activedescendant={at >= 0 ? `${tabId}-row-${at}` : undefined}
-            tabIndex={0}
-            onKeyDown={onKeyDown}
-            onClick={(e) => select(rowOf(e))}
-            onDoubleClick={(e) => open(rows[rowOf(e)])}
+            {...grid.grid}
           >
             <colgroup>
               <col />
@@ -201,10 +178,8 @@ export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
                   <tr
                     // Rows hold no state, so each keeps its place in the window and takes the object shown there.
                     key={v.key}
-                    id={`${tabId}-row-${v.index}`}
-                    data-index={v.index}
+                    {...grid.row(v.index)}
                     aria-rowindex={v.index + 2}
-                    aria-selected={idOf(o) === selected}
                     className={styles.row}
                   >
                     <td className={styles.name} title={o.name_en ? `${o.name}\n${o.name_en}` : o.name}>

@@ -1,14 +1,14 @@
 // An object's page, as in mockup 03: an overview that reads like the catalog, then views of its interactions,
 // code, tuning, strings and files. The view is part of the route, so back and forward step through them.
-import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { Named } from "../../api/Named";
 import type { Object as GameObject } from "../../api/Object";
 import type { Table } from "../../api/Table";
 import { catalogCrumbs, categoryName } from "../../lib/catalog";
-import { useEditors } from "../../lib/editors";
+import { useEditors, usePicked } from "../../lib/editors";
 import { useCatalog, useLibrary, useObject } from "../../lib/queries";
 import { treeFor } from "../../lib/tree";
-import { href, navigate, type ObjectPart, type Route } from "../../route";
+import { navigate, type ObjectPart, type Route } from "../../route";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Label } from "../../ui/Label";
 import { Thumbnail } from "../../ui/Thumbnail";
@@ -23,6 +23,7 @@ import { KeyLink, TreeLinkView } from "./links";
 import styles from "./ObjectPage.module.css";
 import { bareKey, instanceHex, typeOf } from "../../lib/keys";
 import { count, hex } from "../../lib/format";
+import { useGridSelection } from "../../lib/grid";
 
 type View = ObjectPart | "overview";
 
@@ -60,12 +61,6 @@ const compare = (hidden: string, used: string) => navigate({ view: "diff", a: hi
 
 /** Another copy of the same GUID, by its key: it usually has the same name. */
 const copyName = (n: Named): Named => ({ key: n.key, name: bareKey(n.key) });
-
-/** The index of the row a click landed in, or -1. */
-function rowOf(e: MouseEvent) {
-  const tr = (e.target as HTMLElement).closest<HTMLElement>("tr[data-index]");
-  return tr ? Number(tr.dataset.index) : -1;
-}
 
 function Sect({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -217,51 +212,23 @@ function Overview({ o, show }: { o: GameObject; show: (view: View) => void }) {
 }
 
 function Interactions({ o, tabId, route }: { o: GameObject; tabId: string; route: Route }) {
-  const at = href(route);
   const pick = useEditors((s) => s.pick);
-  const selected = useEditors((s) => {
-    const p = s.picked;
-    return p?.tabId === tabId && p.at === at && p.item.kind === "interaction" ? p.item.interaction.index : undefined;
-  });
+  const selected = usePicked(tabId, route, "interaction")?.interaction.index;
   const rows = o.interactions;
-  const current = rows.findIndex((it) => it.index === selected);
-  const rowId = (i: number) => `${tabId}-interaction-${i}`;
-
-  const select = (i: number) => {
-    const interaction = rows[i];
-    if (!interaction) return;
-    pick(tabId, route, { kind: "interaction", object: o, interaction });
-    document.getElementById(rowId(i))?.scrollIntoView({ block: "nearest" });
-  };
-  const onKeyDown = (e: KeyboardEvent) => {
-    const moves: Record<string, number> = {
-      ArrowDown: Math.min(rows.length - 1, current + 1),
-      ArrowUp: Math.max(0, current - 1),
-      Home: 0,
-      End: rows.length - 1,
-    };
-    if (e.key in moves) {
-      e.preventDefault();
-      select(moves[e.key]);
-    } else if (e.key === "Enter") {
-      const tree = rows[current]?.action.tree;
-      if (!tree) return;
-      e.preventDefault();
-      navigate({ view: "resource", key: treeFor(tree.key, o.group) });
-    }
-  };
+  const grid = useGridSelection({
+    id: `${tabId}-interactions`,
+    rows,
+    at: rows.findIndex((it) => it.index === selected),
+    select: (i) => {
+      pick(tabId, route, { kind: "interaction", object: o, interaction: rows[i] });
+      document.getElementById(grid.row(i).id)?.scrollIntoView({ block: "nearest" });
+    },
+    open: (it) => it.action.tree && navigate({ view: "resource", key: treeFor(it.action.tree.key, o.group) }),
+  });
 
   if (!rows.length) return <p className={styles.note}>No interactions.</p>;
   return (
-    <table
-      className={styles.table}
-      role="grid"
-      aria-label="Interactions"
-      aria-activedescendant={current >= 0 ? rowId(current) : undefined}
-      tabIndex={0}
-      onKeyDown={onKeyDown}
-      onClick={(e) => select(rowOf(e))}
-    >
+    <table className={styles.table} aria-label="Interactions" {...grid.grid}>
       <thead>
         <tr>
           <th>Menu</th>
@@ -274,7 +241,7 @@ function Interactions({ o, tabId, route }: { o: GameObject; tabId: string; route
       </thead>
       <tbody>
         {rows.map((it, i) => (
-          <tr key={it.index} id={rowId(i)} data-index={i} aria-selected={it.index === selected} className={styles.row}>
+          <tr key={it.index} {...grid.row(i)} className={styles.row}>
             <td title={it.menu_en ?? undefined}>{it.menu ?? <span className={styles.dim}>No menu text</span>}</td>
             <td>{whoText(it.who, it.flags) || <span className={styles.dim}>No one</span>}</td>
             <td>

@@ -42,6 +42,21 @@ export type Picked =
   | { kind: "object"; object: ObjectSummary }
   | { kind: "interaction"; object: GameObject; interaction: Interaction };
 
+/** What is picked in tab `tabId` while it shows `route`, if it is of `kind`. */
+export function usePicked<K extends Picked["kind"]>(
+  tabId: string,
+  route: Route,
+  kind: K,
+): Extract<Picked, { kind: K }> | undefined {
+  const at = href(route);
+  return useEditors((s) => {
+    const p = s.picked;
+    return p?.tabId === tabId && p.at === at && p.item.kind === kind
+      ? (p.item as Extract<Picked, { kind: K }>)
+      : undefined;
+  });
+}
+
 export const useEditors = create<Editors>()((set) => ({
   focused: undefined,
   tabIds: [],

@@ -1,25 +1,22 @@
 // A package: where it is, what it is to the game, its resources by type and, for user content, what the mod does.
 // The resources list is virtualized, so a package of thousands scrolls as fast as one of ten; a click shows one in
 // the inspector, a double click or Enter opens it.
-import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { Entry } from "../../api/Entry";
-import { useEditors } from "../../lib/editors";
+import { useEditors, usePicked } from "../../lib/editors";
 import { useEntries, useMods, usePackages } from "../../lib/queries";
-import { href, navigate, type Route } from "../../route";
+import { navigate, type Route } from "../../route";
 import { LocationBar } from "../../ui/LocationBar";
 import { SearchField } from "../../ui/SearchField";
 import { sharedText } from "../mods/mods";
 import styles from "./PackagePage.module.css";
 import { hexDigits, num } from "../../lib/format";
+import { useGridSelection } from "../../lib/grid";
 
 const ROW_HEIGHT = 30;
 
-const open = (e: Entry | undefined) => e && navigate({ view: "resource", key: e.key });
-
-/** The index of the row a click landed in, or -1. */
-const rowOf = (ev: MouseEvent) =>
-  Number((ev.target as HTMLElement).closest<HTMLElement>("tr[data-index]")?.dataset.index ?? -1);
+const open = (e: Entry) => navigate({ view: "resource", key: e.key });
 
 const ROLES: Record<string, string> = {
   history: "An earlier copy, kept for the pack history",
@@ -74,10 +71,7 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
   const rows = useMemo(() => filterEntries(all, text, type), [all, text, type]);
   const route: Route = { view: "package", path };
   const pick = useEditors((s) => s.pick);
-  const selected = useEditors((s) => {
-    const p = s.picked;
-    return p?.tabId === tabId && p.at === href(route) && p.item.kind === "entry" ? p.item.entry.idx : undefined;
-  });
+  const selected = usePicked(tabId, route, "entry")?.entry.idx;
   const scroller = useRef<HTMLDivElement>(null);
   // The rule is about the React Compiler, which this app doesn't use.
   // oxlint-disable-next-line react/incompatible-library
@@ -96,30 +90,17 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
   const file = path.split("/").pop() ?? path;
   const folder = pkg ? pkg.rel.split("/").slice(0, -1).join("/") : "";
 
-  const select = (index: number) => {
-    const e = rows[index];
-    if (!e) return;
-    pick(tabId, route, { kind: "entry", entry: e });
-    virtual.scrollToIndex(index);
-  };
-  const onKeyDown = (ev: KeyboardEvent) => {
-    const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / ROW_HEIGHT) - 1);
-    const moves: Record<string, number> = {
-      ArrowDown: at + 1,
-      ArrowUp: Math.max(0, at - 1),
-      PageDown: at + page,
-      PageUp: Math.max(0, at - page),
-      Home: 0,
-      End: rows.length - 1,
-    };
-    if (ev.key in moves) {
-      ev.preventDefault();
-      select(Math.min(rows.length - 1, moves[ev.key]));
-    } else if (ev.key === "Enter") {
-      ev.preventDefault();
-      open(rows[at]);
-    }
-  };
+  const grid = useGridSelection({
+    id: `${tabId}-entries`,
+    rows,
+    at,
+    select: (index) => {
+      pick(tabId, route, { kind: "entry", entry: rows[index] });
+      virtual.scrollToIndex(index);
+    },
+    open,
+    page: () => Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / ROW_HEIGHT) - 1),
+  });
 
   return (
     <div className={styles.view}>
@@ -160,16 +141,7 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
       {entries.data && rows.length === 0 && <p className={styles.note}>No resources match.</p>}
       {rows.length > 0 && (
         <div ref={scroller} className={styles.scroller}>
-          <table
-            className={styles.table}
-            role="grid"
-            aria-label="Resources"
-            aria-rowcount={rows.length + 1}
-            tabIndex={0}
-            onKeyDown={onKeyDown}
-            onClick={(ev) => select(rowOf(ev))}
-            onDoubleClick={(ev) => open(rows[rowOf(ev)])}
-          >
+          <table className={styles.table} aria-label="Resources" aria-rowcount={rows.length + 1} {...grid.grid}>
             <thead>
               <tr aria-rowindex={1}>
                 <th>Type</th>
@@ -185,13 +157,7 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
               {items.map((v) => {
                 const e = rows[v.index];
                 return (
-                  <tr
-                    key={v.key}
-                    data-index={v.index}
-                    aria-rowindex={v.index + 2}
-                    aria-selected={e.idx === selected}
-                    className={styles.row}
-                  >
+                  <tr key={v.key} {...grid.row(v.index)} aria-rowindex={v.index + 2} className={styles.row}>
                     <td className={styles.type}>{e.type_name}</td>
                     {named && (
                       <td title={e.name ?? undefined}>
