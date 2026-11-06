@@ -121,7 +121,8 @@ struct Failure(anyhow::Error);
 
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
-        let status = if self.0.downcast_ref::<BadRequest>().is_some() {
+        let bad = self.0.downcast_ref::<BadRequest>().is_some() || self.0.downcast_ref::<api::UnknownValue>().is_some();
+        let status = if bad {
             StatusCode::BAD_REQUEST
         } else if self.0.downcast_ref::<crate::workspace::NotFound>().is_some() {
             StatusCode::NOT_FOUND
@@ -445,7 +446,7 @@ async fn source(State(state): State<Shared>, Query(q): Query<SourceQuery>) -> Re
         .as_deref()
         .unwrap_or("sima")
         .parse()
-        .map_err(|e: BadRequest| Failure(e.into()))?;
+        .map_err(|e: api::UnknownValue| Failure(e.into()))?;
     let source = blocking(&state, move |ws| {
         ws.with_groups(|index, groups| {
             crate::source::source(

@@ -127,8 +127,8 @@ pub fn references(refs: &api::References) -> String {
     }
     for r in &refs.outgoing {
         let sub = r.sub.map(|s| format!("[{s}]")).unwrap_or_default();
-        let what = match r.scope.as_str() {
-            "guid" => format!("object 0x{:08X}", r.instance),
+        let what = match r.scope {
+            api::Scope::Guid => format!("object 0x{:08X}", r.instance),
             scope => format!("{} {scope} 0x{:04X}{sub}", r.type_name, r.instance),
         };
         let target = if r.depends_on_object {
@@ -186,7 +186,7 @@ pub fn search(hits: &[api::SearchHit]) -> String {
         } else {
             text
         };
-        if h.kind == "lua" {
+        if h.kind == api::SearchKind::Lua {
             let _ = writeln!(out, "{:<10} {} {text}", h.kind, h.key);
             continue;
         }

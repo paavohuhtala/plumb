@@ -98,7 +98,7 @@ export function Problems() {
         // Diagnostics come in the daemon's order, and the same code can repeat.
         // oxlint-disable-next-line react/no-array-index-key
         <li key={i} data-severity={d.severity}>
-          <Icon name={ICON[d.severity as keyof typeof ICON] ?? "info"} size={13} />
+          <Icon name={ICON[d.severity] ?? "info"} size={13} />
           {d.nodes.length > 0 ? (
             <button type="button" className={styles.row} onClick={() => select(d.nodes)}>
               {d.message}

@@ -55,7 +55,7 @@ fn stubs(api: &api::LuaApi, state: &str) -> Result<String> {
     let in_state = |f: &&api::LuaFunction| f.states.iter().any(|s| s == state);
     for owner in &api.owners {
         let functions: Vec<&api::LuaFunction> = owner.functions.iter().filter(in_state).collect();
-        if owner.kind == "global" {
+        if owner.kind == api::LuaOwnerKind::Global {
             for c in &owner.constants {
                 writeln!(o, "{} = {}", c.name, c.value).unwrap();
             }
@@ -65,7 +65,7 @@ fn stubs(api: &api::LuaApi, state: &str) -> Result<String> {
         } else if !functions.is_empty() {
             writeln!(o, "---@class {}", owner.name).unwrap();
             writeln!(o, "{} = {{}}\n", owner.name).unwrap();
-            if owner.kind == "class" {
+            if owner.kind == api::LuaOwnerKind::Class {
                 writeln!(o, "---Makes an instance; methods are called on it with `:`.").unwrap();
                 writeln!(o, "---@return {}", owner.name).unwrap();
                 writeln!(o, "function {}.new() end\n", owner.name).unwrap();
@@ -112,8 +112,8 @@ fn function(o: &mut String, owner: &api::LuaOwner, f: &api::LuaFunction, api: &a
     for i in 0..f.results as usize {
         writeln!(o, "---@return {}", f.result_types.get(i).map_or("any", String::as_str)).unwrap();
     }
-    let head = match (owner.kind.as_str(), f.call.as_str()) {
-        ("global", _) => f.name.clone(),
+    let head = match (owner.kind, f.call.as_str()) {
+        (api::LuaOwnerKind::Global, _) => f.name.clone(),
         (_, "method") => format!("{}:{}", owner.name, f.name),
         _ => format!("{}.{}", owner.name, f.name),
     };

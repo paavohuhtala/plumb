@@ -130,9 +130,9 @@ fn blocks(bhav: &Bhav, never_false: &dyn Fn(u16) -> bool) -> Vec<api::Block> {
                 .enumerate()
                 .map(|(k, s)| {
                     let kind = match (succ.len(), k) {
-                        (1, _) => "single",
-                        (_, 0) => "true",
-                        _ => "false",
+                        (1, _) => api::ExitKind::Single,
+                        (_, 0) => api::ExitKind::True,
+                        _ => api::ExitKind::False,
                     };
                     let (block, exit) = match s {
                         Succ::Node(m) if (*m as usize) < n => (Some(number[block_of[*m as usize]]), None),
@@ -142,7 +142,7 @@ fn blocks(bhav: &Bhav, never_false: &dyn Fn(u16) -> bool) -> Vec<api::Block> {
                         Succ::Exit(Exit::Error) => (None, Some("error")),
                     };
                     api::BlockExit {
-                        kind: kind.to_owned(),
+                        kind,
                         block,
                         exit: exit.map(str::to_owned),
                     }

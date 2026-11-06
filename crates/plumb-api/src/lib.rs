@@ -8,6 +8,68 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+/// A string that names none of an enum's values.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownValue {
+    /// What the enum is: `syntax`, `scope`, …
+    pub what: &'static str,
+    pub value: String,
+    pub names: &'static [&'static str],
+}
+
+impl std::fmt::Display for UnknownValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "unknown {} {}: ", self.what, self.value)?;
+        for (i, name) in self.names.iter().enumerate() {
+            let sep = match i {
+                0 => "",
+                i if i + 1 == self.names.len() => " or ",
+                _ => ", ",
+            };
+            write!(f, "{sep}{name}")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for UnknownValue {}
+
+/// `as_str`, `Display` and `FromStr` for a unit enum, with the strings it serializes to.
+macro_rules! names {
+    ($ty:ident $what:literal { $($variant:ident => $name:literal),* $(,)? }) => {
+        impl $ty {
+            /// The JSON strings of its values, in declaration order.
+            pub const NAMES: &'static [&'static str] = &[$($name),*];
+
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $name),*
+                }
+            }
+        }
+
+        impl std::fmt::Display for $ty {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.pad(self.as_str())
+            }
+        }
+
+        impl std::str::FromStr for $ty {
+            type Err = UnknownValue;
+            fn from_str(s: &str) -> Result<Self, UnknownValue> {
+                match s {
+                    $($name => Ok(Self::$variant),)*
+                    _ => Err(UnknownValue {
+                        what: $what,
+                        value: s.to_owned(),
+                        names: Self::NAMES,
+                    }),
+                }
+            }
+        }
+    };
+}
+
 /// What the daemon serves.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -293,8 +355,7 @@ pub struct OutgoingRef {
     /// `interactions`, `catalog` or `slots`.
     pub via: String,
     pub type_name: String,
-    /// `private`, `semiglobal`, `global`, `own` (the referring resource's group) or `guid`.
-    pub scope: String,
+    pub scope: Scope,
     /// The instance, or the GUID.
     pub instance: u32,
     /// The constant or string index read, if known.
@@ -323,10 +384,7 @@ pub struct IncomingRef {
 #[ts(export)]
 pub struct SearchHit {
     pub key: String,
-    /// `key`, `guid`, `tree`, `object`, `constants`, `semiglobal`, `catalog` (an object whose
-    /// catalog name matched, in `language`), `string`, or `lua` (a Lua engine function, keyed by
-    /// its `plumb:lua/…` id, with no layer, pack or package).
-    pub kind: String,
+    pub kind: SearchKind,
     /// The name or string found.
     pub text: String,
     /// The string's index in its table.
@@ -337,6 +395,38 @@ pub struct SearchHit {
     pub pack: String,
     pub rel: String,
 }
+
+/// What a search hit matched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SearchKind {
+    /// The key URI searched for.
+    Key,
+    /// An object with the GUID searched for.
+    Guid,
+    Tree,
+    Object,
+    Constants,
+    Semiglobal,
+    /// An object whose catalog name matched, in `language`.
+    Catalog,
+    String,
+    /// A Lua engine function, keyed by its `plumb:lua/…` id, with no layer, pack or package.
+    Lua,
+}
+
+names!(SearchKind "search kind" {
+    Key => "key",
+    Guid => "guid",
+    Tree => "tree",
+    Object => "object",
+    Constants => "constants",
+    Semiglobal => "semiglobal",
+    Catalog => "catalog",
+    String => "string",
+    Lua => "lua",
+});
 
 /// The languages an install has translations in, for `lang` parameters.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -373,8 +463,7 @@ pub struct ResourceText {
     pub key: String,
     /// Its path in a source tree of its group.
     pub path: String,
-    /// `sasm`, `toml`, `group` or `raw`.
-    pub form: String,
+    pub form: ResourceForm,
     /// `None` for a raw resource.
     pub text: Option<String>,
     /// Why a resource with a text form is raw.
@@ -384,17 +473,68 @@ pub struct ResourceText {
     pub package: String,
 }
 
+/// How `plumb unpack` writes a resource.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ResourceForm {
+    Sasm,
+    Toml,
+    Group,
+    Raw,
+}
+
+names!(ResourceForm "form" {
+    Sasm => "sasm",
+    Toml => "toml",
+    Group => "group",
+    Raw => "raw",
+});
+
+/// The syntaxes a tree can be read in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Syntax {
+    Sima,
+    /// `.sasm` with only what the game reads.
+    Sasm,
+    /// `.sasm` byte for byte, as source trees store it.
+    SasmExact,
+}
+
+names!(Syntax "syntax" {
+    Sima => "sima",
+    Sasm => "sasm",
+    SasmExact => "sasm_exact",
+});
+
+/// Where a source's text comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SourceOrigin {
+    /// A project file, at the source's `path`.
+    Project,
+    Decompiled,
+    Disassembled,
+}
+
+names!(SourceOrigin "origin" {
+    Project => "project",
+    Decompiled => "decompiled",
+    Disassembled => "disassembled",
+});
+
 /// A tree's code in one syntax, with what code views, the debugger and diffs need around it.
 /// Design: `docs/tree-source-design.md`.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Source {
     pub key: String,
-    /// The syntax produced: the one asked for (`sima`, `sasm` or `sasm_exact`), or `sasm_exact`
-    /// when decompiling failed.
-    pub syntax: String,
-    /// `project` (with `path`), `decompiled` or `disassembled`.
-    pub origin: String,
+    /// The syntax produced: the one asked for, or `sasm_exact` when decompiling failed.
+    pub syntax: Syntax,
+    pub origin: SourceOrigin,
     pub path: Option<String>,
     /// The owner group the tree was read for, in hex; `None` for all users of a shared tree.
     pub owner: Option<String>,
@@ -446,12 +586,42 @@ pub struct NodeComment {
 #[ts(export)]
 pub struct Token {
     pub range: TextRange,
-    /// `keyword`, `name`, `call`, `primitive`, `operator`, `number`, `string`, `comment`,
-    /// `constant`, `label` or `anchor`.
-    pub kind: String,
+    pub kind: TokenKind,
     /// A key URI or annotation address the token refers to.
     pub target: Option<String>,
 }
+
+/// A token's syntax kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum TokenKind {
+    Keyword,
+    Name,
+    Call,
+    Primitive,
+    Operator,
+    Number,
+    String,
+    Comment,
+    Constant,
+    Label,
+    Anchor,
+}
+
+names!(TokenKind "token kind" {
+    Keyword => "keyword",
+    Name => "name",
+    Call => "call",
+    Primitive => "primitive",
+    Operator => "operator",
+    Number => "number",
+    String => "string",
+    Comment => "comment",
+    Constant => "constant",
+    Label => "label",
+    Anchor => "anchor",
+});
 
 /// The ranges a node's code occupies: one, or several for a copied tail.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -465,8 +635,7 @@ pub struct NodeSpans {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct SourceDiagnostic {
-    /// `info`, `warning` or `error`.
-    pub severity: String,
+    pub severity: Severity,
     /// `goto`, `labelled_jump`, `copied_tail`, `unreachable`, `dead_store`, `divergent_call`,
     /// `unresolved_call`, `stale_annotations` or `decompile_failed`.
     pub code: String,
@@ -474,6 +643,21 @@ pub struct SourceDiagnostic {
     pub range: Option<TextRange>,
     pub nodes: Vec<u16>,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Severity {
+    Info,
+    Warning,
+    Error,
+}
+
+names!(Severity "severity" {
+    Info => "info",
+    Warning => "warning",
+    Error => "error",
+});
 
 /// A range of text, end exclusive.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, TS)]
@@ -738,11 +922,26 @@ pub struct LuaTerm {
 #[ts(export)]
 pub struct LuaOwner {
     pub name: String,
-    /// `global`, `namespace` or `class`. Classes have `new()` and methods called with `:`.
-    pub kind: String,
+    pub kind: LuaOwnerKind,
     pub functions: Vec<LuaFunction>,
     pub constants: Vec<LuaConstant>,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum LuaOwnerKind {
+    Global,
+    Namespace,
+    /// Has `new()` and methods called with `:`.
+    Class,
+}
+
+names!(LuaOwnerKind "Lua owner kind" {
+    Global => "global",
+    Namespace => "namespace",
+    Class => "class",
+});
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -808,13 +1007,29 @@ pub struct Block {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct BlockExit {
-    /// `true`, `false`, or `single` for a node with one exit.
-    pub kind: String,
+    pub kind: ExitKind,
     /// The block it goes to, by index.
     pub block: Option<u32>,
     /// `true`, `false`, `error` or `invalid` when it leaves the tree.
     pub exit: Option<String>,
 }
+
+/// Which of a node's exits a block exit is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ExitKind {
+    True,
+    False,
+    /// The exit of a node with one exit.
+    Single,
+}
+
+names!(ExitKind "exit kind" {
+    True => "true",
+    False => "false",
+    Single => "single",
+});
 
 /// A tree an object or interaction runs, by the instance it names; `tree` is `None` when no
 /// loaded tree has it.
@@ -964,8 +1179,8 @@ pub struct Tree {
     pub uri: String,
     pub key: String,
     pub name: Option<String>,
-    /// `private`, `semiglobal` or `global`, by the group it is in.
-    pub scope: String,
+    /// Private, semi-global or global, by the group it is in.
+    pub scope: Scope,
     /// The objects of its group, for a private tree.
     pub objects: Vec<Named>,
     /// Its library, for a semi-global tree.
@@ -991,6 +1206,28 @@ pub struct Tree {
     pub callees: Vec<Callee>,
 }
 
+/// Where a reference finds its target. A tree's is private, semi-global or global.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Scope {
+    Private,
+    Semiglobal,
+    Global,
+    /// The referring resource's group.
+    Own,
+    /// An object, by GUID.
+    Guid,
+}
+
+names!(Scope "scope" {
+    Private => "private",
+    Semiglobal => "semiglobal",
+    Global => "global",
+    Own => "own",
+    Guid => "guid",
+});
+
 /// An interaction or OBJf hook running a tree.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -1009,8 +1246,8 @@ pub struct Run {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Callee {
-    /// `private`, `semiglobal` or `global`, as the call names it.
-    pub scope: String,
+    /// Private, semi-global or global, as the call names it.
+    pub scope: Scope,
     pub instance: u32,
     /// The tree it lands on; `None` when that depends on the running object or nothing loaded
     /// has it.
@@ -1109,4 +1346,42 @@ pub struct Rating {
     /// `chew`.
     pub need: String,
     pub value: i32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every name parses to a value that serializes to it, and nothing else parses.
+    fn names_are_json<T>(names: &[&str])
+    where
+        T: std::str::FromStr<Err = UnknownValue> + Serialize + for<'de> Deserialize<'de> + std::fmt::Display,
+    {
+        for &name in names {
+            let value: T = name.parse().unwrap();
+            assert_eq!(value.to_string(), name);
+            assert_eq!(serde_json::to_value(&value).unwrap(), name);
+            assert_eq!(serde_json::from_value::<T>(name.into()).unwrap().to_string(), name);
+        }
+        assert!("nonsense".parse::<T>().is_err());
+    }
+
+    #[test]
+    fn enum_names_match_their_json() {
+        names_are_json::<SearchKind>(SearchKind::NAMES);
+        names_are_json::<ResourceForm>(ResourceForm::NAMES);
+        names_are_json::<Syntax>(Syntax::NAMES);
+        names_are_json::<SourceOrigin>(SourceOrigin::NAMES);
+        names_are_json::<TokenKind>(TokenKind::NAMES);
+        names_are_json::<Severity>(Severity::NAMES);
+        names_are_json::<LuaOwnerKind>(LuaOwnerKind::NAMES);
+        names_are_json::<ExitKind>(ExitKind::NAMES);
+        names_are_json::<Scope>(Scope::NAMES);
+    }
+
+    #[test]
+    fn unknown_values_list_the_known_ones() {
+        let err = "sasm2".parse::<Syntax>().unwrap_err();
+        assert_eq!(err.to_string(), "unknown syntax sasm2: sima, sasm or sasm_exact");
+    }
 }
