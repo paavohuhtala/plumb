@@ -115,11 +115,15 @@ pub fn source(
         notes.push(diagnostic(api::Severity::Warning, "library_problem", message));
     }
     let fresh = annotations.as_ref().filter(|a| a.hash.eq_ignore_ascii_case(&hash));
-    let variable_names: Vec<(String, String)> = fresh
+    let variables: Vec<Variable> = fresh
         .map(|a| {
             a.variables
                 .iter()
-                .filter_map(|(v, (name, _))| Some((v.clone(), name.clone()?)))
+                .map(|(v, (name, ty))| Variable {
+                    address: v.clone(),
+                    name: name.clone(),
+                    ty: ty.clone(),
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -177,15 +181,7 @@ pub fn source(
         return Ok(hit);
     }
     let made = make(
-        index,
-        &reach,
-        syntax,
-        &owner_hex,
-        notes,
-        comments,
-        variable_names,
-        applied,
-        &version,
+        index, &reach, syntax, &owner_hex, notes, comments, variables, applied, &version,
     )?;
     cache.insert(version, made.clone());
     Ok(made)
@@ -200,7 +196,7 @@ fn make(
     owner_hex: &Option<String>,
     mut notes: Vec<api::SourceDiagnostic>,
     comments: std::collections::BTreeMap<u16, String>,
-    variable_names: Vec<(String, String)>,
+    variables: Vec<Variable>,
     applied: Option<api::SourceAnnotations>,
     version: &str,
 ) -> Result<api::Source> {
@@ -264,7 +260,25 @@ fn make(
     if syntax != Syntax::Sima {
         return Ok(disassembled(syntax, notes));
     }
-    let d = sima_decompile::decompile(instance as u16, &bhav, &env);
+    // Annotated types, by any node of the variable's web.
+    let mut typed = sima_decompile::types::Annotations::default();
+    for v in &variables {
+        let (Some(key), Some(t)) = (web_key(&v.address), v.ty.as_deref()) else {
+            continue;
+        };
+        let mut c = simantics_asm::cursor::Cursor::new(t);
+        match sima::library::ty(&mut c) {
+            Ok(parsed) if c.pos() == t.len() => {
+                typed.types.insert(key, parsed);
+            }
+            _ => notes.push(diagnostic(
+                api::Severity::Warning,
+                "ignored_annotation",
+                format!("The type {t} for {} is not used: it is not a type.", v.address),
+            )),
+        }
+    }
+    let d = sima_decompile::decompile_annotated(instance as u16, &bhav, &env, 2, &typed);
     if let Err(why) = &d.check {
         let failed = diagnostic(
             api::Severity::Error,
@@ -324,20 +338,46 @@ fn make(
             }
         }
     }
+    // Names by the web their address resolves to, so they follow the variable when the
+    // analysis merges or splits webs. An address that resolves to nothing is orphaned.
+    let resolved = |address: &str| {
+        let (kind, index, site) = web_key(address)?;
+        Some((kind, index, sima_decompile::types::resolve(&d.webs, kind, index, site)?))
+    };
     let mut names = std::collections::BTreeMap::new();
-    for (address, name) in &variable_names {
-        let Some(key) = web_key(address) else { continue };
-        if !crate::annotations::is_variable_name(name) || !taken.insert(name.clone()) {
+    for v in &variables {
+        let (Some(name), Some(key)) = (&v.name, resolved(&v.address)) else {
+            continue;
+        };
+        if !crate::annotations::is_variable_name(name) || names.contains_key(&key) || !taken.insert(name.clone()) {
+            let address = &v.address;
             notes.push(diagnostic(
                 api::Severity::Warning,
                 "ignored_annotation",
                 format!(
-                    "The name {name} for {address} is not used: it is not a variable name, or another variable or parameter has it."
+                    "The name {name} for {address} is not used: it is not a variable name, another variable or parameter has it, or another annotation names the same variable."
                 ),
             ));
             continue;
         }
         names.insert(key, name.clone());
+    }
+    for c in &d.type_conflicts {
+        let site = match c.def {
+            sima::ast::DefSite::Entry => "entry".to_owned(),
+            sima::ast::DefSite::Node(n) => format!("n{n}"),
+        };
+        let types: Vec<String> = c.types.iter().map(ToString::to_string).collect();
+        notes.push(diagnostic(
+            api::Severity::Info,
+            "type_conflict",
+            format!(
+                "{}[{}]@{site} could be {}, so it prints without a type.",
+                c.kind.name(),
+                c.index,
+                types.join(" or ")
+            ),
+        ));
     }
     let extras = sima::print::Extras {
         webs: d.webs.clone(),
@@ -389,10 +429,14 @@ fn make(
     // Annotations whose variable or node the output no longer has, after the tree or the
     // analysis changed.
     let shown: std::collections::HashSet<&str> = tokens.iter().filter_map(|t| t.target.as_deref()).collect();
-    let mut lost: Vec<String> = variable_names
+    let mut lost: Vec<String> = variables
         .iter()
-        .map(|(address, _)| format!("{}#{address}", targets.tree))
-        .filter(|a| !shown.contains(a.as_str()))
+        .filter(|v| {
+            let stack = v.address.starts_with("stack@");
+            let full = format!("{}#{}", targets.tree, v.address);
+            resolved(&v.address).is_none() || (stack && !shown.contains(full.as_str()))
+        })
+        .map(|v| format!("{}#{}", targets.tree, v.address))
         .collect();
     lost.extend(
         extras_nodes_missing(&extras.comments, bhav.nodes.len())
@@ -491,6 +535,13 @@ fn make(
         annotations: applied,
         declarations,
     })
+}
+
+/// A variable's annotations, by its address within the tree (`local[0]@n4`).
+struct Variable {
+    address: String,
+    name: Option<String>,
+    ty: Option<String>,
 }
 
 /// Line starts of a text, to turn byte offsets into LSP positions.
