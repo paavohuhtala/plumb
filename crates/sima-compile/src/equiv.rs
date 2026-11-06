@@ -2,70 +2,40 @@
 //! from node 0, both run the same nodes in the same order, edge for edge, over the edges the
 //! original can take. Nodes are compared as the game reads them: comparisons up to negation
 //! with swapped edges, primitives by the fields their handlers read and the bits `unknown`
-//! carries, calls by the arguments the callee can read. Locals compare up to renaming: each
-//! def–use web of a local in one tree corresponds to exactly one in the other.
+//! carries, calls by the arguments the callee can read. Locals compare up to renaming: two
+//! locals read as the same operand must hold what the same pairs of nodes wrote, or both the
+//! entry value.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use plumb_resources::bhav::{Bhav, Target};
 use simantics_asm::operands::CallArgs;
 use simantics_asm::owner::{DataRef, LITERAL, LOCAL};
 use simantics_asm::prim::{Kind, Value};
 use simantics_ir::cfg::Exit;
-use simantics_ir::dataflow::{Flow, Webs, webs};
+use simantics_ir::dataflow::Flow;
 use simantics_ir::semantics::FalseExit;
 use simantics_ir::{Node, Op, Slot, Tree, effects};
 
-/// The correspondence between the two trees' local webs.
+/// The locals paired up while walking the two trees, for [`same_values`].
+#[derive(Default)]
 struct Rename {
-    a: Webs,
-    b: Webs,
-    there: HashMap<usize, usize>,
-    back: HashMap<usize, usize>,
+    /// The state being compared.
+    state: usize,
+    /// (state, original's local, compiled tree's local) for each operand pair.
+    pairs: Vec<(usize, u16, u16)>,
 }
 
 impl Rename {
-    fn new(a: &Tree, b: &Tree, callee_args: &dyn Fn(u16) -> Option<u8>) -> Self {
-        let local_webs = |t: &Tree| {
-            let fx: Vec<_> = t
-                .nodes
-                .iter()
-                .map(|n| {
-                    let args = match n.op {
-                        Op::Call { tree, .. } => callee_args(tree),
-                        _ => None,
-                    };
-                    effects(n, args)
-                })
-                .collect();
-            // Calls can't reach the caller's locals.
-            let flow = Flow::new(t, &fx, |_| None);
-            webs(t, &flow, |s| matches!(s, Slot::Local(_)))
-        };
-        Self {
-            a: local_webs(a),
-            b: local_webs(b),
-            there: HashMap::new(),
-            back: HashMap::new(),
-        }
-    }
-
-    /// Whether `x` at node `i` of the original and `y` at node `j` of the compiled tree are the
-    /// same value: equal, or locals of corresponding webs.
-    fn same(&mut self, i: u16, x: DataRef, j: u16, y: DataRef) -> bool {
-        if x.owner != LOCAL || y.owner != LOCAL {
-            return x == y;
-        }
-        let wa = self.a.at.get(&(i as u32, Slot::Local(x.value))).copied();
-        let wb = self.b.at.get(&(j as u32, Slot::Local(y.value))).copied();
-        match (wa, wb) {
-            (Some(wa), Some(wb)) => {
-                self.a.entry[wa] == self.b.entry[wb]
-                    && *self.there.entry(wa).or_insert(wb) == wb
-                    && *self.back.entry(wb).or_insert(wa) == wa
+    /// Whether `x` in the original and `y` in the compiled tree can be the same value: equal,
+    /// or two locals, which [`same_values`] checks later.
+    fn same(&mut self, _i: u16, x: DataRef, _j: u16, y: DataRef) -> bool {
+        match (x.owner == LOCAL, y.owner == LOCAL) {
+            (true, true) => {
+                self.pairs.push((self.state, x.value, y.value));
+                true
             }
-            // Slots no web covers (out of range) stay as they are.
-            (None, None) => x == y,
+            (false, false) => x == y,
             _ => false,
         }
     }
@@ -100,21 +70,41 @@ pub fn equivalent(original: &Bhav, compiled: &Bhav, callee_args: &dyn Fn(u16) ->
     if a.nodes.is_empty() {
         return Ok(());
     }
-    let mut rename = Rename::new(&a, &b, callee_args);
+    // The walk's states: a node of each tree, compared as a pair.
+    let mut rename = Rename::default();
+    let mut states: Vec<(u16, u16)> = Vec::new();
+    let mut index: HashMap<(u16, u16), usize> = HashMap::new();
+    let mut swaps: Vec<bool> = Vec::new();
+    // Per state, the states its true and false edges lead to.
+    let mut edges: Vec<[Option<usize>; 2]> = Vec::new();
     let mut seen = HashSet::new();
-    let mut work = vec![(To::Node(0), To::Node(0))];
-    while let Some((x, y)) = work.pop() {
+    let mut work: Vec<(Option<usize>, bool, To, To)> = vec![(None, true, To::Node(0), To::Node(0))];
+    while let Some((from, on_true, x, y)) = work.pop() {
+        if let (To::Node(i), To::Node(j)) = (x, y) {
+            let p = *index.entry((i, j)).or_insert_with(|| {
+                states.push((i, j));
+                swaps.push(false);
+                edges.push([None, None]);
+                states.len() - 1
+            });
+            if let Some(f) = from {
+                edges[f][usize::from(!on_true)] = Some(p);
+            }
+        }
         if !seen.insert((x, y)) {
             continue;
         }
         match (x, y) {
             (To::Node(i), To::Node(j)) => {
+                let p = index[&(i, j)];
                 let (n, m) = (&a.nodes[i as usize], &b.nodes[j as usize]);
                 let args = match n.op {
                     Op::Call { tree, .. } => callee_args(tree),
                     _ => None,
                 };
+                rename.state = p;
                 let swap = same(n, m, args, (i, j), &mut rename).map_err(|e| format!("node {i}: {e}"))?;
+                swaps[p] = swap;
                 let (mt, mf) = if swap {
                     (m.on_false, m.on_true)
                 } else {
@@ -122,14 +112,95 @@ pub fn equivalent(original: &Bhav, compiled: &Bhav, callee_args: &dyn Fn(u16) ->
                 };
                 let live = effects(n, args).false_exit;
                 if live != FalseExit::Always {
-                    work.push((to(n.on_true), to(mt)));
+                    work.push((Some(p), true, to(n.on_true), to(mt)));
                 }
                 if live != FalseExit::Never {
-                    work.push((to(n.on_false), to(mf)));
+                    work.push((Some(p), false, to(n.on_false), to(mf)));
                 }
             }
             (To::Exit(e), To::Exit(f)) if e == f => {}
             (x, y) => return Err(format!("{x:?} where the original goes, {y:?} in the compiled tree")),
+        }
+    }
+    same_values(&a, &b, callee_args, &states, &swaps, &edges, &rename.pairs)
+}
+
+/// Whether every pair of locals read together holds the same value: over the walk's states,
+/// the same states' writes (or the entry value) reach both.
+fn same_values(
+    a: &Tree,
+    b: &Tree,
+    callee_args: &dyn Fn(u16) -> Option<u8>,
+    states: &[(u16, u16)],
+    swaps: &[bool],
+    edges: &[[Option<usize>; 2]],
+    pairs: &[(usize, u16, u16)],
+) -> Result<(), String> {
+    if pairs.is_empty() {
+        return Ok(());
+    }
+    let flow = |t: &Tree| {
+        let fx: Vec<_> = t
+            .nodes
+            .iter()
+            .map(|n| {
+                let args = match n.op {
+                    Op::Call { tree, .. } => callee_args(tree),
+                    _ => None,
+                };
+                effects(n, args)
+            })
+            .collect();
+        Flow::new(t, &fx, |_| None)
+    };
+    let (fa, fb) = (flow(a), flow(b));
+    const ENTRY: usize = usize::MAX;
+    // The writes of `slot` reaching each state, on one side of the walk.
+    let reach = |compiled: bool, slot: Slot| -> Vec<BTreeSet<usize>> {
+        let mut r: Vec<Option<BTreeSet<usize>>> = vec![None; states.len()];
+        r[0] = Some(BTreeSet::from([ENTRY]));
+        let mut work = vec![0];
+        while let Some(p) = work.pop() {
+            let (i, j) = states[p];
+            let node = if compiled {
+                &fb.nodes[j as usize]
+            } else {
+                &fa.nodes[i as usize]
+            };
+            let here = r[p].clone().unwrap_or_default();
+            for (k, next) in edges[p].iter().enumerate() {
+                let Some(q) = *next else { continue };
+                // The compiled node's own edge, when its edges are swapped.
+                let its_true = (k == 0) != (compiled && swaps[p]);
+                let writes = node.defs.contains(slot) || its_true && node.defs_on_true.contains(slot);
+                let mut out = if writes { BTreeSet::new() } else { here.clone() };
+                if writes || node.may_defs.contains(slot) {
+                    out.insert(p);
+                }
+                let old = r[q].get_or_insert_with(BTreeSet::new);
+                let before = old.len();
+                old.extend(out);
+                if old.len() != before || before == 0 {
+                    work.push(q);
+                }
+            }
+        }
+        r.into_iter().map(Option::unwrap_or_default).collect()
+    };
+    let mut memo: HashMap<(bool, u16), Vec<BTreeSet<usize>>> = HashMap::new();
+    for &(p, x, y) in pairs {
+        let (i, j) = states[p];
+        let reads =
+            fa.nodes[i as usize].uses.contains(Slot::Local(x)) || fb.nodes[j as usize].uses.contains(Slot::Local(y));
+        if !reads {
+            continue;
+        }
+        let ra = memo.entry((false, x)).or_insert_with(|| reach(false, Slot::Local(x)))[p].clone();
+        let rb = &memo.entry((true, y)).or_insert_with(|| reach(true, Slot::Local(y)))[p];
+        if ra != *rb {
+            return Err(format!(
+                "node {i}: local[{x}] doesn't hold what local[{y}] holds in the compiled tree"
+            ));
         }
     }
     Ok(())
