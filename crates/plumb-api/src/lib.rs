@@ -654,6 +654,8 @@ pub struct Token {
     pub kind: TokenKind,
     /// A key URI or annotation address the token refers to.
     pub target: Option<String>,
+    /// For a constant, its value in the BCON the tree reaches.
+    pub value: Option<String>,
 }
 
 /// A token's syntax kind.
