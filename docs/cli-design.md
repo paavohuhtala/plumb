@@ -27,6 +27,7 @@ plumb [--config <file>] [--db <file>] <command>
     objects [category]               a category's objects (--sort, --desc, --offset, --limit)
     annotate <address> <field> [v]   a comment on a node or a variable's name or type
     lua <query>                      the game's Lua engine API by function, namespace or class
+    image <key> -o <file.png>        a texture as PNG (--mip)
     diff                             to come
 
   package (pkg)                      package files on disk, no install needed

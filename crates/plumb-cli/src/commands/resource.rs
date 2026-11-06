@@ -116,6 +116,17 @@ pub enum Command {
         #[arg(long, default_value_t = 100)]
         limit: usize,
     },
+    /// A texture (TXTR) as a PNG file.
+    Image {
+        /// A TXTR key, e.g. `TXTR/1C0532FA/FF9696D7/D14C2A38`.
+        key: String,
+        /// The mip level, 0 the full size.
+        #[arg(long, default_value_t = 0)]
+        mip: usize,
+        /// Where to write the PNG.
+        #[arg(short, long)]
+        out: PathBuf,
+    },
     /// The game's Lua engine API: functions whose name, namespace or class contains `query`.
     Lua {
         query: String,
@@ -161,6 +172,11 @@ impl Command {
         let index = cx.setup()?.paths.open()?;
         let out = match self {
             Self::Decompile { .. } | Self::Lua { .. } => unreachable!(),
+            Self::Image { key, mip, out } => {
+                let png = plumb_server::image::png(&index, &key, None, mip)?;
+                std::fs::write(&out, &png).with_context(|| format!("writing {}", out.display()))?;
+                format!("{key} mip {mip}: {} bytes to {}\n", png.len(), out.display())
+            }
             Self::Read { key, syntax: None, .. } => text::resource_text(&workspace::read(&index, &key)?),
             Self::Read {
                 key,
