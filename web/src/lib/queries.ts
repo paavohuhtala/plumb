@@ -5,6 +5,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { get } from "../client";
 import type { CallTree } from "../api/CallTree";
 import type { Category } from "../api/Category";
+import type { Conflicts } from "../api/Conflicts";
 import type { Graph } from "../api/Graph";
 import type { LibraryEntity } from "../api/LibraryEntity";
 import type { LuaApi } from "../api/LuaApi";
@@ -93,6 +94,10 @@ export function useCalls(direction: "callers" | "callees", key: string, owner: s
 /** The installed mods in load order, with what each adds, overrides and shares. The first call after an index
  *  update scans every package, so it takes a few seconds. */
 export const useMods = () => useQuery({ queryKey: ["mods"], queryFn: () => get<Mods>("mods") });
+
+/** The keys two or more mods carry, those whose copies differ first. */
+export const useConflicts = () =>
+  useQuery({ queryKey: ["conflicts"], queryFn: () => get<Conflicts>("conflicts", { limit: 2000 }) });
 
 /** What one mod package does with each of its keys. */
 export const useModDetail = (path: string) =>

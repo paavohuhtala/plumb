@@ -132,7 +132,7 @@ function TabContent({ tab }: { tab: EditorTab }) {
       )}
       {route.view === "lua" && <LuaPage tabId={tab.id} at={route.at} />}
       {route.view === "diff" && <DiffPage key={href(route)} a={route.a} b={route.b} />}
-      {route.view === "mods" && <ModsPage path={route.path} />}
+      {route.view === "mods" && <ModsPage path={route.path} show={route.show} />}
       {route.view !== "catalog" && route.view !== "lua" && route.view !== "diff" && route.view !== "mods" && !page && (
         <div className="view">
           {route.view === "home" && <Home />}

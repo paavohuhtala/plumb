@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import type { CallTree } from "../src/api/CallTree";
 import type { Annotate } from "../src/api/Annotate";
 import type { Category } from "../src/api/Category";
+import type { Conflicts } from "../src/api/Conflicts";
 import type { Graph } from "../src/api/Graph";
 import type { Languages } from "../src/api/Languages";
 import type { LibraryEntity } from "../src/api/LibraryEntity";
@@ -647,6 +648,36 @@ export const mods: Mods = {
   ],
 };
 
+/** The keys the two mods collide on: their tuning differs, a shared texture is identical. */
+const conflicts: Conflicts = {
+  items: [
+    {
+      key: `plumb:BCON/${TV}/1001`,
+      name: "Tuning",
+      type_name: "BCON",
+      copies: [
+        { package: SET, hash: "d".repeat(32), position: 1 as unknown as bigint },
+        { package: FIX, hash: OLDER, position: 0 as unknown as bigint },
+      ],
+      identical: false,
+      overrides_game: true,
+    },
+    {
+      key: "plumb:TXTR/1C0532FA/77",
+      name: "tv-screen",
+      type_name: "TXTR",
+      copies: [
+        { package: SET, hash: "e".repeat(32), position: 1 as unknown as bigint },
+        { package: FIX, hash: "e".repeat(32), position: 0 as unknown as bigint },
+      ],
+      identical: true,
+      overrides_game: false,
+    },
+  ],
+  more: 0,
+  identical: 1,
+};
+
 const modKey = (over: Partial<ModKey> & Pick<ModKey, "key">): ModKey => ({
   name: null,
   type_name: over.key.replace(/^plumb:/, "").split("/")[0],
@@ -752,6 +783,7 @@ export async function mockDaemon(page: Page) {
       languages,
       lua,
       mods,
+      conflicts,
       "mods/package": modDetail(url.searchParams.get("path") ?? ""),
       objects: objectsIn(url.searchParams.get("category") ?? "", lang),
       search: search(url.searchParams.get("text") ?? ""),

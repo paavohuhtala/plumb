@@ -213,3 +213,10 @@
   color: var(--link);
   font-size: 12px;
 }
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}

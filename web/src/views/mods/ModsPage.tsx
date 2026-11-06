@@ -10,6 +10,7 @@ import { Label } from "../../ui/Label";
 import { LocationBar } from "../../ui/LocationBar";
 import { SearchField } from "../../ui/SearchField";
 import { Segmented } from "../../ui/Segmented";
+import { ConflictList } from "./ConflictList";
 import { filterMods, keyStatus, modFolder, modName, type ModFilter } from "./mods";
 import styles from "./ModsPage.module.css";
 
@@ -204,7 +205,12 @@ function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: string) =
   );
 }
 
-export function ModsPage({ path }: { path?: string }) {
+const SHOW = [
+  ["packages", "Packages"],
+  ["conflicts", "Conflicts"],
+] as const;
+
+export function ModsPage({ path, show }: { path?: string; show?: "conflicts" }) {
   const mods = useMods();
   const packages = mods.data?.packages ?? [];
   const byPath = new Map(packages.map((p) => [p.path, p]));
@@ -217,12 +223,22 @@ export function ModsPage({ path }: { path?: string }) {
           { name: "Mods", onClick: path ? () => navigate({ view: "mods" }) : undefined },
           ...(path ? [{ name: nameOf(path) }] : []),
         ]}
-      />
+      >
+        {!path && (
+          <Segmented
+            label="Show"
+            options={SHOW}
+            value={show ?? "packages"}
+            onChange={(v) => navigate(v === "conflicts" ? { view: "mods", show: "conflicts" } : { view: "mods" })}
+          />
+        )}
+      </LocationBar>
       <div className={styles.scroller}>
         {mods.isPending && <p className={styles.note}>Reading every mod</p>}
         {mods.error && <p className={styles.error}>{mods.error.message}</p>}
         {mods.data && !packages.length && <p className={styles.note}>No mods installed.</p>}
-        {mods.data && !path && packages.length > 0 && <ModList packages={packages} />}
+        {mods.data && !path && !show && packages.length > 0 && <ModList packages={packages} />}
+        {mods.data && !path && show === "conflicts" && <ConflictList nameOf={nameOf} />}
         {path && mods.data && !mod && <p className={styles.note}>No mod at {path}</p>}
         {mod && <ModDetailView mod={mod} nameOf={nameOf} />}
       </div>
