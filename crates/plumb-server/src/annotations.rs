@@ -84,6 +84,66 @@ pub fn parse_address(address: &str) -> Result<(String, Target)> {
     }
 }
 
+/// Words a variable name can't be: Sima's keywords and the prelude's place names.
+const RESERVED: &[&str] = &[
+    "if",
+    "else",
+    "loop",
+    "while",
+    "for",
+    "in",
+    "match",
+    "break",
+    "continue",
+    "goto",
+    "return",
+    "assert",
+    "let",
+    "mut",
+    "fn",
+    "me",
+    "self",
+    "true",
+    "false",
+    "error",
+    "await",
+    "wide",
+    "expression",
+    "temp",
+    "param",
+    "local",
+    "stack",
+    "global",
+    "room",
+    "hood",
+    "neighbor",
+    "job",
+    "advert",
+    "owner",
+    "bcon",
+    "bhav",
+    "prim",
+    "extern",
+    "struct",
+    "enum",
+    "impl",
+    "const",
+    "static",
+    "use",
+    "mod",
+    "pub",
+    "as",
+    "_",
+];
+
+/// Whether `name` can name a variable in Sima: an identifier that isn't reserved.
+pub fn is_variable_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && !RESERVED.contains(&name)
+}
+
 /// The annotation folders and an index of their files by tree.
 pub struct Store {
     /// Read in order, the first holding a tree's file winning; edits go to the first.
@@ -193,6 +253,12 @@ impl Store {
                         comments.remove(&key);
                     }
                 }
+            }
+            (Target::Variable(_), "name") if text.is_some_and(|t| !is_variable_name(t)) => {
+                bail!(BadRequest(format!(
+                    "{} is not a variable name: letters, digits and _, not starting with a digit, and not a keyword",
+                    text.unwrap_or_default()
+                )));
             }
             (Target::Variable(v), "name" | "type") => {
                 let variables = table(&mut doc, "variables");
