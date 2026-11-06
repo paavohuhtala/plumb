@@ -218,7 +218,16 @@ One per package, listing every compressed resource and its uncompressed size. It
 
 ### Group hash
 
-`GroupHash(name) = CRC24(lowercase(trim(name))) | 0x7F000000`, where CRC24 is the OpenPGP CRC-24 (polynomial `0x864CFB`, initial value `0xB704CE`, no reflection, no final XOR) over the name's bytes. `InstanceHash(name)` is the same CRC24 OR'ed with `0xFF000000`. `SubTypeHash(name)` (used for the "resource"/high-instance field) is the standard CRC-32 of the lowercased name. Verified: `GroupHash("Global") = 0x7FD46CD0`, `GroupHash("Behavior") = 0x7FE59FD0`, and every semi-global in `semiglobals.xml`.
+`GroupHash(name) = CRC24(lowercase(trim(name))) | 0x7F000000`, where CRC24 is the OpenPGP CRC-24 (polynomial `0x864CFB`, initial value `0xB704CE`, no reflection, no final XOR) over the name's bytes. `InstanceHash(name)` is the same CRC24 OR'ed with `0xFF000000`. `SubTypeHash(name)` (used for the "resource"/high-instance field) is the CRC-32/MPEG-2 of the lowercased name (polynomial `0x04C11DB7`, initial value `0xFFFFFFFF`, no reflection, no final XOR; **verified** in the executable's `sgres_NameToKey`). Verified: `GroupHash("Global") = 0x7FD46CD0`, `GroupHash("Behavior") = 0x7FE59FD0`, and every semi-global in `semiglobals.xml`.
+
+### Scenegraph names to keys
+
+Scenegraph resources (CRES, SHPE, GMND, GMDC, TXMT, TXTR, LIFO, ANIM and the rest) refer to each other by cSGResource name. The game turns a name into a key with one function (`sgres_NameToKey`, **verified**):
+
+- **Group.** A name without `!` is in group `0x1C0532FA`. Otherwise the part before the first `!` selects the group: empty (`!name`) means `0x1C0532FA`; `#…` or `##…` is a number (`#0x7F123456!name`); `*` means the group of a context name the caller passes (a package's local group); any other text is a group name, hashed with `GroupHash`. The rest of the name, after the `!`, gives the instance.
+- **Instance and resource.** `InstanceHash(rest)` and `SubTypeHash(rest)` of the lower-cased name; both 0 when the rest is empty.
+- **Type.** From the suffix: `_scen` `0x25232B11`, `_cres` `0xE519C933`, `_shpe` `0xFC6EB1F7`, `_view` `0xBCA76DDC`, `_gmnd` `0x7BA3838C`, `_gmdc` `0xAC4F8687`, `_txmt` `0x49596978`, `_txtr` `0x1C4A276C`, `_anim` `0xFB00791E`, `_ansc` `0x499743E5`, `_lifo` `0xED534136`; `_lght` and anything else give 0, for callers that know the type.
+- **Exceptions.** A fixed table of 14 names keeps only the low 24 bits of the instance (no `0xFF`), presumably to avoid key collisions: `paintinghorizontallandscape_canvasback_txmt`, `afhairmeg_black_txmt`, `afhairmeg_blond_txmt`, `ambodysuperchef_japanblack_reflected_txmt`, `afhairhatfirefighter_kinky_red_txmt`, `amhairpgskater_black_alpha3_txmt`, `wall-wallpaperwcoffer-bump_txtr`, `wall-wallpaperwcoffer-bump0_lifo`, `wall-wallpaperwcoffer-bump1_lifo`, `aftophalter-dots0_lifo`, `aftophalter-dots1_lifo`, `a-teach-see_anim`, `o2a-counter-sandwich2tray-door-counter-animation_anim` and `o-accessorytoolswrench-maintain-stop-lhand_anim`. The install's data agrees: of 49,263 LIFOs, the 4 without the `0xFF` high byte are exactly the four LIFOs in this list.
 
 ### How a package's local group is derived
 
