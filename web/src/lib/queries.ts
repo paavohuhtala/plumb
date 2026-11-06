@@ -203,7 +203,8 @@ export function useSearch(text: string) {
 }
 
 /** The catalog's category tree with counts. */
-export const useCatalog = () => useQuery({ queryKey: ["catalog"], queryFn: () => get<Category[]>("catalog") });
+export const useCatalog = (enabled = true) =>
+  useQuery({ queryKey: ["catalog"], queryFn: () => get<Category[]>("catalog"), enabled });
 
 /** Every object under a category, in one page: lists are sorted and filtered here. */
 export function useObjects(category: string) {

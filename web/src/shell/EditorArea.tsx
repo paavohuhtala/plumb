@@ -37,7 +37,7 @@ function useTitle(route: Route): { title: string; icon: IconName } {
   const key = route.view === "resource" ? route.key : "";
   const object = useObject(key, kind === "object");
   const tree = useTree(key, kind === "tree");
-  const catalog = useCatalog();
+  const catalog = useCatalog(route.view === "catalog");
   switch (route.view) {
     case "home":
       return { title: "Your game", icon: "folder" };
