@@ -9,6 +9,7 @@ use plumb_core::hash::crc32_mpeg2;
 use plumb_core::install::find_uc_packs;
 use plumb_core::{Package, TypeId};
 use plumb_db::{GroupQuery, Index, KeyQuery};
+use plumb_resources::Objd;
 use plumb_resources::str::StrTable;
 
 use crate::cache::At;
@@ -93,12 +94,41 @@ pub fn with_alpha(jpeg: &[u8]) -> Result<Option<Vec<u8>>> {
 }
 
 /// The game's thumbnail of the object whose OBJD is `key`, as a JPEG, if a pack ships one. The
-/// key comes from the OBJD's group and its default model name (STR# 0x85 entry 1).
+/// key comes from the OBJD's group and its default model name (STR# 0x85 entry 1). An object
+/// replacing another of the same GUID, as `Res/Overrides` objects do from another group, falls
+/// back to the thumbnails of the other copies.
 pub fn object(index: &Index, game_dir: &Path, seeds: &At<Seeds>, key: &str) -> Result<Option<Vec<u8>>> {
     let query = parse_key(key)?;
     if query.type_id != TypeId::OBJD {
         bail!(BadRequest(format!("{query} is not an object definition")));
     }
+    let seeds = seeds.get(|| Ok(scan(game_dir)))?;
+    let mut found = seed_of(index, &seeds, &query)?;
+    if found.is_none()
+        && let Some(winner) = index.winner_of(&query)?
+        && let Ok(objd) = Objd::parse(&index.contents(&winner)?)
+    {
+        for other in index.objects_with_guid(objd.guid())? {
+            if other != query
+                && let Some(at) = seed_of(index, &seeds, &other)?
+            {
+                found = Some(at);
+                break;
+            }
+        }
+    }
+    let Some((path, idx)) = found else {
+        return Ok(None);
+    };
+    let package = Package::open_mapped(&path)?;
+    let Some(entry) = package.entries.get(idx) else {
+        return Ok(None);
+    };
+    Ok(Some(package.read(entry)?.into_owned()))
+}
+
+/// Where the seed thumbnail keyed by the OBJD `query`'s group and model name is.
+fn seed_of(index: &Index, seeds: &Seeds, query: &KeyQuery) -> Result<Option<(PathBuf, usize)>> {
     let GroupQuery::Group(group) = query.group else {
         return Ok(None);
     };
@@ -126,13 +156,5 @@ pub fn object(index: &Index, game_dir: &Path, seeds: &At<Seeds>, key: &str) -> R
     let mut input = group.to_string().into_bytes();
     input.extend_from_slice(&model);
     let instance = crc32_mpeg2(&input.to_ascii_lowercase());
-    let seeds = seeds.get(|| Ok(scan(game_dir)))?;
-    let Some((path, idx)) = seeds.get(instance, group) else {
-        return Ok(None);
-    };
-    let package = Package::open_mapped(path)?;
-    let Some(entry) = package.entries.get(*idx) else {
-        return Ok(None);
-    };
-    Ok(Some(package.read(entry)?.into_owned()))
+    Ok(seeds.get(instance, group).cloned())
 }

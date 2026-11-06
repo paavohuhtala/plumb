@@ -295,7 +295,13 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
             let query = args.get("text").and_then(Value::as_str).unwrap_or_default();
             let limit = limit(&args, 50);
             ws.with_groups(|index, groups| {
-                Ok(text::search(&workspace::search(index, groups, query, limit, DEFAULT_LANGUAGE)?))
+                Ok(text::search(&workspace::search(
+                    index,
+                    groups,
+                    query,
+                    limit,
+                    DEFAULT_LANGUAGE,
+                )?))
             })
         }
         _ => Err(anyhow::anyhow!("no tool {name}")),
