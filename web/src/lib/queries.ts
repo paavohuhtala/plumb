@@ -11,6 +11,7 @@ import type { Object as GameObject } from "../api/Object";
 import type { ObjectSummary } from "../api/ObjectSummary";
 import type { Package } from "../api/Package";
 import type { Page } from "../api/Page";
+import type { References } from "../api/References";
 import type { SearchHit } from "../api/SearchHit";
 import type { Source } from "../api/Source";
 import type { Status } from "../api/Status";
@@ -58,6 +59,14 @@ export const useGraph = (key: string, owner: string | null) =>
   useQuery({
     queryKey: ["graph", key, owner],
     queryFn: () => get<Graph>("graph", { key, owner: owner ?? undefined }),
+  });
+
+/** What a resource refers to and what refers to it. */
+export const useReferences = (key: string | null) =>
+  useQuery({
+    queryKey: ["references", key],
+    queryFn: () => get<References>("references", { key: key!, limit: 500 }),
+    enabled: !!key,
   });
 
 /** The game's Lua API. It is the executable's, so it doesn't change while the daemon runs. */

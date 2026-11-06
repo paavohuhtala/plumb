@@ -1,0 +1,103 @@
+// The bottom panel's References: what refers to the resource picked with X, and what it refers to. A row opens the
+// resource it names; a call from a tree opens that tree with the calling node selected.
+import type { IncomingRef } from "../../api/IncomingRef";
+import type { OutgoingRef } from "../../api/OutgoingRef";
+import { useReferences } from "../../lib/queries";
+import { useReferenceTarget } from "../../lib/references";
+import { selectOnOpen } from "../../lib/selection";
+import { navigate } from "../../route";
+import styles from "./ReferencesPanel.module.css";
+
+const short = (key: string) => key.replace(/^plumb:/, "");
+
+/** Where a reference is made, in words: a node for a call or a read, an interaction, a hook. */
+function siteText(via: string, site: number, sub: number | null): string {
+  const entry = sub === null ? "" : ` [${sub}]`;
+  if (via === "call") return `call at node ${site}`;
+  if (via === "const" || via === "strings") return `${via === "const" ? "constant" : "string"}${entry} at node ${site}`;
+  if (via === "action" || via === "guard") return `${via} of interaction ${site}`;
+  if (via.startsWith("hook")) return `${via} ${site}`;
+  return via;
+}
+
+/** Opens the resource a reference is made from, at the calling node for a call from a tree. */
+function open(r: IncomingRef) {
+  if (r.via === "call" && r.key.startsWith("plumb:BHAV/")) selectOnOpen(r.key, [r.site]);
+  navigate({ view: "resource", key: r.key });
+}
+
+function Incoming({ refs }: { refs: IncomingRef[] }) {
+  return (
+    <ul className={styles.rows}>
+      {refs.map((r) => (
+        <li key={`${r.key} ${r.via} ${r.site} ${r.sub}`}>
+          <button type="button" className={styles.link} onClick={() => open(r)}>
+            {r.name ?? short(r.key)}
+          </button>
+          <span className={styles.dim}>{siteText(r.via, r.site, r.sub)}</span>
+          <span className={styles.where}>{r.layer === "game" ? r.pack : "User content"}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Outgoing({ refs }: { refs: OutgoingRef[] }) {
+  return (
+    <ul className={styles.rows}>
+      {refs.map((r, i) => (
+        // The same target can be referred to from several sites; the order is the daemon's.
+        // oxlint-disable-next-line react/no-array-index-key
+        <li key={i}>
+          {r.targets.length ? (
+            r.targets.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                className={styles.link}
+                onClick={() => navigate({ view: "resource", key: t.key })}
+              >
+                {t.name ?? short(t.key)}
+              </button>
+            ))
+          ) : (
+            <span className={styles.dim}>
+              {r.type_name} {r.scope} 0x{r.instance.toString(16).toUpperCase()}
+            </span>
+          )}
+          <span className={styles.dim}>{siteText(r.via, r.site, r.sub)}</span>
+          {r.depends_on_object && <span className={styles.where}>the running object's</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function ReferencesPanel() {
+  const key = useReferenceTarget((s) => s.key);
+  const refs = useReferences(key);
+  if (!key) return <p className={styles.empty}>Press X on a name in the code to list its references.</p>;
+  if (refs.error) return <p className={styles.error}>{refs.error.message}</p>;
+  const r = refs.data;
+  if (!r) return <p className={styles.empty}>Loading</p>;
+  const used = r.incoming.length + r.more_incoming;
+  return (
+    <div className={styles.panel}>
+      <div className={styles.head}>
+        <b>{r.name ?? short(r.key)}</b>
+        <span className={styles.dim}>{short(r.key)}</span>
+      </div>
+      <section aria-label="Used by">
+        <h4>
+          Used by {used}
+          {r.more_incoming > 0 && <span className={styles.dim}>, first {r.incoming.length} shown</span>}
+        </h4>
+        {r.incoming.length ? <Incoming refs={r.incoming} /> : <p className={styles.empty}>Nothing</p>}
+      </section>
+      <section aria-label="Uses">
+        <h4>Uses {r.outgoing.length}</h4>
+        {r.outgoing.length ? <Outgoing refs={r.outgoing} /> : <p className={styles.empty}>Nothing</p>}
+      </section>
+    </div>
+  );
+}

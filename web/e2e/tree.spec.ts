@@ -106,6 +106,27 @@ test("a split shows two views that share the selection, and Space switches assem
   await expect(assembly).toHaveCount(0);
 });
 
+test("X lists a name's references, and a call opens its tree at the calling node", async ({ page }) => {
+  await page.goto(open(`${tree.key}?owner=7F2785FB`));
+  const editors = page.getByRole("region", { name: "Editors" });
+  const sima = editors.getByRole("region", { name: "Sima" });
+  await sima.getByRole("button", { name: "idle" }).click();
+  const asked = page.waitForRequest((r) => r.url().includes("/api/references?"));
+  await page.keyboard.press("x");
+  expect(new URL((await asked).url()).searchParams.get("key")).toBe("plumb:BHAV/7FD46CD0/118");
+  const used = page.getByRole("region", { name: "Used by" });
+  await expect(used).toContainText("call at node 1");
+  await expect(used).toContainText("action of interaction 0");
+  await expect(page.getByRole("region", { name: "Uses" })).toContainText("Idle");
+
+  await used.getByRole("button", { name: "Interaction - Watch" }).click();
+  await expect(page).toHaveURL(/key=plumb%3ABHAV%2F7F92832C%2F2010$/);
+  await editors.getByRole("button", { name: "Assembly" }).click();
+  await expect(editors.getByRole("region", { name: "Assembly" }).locator("[data-selected]")).toContainText(
+    'call global "Idle"',
+  );
+});
+
 test("comments and variable names are written as annotations, from the code and the inspector", async ({ page }) => {
   await page.goto(open(`${tree.key}?owner=7F2785FB`));
   const sima = page.getByRole("region", { name: "Editors" }).getByRole("region", { name: "Sima" });
