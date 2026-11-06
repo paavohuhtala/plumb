@@ -132,6 +132,20 @@ test("X lists a name's references, and a call opens its tree at the calling node
   );
 });
 
+test("; in the graph comments on the selected node in the inspector", async ({ page }) => {
+  await page.goto(`/resource?key=${encodeURIComponent(tree.key)}&part=graph#token=test`);
+  const graph = page.getByRole("region", { name: "Graph" });
+  await graph.getByText('call private "Find Channel"').click();
+  await page.keyboard.press(";");
+  const comment = page
+    .getByRole("complementary", { name: "Inspector" })
+    .getByRole("textbox", { name: "Comment on node 0" });
+  await expect(comment).toBeFocused();
+  await comment.fill("Pick a channel");
+  await comment.press("Enter");
+  await expect(graph).toContainText("// Pick a channel");
+});
+
 test("Overrides compares the copy in use with the one beneath it", async ({ page }) => {
   await page.goto(`/resource?key=${encodeURIComponent(tree.key)}&part=overrides#token=test`);
   const editors = page.getByRole("region", { name: "Editors" });
