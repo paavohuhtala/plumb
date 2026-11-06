@@ -56,15 +56,21 @@ pub fn install() -> Result<(), String> {
 /// Runs `job` on the main thread and waits for its result.
 pub fn run<T: Send + 'static>(timeout: Duration, job: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     let (sender, receiver) = mpsc::channel();
-    QUEUE.lock().unwrap_or_else(|e| e.into_inner()).push_back(Box::new(move || {
-        let _ = sender.send(job());
-    }));
+    QUEUE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push_back(Box::new(move || {
+            let _ = sender.send(job());
+        }));
     unsafe { PostThreadMessageA(MAIN_THREAD.load(Ordering::Relaxed), WM_NULL, 0, 0) };
-    receiver.recv_timeout(timeout).map_err(|_| "the game's main thread didn't run the request in time".into())
+    receiver
+        .recv_timeout(timeout)
+        .map_err(|_| "the game's main thread didn't run the request in time".into())
 }
 
 unsafe extern "system" fn peek_hook(msg: *mut MSG, window: HWND, first: u32, last: u32, remove: u32) -> i32 {
-    if unsafe { GetCurrentThreadId() } == MAIN_THREAD.load(Ordering::Relaxed) && !RUNNING.swap(true, Ordering::Acquire) {
+    if unsafe { GetCurrentThreadId() } == MAIN_THREAD.load(Ordering::Relaxed) && !RUNNING.swap(true, Ordering::Acquire)
+    {
         loop {
             let job = QUEUE.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
             let Some(job) = job else { break };
@@ -110,7 +116,10 @@ fn creation_time(thread: u32) -> Option<u64> {
         if handle.is_null() {
             return None;
         }
-        let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let zero = FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        };
         let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
         let ok = GetThreadTimes(handle, &mut created, &mut exited, &mut kernel, &mut user) != 0;
         CloseHandle(handle);

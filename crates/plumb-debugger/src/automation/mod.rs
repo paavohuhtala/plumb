@@ -33,7 +33,10 @@ type ModeSetFn = unsafe extern "thiscall" fn(usize, u32, u32) -> usize;
 /// Verifies the engine addresses and installs the hooks automation needs from the start.
 pub fn install() -> Result<(), String> {
     engine::verify()?;
-    SKIP_INTRO.store(std::env::var(SKIP_INTRO_VARIABLE).is_ok_and(|v| v == "1"), Ordering::Relaxed);
+    SKIP_INTRO.store(
+        std::env::var(SKIP_INTRO_VARIABLE).is_ok_and(|v| v == "1"),
+        Ordering::Relaxed,
+    );
     unsafe {
         let target = engine::MOVIE_START as *mut c_void;
         let original = MinHook::create_hook(target, movie_start_hook as MovieStartFn as *mut c_void)
@@ -44,7 +47,11 @@ pub fn install() -> Result<(), String> {
     main_thread::install()?;
     log::line(format_args!(
         "automation ready; intro {}",
-        if SKIP_INTRO.load(Ordering::Relaxed) { "skipped" } else { "plays" }
+        if SKIP_INTRO.load(Ordering::Relaxed) {
+            "skipped"
+        } else {
+            "plays"
+        }
     ));
     Ok(())
 }

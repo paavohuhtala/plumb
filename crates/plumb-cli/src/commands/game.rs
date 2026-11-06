@@ -148,10 +148,20 @@ impl Run {
         let config = cx.config()?;
         let documents = config.user_dir.as_deref().context("user_dir isn't set in the config")?;
         let bin = launcher_dir(&config.game_dir)?;
-        ensure!(running_pipes()?.is_empty(), "the game is already running; `plumb game stop` first");
+        ensure!(
+            running_pipes()?.is_empty(),
+            "the game is already running; `plumb game stop` first"
+        );
 
-        let root = dirs::cache_dir().context("no cache directory")?.join("Plumb").join("game").join(&self.hood);
-        ensure!(!root.starts_with(documents), "the scratch folder must not be inside the documents folder");
+        let root = dirs::cache_dir()
+            .context("no cache directory")?
+            .join("Plumb")
+            .join("game")
+            .join(&self.hood);
+        ensure!(
+            !root.starts_with(documents),
+            "the scratch folder must not be inside the documents folder"
+        );
         prepare_user_data(documents, &root, &self.hood, self.fresh)?;
         let mut startup_cheats = self.startup_cheats.clone();
         if self.lot.is_some() && !startup_cheats.iter().any(|c| c == TESTING_CHEATS) {
@@ -178,12 +188,15 @@ impl Run {
 
         let timeout = Duration::from_secs(self.timeout);
         let mut client = Client::connect(timeout)?;
-        wait_for(&mut client, timeout, "the neighbourhood", |s| state_id(s) == Some(STATE_NEIGHBORHOOD))?;
+        wait_for(&mut client, timeout, "the neighbourhood", |s| {
+            state_id(s) == Some(STATE_NEIGHBORHOOD)
+        })?;
         eprintln!("neighbourhood loaded");
         let Some(lot) = self.lot else { return Ok(()) };
         client.request(json!({ "cmd": "cheat", "line": format!("loadLot \"{lot}\"") }))?;
         wait_for(&mut client, timeout, "the lot", |s| {
-            state_id(s) == Some(STATE_LOT) && lot_mode(s).is_some_and(|mode| mode != MODE_NONE && mode != MODE_NEIGHBORHOOD)
+            state_id(s) == Some(STATE_LOT)
+                && lot_mode(s).is_some_and(|mode| mode != MODE_NONE && mode != MODE_NEIGHBORHOOD)
         })?;
         eprintln!("lot loaded");
         if let Some(mode) = self.mode {
@@ -214,7 +227,12 @@ fn switch_mode(client: &mut Client, mode: Mode, timeout: Duration) -> Result<()>
             bail!("timed out waiting for the mode switch");
         }
     }
-    eprintln!("in {} mode", mode.to_possible_value().map(|v| v.get_name().to_owned()).unwrap_or_default());
+    eprintln!(
+        "in {} mode",
+        mode.to_possible_value()
+            .map(|v| v.get_name().to_owned())
+            .unwrap_or_default()
+    );
     Ok(())
 }
 
@@ -241,7 +259,9 @@ fn set_speed(client: &mut Client, speed: Speed, _timeout: Duration) -> Result<()
 }
 
 fn stop(mut client: Client) -> Result<()> {
-    let process = client.request(json!({ "cmd": "ping" }))?["process"].as_u64().context("no process ID")?;
+    let process = client.request(json!({ "cmd": "ping" }))?["process"]
+        .as_u64()
+        .context("no process ID")?;
     let _ = client.request(json!({ "cmd": "cheat", "line": "quit" }));
     drop(client);
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -252,7 +272,9 @@ fn stop(mut client: Client) -> Result<()> {
         }
         std::thread::sleep(Duration::from_millis(500));
     }
-    Process::new("taskkill").args(["/PID", &process.to_string(), "/F"]).status()?;
+    Process::new("taskkill")
+        .args(["/PID", &process.to_string(), "/F"])
+        .status()?;
     eprintln!("the game didn't quit; ended process {process}");
     Ok(())
 }
@@ -302,7 +324,10 @@ fn prepare_user_data(documents: &Path, root: &Path, hood: &str, fresh: bool) -> 
         std::fs::remove_dir_all(root).with_context(|| format!("clearing {}", root.display()))?;
     }
     copy_tree(&source, &target)?;
-    copy_file(&documents.join("Neighborhoods/NeighborhoodManager.package"), &root.join("Neighborhoods"))?;
+    copy_file(
+        &documents.join("Neighborhoods/NeighborhoodManager.package"),
+        &root.join("Neighborhoods"),
+    )?;
     copy_file(&documents.join("Config/userProps.xml"), &root.join("Config"))?;
     let accessory = documents.join("Accessory.cache");
     if accessory.is_file() {
@@ -348,7 +373,12 @@ fn default_plugin() -> Result<PathBuf> {
     let target = profile_dir.parent().context("no target folder")?;
     ["release", "debug"]
         .iter()
-        .map(|profile| target.join("i686-pc-windows-msvc").join(profile).join("plumb_debugger.dll"))
+        .map(|profile| {
+            target
+                .join("i686-pc-windows-msvc")
+                .join(profile)
+                .join("plumb_debugger.dll")
+        })
         .find(|path| path.is_file())
         .context("no plugin build; run `cargo build -p plumb-debugger --target i686-pc-windows-msvc --release`")
 }
@@ -399,13 +429,22 @@ impl Client {
     }
 
     fn connect_running() -> Result<Self> {
-        let name = running_pipes()?.into_iter().next().context("the game isn't running with the plugin")?;
+        let name = running_pipes()?
+            .into_iter()
+            .next()
+            .context("the game isn't running with the plugin")?;
         Self::open(&name)
     }
 
     fn open(name: &str) -> Result<Self> {
-        let file = OpenOptions::new().read(true).write(true).open(format!("{PIPE_DIR}{name}"))?;
-        Ok(Self { reader: BufReader::new(file.try_clone()?), writer: file })
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(format!("{PIPE_DIR}{name}"))?;
+        Ok(Self {
+            reader: BufReader::new(file.try_clone()?),
+            writer: file,
+        })
     }
 
     /// Sends one request and returns the reply, or the plugin's error.
@@ -414,7 +453,10 @@ impl Client {
         line.push('\n');
         self.writer.write_all(line.as_bytes())?;
         let mut reply = String::new();
-        ensure!(self.reader.read_line(&mut reply)? > 0, "the game closed the control channel");
+        ensure!(
+            self.reader.read_line(&mut reply)? > 0,
+            "the game closed the control channel"
+        );
         let reply: Value = serde_json::from_str(&reply)?;
         if reply["ok"] != Value::Bool(true) {
             bail!("the game refused {request}: {}", reply["error"]);

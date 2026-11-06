@@ -28,8 +28,14 @@ pub fn pipe_name(process: u32) -> String {
 }
 
 fn serve() {
-    let name: Vec<u16> = pipe_name(unsafe { GetCurrentProcessId() }).encode_utf16().chain([0]).collect();
-    log::line(format_args!("control channel {}", pipe_name(unsafe { GetCurrentProcessId() })));
+    let name: Vec<u16> = pipe_name(unsafe { GetCurrentProcessId() })
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    log::line(format_args!(
+        "control channel {}",
+        pipe_name(unsafe { GetCurrentProcessId() })
+    ));
     loop {
         let pipe = unsafe {
             CreateNamedPipeW(
@@ -44,7 +50,9 @@ fn serve() {
             )
         };
         if pipe == INVALID_HANDLE_VALUE {
-            log::line(format_args!("control channel: CreateNamedPipe failed ({})", unsafe { GetLastError() }));
+            log::line(format_args!("control channel: CreateNamedPipe failed ({})", unsafe {
+                GetLastError()
+            }));
             return;
         }
         let connected = unsafe { ConnectNamedPipe(pipe, std::ptr::null_mut()) } != 0
@@ -128,7 +136,15 @@ unsafe impl Send for Pipe {}
 impl Read for Pipe {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         let mut read = 0;
-        let ok = unsafe { ReadFile(self.0, buffer.as_mut_ptr(), buffer.len() as u32, &mut read, std::ptr::null_mut()) };
+        let ok = unsafe {
+            ReadFile(
+                self.0,
+                buffer.as_mut_ptr(),
+                buffer.len() as u32,
+                &mut read,
+                std::ptr::null_mut(),
+            )
+        };
         if ok == 0 {
             return Ok(0);
         }
@@ -139,7 +155,15 @@ impl Read for Pipe {
 impl Write for Pipe {
     fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
         let mut written = 0;
-        let ok = unsafe { WriteFile(self.0, buffer.as_ptr(), buffer.len() as u32, &mut written, std::ptr::null_mut()) };
+        let ok = unsafe {
+            WriteFile(
+                self.0,
+                buffer.as_ptr(),
+                buffer.len() as u32,
+                &mut written,
+                std::ptr::null_mut(),
+            )
+        };
         if ok == 0 {
             return Err(std::io::Error::last_os_error());
         }
