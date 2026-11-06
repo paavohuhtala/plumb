@@ -222,10 +222,10 @@ n4:
     assert_eq!(equivalent(&original, &compiled, &|_| None), Ok(()));
 }
 
-/// A search loop the stack object enters at 0 from a reset a few statements earlier is a `for`
-/// without a reset of its own, and compiles back to the same nodes.
+/// A reset a few statements before a search loop moves down to it, past assignments that
+/// commute with it, and the round trip accepts the swap.
 #[test]
-fn a_reset_earlier_still_makes_a_for() {
+fn a_reset_moves_down_to_its_for() {
     const EARLY: &str = r#"
 bhav 0x1008 "Early" {
     format 0x8009
@@ -246,7 +246,47 @@ n4:
     let d = decompile(0x1008, &a[0].bhav, &Alone);
     let text = sima::print::function(&d.function, Context::empty());
     assert!(
-        text.contains("stack.id = 0;\n    param[0] = 29;\n    for o in objects(search: category_in_param0)"),
+        text.contains(
+            "{
+    param[0] = 29;
+    for o in objects(search: category_in_param0)"
+        ),
+        "{text}"
+    );
+    let (original, compiled) = round_trip(EARLY);
+    assert_eq!(compiled.nodes.len(), original.nodes.len());
+    assert_eq!(equivalent(&original, &compiled, &|_| None), Ok(()));
+}
+
+/// A search loop the stack object enters at 0 from a reset that can't move down to it is a
+/// `for` without a reset of its own, and compiles back to the same nodes.
+#[test]
+fn a_reset_earlier_still_makes_a_for() {
+    const EARLY: &str = r#"
+bhav 0x1009 "Early" {
+    format 0x8009
+    args 1
+    locals 0
+
+    stack.id = 0
+    param[0] += 29
+n2:
+    set_to_next(search: category_in_param0)      -> n3 else n4
+n3:
+    stack.attr[0] == 1                           -> true else n2
+n4:
+    temp[1] = 0                                  -> false
+}
+"#;
+    let a = assemble(EARLY).unwrap_or_else(|e| panic!("{e}"));
+    let d = decompile(0x1009, &a[0].bhav, &Alone);
+    let text = sima::print::function(&d.function, Context::empty());
+    assert!(
+        text.contains(
+            "stack.id = 0;
+    param[0] += 29;
+    for o in objects(search: category_in_param0)"
+        ),
         "{text}"
     );
     let (original, compiled) = round_trip(EARLY);

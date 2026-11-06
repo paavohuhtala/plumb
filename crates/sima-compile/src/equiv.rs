@@ -4,18 +4,18 @@
 //! with swapped edges, primitives by the fields their handlers read and the bits `unknown`
 //! carries, calls by the arguments the callee can read. Locals compare up to renaming: two
 //! locals read as the same operand must hold what the same pairs of nodes wrote, or both the
-//! entry value.
+//! entry value. Runs of assignments compare up to swapping adjacent ones that commute.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use plumb_resources::bhav::{Bhav, Target};
 use simantics_asm::operands::CallArgs;
-use simantics_asm::owner::{DataRef, LITERAL, LOCAL};
+use simantics_asm::owner::{DataRef, LITERAL, LOCAL, STACK_ID};
 use simantics_asm::prim::{Kind, Value};
 use simantics_ir::cfg::Exit;
 use simantics_ir::dataflow::{Flow, dead_stores};
 use simantics_ir::semantics::FalseExit;
-use simantics_ir::{Node, Op, Slot, Tree, effects};
+use simantics_ir::{Node, Op, Slot, Tree, commute, effects};
 
 /// The locals paired up while walking the two trees, for [`same_values`].
 #[derive(Default)]
@@ -61,7 +61,7 @@ fn to(t: Target) -> To {
 /// Checks `compiled` against `original`; `callee_args` is the parameter count of the tree a
 /// call reaches, when known. The error says where they first differ.
 pub fn equivalent(original: &Bhav, compiled: &Bhav, callee_args: &dyn Fn(u16) -> Option<u8>) -> Result<(), String> {
-    let (a, b) = (Tree::from_bhav(original), Tree::from_bhav(compiled));
+    let (mut a, mut b) = (Tree::from_bhav(original), Tree::from_bhav(compiled));
     if (original.arg_count, original.local_count, original.tree_type)
         != (compiled.arg_count, compiled.local_count, compiled.tree_type)
     {
@@ -78,8 +78,7 @@ pub fn equivalent(original: &Bhav, compiled: &Bhav, callee_args: &dyn Fn(u16) ->
     // Per state, the states its true and false edges lead to.
     let mut edges: Vec<[Option<usize>; 2]> = Vec::new();
     let mut seen = HashSet::new();
-    // Stores nothing observes, which either tree may leave out.
-    let dead = |t: &Tree| {
+    let flow = |t: &Tree| {
         let fx: Vec<_> = t
             .nodes
             .iter()
@@ -91,9 +90,12 @@ pub fn equivalent(original: &Bhav, compiled: &Bhav, callee_args: &dyn Fn(u16) ->
                 effects(n, args)
             })
             .collect();
-        dead_stores(t, &Flow::new(t, &fx, |_| None))
+        Flow::new(t, &fx, |_| None)
     };
-    let (dead_a, dead_b) = (dead(&a), dead(&b));
+    reorder(&mut a);
+    reorder(&mut b);
+    // Stores nothing observes, which either tree may leave out.
+    let (dead_a, dead_b) = (dead_stores(&a, &flow(&a)), dead_stores(&b, &flow(&b)));
     let past = |t: &Tree, dead: &[bool], mut at: To| {
         let mut seen = HashSet::new();
         while let To::Node(i) = at
@@ -163,6 +165,132 @@ pub fn equivalent(original: &Bhav, compiled: &Bhav, callee_args: &dyn Fn(u16) ->
         }
     }
     same_values(&a, &b, callee_args, &states, &swaps, &edges, &rename.pairs)
+}
+
+/// Puts each run of assignments into one order of those that swapping adjacent nodes that
+/// [`commute`] reaches, so two trees that differ only by such swaps compare node for node. A
+/// run is a chain of `:=` nodes each of which only the one before it leads to; an assignment
+/// more than one node leads to is copied first for each assignment that does, since the
+/// compiler merges equal nodes and copies tails. Resets of the stack object go last, where a
+/// `for` puts its own; the rest keep their order.
+fn reorder(t: &mut Tree) {
+    let link = |n: &Node| matches!(&n.op, Op::Expr(e) if e.op == 0x05) && effects(n, None).error.is_none();
+    let targets = |n: &Node| {
+        let edges = if link(n) {
+            vec![n.on_true]
+        } else {
+            vec![n.on_true, n.on_false]
+        };
+        edges.into_iter().filter_map(|e| match e {
+            Target::Node(m) => Some(m as usize),
+            _ => None,
+        })
+    };
+    let preds = |t: &Tree| {
+        let n = t.nodes.len();
+        let mut seen = vec![false; n];
+        let mut work = vec![0usize];
+        let mut count = vec![0u32; n];
+        count[0] = 1;
+        while let Some(i) = work.pop() {
+            if std::mem::replace(&mut seen[i], true) {
+                continue;
+            }
+            for m in targets(&t.nodes[i]).filter(|&m| m < n) {
+                count[m] += 1;
+                work.push(m);
+            }
+        }
+        count
+    };
+    // The assignment an assignment leads to, if any.
+    let next = |t: &Tree, i: usize| match t.nodes[i].on_true {
+        Target::Node(m) if link(&t.nodes[i]) && (m as usize) < t.nodes.len() && link(&t.nodes[m as usize]) => {
+            Some(m as usize)
+        }
+        _ => None,
+    };
+    // Whether following assignments from `m` comes back to it.
+    let cycle = |t: &Tree, m: usize| {
+        let mut at = m;
+        for _ in 0..t.nodes.len() {
+            match next(t, at) {
+                Some(k) if k == m => return true,
+                Some(k) => at = k,
+                None => return false,
+            }
+        }
+        true
+    };
+    let mut count = preds(t);
+    let mut changed = true;
+    while changed && t.nodes.len() < usize::from(u16::MAX) {
+        changed = false;
+        for p in 0..t.nodes.len() {
+            if count[p] == 0 {
+                continue;
+            }
+            let Some(m) = next(t, p) else { continue };
+            if count[m] > 1 && m != p && !cycle(t, m) && t.nodes.len() < usize::from(u16::MAX) {
+                let c = t.nodes.len();
+                t.nodes.push(t.nodes[m].clone());
+                t.nodes[p].on_true = Target::Node(c as u16);
+                count[m] -= 1;
+                count.push(1);
+                if let Target::Node(s) = t.nodes[c].on_true
+                    && (s as usize) < count.len()
+                {
+                    count[s as usize] += 1;
+                }
+                changed = true;
+            }
+        }
+    }
+    let n = t.nodes.len();
+    let count = preds(t);
+    let chained = |t: &Tree, i: usize| next(t, i).filter(|&m| count[m] == 1);
+    let mut linked = vec![false; n];
+    for i in (0..n).filter(|&i| count[i] > 0) {
+        if let Some(m) = chained(t, i) {
+            linked[m] = true;
+        }
+    }
+    let last = |node: &Node| matches!(&node.op, Op::Expr(e) if e.rhs == DataRef::new(LITERAL, 0) && e.lhs == DataRef::new(STACK_ID, 0));
+    let mut runs = Vec::new();
+    for head in (0..n).filter(|&i| count[i] > 0 && link(&t.nodes[i]) && !linked[i]) {
+        let mut run = vec![head];
+        while let Some(m) = chained(t, *run.last().unwrap())
+            && !run.contains(&m)
+        {
+            run.push(m);
+        }
+        if run.len() > 1 {
+            runs.push(run);
+        }
+    }
+    for run in runs {
+        let nodes: Vec<Node> = run.iter().map(|&i| t.nodes[i].clone()).collect();
+        // Placed in turn: of the nodes every earlier one they don't commute with is placed
+        // before, resets last, then the earliest.
+        let mut placed = vec![false; nodes.len()];
+        let mut order = Vec::with_capacity(nodes.len());
+        while order.len() < nodes.len() {
+            let pick = (0..nodes.len())
+                .filter(|&j| !placed[j] && (0..j).all(|k| placed[k] || commute(t, &nodes[k], &nodes[j])))
+                .min_by_key(|&j| (last(&nodes[j]), j))
+                .expect("the earliest node not placed is always ready");
+            placed[pick] = true;
+            order.push(pick);
+        }
+        for (&at, &from) in run.iter().zip(&order) {
+            let (on_true, on_false) = (t.nodes[at].on_true, t.nodes[at].on_false);
+            t.nodes[at] = Node {
+                on_true,
+                on_false,
+                ..nodes[from].clone()
+            };
+        }
+    }
 }
 
 /// Where a tree goes after the zero writes to locals it starts with, which change nothing:

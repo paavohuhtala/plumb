@@ -288,7 +288,7 @@ An assignment can't exit false, so its false edge goes to Error, as Maxis writes
 - `match x { p | q => A, … _ => D }` is one `x == p` node per pattern, in order: the arm's patterns as `x == p || x == q` with (*A*, the next arm), and the last arm's false edge to *D*, or past the `match` without `_`. Every arm continues after the `match`.
 - `while c { A }` is `c` with (*A*, after the loop), and *A* continues at `c`.
 - `loop { A }` continues at *A*.
-- `for o in objects(…) { A }` is `stack.id = 0`, then `set_to_next(…)` with its arguments, with (*A*, after the loop); *A* continues at the `set_to_next`. Inside *A*, `o` is `stack`, and nothing in *A* may move the stack object. The reset is left out where every write of the stack object that reaches the loop is `stack.id = 0`.
+- `for o in objects(…) { A }` is `stack.id = 0`, then `set_to_next(…)` with its arguments, with (*A*, after the loop); *A* continues at the `set_to_next`. Inside *A*, `o` is `stack`, and nothing in *A* may move the stack object. The reset is left out where every write of the stack object that reaches the loop is `stack.id = 0`. The decompiler moves a reset down to its loop past assignments that commute with it, which the round trip allows; where anything else comes between, the reset stays where it runs and the `for` gets none of its own.
 - `assert c` is `c` with (next statement, Error).
 - `return c` is `c` with (true exit, false exit).
 - `break`, `continue` and `goto` are edges.
@@ -304,7 +304,7 @@ An assignment can't exit false, so its false edge goes to Error, as Maxis writes
 
 **Layout.** Anchored nodes sit at their indices and the entry is node 0. The compiler may order the rest freely, merge identical tails and thread jumps. It may not change the order of node executions along any path, drop a node, or duplicate an anchored one.
 
-The round trip compares locals up to renaming: wherever the two trees read a local as the same operand, the same writes, or the zero a local starts at, have to reach both. Either tree may leave out a store nothing reads again, `local[k] = v` with `v` a literal or an in-range temp, param or local, since locals belong to the frame; the decompiler leaves those out.
+The round trip compares locals up to renaming: wherever the two trees read a local as the same operand, the same writes, or the zero a local starts at, have to reach both. Either tree may leave out a store nothing reads again, `local[k] = v` with `v` a literal or an in-range temp, param or local, since locals belong to the frame; the decompiler leaves those out. Runs of `:=` assignments compare up to swapping adjacent ones that commute: neither writes what the other reads or writes, and at most one can raise an error, in which case the other writes only locals or the stack object, which an error discards with the frame.
 
 Node counts change, and the iteration limit (100,000 nodes between yields) counts nodes, so a loop that runs into the limit may stop at a different point. The round trip accepts that.
 

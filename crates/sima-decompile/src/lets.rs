@@ -168,8 +168,7 @@ pub fn introduce(f: &mut Function, tree: &Tree, fx: &[Effects], yields: &[bool])
         let init = !carried
             && first_assigns(&f.body, &block, first, k)
             && !has_labels(block_at(&f.body, &block))
-            && defs[k].len() == 1
-            && copies.get(&(defs[k][0] as u16)) == Some(&1);
+            && first_node(&f.body, &block, first).is_some_and(|n| copies.get(&n) == Some(&1));
         decls.push((block, first, k, init));
     }
 
@@ -439,6 +438,14 @@ fn first_assigns(body: &Block, path: &[usize], at: usize, k: usize) -> bool {
     match b.stmts.get(at).map(|s| &s.kind) {
         Some(StmtKind::Assign(a)) => a.op == 0x05 && a.lhs == Place::Var(k as u16) && a.rhs != Place::Var(k as u16),
         _ => false,
+    }
+}
+
+/// The node the statement at `at` comes from.
+fn first_node(body: &Block, path: &[usize], at: usize) -> Option<u16> {
+    match &block_at(body, path).stmts.get(at)?.kind {
+        StmtKind::Assign(a) => a.at.0.node,
+        _ => None,
     }
 }
 
