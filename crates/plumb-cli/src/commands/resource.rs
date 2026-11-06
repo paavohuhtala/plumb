@@ -175,6 +175,7 @@ impl Command {
                 &key,
                 syntax.parse()?,
                 owner.as_deref(),
+                None,
             )?),
             Self::References { key, limit } => text::references(&workspace::references(&index, &key, limit)?),
             Self::Overrides { key, fields } => text::overrides(&workspace::overrides(&index, &key, fields)?),

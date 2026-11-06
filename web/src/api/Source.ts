@@ -27,11 +27,11 @@ owner: string | null,
  */
 partial: string | null, text: string, 
 /**
- * Syntax tokens in text order. Empty until the printers emit them.
+ * Syntax tokens in text order; Sima's only so far.
  */
 tokens: Array<Token>, 
 /**
- * The ranges each node's code occupies. Empty until the printers emit them.
+ * The ranges each node's code occupies.
  */
 map: Array<NodeSpans>, diagnostics: Array<SourceDiagnostic>, 
 /**

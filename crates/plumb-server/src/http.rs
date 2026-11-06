@@ -293,6 +293,8 @@ struct SourceQuery {
     key: String,
     syntax: Option<String>,
     owner: Option<String>,
+    /// A copy's content hash, to read it instead of the winning copy.
+    copy: Option<String>,
 }
 
 async fn source(State(state): State<Shared>, Query(q): Query<SourceQuery>) -> Result<Json<api::Source>, Failure> {
@@ -312,6 +314,7 @@ async fn source(State(state): State<Shared>, Query(q): Query<SourceQuery>) -> Re
                 &q.key,
                 syntax,
                 q.owner.as_deref(),
+                q.copy.as_deref(),
             )
         })
     })

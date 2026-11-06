@@ -59,7 +59,9 @@ impl std::str::FromStr for Syntax {
 /// run by the object in group `owner`. A private tree's owner is its own group; a shared tree
 /// without one is read for all its users.
 /// Comments from the tree's annotations in `store` print above their nodes in Sima when the
-/// annotations were written against this copy of the tree.
+/// annotations were written against this copy of the tree. `copy` picks a copy other than the
+/// winning one by its content hash, as the override stack and pack history list them.
+#[allow(clippy::too_many_arguments)]
 pub fn source(
     index: &Index,
     groups: &plumb_db::Groups,
@@ -68,10 +70,28 @@ pub fn source(
     key: &str,
     syntax: Syntax,
     owner: Option<&str>,
+    copy: Option<&str>,
 ) -> Result<api::Source> {
-    let reach = Reach::new(index, groups, key, owner)?;
+    let mut reach = Reach::new(index, groups, key, owner)?;
+    let content = match copy {
+        Some(want) => {
+            let found = index
+                .copies(&reach.query)?
+                .into_iter()
+                .find(|c| c.hash.is_some_and(|h| hex(&h).eq_ignore_ascii_case(want)));
+            let Some(found) = found else {
+                bail!(BadRequest(format!("{} has no copy {want}", reach.query)));
+            };
+            let package = plumb_core::Package::open_mapped(&found.path)?;
+            let Some(entry) = package.entries.get(found.idx as usize) else {
+                bail!("{} has no entry {}", found.path, found.idx);
+            };
+            reach.copy = Some(Bhav::parse(&package.read(entry)?)?);
+            found.hash.unwrap_or_default()
+        }
+        None => reach.winner.hash,
+    };
     let Reach {
-        winner,
         instance,
         tree_group,
         owner,
@@ -83,7 +103,7 @@ pub fn source(
         "plumb:tree/{:X}/{instance:X}",
         u32::try_from(tree_group).unwrap_or(u32::MAX)
     );
-    let hash: String = winner.hash.iter().map(|b| format!("{b:02x}")).collect();
+    let hash = hex(&content);
     let annotations = store.get(&tree_uri);
     let mut notes = Vec::new();
     let fresh = annotations.as_ref().filter(|a| a.hash.eq_ignore_ascii_case(&hash));
@@ -135,7 +155,7 @@ pub fn source(
     let generation = cache.generation.load(Ordering::Relaxed);
     (
         &tree_uri,
-        winner.hash,
+        content,
         &owner_hex,
         syntax,
         generation,
@@ -489,6 +509,8 @@ pub(crate) struct Reach {
     pub users: Vec<i64>,
     /// Every group the code and its names can reach.
     pub scopes: Vec<i64>,
+    /// A copy of the tree to read instead of the winning one.
+    pub copy: Option<Bhav>,
 }
 
 impl Reach {
@@ -544,6 +566,7 @@ impl Reach {
             semiglobal,
             users,
             scopes,
+            copy: None,
         })
     }
 
@@ -572,6 +595,9 @@ impl Reach {
     }
 
     pub fn bhav(&self, view: &plumb_db::GroupView) -> Result<Bhav> {
+        if let Some(copy) = &self.copy {
+            return Ok(copy.clone());
+        }
         let key = ResourceKey {
             type_id: TypeId::BHAV,
             group: group(self.tree_group),
@@ -583,6 +609,10 @@ impl Reach {
             None => bail!("{} can't be parsed", self.query),
         }
     }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn group(g: i64) -> u32 {

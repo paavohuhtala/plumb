@@ -396,9 +396,9 @@ pub struct Source {
     /// What the output couldn't use yet, when it is less than the full result.
     pub partial: Option<String>,
     pub text: String,
-    /// Syntax tokens in text order. Empty until the printers emit them.
+    /// Syntax tokens in text order; Sima's only so far.
     pub tokens: Vec<Token>,
-    /// The ranges each node's code occupies. Empty until the printers emit them.
+    /// The ranges each node's code occupies.
     pub map: Vec<NodeSpans>,
     pub diagnostics: Vec<SourceDiagnostic>,
     /// Changes whenever any input changes; the ETag.
