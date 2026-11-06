@@ -72,11 +72,17 @@ pub fn parse_address(address: &str) -> Result<(String, Target)> {
     {
         return Ok((tree, Target::Node(n)));
     }
+    // `local[0]@n4`, `temp[1]@entry`, or `stack@n4` for the stack object as a loop variable.
     let variable = fragment.split_once('@').and_then(|(slot, def)| {
-        let (kind, index) = slot.strip_suffix(']')?.split_once('[')?;
         let def_ok = def == "entry" || def.strip_prefix('n').is_some_and(|n| n.parse::<u16>().is_ok());
-        (["local", "temp", "param"].contains(&kind) && index.parse::<u16>().is_ok() && def_ok)
-            .then(|| fragment.to_owned())
+        let slot_ok = slot == "stack"
+            || slot
+                .strip_suffix(']')
+                .and_then(|s| s.split_once('['))
+                .is_some_and(|(kind, index)| {
+                    ["local", "temp", "param"].contains(&kind) && index.parse::<u16>().is_ok()
+                });
+        (slot_ok && def_ok).then(|| fragment.to_owned())
     });
     match variable {
         Some(v) => Ok((tree, Target::Variable(v))),
@@ -389,6 +395,10 @@ mod tests {
                 .unwrap()
                 .1,
             Target::Variable("local[0]@n4".to_owned())
+        );
+        assert_eq!(
+            parse_address("plumb:tree/7F92832C/200A#stack@n4").unwrap().1,
+            Target::Variable("stack@n4".to_owned())
         );
         assert!(parse_address("plumb:tree/7F92832C/200A#local[0]").is_err());
         assert!(parse_address("plumb:BCON/7F92832C/2002#4").is_err());
