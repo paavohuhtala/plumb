@@ -343,7 +343,7 @@ Each with what would settle it:
 
 1. Whether the thumbnail rig, which has no ambient light, uses plain `colour × intensity` (the lot formula with ambient 0). Settle by logging the constants while a buy-mode thumbnail renders.
 2. The thumbnail camera: field of view, how the object is fitted, and whether rig lights follow the camera. Settle with RE of the thumbnail render setup, or by fitting against seed thumbnails.
-3. MMAT selection rules: `objectGUID`, state index and flags, `defaultMaterial`, `flags`. Settle with RE of the design-mode code and an in-game check.
+3. MMAT selection: the store keys by `objectGUID` and model name and drops a later MMAT with the same subset and `name` ([r7](r7-cloning.md#colour-options)). Open: how design mode groups swatches and picks the default (`family`, `defaultMaterial`, state index and flags).
 4. Object front direction (±Y) and cull winding after the root rotation. Settle by rendering an object with text on it.
 5. The wall UV generator and diagonal walls; how drop-shadow quads are placed and what `tsNoShadow` does. Settle with a capture of a wall's vertex buffer.
 6. The resource word hashed into custom floor and wall thumbnail keys. Settle with a breakpoint on the hash call.

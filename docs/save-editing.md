@@ -31,7 +31,7 @@ The game's content scan reaches `Neighborhoods/` and loads every `.package` ther
 | **Sim ID** | 32-bit GUID, the character file's `OBJD` GUID | `SDSC` (sim ID field), `FAMI` member list, `NGBH` memory items, `objt`-style GUID references |
 | **NID** | 16-bit instance of the sim's `SDSC`, local to the neighbourhood | `SREL` instances, `FAMT`, the `NGBH` sim slots, memory subject and owner, `SWAF`, `SDNA`, `BNFO` customers, `LTXT` owner, the `SDSC` relation list |
 | **Family** | instance of a `FAMI` | `SDSC` family field (`0x86`), the family-name `STR#` (same instance) |
-| **Lot** | lot instance: `N001_Lot<n>` ↔ `LTXT` instance `n` | `FAMI` home, business and vacation lot, `NGBH` lot slots, `BNFO`, the hood's lot-name `STR#` (instance `n \| 0x8000`, **SimPE**) |
+| **Lot** | lot instance: `N001_Lot<n>` ↔ `LTXT` instance `n` | `FAMI` home, business and vacation lot, `NGBH` lot slots, `BNFO`, the hood's lot-name `STR#` (instance `n \| 0x8000`, **Confirmed**) |
 | **Neighbourhood UID** | `IDNO` UID, unique across every neighbourhood the game loads (**SimPE**) | the neighbourhood chooser; duplicates from copied folders hide neighbourhoods |
 
 Every save resource in the neighbourhood package has group `0xFFFFFFFF` (**Seen**).
@@ -40,13 +40,15 @@ Every save resource in the neighbourhood package has group `0xFFFFFFFF` (**Seen*
 
 | Type | ID | In | Holds | Keyed by | SimPE wrapper |
 |---|---|---|---|---|---|
-| SDSC Sim description | `0xAACE2EFB` | hood | person data: personality (current and genetic), skills, interests, aspiration and points, career, school, age, gender, motive block, EP blocks (major, turn-ons, species, business job, hobbies, reputation), relation list, sim ID | NID | `SimPe FileHandler/SDescWrapper.cs`, `SimPe Sims/ExtSDesc.cs` |
+| SDSC Sim description | `0xAACE2EFB` | hood | person data: personality (current and genetic), skills, interests, aspiration and points, career, school, age, gender, motive decay rates, EP blocks (major, turn-ons, species, business job, hobbies, reputation), relation list, sim ID | NID | `SimPe FileHandler/SDescWrapper.cs`, `SimPe Sims/ExtSDesc.cs` |
 | SREL Relationship | `0xCC364C2A` | hood | one direction of a pair: daily and lifetime values, flags (crush, love, friend, enemy, engaged, married …), family relation type | `(NID a << 16) \| NID b` | `SimPe FileHandler/SRelWrapper.cs`, `SimPe Sims/ExtSrel.cs` |
 | FAMI Family | `0x46414D49` | hood | home lot, business and vacation lot, funds, business funds, friend count, flags, members (sim IDs), album GUID, sub-hood | family | `SimPe FileHandler/FamiWrapper.cs` |
 | FAMT Family ties | `0x8C870743` | hood, one | per sim: ties (parent, child, sibling, spouse …) to other NIDs | instance 0 | `SimPe FileHandler/FamilyTiesWrapper.cs` |
 | NGBH Neighbourhood | `0x4E474248` | hood, one | per lot, family and sim slot: two item lists; sim slots hold memories, gossip, inventory and tokens (badges, token skills, state tokens), each item a GUID, flags, an inventory number and data words | instance 1 | `SimPe HGBH/NgbhWrapper.cs`, `NgbhSlot.cs`, `NgbhItem.cs` |
 | SWAF Wants and fears | `0xCD95548E` | hood | current wants, fears, lifetime wants, history; items may name a sim | NID | `SimPe Wants/SWAFWrapper.cs` |
-| SDNA Sim DNA | `0xEBFEE33F` | hood | dominant and recessive genes (a CPF property set) | NID | `SimPe Sims/SimDNA.cs` |
+| SDNA Sim DNA | `0xEBFEE33F` | hood | dominant and recessive genes (a CPF property set); only those `POPS` lists are read | NID | `SimPe Sims/SimDNA.cs` |
+| POPS Genetics table | `0x2C310F46` | hood, one | version 1, a count and the NIDs whose `SDNA` the game loads ([r6](research/r6-saves.md#pops-and-sdna), **Confirmed**) | instance 0 | none |
+| SCID Next NID | `0xCC2A6A34` | hood, one | the type ID, a version, 0, and the u16 hint where NID allocation starts ([r6](research/r6-saves.md#scid-and-nid-allocation), **Confirmed**) | instance 0 | none |
 | LTXT Lot description | `0x0BF999E7` | hood | lot type, size, roads, position, name, description, owner NID, apartment sub-lots | lot | `SimPe HGBH/LtxtWrapper.cs` |
 | BNFO Business | `0x104F6A6E` | hood | business level, employee count, customers (NID, loyalty) | lot | `SimPe HGBH/BnfoWrapper.cs` |
 | IDNO Neighbourhood ID | `0xAC8A7A2E` | hood | name, UID, neighbourhood type, sub-hood name | — | `SimPe HGBH/IdnoWrapper.cs` |
@@ -57,7 +59,9 @@ Every save resource in the neighbourhood package has group `0xFFFFFFFF` (**Seen*
 | XOBJ, XMTO, PERS, objt | | lot | saved objects and stacks | object ID | none ([r3-save-stacks.md](research/r3-save-stacks.md)) |
 | NHTR, NHTG, WRLD, XNGB | | hood | terrain, roads, decorations | | `SimPe HGBH/Nhtr*.cs` |
 
-Seen in the template but not yet decoded: SCID `0xCC2A6A34` (SimPE: "Sim creation index", **Inferred** to hold the next free NID), COLL `0x6C4F359D`, POPS `0x2C310F46`, TATT, `0xEC44BDDC`, and about 1,850 3IDR/BINX pairs. The template has 138 SDSC but 272 SDNA instances, not yet explained.
+Seen in the template but not yet decoded: COLL `0x6C4F359D`, TATT, `0xEC44BDDC`, and about 1,850 3IDR/BINX pairs.
+
+The base-game template has 138 `SDSC`s but 272 `SDNA`s. The game reads only the 167 `SDNA`s that `POPS` lists, and it never deletes an `SDNA` resource, so the other 105 are orphans that nothing reads. Played neighbourhoods keep them (**Confirmed** in code, counts **Seen**, [r6](research/r6-saves.md#pops-and-sdna)).
 
 ### How they cross-reference
 
@@ -65,7 +69,8 @@ Seen in the template but not yet decoded: SCID `0xCC2A6A34` (SimPE: "Sim creatio
 - `SDSC.family` → `FAMI`; `FAMI.members` lists sim IDs back. `FAMI.lot` → `LTXT` and `Lots/N001_Lot<n>.package`.
 - A relationship is two `SREL`s, one per direction, and each sim's `SDSC` relation list names the other's NID.
 - `FAMT` ties and `NGBH` sim slots are keyed by NID; a memory names its owner and subject by NID and a sim by sim ID.
-- A sim on a saved lot is also a `PERS` object in that lot's package, with its own copy of person data and motives (**Inferred**; the record isn't decoded).
+- A sim on a saved lot is also a `PERS` object in that lot's package, holding its motives (**Inferred**; the record isn't decoded). Person data comes from the `SDSC`: a cooking skill edited in the `SDSC` of a scratch copy showed in game on the household's own lot (**Confirmed**, [r6](research/r6-saves.md#live-checks)).
+- A lot's name and description are entries 1 and 2 of the hood's `STR#` `0x8000 | n` in the game's language when they are set, and the game writes them back there (**Confirmed**, [r6](research/r6-saves.md#live-checks)). An empty entry leaves the name the lot already has, **Inferred** to be the `LTXT`'s.
 - Sub-neighbourhood packages hold their own `SDSC` copies of the sims that live or visit there (**Inferred**; `SDSC` carries an `unlinked` word at `0x156`, **SimPE**).
 
 ### Versions
@@ -81,7 +86,7 @@ Each resource carries its own version, the one the game wrote it in. The final g
 | IDNO | `3` base, `5` University (type, sub-hood name), `7`, `8`, `9`, `0xA` Seasons |
 | SWAF | below `5` (no lifetime wants), `5` and later; items from `9` carry influence |
 
-The SDSC is person data at fixed offsets (SimPE notes offset = `0x0A + 2 × index`, **Inferred** to be the person-data index SimAntics reads), so its fields can carry the same names the Expression primitive's person-data operands decode to.
+An `SDSC` is three header words, the sim's person-data array (index *i* at offset `0x0C + 2i`, with a count set by the person-data version: 170 words at `0x20`, 231 at `0x36`), the NID, the sim ID, the relation list and a short tail ([r6](research/r6-saves.md#sdsc), **Confirmed**). Its fields carry the same names the Expression primitive's person-data operands decode to. It holds no motive levels. The block SimPE calls *decay* is person data `0x5D`–`0x65`, the motive decay rates per day.
 
 ## Scope tiers
 
@@ -98,13 +103,12 @@ Each edit changes values inside resources that already exist; none adds, removes
 | Skills (the 8 core skills) | `SDSC` | 0–1000 | plain person data; SimPE edits it routinely |
 | Personality (current) | `SDSC` | 0–1000 each; total warned, not blocked | as above; genetic personality stays |
 | Interests | `SDSC` | 0–1000 | as above |
-| Motives | `SDSC` motive block | −1000–1000 (SimPE's range) | SimPE calls it decay; whether it holds levels and whether a lot's `PERS` copy wins is confirmed in game before the edit is enabled |
 | Relationship values | one `SREL` | −100–100, existing pair only | values only; flags stay |
 | Memory removal | `NGBH` | memory and gossip items only | removes one item from one owner's list; tokens are never touched |
 | Family funds | `FAMI` | 0–999,999,999 (**Inferred** cap) | one field |
 | Sim names and description | character `CTSS`, every language entry | non-empty | as SimPE writes them |
 | Family name | hood `STR#` | non-empty | one string |
-| Lot name and description | `LTXT`, hood `STR#`, lot `STR#` | all copies at once | which copy the game shows is confirmed in game first |
+| Lot name and description | `LTXT`, hood `STR#`, lot `STR#` | all copies at once | the game shows the hood `STR#`; the others are kept equal so no copy goes stale |
 
 Every edit names the old value it replaces, and every field is enabled only after an in-game check ([Verifying in game](#verifying-in-game)) shows the game reads it and keeps it through a save.
 
@@ -114,11 +118,12 @@ Every edit names the old value it replaces, and every field is enabled only afte
 |---|---|
 | Deleting a sim or a family | A sim is referenced from a dozen places: other sims' `SREL`s and relation lists, `FAMT`, memories naming it in every other sim's slot, wants about it, `BNFO` customers, `LTXT` owner, lot `PERS` objects, sub-hood copies. Dangling references are the community's best-known cause of neighbourhood corruption (reported, not reproduced). SimPE's *Delete Sim* (`ActionDeleteSim.cs`) cleans `SREL`, relation lists, `SDNA`, `SWAF`, `FAMT`, memories and `FAMI` members, then deletes the character file, but misses lots, businesses, other sims' wants, the lot owner and sub-hoods |
 | Deleting character files | the sim's object and names go; the hood keeps its `SDSC` and every reference |
-| Adding sims, relationships or memories | needs new NIDs (SCID), both `SREL`s and both relation lists, new inventory numbers; creating is where SimPE's editors go furthest beyond what the game does |
+| Adding sims, relationships or memories | needs NIDs as the game allocates them (free in the `SDSC` set, `SCID` kept consistent, [r6](research/r6-saves.md#scid-and-nid-allocation)), both `SREL`s and both relation lists, new inventory numbers; creating is where SimPE's editors go furthest beyond what the game does |
 | Removing tokens | `NGBH` tokens carry badges, token skills and states (vampire, plant sim, career rewards); removing one changes game state other code reads |
 | Relationship flags | married and engaged tie into `FAMT`, `FAMI` and wedding state |
 | Moving or renumbering lots | the lot instance is in the file name, `LTXT`, `FAMI`, `NGBH`, `BNFO`, apartment sub-lots and terrain; lot packages also hold SimAntics stacks bound to the installed objects ([r3-save-stacks.md](research/r3-save-stacks.md)) |
-| Genetics (`SDNA`) | genes must agree with the character file's face and outfits and with offspring generation |
+| Motives | levels live with the sim's `PERS` object on its lot, which isn't decoded; the `SDSC` holds only decay rates |
+| Genetics (`SDNA`, `POPS`) | genes must agree with the character file's face and outfits and with offspring generation |
 | Age, gender, species | the character file's age data, outfits and meshes must match |
 | Neighbourhood UIDs | SimPE's *Fix Neighborhood Uid's* rewrites every neighbourhood at once and warns it "can seriously mess up all of your Neighborhoods" |
 | Careers, aspirations, wants | enumerations whose valid values come from installed objects; candidates for later, with validation against the game index |
@@ -182,7 +187,7 @@ guid = 0x4C2B1E07                          # the memory's object, checked before
 `plumb save check` runs them over any neighbourhood, read-only, and every apply runs them over the result:
 
 - **Parse**: every resource of a type Plumb decodes parses, and serialises back to the same bytes when unchanged.
-- **References**: `SDSC.family` names a `FAMI`; `FAMI.members` name existing sim IDs; each relation-list entry has its `SREL` and vice versa; `FAMT`, `NGBH` sim slots, `SWAF` and `SDNA` name existing NIDs; memory owners and subjects exist; every non-NPC `SDSC` has a character file with its GUID; `FAMI.lot` and `LTXT.owner` resolve; `IDNO` UIDs are unique across the user's neighbourhoods; inventory numbers are unique within a slot.
+- **References**: `SDSC.family` names a `FAMI`; `FAMI.members` name existing sim IDs; each relation-list entry has its `SREL` and vice versa; `FAMT`, `NGBH` sim slots and `SWAF` name existing NIDs; every `SDNA` a sim needs is listed in `POPS` (unlisted `SDNA`s are normal orphans); memory owners and subjects exist; every non-NPC `SDSC` has a character file with its GUID; `FAMI.lot` and `LTXT.owner` resolve; `IDNO` UIDs are unique across the user's neighbourhoods; inventory numbers are unique within a slot.
 - **Ranges** per field, as in the tier table.
 - **Scope**: the result replaces existing files only; no file is added or removed, and no resource key is added or removed.
 
@@ -230,7 +235,7 @@ MCP agents can browse saves, make working copies, edit them, check them and veri
 - `plumb game run --hood N001 --copy <copy>`: the scratch root gets the working copy (base plus work) instead of the documents folder's neighbourhood.
 - `plumb save verify <copy> [--lot <name>]`: loads the neighbourhood and, with `--lot`, the household's lot; then reads the edited values back through the debugger plugin (person data and motives of each edited sim, family funds, relationship values), watches for SimAntics errors ([vm-errors.md](research/vm-errors.md)), and quits without saving. With `--save`, it saves on scratch and parses the saved copy, so an edit is known to survive the game's own write.
 
-This needs two plugin requests (lane C): reading an object's person data and motives, and saving the game (the message behind the Save button, not yet traced). The same runs settle the open format questions above: whether the motive block is levels, whether a lot's `PERS` copy overrides `SDSC` edits, and which lot-name copy the game shows. A safe edit is enabled once its verify passes on a template copy.
+This needs two plugin requests (lane C): reading an object's person data and motives, and saving the game (the message behind the Save button, not yet traced). A safe edit is enabled once its verify passes on a template copy.
 
 ## Surface
 
@@ -320,7 +325,7 @@ Types live in `plumb-api` with the rest.
 3. **Backup retention.** Recommended: the last 10 per neighbourhood plus the first ever taken; a base-game hood is about 80 MB, played ones more.
 4. **A one-time opt-in before any apply.** Recommended: no; the dry run, the per-apply confirmation, the backup and the agent rule are the guard.
 5. **Sub-hood copies of `SDSC`.** Recommended: measure in phase 1 on copies; until known, an edit to a sim writes every copy of its `SDSC` and is verified in game.
-6. **Sims saved on a lot.** If a lot's `PERS` copy overrides `SDSC` edits, recommended: block those fields for sims in a saved household lot until `PERS` is decoded, rather than editing both.
+6. **Sims saved on a lot.** A lot's `PERS` doesn't override `SDSC` person data (skills, checked in game). Recommended: allow person-data edits for every sim, and keep motives out until `PERS` is decoded.
 7. **Custom content in verify runs.** Recommended: run without the user's Downloads by default (data checks hold, sims may look different), with `--downloads` to copy them into the scratch root; never link them.
 8. **Rebase on a newer save.** Recommended: yes, automatically, replaying edits whose old values still match and listing the rest.
 9. **Personality totals.** CAS gives adults 25 points. Recommended: warn above it, don't block.
