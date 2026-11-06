@@ -177,11 +177,11 @@ Lua 5.0 is linked in. **Confirmed** from the registration code:
 - Classes with methods: `CachedPerson` (16), `CachedNeighbor` (11), `CachedFamily` (13), `ObjectDefinition` (2), `ObjectManager` (17, with query and species constants), `Neighborhood` (27), `NeighborhoodManager` (9), `Inventory` (24, with scope constants), `BusinessInfo` (26), `WeatherInfo` (23), `ObjectDataTable` and `NeighborDataTable` (17 each), `LightingManager` (1), and namespaces `nWorld` (52), `nGameState` (8), `nMessaging` (3), `nBusiness` (3), `nDataTable` (2), plus a set of UI functions (`ShowTextNotification`, progress dialogs, `UpdateSimChooserUI`, …).
 - A `0x7E` script runs synchronously. The primitive returns the value set with `SetScriptReturnValue`, true if the script sets none; a script error raises a VM error (default 155) instead of returning false.
 
-Argument counts and conventions per function are not recorded yet.
+Every function's parameters, results and effects are in [r3-lua-api.md](r3-lua-api.md) and its data file.
 
 ## Next steps
 
-- Lua argument counts per function, and whether `RunTree` uses the synchronous-run path.
+- Whether a tree run from Lua (`RunTree`) raises 1105 when it reaches a yielding primitive.
 - Who reads the per-tree flag bits and the write classifier.
 - Alter Budget's direction flag, and who writes globals `0x0D`/`0x0E` ("Budget Mod/Div 10000").
 - Where animation event trees run, and whether Create New Object Instance runs the new object's init inline.

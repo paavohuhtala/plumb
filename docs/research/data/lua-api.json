@@ -1,0 +1,9757 @@
+{
+ "source": "Sims2EP9.exe (Ultimate Collection), static analysis; see docs/research/r3-lua-api.md",
+ "lua": "5.0",
+ "states": {
+  "vm": "the state that runs primitive 0x7E scripts",
+  "ui": "the UI system's state; globals and classes, no frame access"
+ },
+ "libraries": [
+  "base (with coroutine)",
+  "string",
+  "math",
+  "table",
+  "GZ thread"
+ ],
+ "removed_globals": [
+  "debug",
+  "dofile",
+  "loadfile",
+  "loadlib",
+  "loadstring",
+  "require"
+ ],
+ "effects": {
+  "pure": "no game or VM state",
+  "frame_read": "reads the running SimAntics frame or thread (temps, params, locals, ids)",
+  "frame_write": "writes the running frame or thread, or the primitive's result",
+  "error": "raises a SimAntics error",
+  "runs_tree": "runs a SimAntics tree to completion before returning",
+  "world_read": "reads game state (inferred from the name)",
+  "world_write": "changes game state (inferred from the name)",
+  "ui": "drives game UI"
+ },
+ "functions": [
+  {
+   "name": "print",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 0,
+   "effect": "pure",
+   "exe_address": "0x1094750"
+  },
+  {
+   "name": "DumpLuaStack",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 0,
+   "effect": "pure",
+   "exe_address": "0x1094750"
+  },
+  {
+   "name": "DebugPrint",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 0,
+   "effect": "pure",
+   "exe_address": "0x1094750"
+  },
+  {
+   "name": "DebugPrintIf",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 0,
+   "effect": "pure",
+   "exe_address": "0x1094750"
+  },
+  {
+   "name": "printif",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 0,
+   "effect": "pure",
+   "exe_address": "0x1094750"
+  },
+  {
+   "name": "GetString",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "string"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x90a490"
+  },
+  {
+   "name": "GetStringBySelector",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "string"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x9099c0"
+  },
+  {
+   "name": "CreateObjectGUID",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "pure",
+   "exe_address": "0x8fb6a0"
+  },
+  {
+   "name": "SplitObjectGUID",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 2,
+   "result_types": [
+    "number"
+   ],
+   "effect": "pure",
+   "exe_address": "0x8fb700"
+  },
+  {
+   "name": "RoundFloat",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "number"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "pure",
+   "exe_address": "0x8fb770"
+  },
+  {
+   "name": "IsBitSet",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "pure",
+   "exe_address": "0x8fb7c0"
+  },
+  {
+   "name": "SetBit",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "pure",
+   "exe_address": "0x8fb810"
+  },
+  {
+   "name": "ClearBit",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "pure",
+   "exe_address": "0x8fb870"
+  },
+  {
+   "name": "BitwiseAnd",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "pure",
+   "exe_address": "0x8fb8d0"
+  },
+  {
+   "name": "BitwiseOr",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "pure",
+   "exe_address": "0x8fb920"
+  },
+  {
+   "name": "BitwiseXOr",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "pure",
+   "exe_address": "0x8fb970"
+  },
+  {
+   "name": "BitShiftLeft",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "pure",
+   "exe_address": "0x8fb9c0"
+  },
+  {
+   "name": "BitShiftRight",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "pure",
+   "exe_address": "0x8fba20"
+  },
+  {
+   "name": "SetPersonData",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x900b70"
+  },
+  {
+   "name": "GetPersonData",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x900bf0"
+  },
+  {
+   "name": "SetPersonMotive",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x900d00"
+  },
+  {
+   "name": "GetPersonMotive",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x900dd0"
+  },
+  {
+   "name": "SetNeighborPersonData",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x8fc8d0"
+  },
+  {
+   "name": "GetNeighborPersonData",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fc810"
+  },
+  {
+   "name": "SetObjectData",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x8fc9b0"
+  },
+  {
+   "name": "GetObjectData",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x8fca30"
+  },
+  {
+   "name": "GetObjectIdInSlot",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fcb40"
+  },
+  {
+   "name": "SetObjectAttribute",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x8fcc20"
+  },
+  {
+   "name": "GetObjectAttribute",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fcce0"
+  },
+  {
+   "name": "SetObjectSemiAttribute",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x8fcdc0"
+  },
+  {
+   "name": "GetObjectSemiAttribute",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fce80"
+  },
+  {
+   "name": "SetObjectDefinitionField",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x8fd030"
+  },
+  {
+   "name": "GetObjectDefinitionField",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fcf70"
+  },
+  {
+   "name": "GetCatalogName",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x9082d0"
+  },
+  {
+   "name": "GetCatalogDescription",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x9083a0"
+  },
+  {
+   "name": "GetNeighborData",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x8fc920"
+  },
+  {
+   "name": "GetNeighborRelationship",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 4,
+     "types": [
+      "boolean"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "results_vary": [
+    0,
+    1
+   ],
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x8fd080"
+  },
+  {
+   "name": "SetNeighborRelationship",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 4,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x8fd250"
+  },
+  {
+   "name": "GetMasterSelector",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "exe_address": "0x8fd3d0"
+  },
+  {
+   "name": "GetConstant",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x9010d0"
+  },
+  {
+   "name": "GetNumConstants",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "exe_address": "0x901200"
+  },
+  {
+   "name": "GetConstantWithGuid",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "effect": "world_read",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x9012f0"
+  },
+  {
+   "name": "GetNumConstantsWithGuid",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x901460"
+  },
+  {
+   "name": "GetConstantsTableByGuid",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x901590"
+  },
+  {
+   "name": "GetSimulatorGlobal",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x8fd540"
+  },
+  {
+   "name": "SetSimulatorGlobal",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x8fd5c0"
+  },
+  {
+   "name": "GetObjectName",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "string"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x90ab10"
+  },
+  {
+   "name": "GetNumObjectArrays",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x8fd4c0"
+  },
+  {
+   "name": "GetObjectArrayCopy",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x900e30"
+  },
+  {
+   "name": "SetObjectArray",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 0,
+     "types": [
+      "number"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Could not find object: %d",
+    "Object Error running script!"
+   ],
+   "exe_address": "0x90d4a0"
+  },
+  {
+   "name": "OverrideTreeTable",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 4,
+     "types": [
+      "boolean"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_write",
+   "errors": [
+    "Cannot override tree table for object %d because person running tree has reference to it!",
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x900f70"
+  },
+  {
+   "name": "GetObjectGroupID",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "errors": [
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x8fd450"
+  },
+  {
+   "name": "GetCustomStationNames",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x9019a0"
+  },
+  {
+   "name": "StartSound",
+   "call": "function",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_write",
+   "exe_address": "0x90abe0"
+  },
+  {
+   "name": "SetScriptReturnValue",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "boolean"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "frame_write",
+   "exe_address": "0x8fc6b0"
+  },
+  {
+   "name": "GetStackObjectId",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "effect": "frame_read",
+   "exe_address": "0x900450"
+  },
+  {
+   "name": "GetRunningObjectId",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "effect": "frame_read",
+   "exe_address": "0x9004b0"
+  },
+  {
+   "name": "GetRunningOnObjectId",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "effect": "frame_read",
+   "exe_address": "0x9004f0"
+  },
+  {
+   "name": "SetCacheable",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "boolean"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "frame_write",
+   "exe_address": "0x8fc6e0"
+  },
+  {
+   "name": "SetCacheableTemps",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 0,
+   "effect": "frame_write",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x8fc710"
+  },
+  {
+   "name": "RunTree",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "string"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "runs_tree",
+   "exe_address": "0x901730"
+  },
+  {
+   "name": "RunTreeWithGuid",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "string"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "runs_tree",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x901850"
+  },
+  {
+   "name": "MultiplyAdValues",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_write",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x900970"
+  },
+  {
+   "name": "KissingPointsUnlock",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_write",
+   "exe_address": "0x900ad0"
+  },
+  {
+   "name": "KissingPointsNumLeft",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "frame_read",
+   "exe_address": "0x90ec30"
+  },
+  {
+   "name": "SetLocal",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "frame_write",
+   "exe_address": "0x900590"
+  },
+  {
+   "name": "GetLocal",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "frame_read",
+   "exe_address": "0x900630"
+  },
+  {
+   "name": "SetTemp",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "frame_write",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x900680"
+  },
+  {
+   "name": "GetTemp",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "frame_read",
+   "exe_address": "0x9006f0"
+  },
+  {
+   "name": "SetTreeParameter",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "frame_write",
+   "exe_address": "0x9007d0"
+  },
+  {
+   "name": "GetTreeParameter",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "frame_read",
+   "exe_address": "0x900870"
+  },
+  {
+   "name": "GetPrimitiveParameter",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "frame_read",
+   "exe_address": "0x900920"
+  },
+  {
+   "name": "IsFlagSet",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "pure",
+   "exe_address": "0x8fb7c0"
+  },
+  {
+   "name": "SetFlag",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "pure",
+   "exe_address": "0x8fb810"
+  },
+  {
+   "name": "ClearFlag",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "pure",
+   "exe_address": "0x8fb870"
+  },
+  {
+   "name": "ObjectError",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 0,
+   "effect": "error",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x909a90"
+  },
+  {
+   "name": "ObjectAssert",
+   "call": "function",
+   "states": [
+    "vm"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "boolean"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "error",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x909b50"
+  },
+  {
+   "name": "LotHasBusiness",
+   "table": "nBusiness",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Lot with id %d does not exist!",
+    "Persist context does not exist. Contact an SE."
+   ],
+   "exe_address": "0x905ed0"
+  },
+  {
+   "name": "CreateBusiness",
+   "table": "nBusiness",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_write",
+   "errors": [
+    "A BusinessInfo is already created for lot %d!"
+   ],
+   "exe_address": "0x906000"
+  },
+  {
+   "name": "RemoveBusiness",
+   "table": "nBusiness",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_write",
+   "errors": [
+    "Lot with id %d does not exist!",
+    "Persist context does not exist. Contact an SE."
+   ],
+   "exe_address": "0x9061d0"
+  },
+  {
+   "name": "getId",
+   "class": "CachedFamily",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x901bb0"
+  },
+  {
+   "name": "getLotId",
+   "class": "CachedFamily",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x901bf0"
+  },
+  {
+   "name": "getCurrentLotId",
+   "class": "CachedFamily",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x901c30"
+  },
+  {
+   "name": "getVacationLotId",
+   "class": "CachedFamily",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x901c70"
+  },
+  {
+   "name": "setVacationLotId",
+   "class": "CachedFamily",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_write",
+   "exe_address": "0x901cb0"
+  },
+  {
+   "name": "getName",
+   "class": "CachedFamily",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "exe_address": "0x901da0"
+  },
+  {
+   "name": "getMembers",
+   "class": "CachedFamily",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x901dd0"
+  },
+  {
+   "name": "getNumMembers",
+   "class": "CachedFamily",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x901ee0"
+  },
+  {
+   "name": "getFunds",
+   "class": "CachedFamily",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x901f20"
+  },
+  {
+   "name": "getLastSavedFunds",
+   "class": "CachedFamily",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x901f60"
+  },
+  {
+   "name": "isNeighborInFamily",
+   "class": "CachedFamily",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x901fa0"
+  },
+  {
+   "name": "addMemberClothing",
+   "class": "CachedFamily",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_write",
+   "exe_address": "0x902010"
+  },
+  {
+   "name": "IsAFamilyInThisLot",
+   "class": "CachedFamily",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fd630"
+  },
+  {
+   "name": "getField",
+   "class": "ObjectDefinition",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x902d60"
+  },
+  {
+   "name": "get32BitField",
+   "class": "ObjectDefinition",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x902d60"
+  },
+  {
+   "name": "setPlacementRoomLightPercent",
+   "class": "LightingManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_write",
+   "exe_address": "0x904a90"
+  },
+  {
+   "name": "getSeason",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x907be0"
+  },
+  {
+   "name": "setSeason",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x907c20"
+  },
+  {
+   "name": "getSeasonQuadrant",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x907c50"
+  },
+  {
+   "name": "setSeasonQuadrant",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x907c90"
+  },
+  {
+   "name": "getSeasonDaysStandard",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x907cc0"
+  },
+  {
+   "name": "setSeasonDaysStandard",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x907d00"
+  },
+  {
+   "name": "getSeasonDaysAdditional",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x907d30"
+  },
+  {
+   "name": "setSeasonDaysAdditional",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x907d70"
+  },
+  {
+   "name": "getPrecipitationType",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x907da0"
+  },
+  {
+   "name": "setPrecipitationType",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x907de0"
+  },
+  {
+   "name": "getPrecipitationIntensity",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x907e10"
+  },
+  {
+   "name": "setPrecipitationIntensity",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x907e50"
+  },
+  {
+   "name": "getAccumulationLevel",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x907e80"
+  },
+  {
+   "name": "setAccumulationLevel",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x907ec0"
+  },
+  {
+   "name": "getAccumulationType",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x907ef0"
+  },
+  {
+   "name": "setAccumulationType",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x907f30"
+  },
+  {
+   "name": "getTemperature",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x907f60"
+  },
+  {
+   "name": "setTemperature",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x907fa0"
+  },
+  {
+   "name": "getSkyClarity",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x907fd0"
+  },
+  {
+   "name": "setSkyClarity",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x908010"
+  },
+  {
+   "name": "getPondFrozenState",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x908040"
+  },
+  {
+   "name": "setPondFrozenState",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x908080"
+  },
+  {
+   "name": "isCameraIndoors",
+   "class": "WeatherInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x9080b0"
+  },
+  {
+   "name": "ShowTextNotification",
+   "table": "nUI",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "string"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "ui",
+   "exe_address": "0x90a540"
+  },
+  {
+   "name": "DebugTNS",
+   "table": "nUI",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "ui",
+   "exe_address": "0x8fba80"
+  },
+  {
+   "name": "InvalidateSimThumbnail",
+   "table": "nUI",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "ui",
+   "exe_address": "0x8fbab0"
+  },
+  {
+   "name": "OpenProgressDialog",
+   "table": "nUI",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "boolean"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "ui",
+   "exe_address": "0x8fe570"
+  },
+  {
+   "name": "CloseProgressDialog",
+   "table": "nUI",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "ui",
+   "exe_address": "0x8fe670"
+  },
+  {
+   "name": "ShowProgressDialogControl",
+   "table": "nUI",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 2,
+     "types": [
+      "boolean"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "ui",
+   "exe_address": "0x8fe730"
+  },
+  {
+   "name": "UpdateSimChooserUI",
+   "table": "nUI",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "ui",
+   "exe_address": "0x8fe850"
+  },
+  {
+   "name": "AddActionString",
+   "table": "nUI",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 4,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 5,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "ui",
+   "exe_address": "0x8fea40"
+  },
+  {
+   "name": "UpdateSkewerAndPortrait",
+   "table": "nUI",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "ui",
+   "exe_address": "0x8fe910"
+  },
+  {
+   "name": "SubscribeMessage",
+   "table": "nMessaging",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "string"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x90a7f0"
+  },
+  {
+   "name": "UnsubscribeMessage",
+   "table": "nMessaging",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "string"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x90a7f0"
+  },
+  {
+   "name": "PostMessage",
+   "table": "nMessaging",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Trying to set more than one string value in message!"
+   ],
+   "exe_address": "0x90a8f0"
+  },
+  {
+   "name": "GetLotTripInfo",
+   "table": "nGameState",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 3,
+   "result_types": [
+    "boolean",
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fc510"
+  },
+  {
+   "name": "GetTransitionsEnabled",
+   "table": "nGameState",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "exe_address": "0x8fc590"
+  },
+  {
+   "name": "GetSaveLotEnabled",
+   "table": "nGameState",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "exe_address": "0x8fc5c0"
+  },
+  {
+   "name": "GetCurrentState",
+   "table": "nGameState",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "exe_address": "0x8fc5f0"
+  },
+  {
+   "name": "GetInstalledEps",
+   "table": "nGameState",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fc630"
+  },
+  {
+   "name": "IsEPInstalled",
+   "table": "nGameState",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "exe_address": "0x8fc670"
+  },
+  {
+   "name": "GetProperty",
+   "table": "nGameState",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "string"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean",
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Return type not supported!"
+   ],
+   "exe_address": "0x90cc90"
+  },
+  {
+   "name": "SetProperty",
+   "table": "nGameState",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "string"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "boolean",
+      "integer",
+      "number",
+      "string"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Could not retrieve valid type for value!",
+    "Invalid number of parameters (%d) to nGameState.SetProperty()!"
+   ],
+   "exe_address": "0x90ce70"
+  },
+  {
+   "name": "addToken",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_write",
+   "exe_address": "0x9038c0"
+  },
+  {
+   "name": "addTokenWithCategory",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_write",
+   "exe_address": "0x903a40"
+  },
+  {
+   "name": "removeTokensOfGUID",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 4,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_write",
+   "exe_address": "0x903bd0"
+  },
+  {
+   "name": "removeTokensMarkedForDeletion",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x903c70"
+  },
+  {
+   "name": "getTokens",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_read",
+   "exe_address": "0x908b00"
+  },
+  {
+   "name": "getTokensByGUID",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 0,
+   "effect": "world_read",
+   "exe_address": "0x908b60"
+  },
+  {
+   "name": "getTokensByFlags",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_read",
+   "exe_address": "0x908c80"
+  },
+  {
+   "name": "getTokenAtIndex",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "errors": [
+    "InventoryToken"
+   ],
+   "exe_address": "0x903c80"
+  },
+  {
+   "name": "countTokens",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x908d00"
+  },
+  {
+   "name": "countTokensByGUID",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "effect": "world_read",
+   "exe_address": "0x908d50"
+  },
+  {
+   "name": "countTokensByFlags",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "exe_address": "0x908de0"
+  },
+  {
+   "name": "findToken",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 4,
+     "types": [
+      "boolean"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "effect": "world_read",
+   "errors": [
+    "InventoryToken"
+   ],
+   "exe_address": "0x903d30"
+  },
+  {
+   "name": "copyToken",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_write",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x903e50"
+  },
+  {
+   "name": "copyCountedToken",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_write",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x903f60"
+  },
+  {
+   "name": "getTokenArchiveGUIDS",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x90b300"
+  },
+  {
+   "name": "getSingularTokens",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_read",
+   "exe_address": "0x908b00"
+  },
+  {
+   "name": "getSingularTokensByGUID",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 0,
+   "effect": "world_read",
+   "exe_address": "0x908b60"
+  },
+  {
+   "name": "getSingularTokensByFlags",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_read",
+   "exe_address": "0x908c80"
+  },
+  {
+   "name": "getSingularTokensByCategory",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_read",
+   "exe_address": "0x908c40"
+  },
+  {
+   "name": "getCountedTokens",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_read",
+   "exe_address": "0x908b30"
+  },
+  {
+   "name": "getCountedTokensByGUID",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 0,
+   "effect": "world_read",
+   "exe_address": "0x908bd0"
+  },
+  {
+   "name": "getCountedTokensByFlags",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_read",
+   "exe_address": "0x908cc0"
+  },
+  {
+   "name": "createTokenFromObject",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_write",
+   "exe_address": "0x9037e0"
+  },
+  {
+   "name": "createObjectFromToken",
+   "class": "Inventory",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_write",
+   "exe_address": "0x903840"
+  },
+  {
+   "name": "getLotType",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "errors": [
+    "Lot with id %d does not exist!"
+   ],
+   "exe_address": "0x9054e0"
+  },
+  {
+   "name": "getLotOwner",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "errors": [
+    "Lot with id %d does not exist!"
+   ],
+   "exe_address": "0x905560"
+  },
+  {
+   "name": "setLotOwner",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Lot with id %d does not exist!"
+   ],
+   "exe_address": "0x9055d0"
+  },
+  {
+   "name": "getLotValue",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Lot with id %d does not exist!",
+    "Unable to find associated neighborhood for lot %d!",
+    "Unable to get lot value for lot %d!"
+   ],
+   "exe_address": "0x905640"
+  },
+  {
+   "name": "getLotName",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "errors": [
+    "Lot with id %d does not exist!"
+   ],
+   "exe_address": "0x905740"
+  },
+  {
+   "name": "isValidLot",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x9057a0"
+  },
+  {
+   "name": "getLotIds",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x9057e0"
+  },
+  {
+   "name": "getLotIdsInAllNeighborhoods",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x9058a0"
+  },
+  {
+   "name": "getNeighborhoodIdFromLotId",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "errors": [
+    "Unable to find associated neighborhood for lot %d!"
+   ],
+   "exe_address": "0x905950"
+  },
+  {
+   "name": "isHobbyFlagSet",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Invalid Hobby Id Passed",
+    "Lot with id %d does not exist!"
+   ],
+   "exe_address": "0x9059d0"
+  },
+  {
+   "name": "getApartmentLinkedFamilies",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x905320"
+  },
+  {
+   "name": "getApartmentLinkedLots",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x905400"
+  },
+  {
+   "name": "getApartmentLinkedControlRooms",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x905240"
+  },
+  {
+   "name": "setAptControlRoom",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_write",
+   "errors": [
+    "Lot with id %d does not exist!"
+   ],
+   "exe_address": "0x9051c0"
+  },
+  {
+   "name": "getAptBaseLot",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "errors": [
+    "Lot with id %d does not exist!"
+   ],
+   "exe_address": "0x905150"
+  },
+  {
+   "name": "setAptMaxRent",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_write",
+   "errors": [
+    "Lot with id %d does not exist!"
+   ],
+   "exe_address": "0x905020"
+  },
+  {
+   "name": "setAptMinRent",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_write",
+   "errors": [
+    "Lot with id %d does not exist!"
+   ],
+   "exe_address": "0x905080"
+  },
+  {
+   "name": "setMaxApartments",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_write",
+   "errors": [
+    "Lot with id %d does not exist!"
+   ],
+   "exe_address": "0x9050e0"
+  },
+  {
+   "name": "getWitchLotType",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Lot with id %d does not exist!"
+   ],
+   "exe_address": "0x90bbc0"
+  },
+  {
+   "name": "getRoommateId",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x905a90"
+  },
+  {
+   "name": "setRoommateId",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_write",
+   "errors": [
+    "Lot with id %d does not exist!"
+   ],
+   "exe_address": "0x905b70"
+  },
+  {
+   "name": "updateLotClass",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "effect": "world_write",
+   "errors": [
+    "Lot with id %d does not exist!"
+   ],
+   "exe_address": "0x90bb10"
+  },
+  {
+   "name": "isApartmentResident",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x905bf0"
+  },
+  {
+   "name": "isApartmentDoor",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "exe_address": "0x8fe0d0"
+  },
+  {
+   "name": "isRoommate",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x905c90"
+  },
+  {
+   "name": "isNeighborsApartment",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Could not find object: %d",
+    "Object Error running script!"
+   ],
+   "exe_address": "0x8fe200"
+  },
+  {
+   "name": "getNIDsApartment",
+   "class": "Neighborhood",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "exe_address": "0x905d00"
+  },
+  {
+   "name": "getRank",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x907080"
+  },
+  {
+   "name": "setRank",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x9070b0"
+  },
+  {
+   "name": "getHighestRank",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x9070f0"
+  },
+  {
+   "name": "setHighestRank",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x907120"
+  },
+  {
+   "name": "getRemoteIncomeDecay",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x907160"
+  },
+  {
+   "name": "setRemoteIncomeDecay",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x907190"
+  },
+  {
+   "name": "getCurrentPnLData",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "errors": [
+    "ProfitAndLossData"
+   ],
+   "exe_address": "0x9071d0"
+  },
+  {
+   "name": "getAllPnLData",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "ProfitAndLossData"
+   ],
+   "exe_address": "0x907260"
+  },
+  {
+   "name": "getTotalProfit",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x907380"
+  },
+  {
+   "name": "getTotals",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 4,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x9073c0"
+  },
+  {
+   "name": "getAllCustomerData",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "CustomerData"
+   ],
+   "exe_address": "0x90be30"
+  },
+  {
+   "name": "getCustomerIds",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x90c150"
+  },
+  {
+   "name": "getCustomerDataById",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "errors": [
+    "CustomerData",
+    "No customer data found for %d!"
+   ],
+   "exe_address": "0x907470"
+  },
+  {
+   "name": "isCustomer",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "exe_address": "0x907520"
+  },
+  {
+   "name": "addCustomer",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_write",
+   "errors": [
+    "CustomerData"
+   ],
+   "exe_address": "0x907560"
+  },
+  {
+   "name": "removeCustomer",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_write",
+   "exe_address": "0x907600"
+  },
+  {
+   "name": "getAllEmployeeData",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "EmployeeData"
+   ],
+   "exe_address": "0x90bfc0"
+  },
+  {
+   "name": "getEmployeeIds",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x90c2b0"
+  },
+  {
+   "name": "getEmployeeDataById",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "errors": [
+    "EmployeeData",
+    "No employee data found for %d!"
+   ],
+   "exe_address": "0x907640"
+  },
+  {
+   "name": "isEmployee",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "exe_address": "0x9076f0"
+  },
+  {
+   "name": "addEmployee",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_write",
+   "errors": [
+    "EmployeeData"
+   ],
+   "exe_address": "0x907730"
+  },
+  {
+   "name": "removeEmployee",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_write",
+   "exe_address": "0x9077d0"
+  },
+  {
+   "name": "getWholesaleMultiplier",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x907810"
+  },
+  {
+   "name": "setWholesaleMultiplier",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "number"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x907840"
+  },
+  {
+   "name": "getBusinessFlags",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x907880"
+  },
+  {
+   "name": "setBusinessFlags",
+   "class": "BusinessInfo",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x9078c0"
+  },
+  {
+   "name": "getPersonData",
+   "class": "CachedNeighbor",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x902210"
+  },
+  {
+   "name": "setPersonData",
+   "class": "CachedNeighbor",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x902260"
+  },
+  {
+   "name": "getGUID",
+   "class": "CachedNeighbor",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x9022a0"
+  },
+  {
+   "name": "getOutfitProperty",
+   "class": "CachedNeighbor",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x9022e0"
+  },
+  {
+   "name": "getName",
+   "class": "CachedNeighbor",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "results_vary": [
+    0,
+    1
+   ],
+   "effect": "world_read",
+   "exe_address": "0x908600"
+  },
+  {
+   "name": "setName",
+   "class": "CachedNeighbor",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "string"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Cannot set name on a non-user character!",
+    "Unable to set name for neighbor!"
+   ],
+   "exe_address": "0x90d690"
+  },
+  {
+   "name": "getSurname",
+   "class": "CachedNeighbor",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "results_vary": [
+    0,
+    1
+   ],
+   "effect": "world_read",
+   "exe_address": "0x9086d0"
+  },
+  {
+   "name": "setSurname",
+   "class": "CachedNeighbor",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "string"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Cannot set surname on a non-user character!",
+    "Unable to set surname for neighbor!"
+   ],
+   "exe_address": "0x90b0e0"
+  },
+  {
+   "name": "getFullName",
+   "class": "CachedNeighbor",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "string"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x909c20"
+  },
+  {
+   "name": "getBio",
+   "class": "CachedNeighbor",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "results_vary": [
+    0,
+    1
+   ],
+   "effect": "world_read",
+   "exe_address": "0x9087a0"
+  },
+  {
+   "name": "setBio",
+   "class": "CachedNeighbor",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "string"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Cannot set bio on a non-user character!",
+    "Unable to set bio for neighbor!"
+   ],
+   "exe_address": "0x90b1f0"
+  },
+  {
+   "name": "GetMinX",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8feb40"
+  },
+  {
+   "name": "GetMaxX",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8feb70"
+  },
+  {
+   "name": "GetMinY",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8feba0"
+  },
+  {
+   "name": "GetMaxY",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8febd0"
+  },
+  {
+   "name": "GetLotSizeX",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fec00"
+  },
+  {
+   "name": "GetLotSizeY",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fec30"
+  },
+  {
+   "name": "IsOnLot",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8feea0"
+  },
+  {
+   "name": "HasSolidFloor",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fef20"
+  },
+  {
+   "name": "HasSolidGround",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8feff0"
+  },
+  {
+   "name": "HasRoof",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8ff0c0"
+  },
+  {
+   "name": "IsOutsideForWeather",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x9001b0"
+  },
+  {
+   "name": "IsLocked",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x900250"
+  },
+  {
+   "name": "HasDriveway",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fc2e0"
+  },
+  {
+   "name": "HasStage",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fc370"
+  },
+  {
+   "name": "HasStageAny",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fc400"
+  },
+  {
+   "name": "IsLoadBearing",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x9002e0"
+  },
+  {
+   "name": "GetMinTileX",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fec60"
+  },
+  {
+   "name": "GetMinTileY",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fece0"
+  },
+  {
+   "name": "GetMaxTileX",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8feca0"
+  },
+  {
+   "name": "GetMaxTileY",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fed20"
+  },
+  {
+   "name": "GetNumTilesX",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fed60"
+  },
+  {
+   "name": "GetNumTilesY",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8feda0"
+  },
+  {
+   "name": "GetMinLevel",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fede0"
+  },
+  {
+   "name": "GetMaxLevel",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fee20"
+  },
+  {
+   "name": "GetNumLevels",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fee60"
+  },
+  {
+   "name": "GetObjectTile",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 3,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fbb30"
+  },
+  {
+   "name": "GetObjectTiles",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Could not find object tile references: %d",
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x90e420"
+  },
+  {
+   "name": "GetObjectLocation",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 3,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x8fbbe0"
+  },
+  {
+   "name": "GetObjectsOnTile",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8ff170"
+  },
+  {
+   "name": "FindLocationForObject",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x8fbca0"
+  },
+  {
+   "name": "GetTerrainElevationForObject",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x8ff330"
+  },
+  {
+   "name": "GetTerrainElevationForXY",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8ff490"
+  },
+  {
+   "name": "GetWaterElevationForObject",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x8ff3e0"
+  },
+  {
+   "name": "GetWaterElevationForXY",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8ff500"
+  },
+  {
+   "name": "MoveObjectToLocation",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 4,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 5,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_write",
+   "errors": [
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x8fc090"
+  },
+  {
+   "name": "IsPoolOnTile",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fbed0"
+  },
+  {
+   "name": "IsWaterOnTile",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fbf40"
+  },
+  {
+   "name": "IsDeckOnTile",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fc020"
+  },
+  {
+   "name": "IsWaterOnEntireTile",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fbfb0"
+  },
+  {
+   "name": "GetSnowAccumulationLevelOnTile",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8ff570"
+  },
+  {
+   "name": "IsWallBetweenPoints",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 4,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 5,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 6,
+     "types": [
+      "number"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8ff600"
+  },
+  {
+   "name": "IsBeachLocation",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "number"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fc490"
+  },
+  {
+   "name": "SetLotImposterDirty",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_write",
+   "exe_address": "0x900380"
+  },
+  {
+   "name": "MoveObjectToWallLocation",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 5,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_write",
+   "errors": [
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x8ff710"
+  },
+  {
+   "name": "CanMoveObjectToLocation",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 4,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 5,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x8fc1e0"
+  },
+  {
+   "name": "GetRoomOnSideOfWall",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x9000b0"
+  },
+  {
+   "name": "GetNumWallSections",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x900060"
+  },
+  {
+   "name": "GetTileOnSideOfWall",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8ffe60"
+  },
+  {
+   "name": "GetOrientationAwayFromWallSide",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "boolean",
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8ff940"
+  },
+  {
+   "name": "GetRoomAtLocation",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8ffc10"
+  },
+  {
+   "name": "GetLoadBearingRoomAtLocation",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8ffcb0"
+  },
+  {
+   "name": "IsLoadWallBetweenPoints",
+   "table": "nWorld",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 3,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 4,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 5,
+     "types": [
+      "number"
+     ]
+    },
+    {
+     "index": 6,
+     "types": [
+      "number"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8ffd50"
+  },
+  {
+   "name": "getNumNeighborhoodsOfType",
+   "class": "NeighborhoodManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "string"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x90b750"
+  },
+  {
+   "name": "getCurrentNeighborhoodType",
+   "class": "NeighborhoodManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "string"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "unknown"
+   ],
+   "exe_address": "0x90f190"
+  },
+  {
+   "name": "getNeighborhoodType",
+   "class": "NeighborhoodManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "string"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "unknown"
+   ],
+   "exe_address": "0x90f290"
+  },
+  {
+   "name": "getNeighborhoodIds",
+   "class": "NeighborhoodManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x90ed00"
+  },
+  {
+   "name": "isValidNeighborhood",
+   "class": "NeighborhoodManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fdd20"
+  },
+  {
+   "name": "getLotIdsByNeighborhood",
+   "class": "NeighborhoodManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "No neighborhood found for id: %d"
+   ],
+   "exe_address": "0x8fdda0"
+  },
+  {
+   "name": "getLotIdsInAllNeighborhoods",
+   "class": "NeighborhoodManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fdee0"
+  },
+  {
+   "name": "getNeighborhoodIdFromLotId",
+   "class": "NeighborhoodManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "errors": [
+    "Unable to find associated neighborhood for lot %d!"
+   ],
+   "exe_address": "0x8fdfa0"
+  },
+  {
+   "name": "getSeasonOfQuadrant",
+   "class": "NeighborhoodManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x904ba0"
+  },
+  {
+   "name": "getPersonData",
+   "class": "CachedPerson",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x9024b0"
+  },
+  {
+   "name": "setPersonData",
+   "class": "CachedPerson",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x902500"
+  },
+  {
+   "name": "getMotive",
+   "class": "CachedPerson",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x902540"
+  },
+  {
+   "name": "setMotive",
+   "class": "CachedPerson",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "number"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x9025b0"
+  },
+  {
+   "name": "getGUID",
+   "class": "CachedPerson",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "exe_address": "0x902620"
+  },
+  {
+   "name": "getNumQueuedInteractions",
+   "class": "CachedPerson",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x902670"
+  },
+  {
+   "name": "getQueuedInteractionId",
+   "class": "CachedPerson",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "No interaction at index %d."
+   ],
+   "exe_address": "0x9026b0"
+  },
+  {
+   "name": "getQueuedInteractionObjectId",
+   "class": "CachedPerson",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "No interaction at index %d."
+   ],
+   "exe_address": "0x902720"
+  },
+  {
+   "name": "cancelQueuedInteraction",
+   "class": "CachedPerson",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_write",
+   "errors": [
+    "No interaction at index %d."
+   ],
+   "exe_address": "0x9027a0"
+  },
+  {
+   "name": "getNumSubQueuedInteractions",
+   "class": "CachedPerson",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x902920"
+  },
+  {
+   "name": "getQueuedSubInteractionId",
+   "class": "CachedPerson",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "No Sub interaction at index %d."
+   ],
+   "exe_address": "0x902960"
+  },
+  {
+   "name": "getQueuedSubInteractionObjectId",
+   "class": "CachedPerson",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "No Sub interaction at index %d."
+   ],
+   "exe_address": "0x9029e0"
+  },
+  {
+   "name": "unlockVacationCollectible",
+   "class": "CachedPerson",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_write",
+   "exe_address": "0x902a70"
+  },
+  {
+   "name": "getFriendsRequiredForPromtion",
+   "class": "CachedPerson",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x902ad0"
+  },
+  {
+   "name": "isAccessibleRoom",
+   "class": "CachedPerson",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "number"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x90f430"
+  },
+  {
+   "name": "isQueuedObjAdvertisingForX",
+   "class": "CachedPerson",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "number"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x902b10"
+  },
+  {
+   "name": "newTable",
+   "class": "ObjectDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "string"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Unable to create a new data table with id %d for %s--table already exists!"
+   ],
+   "exe_address": "0x90c5b0"
+  },
+  {
+   "name": "removeTable",
+   "class": "ObjectDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_write",
+   "exe_address": "0x908160"
+  },
+  {
+   "name": "clearTable",
+   "class": "ObjectDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_write",
+   "exe_address": "0x9081a0"
+  },
+  {
+   "name": "hasTable",
+   "class": "ObjectDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "exe_address": "0x9081e0"
+  },
+  {
+   "name": "removeAll",
+   "class": "ObjectDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x908220"
+  },
+  {
+   "name": "getTableIds",
+   "class": "ObjectDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x90c680"
+  },
+  {
+   "name": "getTableKeys",
+   "class": "ObjectDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Table with id %d does not exist for %s"
+   ],
+   "exe_address": "0x90c7d0"
+  },
+  {
+   "name": "getTableValues",
+   "class": "ObjectDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Table with id %d does not exist for %s"
+   ],
+   "exe_address": "0x90c8e0"
+  },
+  {
+   "name": "getTableCopy",
+   "class": "ObjectDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "table"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Table with id %d does not exist for %s"
+   ],
+   "exe_address": "0x90c9f0"
+  },
+  {
+   "name": "setTableFromCopy",
+   "class": "ObjectDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Table with id %d does not exist for %s"
+   ],
+   "exe_address": "0x9106d0"
+  },
+  {
+   "name": "getTableValue",
+   "class": "ObjectDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "effect": "world_read",
+   "exe_address": "0x910850"
+  },
+  {
+   "name": "setTableValue",
+   "class": "ObjectDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Table with id %d does not exist for %s"
+   ],
+   "exe_address": "0x910960"
+  },
+  {
+   "name": "setTableValueAsInt",
+   "class": "ObjectDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Table with id %d does not exist for %s"
+   ],
+   "exe_address": "0x910a40"
+  },
+  {
+   "name": "removeTableValue",
+   "class": "ObjectDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Table with id %d does not exist for %s"
+   ],
+   "exe_address": "0x910b20"
+  },
+  {
+   "name": "hasTableValue",
+   "class": "ObjectDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x910bd0"
+  },
+  {
+   "name": "getTableName",
+   "class": "ObjectDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "string"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Table with id %d does not exist for %s"
+   ],
+   "exe_address": "0x909e40"
+  },
+  {
+   "name": "setTableName",
+   "class": "ObjectDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "string"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Table with id %d does not exist for %s"
+   ],
+   "exe_address": "0x90cae0"
+  },
+  {
+   "name": "newTable",
+   "class": "NeighborDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "string"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Unable to create a new data table with id %d for %s--table already exists!"
+   ],
+   "exe_address": "0x90c5b0"
+  },
+  {
+   "name": "removeTable",
+   "class": "NeighborDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_write",
+   "exe_address": "0x908160"
+  },
+  {
+   "name": "clearTable",
+   "class": "NeighborDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_write",
+   "exe_address": "0x9081a0"
+  },
+  {
+   "name": "hasTable",
+   "class": "NeighborDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "exe_address": "0x9081e0"
+  },
+  {
+   "name": "removeAll",
+   "class": "NeighborDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x908220"
+  },
+  {
+   "name": "getTableIds",
+   "class": "NeighborDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x90c680"
+  },
+  {
+   "name": "getTableKeys",
+   "class": "NeighborDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Table with id %d does not exist for %s"
+   ],
+   "exe_address": "0x90c7d0"
+  },
+  {
+   "name": "getTableValues",
+   "class": "NeighborDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Table with id %d does not exist for %s"
+   ],
+   "exe_address": "0x90c8e0"
+  },
+  {
+   "name": "getTableCopy",
+   "class": "NeighborDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "table"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Table with id %d does not exist for %s"
+   ],
+   "exe_address": "0x90c9f0"
+  },
+  {
+   "name": "setTableFromCopy",
+   "class": "NeighborDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Table with id %d does not exist for %s"
+   ],
+   "exe_address": "0x9106d0"
+  },
+  {
+   "name": "getTableValue",
+   "class": "NeighborDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "effect": "world_read",
+   "exe_address": "0x910850"
+  },
+  {
+   "name": "setTableValue",
+   "class": "NeighborDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Table with id %d does not exist for %s"
+   ],
+   "exe_address": "0x910960"
+  },
+  {
+   "name": "setTableValueAsInt",
+   "class": "NeighborDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Table with id %d does not exist for %s"
+   ],
+   "exe_address": "0x910a40"
+  },
+  {
+   "name": "removeTableValue",
+   "class": "NeighborDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Table with id %d does not exist for %s"
+   ],
+   "exe_address": "0x910b20"
+  },
+  {
+   "name": "hasTableValue",
+   "class": "NeighborDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x910bd0"
+  },
+  {
+   "name": "getTableName",
+   "class": "NeighborDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "string"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Table with id %d does not exist for %s"
+   ],
+   "exe_address": "0x909e40"
+  },
+  {
+   "name": "setTableName",
+   "class": "NeighborDataTable",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "string"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Table with id %d does not exist for %s"
+   ],
+   "exe_address": "0x90cae0"
+  },
+  {
+   "name": "GetObjectTableValue",
+   "table": "nDataTable",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_read",
+   "errors": [
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x910c70"
+  },
+  {
+   "name": "GetNeighborTableValue",
+   "table": "nDataTable",
+   "call": "field",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_read",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x910ec0"
+  },
+  {
+   "name": "getObjectIdFromGUID",
+   "class": "ObjectManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x904490"
+  },
+  {
+   "name": "getPersonIdFromGUID",
+   "class": "ObjectManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x904590"
+  },
+  {
+   "name": "getObjectGUIDFromObjectId",
+   "class": "ObjectManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x8fd7b0"
+  },
+  {
+   "name": "getObjectIds",
+   "class": "ObjectManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_read",
+   "errors": [
+    "Invalid search type for objects."
+   ],
+   "exe_address": "0x90fc80"
+  },
+  {
+   "name": "getNeighborIds",
+   "class": "ObjectManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x90b4c0"
+  },
+  {
+   "name": "getPersonIds",
+   "class": "ObjectManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x904690"
+  },
+  {
+   "name": "verifyObjectId",
+   "class": "ObjectManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fd830"
+  },
+  {
+   "name": "verifyNeighborId",
+   "class": "ObjectManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fd8b0"
+  },
+  {
+   "name": "getDistanceBetweenObjects",
+   "class": "ObjectManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x8fd910"
+  },
+  {
+   "name": "getDirectionToObject",
+   "class": "ObjectManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x8fd9c0"
+  },
+  {
+   "name": "isWallBetweenObjects",
+   "class": "ObjectManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Could not find object: %d"
+   ],
+   "exe_address": "0x904840"
+  },
+  {
+   "name": "getObjectDefinitionGUIDs",
+   "class": "ObjectManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fda90"
+  },
+  {
+   "name": "isValidObjectGUID",
+   "class": "ObjectManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fdb70"
+  },
+  {
+   "name": "createNewObject",
+   "class": "ObjectManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_write",
+   "exe_address": "0x8fdbc0"
+  },
+  {
+   "name": "removeObjectInstance",
+   "class": "ObjectManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_write",
+   "exe_address": "0x8fdc30"
+  },
+  {
+   "name": "getNeighborsWithRelationship",
+   "class": "ObjectManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "RelationshipMatrix Missing: %d"
+   ],
+   "exe_address": "0x90b5f0"
+  },
+  {
+   "name": "getLoadBearingRoom",
+   "class": "ObjectManager",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x904940"
+  },
+  {
+   "name": "getFlag",
+   "class": "Window",
+   "call": "method",
+   "states": [
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "ui",
+   "exe_address": "0x42ac48"
+  },
+  {
+   "name": "setFlag",
+   "class": "Window",
+   "call": "method",
+   "states": [
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "boolean"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "ui",
+   "exe_address": "0x42ac8e"
+  },
+  {
+   "name": "hide",
+   "class": "Window",
+   "call": "method",
+   "states": [
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 0,
+   "effect": "ui",
+   "exe_address": "0x42ac1e"
+  },
+  {
+   "name": "show",
+   "class": "Window",
+   "call": "method",
+   "states": [
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 0,
+   "effect": "ui",
+   "exe_address": "0x42ac32"
+  },
+  {
+   "name": "remove",
+   "class": "Window",
+   "call": "method",
+   "states": [
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 0,
+   "effect": "ui",
+   "exe_address": "0x42abf3"
+  },
+  {
+   "name": "setCaption",
+   "class": "Window",
+   "call": "method",
+   "states": [
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 0,
+   "effect": "ui",
+   "exe_address": "0x42bbab"
+  },
+  {
+   "name": "getGUID",
+   "class": "InventoryToken",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x902f50"
+  },
+  {
+   "name": "getFlags",
+   "class": "InventoryToken",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x902f90"
+  },
+  {
+   "name": "setFlag",
+   "class": "InventoryToken",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x902fd0"
+  },
+  {
+   "name": "testFlag",
+   "class": "InventoryToken",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "exe_address": "0x903000"
+  },
+  {
+   "name": "clearFlag",
+   "class": "InventoryToken",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x903040"
+  },
+  {
+   "name": "getCategory",
+   "class": "InventoryToken",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x903070"
+  },
+  {
+   "name": "setCategory",
+   "class": "InventoryToken",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x9030b0"
+  },
+  {
+   "name": "countProperties",
+   "class": "InventoryToken",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x9030e0"
+  },
+  {
+   "name": "clearProperties",
+   "class": "InventoryToken",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x903120"
+  },
+  {
+   "name": "setProperty",
+   "class": "InventoryToken",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "boolean"
+   ],
+   "effect": "world_write",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x903130"
+  },
+  {
+   "name": "getProperty",
+   "class": "InventoryToken",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Object Error running script!"
+   ],
+   "exe_address": "0x9031b0"
+  },
+  {
+   "name": "pushProperty",
+   "class": "InventoryToken",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x903230"
+  },
+  {
+   "name": "popProperty",
+   "class": "InventoryToken",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 2,
+   "result_types": [
+    "boolean",
+    "number"
+   ],
+   "effect": "world_write",
+   "exe_address": "0x903260"
+  },
+  {
+   "name": "getPropertiesCopy",
+   "class": "InventoryToken",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x9032c0"
+  },
+  {
+   "name": "setProperties",
+   "class": "InventoryToken",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 0,
+     "types": [
+      "number"
+     ]
+    }
+   ],
+   "variadic": true,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x903370"
+  },
+  {
+   "name": "getHoursInPeriod",
+   "class": "ProfitAndLossData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x8fe320"
+  },
+  {
+   "name": "setHoursInPeriod",
+   "class": "ProfitAndLossData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x906410"
+  },
+  {
+   "name": "getAmount",
+   "class": "ProfitAndLossData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "effect": "world_read",
+   "exe_address": "0x906440"
+  },
+  {
+   "name": "setAmount",
+   "class": "ProfitAndLossData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x906490"
+  },
+  {
+   "name": "spendAmount",
+   "class": "ProfitAndLossData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x9064e0"
+  },
+  {
+   "name": "refundAmount",
+   "class": "ProfitAndLossData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "exe_address": "0x906530"
+  },
+  {
+   "name": "getTotalIncome",
+   "class": "ProfitAndLossData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x906580"
+  },
+  {
+   "name": "getTotalExpenses",
+   "class": "ProfitAndLossData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "exe_address": "0x9065c0"
+  },
+  {
+   "name": "getId",
+   "class": "CustomerData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Customer data for neighbor %d is no longer valid!"
+   ],
+   "exe_address": "0x906680"
+  },
+  {
+   "name": "getLoyalty",
+   "class": "CustomerData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Customer data for neighbor %d is no longer valid!"
+   ],
+   "exe_address": "0x9066d0"
+  },
+  {
+   "name": "setLoyalty",
+   "class": "CustomerData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Customer data for neighbor %d is no longer valid!"
+   ],
+   "exe_address": "0x906720"
+  },
+  {
+   "name": "getLoyaltyStars",
+   "class": "CustomerData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Customer data for neighbor %d is no longer valid!"
+   ],
+   "exe_address": "0x906780"
+  },
+  {
+   "name": "setLoyaltyStars",
+   "class": "CustomerData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Customer data for neighbor %d is no longer valid!"
+   ],
+   "exe_address": "0x9067d0"
+  },
+  {
+   "name": "setUsedObjectGUID",
+   "class": "CustomerData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Customer data for neighbor %d is no longer valid!",
+    "Index %d out of range [0-%d] for used object GUID."
+   ],
+   "exe_address": "0x9068b0"
+  },
+  {
+   "name": "getUsedObjectGUID",
+   "class": "CustomerData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Customer data for neighbor %d is no longer valid!",
+    "Index %d out of range [0-%d] for used object GUID."
+   ],
+   "exe_address": "0x906830"
+  },
+  {
+   "name": "setUsedServiceId",
+   "class": "CustomerData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    },
+    {
+     "index": 2,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Customer data for neighbor %d is no longer valid!",
+    "Index %d out of range [0-%d] for used service id."
+   ],
+   "exe_address": "0x906b00"
+  },
+  {
+   "name": "getUsedServiceId",
+   "class": "CustomerData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "Customer data for neighbor %d is no longer valid!",
+    "Index %d out of range [0-%d] for used service id."
+   ],
+   "exe_address": "0x906a80"
+  },
+  {
+   "name": "addUsedObjectGUID",
+   "class": "CustomerData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Customer data for neighbor %d is no longer valid!"
+   ],
+   "exe_address": "0x906940"
+  },
+  {
+   "name": "returnUsedObjectGUIDs",
+   "class": "CustomerData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_write",
+   "errors": [
+    "Customer data for neighbor %d is no longer valid!"
+   ],
+   "exe_address": "0x9069b0"
+  },
+  {
+   "name": "addUsedServiceId",
+   "class": "CustomerData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "Customer data for neighbor %d is no longer valid!"
+   ],
+   "exe_address": "0x906b90"
+  },
+  {
+   "name": "returnUsedServiceIds",
+   "class": "CustomerData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": true,
+   "results": 1,
+   "result_types": [
+    "number",
+    "table"
+   ],
+   "effect": "world_write",
+   "errors": [
+    "Customer data for neighbor %d is no longer valid!"
+   ],
+   "exe_address": "0x906c00"
+  },
+  {
+   "name": "getId",
+   "class": "EmployeeData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "EmployeeData data for neighbor %d is no longer valid!"
+   ],
+   "exe_address": "0x906d70"
+  },
+  {
+   "name": "getWageLevel",
+   "class": "EmployeeData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "EmployeeData data for neighbor %d is no longer valid!"
+   ],
+   "exe_address": "0x906dc0"
+  },
+  {
+   "name": "setWageLevel",
+   "class": "EmployeeData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "EmployeeData data for neighbor %d is no longer valid!"
+   ],
+   "exe_address": "0x906e10"
+  },
+  {
+   "name": "getFairWage",
+   "class": "EmployeeData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [],
+   "variadic": false,
+   "results": 1,
+   "result_types": [
+    "number"
+   ],
+   "effect": "world_read",
+   "errors": [
+    "EmployeeData data for neighbor %d is no longer valid!"
+   ],
+   "exe_address": "0x906e70"
+  },
+  {
+   "name": "setFairWage",
+   "class": "EmployeeData",
+   "call": "method",
+   "states": [
+    "vm",
+    "ui"
+   ],
+   "params": [
+    {
+     "index": 1,
+     "types": [
+      "integer"
+     ]
+    }
+   ],
+   "variadic": false,
+   "results": 0,
+   "effect": "world_write",
+   "errors": [
+    "EmployeeData data for neighbor %d is no longer valid!"
+   ],
+   "exe_address": "0x906ec0"
+  }
+ ],
+ "constants": [
+  {
+   "name": "kTypeGlobal",
+   "class": "Inventory",
+   "value": 0
+  },
+  {
+   "name": "kTypeLot",
+   "class": "Inventory",
+   "value": 1
+  },
+  {
+   "name": "kTypeFamily",
+   "class": "Inventory",
+   "value": 2
+  },
+  {
+   "name": "kTypeNeighbor",
+   "class": "Inventory",
+   "value": 3
+  },
+  {
+   "name": "kTypeGameWide",
+   "class": "Inventory",
+   "value": 4
+  },
+  {
+   "name": "kQuery_All",
+   "class": "ObjectManager",
+   "value": 0
+  },
+  {
+   "name": "kQuery_ByGUID",
+   "class": "ObjectManager",
+   "value": 1
+  },
+  {
+   "name": "kQuery_ForPartsofMultiTileObject",
+   "class": "ObjectManager",
+   "value": 2
+  },
+  {
+   "name": "kQuery_ByObjectDataField",
+   "class": "ObjectManager",
+   "value": 3
+  },
+  {
+   "name": "kQuery_ByAccessibleRooms",
+   "class": "ObjectManager",
+   "value": 4
+  },
+  {
+   "name": "kQuery_ByAccessableRooms",
+   "class": "ObjectManager",
+   "value": 4
+  },
+  {
+   "name": "kSpeciesFlag_Human",
+   "class": "ObjectManager",
+   "value": 1
+  },
+  {
+   "name": "kSpeciesFlag_DogLarge",
+   "class": "ObjectManager",
+   "value": 2
+  },
+  {
+   "name": "kSpeciesFlag_DogSmall",
+   "class": "ObjectManager",
+   "value": 4
+  },
+  {
+   "name": "kSpeciesFlag_Cat",
+   "class": "ObjectManager",
+   "value": 8
+  },
+  {
+   "name": "kSpeciesMask_All",
+   "class": "ObjectManager",
+   "value": 0
+  },
+  {
+   "name": "kFlagVisible",
+   "class": "InventoryToken",
+   "value": 1
+  },
+  {
+   "name": "kFlagMemory",
+   "class": "InventoryToken",
+   "value": 2
+  },
+  {
+   "name": "kFlagMarkedForDeletion",
+   "class": "InventoryToken",
+   "value": 4
+  },
+  {
+   "name": "kFlagShopping",
+   "class": "InventoryToken",
+   "value": 8
+  },
+  {
+   "name": "kNumUsedObjectGUIDs",
+   "class": "CustomerData",
+   "value": 10
+  },
+  {
+   "name": "kNumUsedServiceIds",
+   "class": "CustomerData",
+   "value": 10
+  }
+ ]
+}
