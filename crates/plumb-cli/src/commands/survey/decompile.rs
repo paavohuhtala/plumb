@@ -214,7 +214,7 @@ fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats
     let symbols = PackageSymbols::new(&package);
     let results = sima::package_results(&package, &symbols);
     let declarations = annotations.map(|Annotations::Synthetic| {
-        let text = synthetic_library(&package, &results);
+        let text = synthetic_library(&package, &symbols, &results);
         let library = Library {
             files: vec![LibraryFile::parse(Path::new("synthetic.sima"), 0, &text)],
         };
@@ -358,63 +358,48 @@ fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats
     stats
 }
 
-/// A library declaring every tree of `package` with a name of its group and ID, parameters
-/// `o`, `local0`, `p2`, `_`, `p4`, â€¦ (the first two clash with names the decompiler makes up),
-/// `me` on even IDs, and the results the package's callers show, as `Option`.
-fn synthetic_library(package: &Package, results: &sima_decompile::Results) -> String {
-    let mut groups: BTreeMap<u32, Vec<(u16, u8)>> = BTreeMap::new();
+/// A library declaring every tree of `package`: each tree's generated binding
+/// ([`sima_decompile::OwnerEnv::binding`]), renamed after its group and ID, with parameters
+/// `o`, `local0`, `p2`, `_`, `p4`, … (the first two clash with names the decompiler makes up)
+/// and `me: Person` on even IDs, printed as declarations.
+fn synthetic_library(package: &Package, symbols: &PackageSymbols, results: &Arc<sima_decompile::Results>) -> String {
+    let mut groups: BTreeMap<u32, Vec<u16>> = BTreeMap::new();
     for entry in package.entries_of_type(TypeId::BHAV) {
-        let Ok(data) = package.read(entry) else { continue };
-        let Ok(bhav) = Bhav::parse(&data) else { continue };
         let (group, instance) = (entry.key.group, entry.key.instance);
         let Ok(id) = u16::try_from(instance) else { continue };
         let global = Scope::of_tree(instance) == Some(Scope::Global);
         if Scope::of_tree(instance).is_none() || global != (group == plumb_core::GLOBAL_GROUP) {
             continue;
         }
-        groups.entry(group).or_default().push((id, bhav.arg_count));
+        groups.entry(group).or_default().push(id);
     }
     let mut out = String::new();
     for (group, mut trees) in groups {
         trees.sort_unstable();
-        trees.dedup_by_key(|t| t.0);
+        trees.dedup();
         let global = group == plumb_core::GLOBAL_GROUP;
+        let indent = if global { "" } else { "    " };
         if !global {
             writeln!(out, "#[group(0x{group:08X})]\nimpl G{group:08X} {{").unwrap();
         }
-        for (id, args) in trees {
-            let mut params: Vec<String> = (0..args)
-                .map(|i| match i {
-                    0 => "o: i16".to_owned(),
-                    1 => "local0: i16".to_owned(),
-                    i if i % 2 == 1 => "_: i16".to_owned(),
-                    i => format!("p{i}: i16"),
-                })
-                .collect();
-            if id % 2 == 0 {
-                params.insert(0, "me: Person".to_owned());
+        for id in trees {
+            let env = sima_decompile::OwnerEnv::for_tree(package, symbols, group, u32::from(id))
+                .with_results(results.clone());
+            let Some(mut d) = env.binding(id) else { continue };
+            d.name = format!("d{group:08x}_{id:04x}");
+            d.doc = Some(format!("Tree 0x{id:04X}."));
+            for (i, p) in d.params.iter_mut().enumerate() {
+                p.name = match i {
+                    0 => Some("o".to_owned()),
+                    1 => Some("local0".to_owned()),
+                    i if i % 2 == 1 => None,
+                    i => Some(format!("p{i}")),
+                };
             }
-            let mask = results.get(group, id);
-            let temps: Vec<String> = (0..8)
-                .filter(|k| mask & (1 << k) != 0)
-                .map(|k| format!("temp[{k}]"))
-                .collect();
-            let rt = match temps.len() {
-                0 => "bool".to_owned(),
-                1 => "Option<i16>".to_owned(),
-                n => format!("Option<({})>", vec!["i16"; n].join(", ")),
-            };
-            let attr = if temps.is_empty() {
-                String::new()
-            } else {
-                format!("#[results({})] ", temps.join(", "))
-            };
-            writeln!(
-                out,
-                "    /// Tree 0x{id:04X}.\n    #[bhav(0x{id:04X})] {attr}extern fn d{group:08x}_{id:04x}({}) -> {rt};",
-                params.join(", ")
-            )
-            .unwrap();
+            if id % 2 == 0 {
+                d.me = Some(Some(::sima::ast::Type::Name("Person".to_owned())));
+            }
+            out.push_str(&d.item(indent));
         }
         if !global {
             writeln!(out, "}}").unwrap();

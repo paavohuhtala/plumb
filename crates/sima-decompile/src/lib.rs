@@ -329,13 +329,8 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
         Some(d) => d.name.clone(),
         None => function_name(&String::from_utf8_lossy(name_bytes)).unwrap_or_else(|| format!("bhav_{instance:04x}")),
     };
-    let mut me = false;
     let mut body = body;
-    body.visit_places(&mut |_, p| {
-        if let ast::Place::Ref(r) = p {
-            me |= node::is_me(r);
-        }
-    });
+    let me = uses_me(&mut body);
     let function = Function {
         header: Header {
             id: Some(instance),
@@ -578,6 +573,17 @@ const KEYWORDS: &[&str] = &[
     "while",
     "wrap",
 ];
+
+/// Whether code reads or writes Me's data.
+fn uses_me(body: &mut Block) -> bool {
+    let mut me = false;
+    body.visit_places(&mut |_, p| {
+        if let ast::Place::Ref(r) = p {
+            me |= node::is_me(r);
+        }
+    });
+    me
+}
 
 /// A function name for a tree name, if it makes one.
 pub fn function_name(name: &str) -> Option<String> {

@@ -57,6 +57,64 @@ pub struct TreeDecl {
 }
 
 impl TreeDecl {
+    /// The declaration's text from its first attribute to its `;`, which replaces
+    /// [`Location::start`]`..`[`Location::end`]: lines after the first start with `indent`,
+    /// the indentation of an item in its block.
+    pub fn text(&self, indent: &str) -> String {
+        let mut lines = vec![format!("#[bhav(0x{:04X})]", self.instance)];
+        if let Some(r) = self
+            .results
+            .as_ref()
+            .filter(|r| r.temps.iter().enumerate().any(|(i, &t)| usize::from(t) != i))
+        {
+            let temps: Vec<String> = r.temps.iter().map(|t| format!("temp[{t}]")).collect();
+            lines.push(format!("#[results({})]", temps.join(", ")));
+        }
+        let mut params = Vec::new();
+        if self.receiver {
+            params.push("self".to_owned());
+        }
+        match &self.me {
+            Some(Some(t)) => params.push(format!("me: {t}")),
+            Some(None) => params.push("me".to_owned()),
+            None => {}
+        }
+        for p in &self.params {
+            params.push(format!("{}: {}", p.name.as_deref().unwrap_or("_"), p.ty));
+        }
+        let results = match &self.results {
+            None => "bool".to_owned(),
+            Some(r) => {
+                let inner = match &r.types[..] {
+                    [t] => t.to_string(),
+                    types => Type::Tuple(types.to_vec()).to_string(),
+                };
+                if r.option { format!("Option<{inner}>") } else { inner }
+            }
+        };
+        lines.push(format!("extern fn {}({}) -> {results};", self.name, params.join(", ")));
+        lines.join(&format!("\n{indent}"))
+    }
+
+    /// The whole item for adding to a file: its doc comment and [`Self::text`], every line
+    /// starting with `indent` and ending with a newline.
+    pub fn item(&self, indent: &str) -> String {
+        let mut out = String::new();
+        for line in self.doc.iter().flat_map(|d| d.lines()) {
+            out.push_str(indent);
+            out.push_str("///");
+            if !line.is_empty() {
+                out.push(' ');
+                out.push_str(line);
+            }
+            out.push('\n');
+        }
+        out.push_str(indent);
+        out.push_str(&self.text(indent));
+        out.push('\n');
+        out
+    }
+
     /// The results as a temp mask.
     pub fn result_mask(&self) -> u8 {
         self.results
@@ -726,6 +784,38 @@ extern fn get_motive(sim: Person, motive: Motive) -> i16;
         assert_eq!(f.trees[2].group, GroupRef::Id(0x7FE6_9D2A));
         assert!(f.trees[2].receiver);
         assert_eq!(f.trees[3].group, GroupRef::Global);
+    }
+
+    #[test]
+    fn printed_declarations_parse_back() {
+        let f = LibraryFile::parse(Path::new("tv.sima"), 0, TV);
+        let mut text = String::new();
+        for t in &f.trees {
+            if t.group != GroupRef::Global {
+                text.push_str(&format!("impl X {{\n{}}}\n", t.item("    ")));
+            } else {
+                text.push_str(&t.item(""));
+            }
+        }
+        let again = LibraryFile::parse(Path::new("tv.sima"), 0, &text);
+        assert!(again.problems.is_empty(), "{:?}\n{text}", again.problems);
+        let strip = |t: &TreeDecl| TreeDecl {
+            group: GroupRef::Global,
+            at: Location {
+                path: Arc::from(Path::new("")),
+                start: 0,
+                end: 0,
+                line: 0,
+            },
+            ..t.clone()
+        };
+        let a: Vec<_> = f.trees.iter().map(strip).collect();
+        let b: Vec<_> = again.trees.iter().map(strip).collect();
+        assert_eq!(a, b, "{text}");
+        // The text replaces exactly the item's range.
+        let find = &f.trees[1];
+        let spliced = format!("{}{}{}", &TV[..find.at.start], find.text("    "), &TV[find.at.end..]);
+        assert_eq!(spliced, TV);
     }
 
     #[test]

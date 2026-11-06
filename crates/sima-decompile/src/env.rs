@@ -9,7 +9,8 @@ use std::sync::Arc;
 use plumb_core::{GLOBAL_GROUP, ResourceKey, TypeId};
 use plumb_resources::Bhav;
 use plumb_source::{PackageSymbols, Resources};
-use sima::library::{Declarations, TreeDecl};
+use sima::ast::Type;
+use sima::library::{Declarations, GroupRef, Location, ParamDecl, ResultsDecl, TreeDecl};
 use simantics_asm::Context;
 use simantics_asm::symbols::{Frame, Scope, Symbols};
 use simantics_ir::dataflow::CallSummary;
@@ -96,6 +97,52 @@ impl<'a> OwnerEnv<'a> {
             }
         }
         found
+    }
+
+    /// The generated binding of the tree a call of `tree` runs, as a declaration that this
+    /// environment follows as it is: the tree's name as a function name (or `bhav_xxxx`),
+    /// a `_: i16` per parameter, `me` where the tree uses Me's data, and the results callers
+    /// read, as `Option` unless the tree never returns false. Its location is empty.
+    pub fn binding(&self, tree: u16) -> Option<TreeDecl> {
+        let bhav = self.callee(tree)?;
+        let group = match Scope::of_tree(u32::from(tree))? {
+            Scope::Global => GroupRef::Global,
+            _ => GroupRef::Id(self.group_of(tree)?),
+        };
+        let name = self
+            .names
+            .tree_identifier(tree)
+            .filter(|id| function_name(id).as_deref() == Some(id.as_str()) && self.tree_named(id) == Some(tree))
+            .unwrap_or_else(|| format!("bhav_{tree:04x}"));
+        let me = crate::uses_me(&mut crate::decompile_level(tree, &bhav, self, 1).function.body);
+        let mask = self.result_temps(tree).unwrap_or(0);
+        let temps: Vec<u16> = (0..8).filter(|k| mask & (1 << k) != 0).collect();
+        let results = (!temps.is_empty()).then(|| ResultsDecl {
+            types: vec![Type::i16(); temps.len()],
+            temps,
+            option: self.summary(tree).is_none_or(|s| s.can_false),
+        });
+        Some(TreeDecl {
+            group,
+            instance: tree,
+            name,
+            doc: None,
+            me: me.then_some(None),
+            receiver: false,
+            params: (0..bhav.arg_count)
+                .map(|_| ParamDecl {
+                    name: None,
+                    ty: Type::i16(),
+                })
+                .collect(),
+            results,
+            at: Location {
+                path: Arc::from(std::path::Path::new("")),
+                start: 0,
+                end: 0,
+                line: 0,
+            },
+        })
     }
 
     /// Why `decl` doesn't describe the tree `tree` runs, if it doesn't.

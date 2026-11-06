@@ -36,6 +36,31 @@ pub enum Type {
     Tuple(Vec<Type>),
 }
 
+impl Type {
+    pub fn i16() -> Self {
+        Self::Name("i16".to_owned())
+    }
+}
+
+impl std::fmt::Display for Type {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Name(n) => f.write_str(n),
+            Self::Option(t) => write!(f, "Option<{t}>"),
+            Self::Tuple(items) => {
+                f.write_str("(")?;
+                for (i, t) in items.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{t}")?;
+                }
+                f.write_str(")")
+            }
+        }
+    }
+}
+
 /// What a function returns in temps: one `i16` per temp, `Option` when false is `None`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Results {
