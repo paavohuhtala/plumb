@@ -211,6 +211,8 @@ A resource that doesn't start with the signature is an XML property set (`<cGZPr
 
 Type `0x4C697E5A` (`Li~Z`). Material override: one colour option of one mesh subset of an object. Properties: `objectGUID` (the object, by OBJD GUID), `modelName` (the CRES), `subsetName`, `name` (the TXMT to use), `family` (a UUID string grouping the subsets of one colour option), `defaultMaterial`, `flags`, `materialStateFlags`, `objectStateIndex`, `creator`, `type` (`modelMaterial`). The game's MMATs are in each pack's `Res/Catalog/Materials/Materials.package` and `Res/Catalog/Bins/*.bundle.package`; CEP adds `Res/Sims3D/_EnableColorOptionsMMAT.package`. An object's colour options are the MMATs naming its GUID, so a clone with a new GUID needs copies of them.
 
+The game keeps every MMAT it loads, catalog and Downloads alike, in one store keyed by `objectGUID`, then `modelName`. A later MMAT with the same `subsetName` and `name` (case-insensitive) as one already stored is dropped, so the first loaded wins; `family` is not part of the key. Two MMATs are the same swatch when their `name` or `family` matches. A `name` resolves to a TXMT like any scenegraph name, `##0x…!` prefix included, and an unresolved one renders black (**Confirmed** by RE and in game, [r7](../research/r7-cloning.md#colour-options)).
+
 ## VERS
 
 Type `0xEBFEE342`. Version stamp of the pack an object came from, as a [CPF](#cpf). SimPE has no real wrapper (only its example plugin claims the type).

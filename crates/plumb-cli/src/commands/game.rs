@@ -266,6 +266,9 @@ pub struct Test {
     /// Keep the scratch folder and leave the game running.
     #[arg(long)]
     keep: bool,
+    /// Start from the scratch folder a `--keep` run left, as it is, instead of a fresh copy.
+    #[arg(long)]
+    reuse: bool,
     /// The plugin to deploy (default: the i686 build next to this executable's target folder).
     #[arg(long)]
     plugin: Option<PathBuf>,
@@ -355,7 +358,7 @@ impl Test {
             "the scratch folder must not be inside the documents folder"
         );
         let before = snapshot(documents)?;
-        prepare_user_data(documents, &root, &self.hood, true)?;
+        prepare_user_data(documents, &root, &self.hood, !self.reuse)?;
         let downloads = root.join("Downloads");
         std::fs::create_dir_all(&downloads)?;
         std::fs::write(downloads.join(format!("ts2test-{}.package", suite.name)), package)?;

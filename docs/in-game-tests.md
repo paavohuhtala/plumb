@@ -32,12 +32,12 @@ expect = { error = 38 }       # "true" (the default), "false", or { error = <cod
 ## A run
 
 ```
-plumb game test <suite> --hood N004 --lot "Alue 52" [--filter <text>] [--keep]
+plumb game test <suite> --hood N004 --lot "Alue 52" [--filter <text>] [--keep] [--reuse]
 ```
 
 1. Build the package from `source/` in memory.
 2. List every file under the documents folder (size and modification time).
-3. Prepare a fresh scratch user-data folder under the user cache directory (`Plumb/game-test/<hood>`; [Isolation](research/game-automation.md#isolation)) and write `Downloads/ts2test-<suite>.package` into it.
+3. Prepare a fresh scratch user-data folder under the user cache directory (`Plumb/game-test/<hood>`; [Isolation](research/game-automation.md#isolation)) and write `Downloads/ts2test-<suite>.package` into it. With `--reuse`, keep the folder a `--keep` run left, so tests can run on a scratch neighbourhood edited in between.
 4. Launch into the lot in Live mode, as `plumb game run` does. The lot stays paused; tests don't need the clock.
 5. Send one `run_test` request per test and print a line for each.
 6. Quit the game and delete the scratch folder, unless `--keep` is given.
