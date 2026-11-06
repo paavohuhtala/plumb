@@ -32,6 +32,7 @@ core crates → analysis database → CLI / daemon (HTTP API, MCP, LSP) → web 
 | `plumb-cli` | The `plumb` binary; command tree in `docs/cli-design.md` |
 | `plumb-debugger` | In-game debugger: a 32-bit `.asi` plugin hooking the SimAntics VM |
 | `web/` | PlumbEd web UI (React, Vite, pnpm), embedded in and served by the daemon; conventions in `web/README.md` |
+| `editors/vscode/` | VS Code extension: client for `plumb lsp`, grammars, daemon status (pnpm) |
 | `docs/` | Plan (`toolchain-plan.md`), design docs, `formats/` specs, `research/` findings |
 | `design/mockups/` | IDE mockups |
 
