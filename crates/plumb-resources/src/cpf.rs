@@ -159,6 +159,34 @@ impl Cpf {
         }
     }
 
+    /// A string property, from the binary or the XML form.
+    pub fn get_text(&self, name: &str) -> Option<String> {
+        if let Self::Opaque(bytes) = self {
+            let (range, _) = xml_value(bytes, name)?;
+            return Some(xml_unescape(&String::from_utf8_lossy(&bytes[range])));
+        }
+        match self.get(name)? {
+            Value::String(s) => Some(String::from_utf8_lossy(s).into_owned()),
+            _ => None,
+        }
+    }
+
+    /// A boolean property, from the binary or the XML form.
+    pub fn get_bool(&self, name: &str) -> Option<bool> {
+        if let Self::Opaque(bytes) = self {
+            let (range, _) = xml_value(bytes, name)?;
+            return match String::from_utf8_lossy(&bytes[range]).trim() {
+                "true" | "1" => Some(true),
+                "false" | "0" => Some(false),
+                _ => None,
+            };
+        }
+        match self.get(name)? {
+            Value::Bool(b) => Some(*b != 0),
+            _ => None,
+        }
+    }
+
     /// Sets an existing 32-bit property; false if there is none. In the XML form the value is
     /// rewritten in decimal, as Maxis writes it.
     pub fn set_u32(&mut self, name: &str, value: u32) -> bool {
@@ -185,6 +213,14 @@ fn xml_value(bytes: &[u8], name: &str) -> Option<(std::ops::Range<usize>, usize)
     let start = at + bytes[at..].iter().position(|&b| b == b'>')? + 1;
     let end = start + bytes[start..].iter().position(|&b| b == b'<')?;
     Some((start..end, at))
+}
+
+fn xml_unescape(text: &str) -> String {
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
 }
 
 fn parse_xml_u32(text: &str) -> Option<u32> {
@@ -242,6 +278,18 @@ mod tests {
         let parsed = Cpf::parse(&bytes).unwrap();
         assert_eq!(parsed, cpf);
         assert_eq!(parsed.get_u32("objectGUID"), Some(0x2C7B_39C6));
+    }
+
+    #[test]
+    fn reads_xml_strings_and_booleans() {
+        let xml = b"<cGZPropertySetString>
+  <AnyString key=\"name\" type=\"0x0b8bea18\">lamp &amp; shade</AnyString>
+  <AnyBoolean key=\"defaultMaterial\" type=\"0xcba908e1\">true</AnyBoolean>
+</cGZPropertySetString>";
+        let cpf = Cpf::parse(xml).unwrap();
+        assert_eq!(cpf.get_text("name").as_deref(), Some("lamp & shade"));
+        assert_eq!(cpf.get_bool("defaultMaterial"), Some(true));
+        assert_eq!(cpf.get_text("missing"), None);
     }
 
     #[test]

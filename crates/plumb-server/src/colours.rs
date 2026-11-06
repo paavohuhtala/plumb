@@ -9,7 +9,7 @@ use plumb_api as api;
 use plumb_core::{Package, TypeId};
 use plumb_db::Index;
 use plumb_resources::Objd;
-use plumb_resources::cpf::{Cpf, Value};
+use plumb_resources::cpf::Cpf;
 
 use crate::workspace::{BadRequest, parse_key};
 
@@ -29,12 +29,11 @@ type ByObject = HashMap<u32, Vec<Option_>>;
 
 static SCAN: Mutex<Option<(u64, Arc<ByObject>)>> = Mutex::new(None);
 
+/// A text property, binary or XML (bundles store MMATs as XML property sets).
 fn text(cpf: &Cpf, name: &str) -> String {
-    match cpf.get(name) {
-        Some(Value::String(s)) => String::from_utf8_lossy(s).into_owned(),
-        Some(Value::U32(v)) => format!("{v:#010x}"),
-        _ => String::new(),
-    }
+    cpf.get_text(name)
+        .or_else(|| cpf.get_u32(name).map(|v| format!("{v:#010x}")))
+        .unwrap_or_default()
 }
 
 fn scan(index: &Index, generation: u64) -> Result<Arc<ByObject>> {
@@ -66,7 +65,7 @@ fn scan(index: &Index, generation: u64) -> Result<Arc<ByObject>> {
             subset: text(&cpf, "subsetName"),
             material: text(&cpf, "name"),
             family: text(&cpf, "family"),
-            default: matches!(cpf.get("defaultMaterial"), Some(Value::Bool(b)) if *b != 0),
+            default: cpf.get_bool("defaultMaterial").unwrap_or(false),
         });
     }
     let out = Arc::new(out);
@@ -100,13 +99,17 @@ pub fn colours(index: &Index, generation: u64, key: &str) -> Result<api::ColourO
                     .iter()
                     .map(|o| -> Result<api::SwatchMaterial> {
                         let material = format!("{}_txmt", o.material);
-                        let found = crate::image::find_named(
-                            index,
-                            TypeId(0x4959_6978),
-                            &plumb_db::GroupQuery::Group(0x1C05_32FA),
-                            &material,
-                            |d| plumb_resources::txmt::Txmt::parse(d).ok().map(|m| m.name),
-                        )?;
+                        let found = if o.material.is_empty() {
+                            None
+                        } else {
+                            crate::image::find_named(
+                                index,
+                                TypeId(0x4959_6978),
+                                &plumb_db::GroupQuery::Group(0x1C05_32FA),
+                                &material,
+                                |d| plumb_resources::txmt::Txmt::parse(d).ok().map(|m| m.name),
+                            )?
+                        };
                         Ok(api::SwatchMaterial {
                             key: o.key.clone(),
                             model: o.model.clone(),
