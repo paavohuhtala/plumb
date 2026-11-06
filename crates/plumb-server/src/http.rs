@@ -268,7 +268,7 @@ async fn references(
 ) -> Result<Json<api::References>, Failure> {
     let limit = q.limit.unwrap_or(500).min(10_000);
     let refs = blocking(&state, move |ws| {
-        ws.with_index(|index| workspace::references(index, &q.key, limit))
+        ws.with_groups(|index, groups| workspace::references(index, groups, &q.key, limit))
     })
     .await?;
     Ok(Json(refs))
@@ -362,7 +362,7 @@ async fn bytes(State(state): State<Shared>, Query(q): Query<ReadQuery>) -> Resul
 
 async fn read(State(state): State<Shared>, Query(q): Query<ReadQuery>) -> Result<Json<api::ResourceText>, Failure> {
     let text = blocking(&state, move |ws| {
-        ws.with_index(|index| workspace::read_copy(index, &q.key, q.copy.as_deref()))
+        ws.with_groups(|index, groups| workspace::read_copy(index, groups, &q.key, q.copy.as_deref()))
     })
     .await?;
     Ok(Json(text))
@@ -479,7 +479,7 @@ async fn search(
     let limit = q.limit.unwrap_or(50).min(1000);
     let lang = lang(&q.lang)?;
     let hits = blocking(&state, move |ws| {
-        ws.with_index(|index| workspace::search(index, &q.text, limit, lang))
+        ws.with_groups(|index, groups| workspace::search(index, groups, &q.text, limit, lang))
     })
     .await?;
     Ok(Json(hits))

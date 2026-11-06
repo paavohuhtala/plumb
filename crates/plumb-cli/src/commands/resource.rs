@@ -196,10 +196,18 @@ impl Command {
                     ..source::SourceRequest::new(&key, syntax.parse()?)
                 },
             )?),
-            Self::References { key, limit } => text::references(&workspace::references(&index, &key, limit)?),
+            Self::References { key, limit } => {
+                text::references(&workspace::references(&index, &index.groups()?, &key, limit)?)
+            }
             Self::Overrides { key, fields } => text::overrides(&workspace::overrides(&index, &key, fields)?),
             Self::History { key, fields } => text::history(&workspace::pack_history(&index, &key, fields)?),
-            Self::Search { text, limit } => text::search(&workspace::search(&index, &text, limit, DEFAULT_LANGUAGE)?),
+            Self::Search { text, limit } => text::search(&workspace::search(
+                &index,
+                &index.groups()?,
+                &text,
+                limit,
+                DEFAULT_LANGUAGE,
+            )?),
             Self::Resolve { uri, limit } => {
                 entity::resolve(&index, &index.groups()?, &uri, limit, DEFAULT_LANGUAGE)?.text()
             }
