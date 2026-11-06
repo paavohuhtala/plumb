@@ -52,29 +52,29 @@ Shared by every `DO(...)` field. Names are PJSE's STR# 0x84 ("data owners (modif
 | 0x09 | Param | param index | TPRP of the BHAV | pure | |
 | 0x0A | Stack Object ID | ignored (PJSE shows it only if non-zero) | — | pure | The thread's stack-object register |
 | 0x0B | Temp [temp] | temp index *i*; operand is `temp[temp[i]]` | — | pure | Indirect |
-| 0x0C | Check tree advert: Range | result `DO(b2,w0)` (the owner is read as a word, so a non-zero `b3` raises 9); from `DO(b5,w6)` if `b4.0` else Me; to Stack Object; `b8&0x02` set = degrees, clear = eighth turns 0–7 | STR# 0x86 Motives | data | Check-tree-only advertisement data (L) |
+| 0x0C | Check tree advert: Range | motive index | STR# 0x86 Motives | data | Check-tree-only advertisement data (L) |
 | 0x0D | Stack Object's Temp | temp index | — | data | Another thread's temps (M) |
-| 0x0E | My motive | `w0` function, signed (STR# 0xC9; unknown functions are false); `b2`: 0x01 outside only, 0x02 inside only, 0x04 in the reference's room only, 0x20 not in the reference's room, 0x08 reference `DO(b3,w4)` (else Me), 0x10 in line of sight, 0x40 only in the room in Temp 0, 0x80 ignore lockout (inferred); `b6&0x01` skips objects in object array Temp 1 of the object in Temp 0 (108 if that array is missing) | STR# 0x86 | data | |
+| 0x0E | My motive | motive index | STR# 0x86 | data | |
 | 0x0F | Stack Object's motive | motive index | STR# 0x86 | data | |
-| 0x10 | Stack Object's slot | `b2&0x08`: object `DO(b4,w5)` relative to `DO(b7,w8)`; else object = Stack Object, relative to the object in local `b1` if `b2&0x01`, else Me; `b0` behaviour (STR# 0xEF; 5–8 take slot `w10`: 5 param, 6 local, 7 the reference's slot, 8 a second slot list); `b3` excluded facings (bit n skips direction n), read for every behaviour but 1; `b2`: 0x02 clear = prefer empty, 0x04 user editable, 0x10 level ground, 0x20 empty border, 0x40 begin in front of refobj, 0x80 line of sight to center | — | data | Object in that slot (M) |
+| 0x10 | Stack Object's slot | slot index | — | data | Object in that slot (M) |
 | 0x11 | Stack Object's motive [temp] | temp index holding motive index | STR# 0x86 | data | Indirect |
-| 0x12 | My person data | `w0` 0 Me, 1 Stack Object, 2 none (object ID 0), else raises 9; `b2.0` return immediately; `b2.1` clear = clean up all tiles | STR# 0xC8 PersonData (231 named) | data | |
-| 0x13 | Stack Object's person data | `b9.0` has parents: parent 1 `DO(b6,w7)` (`b9.1` = neighbor ID), parent 2 `DO(b3,w4)` (`b9.2` = NID), child count in Temp 0 (1–10, else 118), `b15.0` set = no birth message; otherwise age, gender and skin tone in locals `b1`, `b2`, `b14` (≤ 0 random; skin 0–3, else 158) and a further local `b0` passed to the new Sim; person data from GUID Temp 0,1 (`b9.3`) or temp token (`b9.4`); `b9.6` thumbnail: outfit GUID `d10`, or from Temp 2,3 (`b9.7`); `b9.5` (PJSE: from bin) is never read | STR# 0xC8 | data | |
-| 0x14 | My slot | `w0` function, signed (STR# 0xC9); `b2`: 0x01 change icon, 0x02 pass caller's params, 0x04 check tree only | — | data | |
+| 0x12 | My person data | person data field | STR# 0xC8 PersonData (231 named) | data | |
+| 0x13 | Stack Object's person data | person data field | STR# 0xC8 | data | |
+| 0x14 | My slot | slot index | — | data | |
 | 0x15 | Stack Object's definition | OBJD field | STR# 0xCC ObjectDefinition (211 named) | data | Read-only (M) |
 | 0x16 | Stack Obj attribute [param] | param index holding attribute index | — | data | Indirect |
-| 0x17 | room [Temp 0] | `w0` sound string in STR# 0x4132 (≥ 10000 global, ≥ 20000 semi-global — decimal offsets); negative: the scope by its magnitude and the entry from `DO(b6,w7)`; `b4`: 0x40 stop, 0x02 source Stack Object (else Me), and `b4` = 0xFF plays from Me; `w2` (rate), `b5` (volume) and `b4&0x10` (auto vary) are never read | STR# 0xDB Room Data | data | Room id in Temp 0 |
+| 0x17 | room [Temp 0] | room data field | STR# 0xDB Room Data | data | Room id in Temp 0 |
 | 0x18 | Neighbor in stack object | neighbor data field | STR# 0xDD NeighborData | data | Neighbor ID in stack object register (M) |
 | 0x19 | Local | local index | TPRP of the BHAV | pure | |
-| 0x1A | Const | nv 0: var `b0` (global STR# 0x102); value `DO(b4,w6)`; pair `b1` (0 Me → stack object, 1 stack object → Me, 2 stack object → object in local `b3`, 3 the reverse, other values as 0 without neighbor IDs); `b2`: 0x01 fail if too small, 0x02 use neighbor IDs, 0x04 write (set var from value, else read it). nv ≥ 1: var `b0`; objects `DO(b2,w3)` → `DO(b5,w6)`; value `DO(b8,w9)`; `b1`: 0x01 fail if too small (else grow), 0x02 neighbor IDs, 0x04 write, 0x08 don't check 2nd object | BCON + TRCN | pure | Constant read; resolves through instance ranges |
+| 0x1A | Const | packed BCON reference (below) | BCON + TRCN | pure | Constant read; resolves through instance ranges |
 | 0x1B | Unused | — | — | — | Sims 1: "Stack Object's Dynamic Sprite Flags [temp]" |
-| 0x1C | Check tree advert: Personality variance | name = STR# 0x12F entry `(b4 \| b2.6<<8) − 1` (`b2.7` and `w0` are never read); string scope `b2.0` global / `b2.1` semi / else private; search private always, semi unless `b2.3`, global unless `b2.2`; `b5` how (STR# 0xDE: run in my stack, run in stack object's stack, push onto my stack, push onto my stack by GUID in Temp 0,1; above 3 raises 44); `b2.5` pass caller's params; `b2.4` (without `b2.5`) 3 args `DO(b6,w7)`, `DO(b9,w10)`, `DO(b12,w13)` | STR# 0x86 | data | (L) |
+| 0x1C | Check tree advert: Personality variance | motive index | STR# 0x86 | data | (L) |
 | 0x1D | Check tree advert: Minimum | motive index | STR# 0x86 | data | (L) |
-| 0x1E | My person data [temp] | `w0` action, signed (STR# 0x1FE; above 3 raises 13) | STR# 0xC8 | data | Indirect |
-| 0x1F | Stack Object's person data [temp] | `b4&0x7F` search type (STR# 0xA4, 0x00–0x37); `b4.7` result into `DO(b5, b7)` (8-bit value) instead of Stack Object; GUID `d0` for types 0x04/0x07; local `b6` for types 0x09/0x22; `b8.0` include disabled objects, `b8.1` require object data field `w9` (STR# 0x8D) == `w11`, `b8.2` skip the field 0x6B (tree_table_override_data) test. Node version 0 is converted when the BHAV loads: `b8` bits 0x01, 0x02 and `w9`, `w11` are cleared ([details](r3-vm-runtime.md#data-primitives)) | STR# 0xC8 | data | Indirect |
+| 0x1E | My person data [temp] | temp index holding person data field | STR# 0xC8 | data | Indirect |
+| 0x1F | Stack Object's person data [temp] | temp index holding field | STR# 0xC8 | data | Indirect |
 | 0x20 | Neighbor's person data | person data field | STR# 0xC8 | data | Which neighbor: presumably the one in the stack object (L) |
 | 0x21 | Job data [Temp 0,1] | job data field | STR# 0xF3 Job Data | data | Job selected by Temp 0,1 (career GUID / level?) (L) |
-| 0x22 | Neighborhood data | `b0` type (STR# 0x1F0); types ≠ 8: window ID `w1` (STR# 0x96, scope `b5` 0x01 global / 0x02 semi) and effect string `w3` (scope `b5` 0x04 global / 0x08 semi), both looked up for every such type (an empty string raises 125); type 8: TNS ID `DO(b13,w11)`; types 4/8: event tree `w8`; `w6` (PJSE: start) and `b10` (scope) are never read | STR# 0xF9 | data | |
+| 0x22 | Neighborhood data | field | STR# 0xF9 | data | |
 | 0x23 | Stack Object's function | OBJf entry index | STR# 0xF5 | data | (M: whether/which tree implements that object function) |
 | 0x24 | My type attribute | attribute index | — | data | Shared by all instances of the type (Sims 1 semantics, M) |
 | 0x25 | Stack Object's type attribute | attribute index | — | data | |
@@ -82,15 +82,15 @@ Shared by every `DO(...)` field. Names are PJSE's STR# 0x84 ("data owners (modif
 | 0x27 | My temporary token | token data field | STR# 0xFC Inventory/Token Data | data | See 0x33 |
 | 0x28 | Stack Object's temporary token | token data field | STR# 0xFC | data | |
 | 0x29 | My object array [array] iterator Index | array ID | object STR# 0x118 ArrayName | data | |
-| 0x2A | Stack Object's object array [array] iterator Index | what: GUID `d0`, or `b5`: 0x04 neighbor in stack object (a Sim), 0x40 GUID from my temp token, 0x80 GUID in Temp 0,1; where `b4` (STR# 0xA7; 0x04 stack object's slot `b9`, 0x08/0x09 relative to local `b6`, 0x0A slot `b9`; above 10 places nowhere); how `b5&3` (STR# 0xA8); `b5`: 0x08 fail if tile occupied, 0x10 pass Temp 0 to main, 0x20 take the stack object's facing; `b10`: 0x01 move in a new Sim, 0x02 copy design-mode materials from object in Temp 5. New object → Stack Object (M) | STR# 0x118 | data | |
+| 0x2A | Stack Object's object array [array] iterator Index | array ID | STR# 0x118 | data | |
 | 0x2B | My object array [array] iterator Data | array ID | STR# 0x118 | data | |
 | 0x2C | Stack Object's object array [array] iterator Data | array ID | STR# 0x118 | data | |
-| 0x2D | My object array [array] element at Temp0 | if `b4.1`: slot in temp `w0`; else by `w2`: 0 param `w0`, 1 literal `w0`, 2 global slot `w0`, 3 local `w0` (else 37); `b4`: 0x01 no failure trees, 0x08 allow different altitudes, 0x10 pass `w11` (else 0); `w9` and `w11` go into the route, meanings unknown; `b4&0x04` (PJSE: ignore destination footprint) is never read. Node version 0 is converted when the BHAV loads: `w9`, `w11`, `b13` := old `w7`, `w9`, `b11` | STR# 0x118 | data | Index in Temp 0 |
-| 0x2E | Stack Object's object array [array] element at Temp0 | `w2` snap type (STR# 0xCF; 5 and above raise 36); `w0` = param index (type 0) or slot (types 3/4), Temp 0 if `b4&0x08`; `w10` == 1 Me's own position from the stack object's slot in Temp 1; `b4`: 0x02 ask Sim to move, 0x10 test only. Node version 0 is converted when the BHAV loads: `w10` := old `w8` | STR# 0x118 | data | |
+| 0x2D | My object array [array] element at Temp0 | array ID | STR# 0x118 | data | Index in Temp 0 |
+| 0x2E | Stack Object's object array [array] element at Temp0 | array ID | STR# 0x118 | data | |
 | 0x2F | Const [temp] | packed BCON reference with temp-indexed entry (below) | BCON | pure | |
 | 0x30 | My slot [temp] | temp index holding slot | — | data | |
 | 0x31 | Stack Objects slot [temp] | temp index holding slot | — | data | |
-| 0x32 | Stack Object's [semi] attribute [param] | `b9` == 0 → string mode: object STR# 0x12E entry `w14`−1, or Temp 0 if `b2&0x10`; scope `b2` 0x04 global / 0x08 semi; `b3`: 0x01 disabled (propagating), 0x02 disabled (non-propagating), 0x04/0x08 Temp 4/Temp 5 as parameters of the name, 0x10 to sub-queue. `b9` ≠ 0 → icon mode: icon index `b10` or Temp 1 (`b2&0x80`); `b2&0x20` thumbnail outfit GUID `d5` (or Temp 2,3 if `b2&0x40`), else icon object `DO(b11,w12)`; `b3&0x20` icon to sub-queue. Older node versions are converted when the BHAV loads: the index moves from `b4` to `w14` (nv < 2), and the flags a version lacks are cleared (`b3` 0x01 before 1, 0x10 before 3, 0x20 before 4) | — | data | |
+| 0x32 | Stack Object's [semi] attribute [param] | param index holding attribute index | — | data | |
 | 0x33 | Stack Object's master definition | OBJD field | STR# 0xCC | data | Master tile of a multi-tile object |
 
 PJSE's short display aliases: `03:000B` and `04:000B` are "my ID" / "stack object ID"; owners 0x12/0x13 render as "My"/"Stack Object's" + person data label; 0x20/0x26 as "Neighbor's …".
