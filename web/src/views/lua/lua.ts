@@ -1,4 +1,5 @@
 // How the Lua API reads: signatures in Lua's own call syntax, owners by name, and the filter over them.
+import type { LuaOwnerKind } from "../../api/LuaOwnerKind";
 import type { LuaFunction } from "../../api/LuaFunction";
 import type { LuaOwner } from "../../api/LuaOwner";
 
@@ -7,8 +8,8 @@ export const ownerAnchor = (owner: LuaOwner) => owner.name || "globals";
 
 export const ownerTitle = (owner: LuaOwner) => owner.name || "Globals";
 
-const KIND: Record<string, string> = { global: "Global functions", namespace: "Namespace", class: "Class" };
-export const ownerKind = (owner: LuaOwner) => KIND[owner.kind] ?? owner.kind;
+const KIND: Record<LuaOwnerKind, string> = { global: "Global functions", namespace: "Namespace", class: "Class" };
+export const ownerKind = (owner: LuaOwner) => KIND[owner.kind];
 
 /** How a function is called: `name`, `Namespace.name` or `Class:name`. */
 export function callName(owner: LuaOwner, fn: Pick<LuaFunction, "name" | "call">): string {

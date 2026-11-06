@@ -1,5 +1,6 @@
 // The game's Lua API: the global functions, then each namespace table and class with its functions and constants,
 // as the executable registers them. A function shows in the inspector when picked; the filter narrows the list.
+import type { LuaOwnerKind } from "../../api/LuaOwnerKind";
 import { useEffect, useRef, useState } from "react";
 import type { LuaApi } from "../../api/LuaApi";
 import type { LuaOwner } from "../../api/LuaOwner";
@@ -12,11 +13,11 @@ import { effectName, filterOwners, ownerAnchor, ownerKind, ownerTitle, signature
 import styles from "./LuaPage.module.css";
 import { Note, QueryState } from "../../ui/Note";
 
-const ORDER: Record<string, number> = { global: 0, namespace: 1, class: 2 };
+const ORDER: Record<LuaOwnerKind, number> = { global: 0, namespace: 1, class: 2 };
 
 /** Owners in reading order: the globals, the namespaces, then the classes, each by name. */
 const ordered = (api: LuaApi) =>
-  api.owners.toSorted((a, b) => (ORDER[a.kind] ?? 3) - (ORDER[b.kind] ?? 3) || a.name.localeCompare(b.name));
+  api.owners.toSorted((a, b) => ORDER[a.kind] - ORDER[b.kind] || a.name.localeCompare(b.name));
 
 function Owner({ owner, tabId, route }: { owner: LuaOwner; tabId: string; route: Route }) {
   const at = href(route);

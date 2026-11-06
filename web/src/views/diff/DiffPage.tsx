@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { entityKind } from "../../lib/keys";
 import { place } from "../../lib/place";
-import type { Syntax } from "../../lib/queries";
+import type { Syntax } from "../../api/Syntax";
 import { navigate } from "../../route";
 import { LocationBar } from "../../ui/LocationBar";
 import { Segmented } from "../../ui/Segmented";

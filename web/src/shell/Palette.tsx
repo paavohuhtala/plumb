@@ -1,5 +1,6 @@
 // Go to anything, as in mockup 02: one box for names, string text, GUIDs and keys, plus commands, with scopes to
 // narrow it. The daemon matches the text; each result says where it lives.
+import type { SearchKind } from "../api/SearchKind";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { Command } from "cmdk";
@@ -25,7 +26,7 @@ const SCOPES: [Scope, string][] = [
 ];
 
 /** Result groups in the order shown, by the kinds of hit they hold. */
-const GROUPS: { name: string; icon: IconName; scope: Scope; kinds: string[] }[] = [
+const GROUPS: { name: string; icon: IconName; scope: Scope; kinds: SearchKind[] }[] = [
   { name: "Keys", icon: "file", scope: "all", kinds: ["key"] },
   { name: "Objects", icon: "obj", scope: "objects", kinds: ["guid", "catalog", "object"] },
   { name: "Trees", icon: "code", scope: "trees", kinds: ["tree"] },
