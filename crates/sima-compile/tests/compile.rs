@@ -337,6 +337,26 @@ n4:
         "{text}"
     );
     assert!(text.contains("None"), "{text}");
+    // The results the last exit returns as they are name the writes that reach it.
+    let extras = sima::print::Extras {
+        webs: d.webs.clone(),
+        ..Default::default()
+    };
+    let p = sima::print::printed_with(&d.function, Context::empty(), &extras);
+    let at = p.text.rfind("(temp[1], temp[2])").expect("the last exit");
+    let defs: Vec<_> = p
+        .tokens
+        .iter()
+        .filter(|t| t.start as usize > at && (t.end as usize) < at + 18)
+        .map(|t| t.refers.clone())
+        .collect();
+    assert!(
+        defs.len() == 2
+            && defs
+                .iter()
+                .all(|r| matches!(r, Some(sima::print::Ref::Slot { def: Some(_), .. }))),
+        "{defs:?}"
+    );
     let parsed = sima::parse::parse(&text, Default::default()).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(parsed.functions[0], d.function);
     let c = compile(&parsed.functions[0], &|_: &str| None).unwrap_or_else(|e| panic!("{e}\n{text}"));

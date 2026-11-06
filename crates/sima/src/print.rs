@@ -135,6 +135,10 @@ impl SlotKind {
     }
 }
 
+/// The node number [`Extras::webs`] gives the true exit, for what it reads: a function's
+/// results.
+pub const EXIT: u16 = u16::MAX;
+
 /// What a printout adds to the function itself.
 #[derive(Debug, Clone, Default)]
 pub struct Extras {
@@ -892,7 +896,8 @@ impl Exprs<'_> {
                         t.plain(", ");
                     }
                     let start = t.len();
-                    let outer = self.node.replace(a.at.0.node);
+                    // A value with no node of its own is what the true exit reads.
+                    let outer = self.node.replace(a.at.0.node.or(Some(EXIT)));
                     self.value(&mut t, &a.rhs);
                     t.span(a.at.0, start);
                     self.node.set(outer);

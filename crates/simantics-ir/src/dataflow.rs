@@ -396,10 +396,11 @@ pub struct Def {
     pub write: Write,
 }
 
-/// Definitions reaching each node's entry.
+/// Definitions reaching each node's entry, and the true exit.
 pub struct Reaching {
     pub defs: Vec<Def>,
     reach_in: Vec<Vec<u64>>,
+    at_true: Vec<u64>,
 }
 
 impl Reaching {
@@ -416,6 +417,15 @@ impl Reaching {
     /// Definitions of `slot` reaching node `n`.
     pub fn of(&self, n: usize, slot: Slot) -> impl Iterator<Item = &Def> + '_ {
         self.at(n).filter(move |d| d.slot == slot)
+    }
+
+    /// Definitions of `slot` reaching the true exit.
+    pub fn at_true(&self, slot: Slot) -> impl Iterator<Item = &Def> + '_ {
+        self.defs
+            .iter()
+            .enumerate()
+            .filter(move |(d, def)| self.at_true[d / 64] & 1 << (d % 64) != 0 && def.slot == slot)
+            .map(|(_, def)| def)
     }
 }
 
@@ -508,7 +518,25 @@ pub fn reaching(tree: &Tree, flow: &Flow) -> Reaching {
             }
         }
     }
-    Reaching { defs, reach_in }
+    let mut at_true = vec![0u64; words];
+    for i in (0..n).filter(|&i| reached[i]) {
+        let f = &flow.nodes[i];
+        for (target, kill, gen_) in [
+            (f.on_true, &kill_true[i], &gen_true[i]),
+            (f.on_false, &kill_false[i], &gen_false[i]),
+        ] {
+            if target == Some(Succ::Exit(Exit::True)) {
+                for w in 0..words {
+                    at_true[w] |= gen_[w] | (reach_in[i][w] & !kill[w]);
+                }
+            }
+        }
+    }
+    Reaching {
+        defs,
+        reach_in,
+        at_true,
+    }
 }
 
 /// Def–use webs of the slots `keep` selects. Every use joins the definitions that reach it,
@@ -524,7 +552,19 @@ pub struct Webs {
     pub first: Vec<Option<u32>>,
 }
 
+impl Webs {
+    /// The node number [`Webs::at`] gives the true exit, which reads the slots
+    /// [`webs_reading`] names.
+    pub const EXIT: u32 = u32::MAX;
+}
+
 pub fn webs(tree: &Tree, flow: &Flow, keep: impl Fn(Slot) -> bool) -> Webs {
+    webs_reading(tree, flow, keep, SlotSet::EMPTY)
+}
+
+/// [`webs`], with the true exit reading `at_true`, as callers read a function's results: the
+/// definitions that reach it join one web.
+pub fn webs_reading(tree: &Tree, flow: &Flow, keep: impl Fn(Slot) -> bool, at_true: SlotSet) -> Webs {
     if tree.nodes.is_empty() {
         return Webs::default();
     }
@@ -554,6 +594,17 @@ pub fn webs(tree: &Tree, flow: &Flow, keep: impl Fn(Slot) -> bool) -> Webs {
             if let Some(&d) = defs.first() {
                 uses.insert((n as u32, slot), d);
             }
+        }
+    }
+    let mut exit_entry: HashMap<Slot, bool> = HashMap::new();
+    for slot in at_true.iter().filter(|&s| keep(s)) {
+        let defs: Vec<usize> = reach.at_true(slot).map(|d| index[d]).collect();
+        for w in defs.windows(2) {
+            union(&mut parent, w[0], w[1]);
+        }
+        if let Some(&d) = defs.first() {
+            uses.insert((Webs::EXIT, slot), d);
+            exit_entry.insert(slot, reach.at_true(slot).any(|d| d.site == Site::Entry));
         }
     }
     let mut at_def: Vec<((u32, Slot), usize)> = Vec::new();
@@ -593,7 +644,10 @@ pub fn webs(tree: &Tree, flow: &Flow, keep: impl Fn(Slot) -> bool) -> Webs {
         let k = web_of(&mut parent, d, &mut w);
         w.at.insert(at, k);
         // A use the entry value reaches.
-        let entry = reach.of(at.0 as usize, at.1).any(|d| d.site == Site::Entry);
+        let entry = match at.0 {
+            Webs::EXIT => exit_entry[&at.1],
+            n => reach.of(n as usize, at.1).any(|d| d.site == Site::Entry),
+        };
         w.entry[k] |= entry;
     }
     for (at, d) in at_def {

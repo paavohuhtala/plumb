@@ -357,6 +357,11 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
         stats.fors = fors::introduce(&mut function.body, tree, fx);
     }
     stats.assigned_prims = assigned_prims(&function.body);
+    let results = function
+        .results
+        .as_ref()
+        .map_or(0, |r| r.temps.iter().fold(0, |m, &t| m | 1 << t));
+    let webs = vars::webs(tree, fx, env, results);
     let mut live = vec![true; tree.nodes.len()];
     for &d in &dropped {
         live[d as usize] = false;
@@ -382,7 +387,7 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
             .map(|i| i as u16)
             .collect(),
         unresolved,
-        webs: vars::webs(tree, fx, env),
+        webs,
         check,
     }
 }

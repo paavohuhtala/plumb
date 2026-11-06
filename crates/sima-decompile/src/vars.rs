@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use sima::ast::DefSite;
 use sima::print::SlotKind;
-use simantics_ir::dataflow::{self, Flow};
+use simantics_ir::dataflow::{self, Flow, SlotSet};
 use simantics_ir::{Effects, Push, Slot, Tree};
 
 use crate::Env;
@@ -24,15 +24,18 @@ fn kind(slot: Slot) -> Option<(SlotKind, u16)> {
     }
 }
 
-pub fn webs(tree: &Tree, fx: &[Effects], env: &dyn Env) -> Webs {
+/// The webs of temps and locals at each node; `results` (a temp mask) are what the true exit
+/// reads, at [`sima::print::EXIT`].
+pub fn webs(tree: &Tree, fx: &[Effects], env: &dyn Env, results: u8) -> Webs {
     let flow = Flow::new(tree, fx, |i| match fx[i].push {
         Push::Tree(id) => env.callee_summary(id),
         _ => None,
     });
-    let w = dataflow::webs(tree, &flow, |s| match s {
+    let keep = |s: Slot| match s {
         Slot::Local(i) => i < u16::from(tree.locals),
         s => kind(s).is_some(),
-    });
+    };
+    let w = dataflow::webs_reading(tree, &flow, keep, SlotSet::temps(results));
     let site = |k: usize| match (w.entry[k], w.first[k]) {
         (false, Some(n)) => DefSite::Node(n as u16),
         _ => DefSite::Entry,
@@ -40,7 +43,12 @@ pub fn webs(tree: &Tree, fx: &[Effects], env: &dyn Env) -> Webs {
     w.at.iter()
         .map(|(&(n, slot), &k)| {
             let (kind, index) = kind(slot).unwrap();
-            ((n as u16, kind, index), site(k))
+            let n = if n == dataflow::Webs::EXIT {
+                sima::print::EXIT
+            } else {
+                n as u16
+            };
+            ((n, kind, index), site(k))
         })
         .collect()
 }
