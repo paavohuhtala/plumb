@@ -486,6 +486,101 @@ pub struct Position {
     pub column: u32,
 }
 
+/// The installed mods: every user-content package, in load order.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Mods {
+    pub packages: Vec<ModPackage>,
+}
+
+/// What one user package does, in counts of resource keys.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ModPackage {
+    pub path: String,
+    /// The path under the user folder.
+    pub rel: String,
+    /// Its place in the load order; later wins.
+    pub position: i64,
+    pub entries: u32,
+    /// Keys neither the game nor another mod has.
+    pub adds: u32,
+    /// Keys it carries over a game copy.
+    pub overrides_game: u32,
+    /// Keys another mod also carries.
+    pub conflicts: u32,
+    /// Of those, the ones whose copy in use is this package's.
+    pub wins: u32,
+    /// Its resources by type, the commonest first.
+    pub types: Vec<TypeCount>,
+    /// The mods it shares keys with, the most shared first.
+    pub with: Vec<ModOverlap>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TypeCount {
+    pub type_name: String,
+    pub count: u32,
+}
+
+/// Another mod carrying some of the same keys.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ModOverlap {
+    pub path: String,
+    pub keys: u32,
+    /// Of those keys, the ones the package listing it wins.
+    pub wins: u32,
+}
+
+/// One package's keys by what it does with them.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ModDetail {
+    pub path: String,
+    pub adds: Vec<ModKey>,
+    pub overrides_game: Vec<ModKey>,
+    /// Keys another mod also carries, whether or not the game has them.
+    pub conflicts: Vec<ModKey>,
+    /// Keys left out of each list by the limit.
+    pub more: ModMore,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ModMore {
+    pub adds: u32,
+    pub overrides_game: u32,
+    pub conflicts: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ModKey {
+    pub key: String,
+    pub name: Option<String>,
+    pub type_name: String,
+    /// Whether this package's copy is the one in use.
+    pub wins: bool,
+    /// The package whose copy is in use, when not this one.
+    pub winner: Option<String>,
+    /// The next copy down, another mod's or the game's, to compare against.
+    pub beneath: Option<ModCopy>,
+    /// This package's copy.
+    pub hash: Option<String>,
+    /// Byte-identical to the copy beneath, so the override changes nothing.
+    pub same_as_beneath: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ModCopy {
+    pub package: String,
+    pub layer: Layer,
+    pub hash: Option<String>,
+}
+
 /// The game's Lua engine API, as the executable registers it.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]

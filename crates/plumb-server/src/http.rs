@@ -40,6 +40,8 @@ pub fn router(state: Shared) -> Router {
         .route("/api/source", get(source))
         .route("/api/graph", get(graph))
         .route("/api/lua", get(lua_api))
+        .route("/api/mods", get(mods))
+        .route("/api/mods/package", get(mod_package))
         .route("/api/annotate", post(annotate))
         .route("/api/open", post(open_file))
         .route("/api/search", get(search))
@@ -275,6 +277,31 @@ async fn read(State(state): State<Shared>, Query(q): Query<ReadQuery>) -> Result
     })
     .await?;
     Ok(Json(text))
+}
+
+async fn mods(State(state): State<Shared>) -> Result<Json<api::Mods>, Failure> {
+    let mods = blocking(&state, move |ws| {
+        let generation = ws.sources.generation.load(std::sync::atomic::Ordering::Relaxed);
+        ws.with_index(|index| crate::mods::mods(index, generation))
+    })
+    .await?;
+    Ok(Json(mods))
+}
+
+#[derive(Deserialize)]
+struct ModQuery {
+    path: String,
+    limit: Option<usize>,
+}
+
+async fn mod_package(State(state): State<Shared>, Query(q): Query<ModQuery>) -> Result<Json<api::ModDetail>, Failure> {
+    let limit = q.limit.unwrap_or(200).min(10_000);
+    let detail = blocking(&state, move |ws| {
+        let generation = ws.sources.generation.load(std::sync::atomic::Ordering::Relaxed);
+        ws.with_index(|index| crate::mods::package(index, generation, &q.path, limit))
+    })
+    .await?;
+    Ok(Json(detail))
 }
 
 async fn lua_api() -> Json<&'static api::LuaApi> {
