@@ -450,12 +450,12 @@ fn primitive(e: &mut Effects, p: &Prim, ops: &[u8; 16]) {
             _ => {}
         }
     }
-    implicit(e, p);
+    implicit(e, p, ops);
     classify(e, p, ops);
 }
 
 /// Temps, params, locals and the stack object a primitive uses without a data-owner field.
-fn implicit(e: &mut Effects, p: &Prim) {
+fn implicit(e: &mut Effects, p: &Prim, ops: &[u8; 16]) {
     use Write::{Always, May, OnTrue};
     let num = |n: &str| match p.value(n) {
         Some(Value::Num(v)) => Some(*v),
@@ -480,8 +480,6 @@ fn implicit(e: &mut Effects, p: &Prim) {
                 // The child count.
                 e.read_slot(Slot::Temp(0));
             }
-            // Whether the new Sim becomes the stack object is not known.
-            e.write_slot(stack, May);
         }
         0x14 => {
             e.read_slot(stack);
@@ -522,15 +520,22 @@ fn implicit(e: &mut Effects, p: &Prim) {
             }
             match num("search") {
                 Some(0x06) => e.read_slot(Slot::Param(0)),
-                Some(0x0C) => e.read_slot(Slot::Temp(0)),
-                Some(0x12) => e.read_temps(&[0, 1]),
-                Some(0x23 | 0x24) => e.read_slot(Slot::Temp(1)),
+                Some(0x0C | 0x11 | 0x16 | 0x17 | 0x19 | 0x1C | 0x1F | 0x25 | 0x27) => e.read_slot(Slot::Temp(0)),
+                Some(0x12 | 0x23 | 0x24) => e.read_temps(&[0, 1]),
+                // Object definitions by category and sub-category in temps 0 and 1 (negative
+                // for any); the found definition's GUID goes to temps 2 and 3.
+                Some(0x26) => {
+                    e.read_temps(&[0, 1]);
+                    e.write_slot(Slot::Temp(2), OnTrue);
+                    e.write_slot(Slot::Temp(3), OnTrue);
+                }
                 _ => {}
             }
         }
+        // True, with the GUID in temps 0 and 1, if some definition has it; nothing is tested.
         0x20 if flag("guid_to_temps") => {
-            e.write_slot(Slot::Temp(0), Always);
-            e.write_slot(Slot::Temp(1), Always);
+            e.write_slot(Slot::Temp(0), OnTrue);
+            e.write_slot(Slot::Temp(1), OnTrue);
         }
         0x21 => {
             if num("whose") == Some(1) {
@@ -574,7 +579,7 @@ fn implicit(e: &mut Effects, p: &Prim) {
             if num("place") == Some(7) {
                 e.read_slot(Slot::Param(0));
             }
-            // The new object (inferred).
+            // The new object.
             e.write_slot(stack, OnTrue);
         }
         0x30 if num("object") != Some(0) => e.read_slot(stack),
@@ -622,6 +627,12 @@ fn implicit(e: &mut Effects, p: &Prim) {
             if flag("screenshot_result_in_temp2") {
                 e.write_slot(Slot::Temp(2), Always);
             }
+            // Screenshot, portrait and composite modes leave the new picture's ID in temps 4
+            // and 5; the screenshot modes yield first.
+            if ops[13] & (0x02 | 0x04 | 0x10 | 0x20) != 0 {
+                e.write_slot(Slot::Temp(4), May);
+                e.write_slot(Slot::Temp(5), May);
+            }
         }
         0x6E => temps.extend([
             ("speed_in_temp1", &[1][..]),
@@ -644,6 +655,10 @@ fn implicit(e: &mut Effects, p: &Prim) {
         0x78 => e.write_slot(Slot::Temp(0), Always),
         0x7A => {
             temps.push(("ticks_in_temp1", &[1]));
+            // Starting a timer leaves its ID in temp 0.
+            if num("op") == Some(0) {
+                e.write_slot(Slot::Temp(0), Always);
+            }
             if flag("pass_params") {
                 e.read_slot(Slot::AnyParam);
             }
@@ -688,6 +703,11 @@ fn implicit(e: &mut Effects, p: &Prim) {
 
 fn generic_call(e: &mut Effects, id: u8) {
     e.world = World::Engine(Engine::Generic(id));
+    if !generic::implemented(id) {
+        // 42 "Unknown generic call."
+        e.error = Some(42);
+        return;
+    }
     let Some(c) = generic::call(id) else {
         e.opaque();
         e.false_exit = FalseExit::Failure;
@@ -697,24 +717,25 @@ fn generic_call(e: &mut Effects, id: u8) {
         if c.reads & 1 << t != 0 {
             e.read_slot(Slot::Temp(t));
         }
-        if c.writes & 1 << t != 0 {
+        if c.always & 1 << t != 0 {
+            e.write_slot(Slot::Temp(t), Write::Always);
+        } else if c.writes & 1 << t != 0 {
             e.write_slot(Slot::Temp(t), Write::May);
         }
     }
     if c.stack_object {
         e.read_slot(Slot::StackObject);
     }
-    match id {
-        generic::READS_LOCALS => (0..6).for_each(|l| e.read_slot(Slot::Local(l))),
-        generic::WRITES_STACK_OBJECT => e.write_slot(Slot::StackObject, Write::May),
-        generic::RUNS_TREE => e.push = Push::NamedSync,
-        _ => {}
+    if id == generic::RUNS_TREE {
+        e.push = Push::NamedSync;
     }
     e.yields = c.yields;
-    e.false_exit = if c.result {
-        FalseExit::Result
-    } else {
-        FalseExit::Failure
+    e.false_exit = match () {
+        // Reloading the lot always returns false.
+        _ if id == 0x51 => FalseExit::Always,
+        _ if c.result => FalseExit::Result,
+        _ if c.can_fail => FalseExit::Failure,
+        _ => FalseExit::Never,
     };
 }
 
@@ -734,12 +755,17 @@ fn classify(e: &mut Effects, p: &Prim, ops: &[u8; 16]) {
     e.false_exit = match op {
         0x00 | 0x07 | 0x08 | 0x0B | 0x0C | 0x0F | 0x11 | 0x17 | 0x1D | 0x21 | 0x22 | 0x23 | 0x30 | 0x31 | 0x32
         | 0x69 | 0x6B | 0x6C | 0x6D | 0x6F | 0x70 | 0x72 | 0x73 | 0x75 | 0x79 | 0x7A => FalseExit::Never,
-        0x03 | 0x0E | 0x14 | 0x19 | 0x1A | 0x1C | 0x1F | 0x20 | 0x24 | 0x25 | 0x33 | 0x77 | 0x78 | 0x7C | 0x7E => {
-            FalseExit::Result
-        }
+        0x03 | 0x0E | 0x19 | 0x1A | 0x1F | 0x20 | 0x24 | 0x25 | 0x33 | 0x77 | 0x78 | 0x7C | 0x7E => FalseExit::Result,
+        // The tree run or pushed answers, or false when there is none.
+        0x14 | 0x1C => FalseExit::Callee,
         0x2E | 0x71 if flag("test_only") => FalseExit::Result,
         // Only "set to next" can take the false exit; empty and out-of-range arrays raise 109.
         0x76 if num("op") == Some(0x0A) => FalseExit::Result,
+        // 1 "Bad operator."
+        0x76 if num("op").is_some_and(|o| o > 0x0D) => {
+            e.error = Some(1);
+            FalseExit::Never
+        }
         0x76 => FalseExit::Never,
         // A stub in UC.
         0x7D => FalseExit::Always,
@@ -998,8 +1024,15 @@ mod tests {
         assert_eq!(e.world, World::Engine(Engine::Generic(0x3E)));
         ops[0] = 0x12; // set game speed
         assert!(effects(&node(0x01, 0, ops), None).yields);
-        ops[0] = 0xF0; // not in the table
-        assert!(effects(&node(0x01, 0, ops), None).reads(Slot::AnyTemp));
+        ops[0] = 0x11; // can't fail, writes temp 2
+        let e = effects(&node(0x01, 0, ops), None);
+        assert_eq!(
+            (e.false_exit, e.write_of(Slot::Temp(2))),
+            (FalseExit::Never, Some(Write::Always))
+        );
+        ops[0] = 0x5B; // a console call UC doesn't implement
+        let e = effects(&node(0x01, 0, ops), None);
+        assert_eq!((e.error, e.reads.len()), (Some(42), 0));
     }
 
     #[test]
