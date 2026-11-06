@@ -282,7 +282,7 @@ The directions come from the rig's node tree. Whether they are relative to the c
 
 **PlumbEd:**
 - Render with the same rig and angle at 128×128 or a multiple, with a transparent background.
-- Read the seed caches from the install, never touching Documents.
+- Read the seed caches from the install, never touching Documents. `GET /api/thumbnail?key=<OBJD key>` serves them as is (the JPEG, its `ALFA` mask not yet applied); in the UC install about a third of Buy mode objects have one.
 - The user's own cache under Documents is user data. Reading it in place is allowed, but it only covers content the game has displayed, and it goes stale as mods change.
 
 ## Floors and walls in the data

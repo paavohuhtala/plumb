@@ -41,6 +41,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/texture", get(texture))
         .route("/api/image", get(image))
         .route("/api/material", get(material))
+        .route("/api/thumbnail", get(thumbnail))
         .route("/api/source", get(source))
         .route("/api/graph", get(graph))
         .route("/api/lua", get(lua_api))
@@ -290,6 +291,23 @@ async fn material(State(state): State<Shared>, Query(q): Query<ReadQuery>) -> Re
     })
     .await?;
     Ok(Json(found))
+}
+
+#[derive(Deserialize)]
+struct ThumbnailQuery {
+    key: String,
+}
+
+/// The game's own thumbnail of an object, a 128×128 JPEG, or 404 when no pack ships one.
+async fn thumbnail(State(state): State<Shared>, Query(q): Query<ThumbnailQuery>) -> Result<Response, Failure> {
+    let found = blocking(&state, move |ws| {
+        ws.with_index(|index| crate::thumbnail::object(index, &ws.setup.game_dir, &q.key))
+    })
+    .await?;
+    Ok(match found {
+        Some(jpeg) => ([(header::CONTENT_TYPE, "image/jpeg")], jpeg).into_response(),
+        None => error(StatusCode::NOT_FOUND, "no thumbnail".to_owned()),
+    })
 }
 
 #[derive(Deserialize)]

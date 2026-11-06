@@ -16,6 +16,7 @@ pub mod mods;
 pub mod open;
 pub mod source;
 pub mod text;
+pub mod thumbnail;
 pub mod workspace;
 
 use std::io::{BufRead as _, Write as _};

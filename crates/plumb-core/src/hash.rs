@@ -29,6 +29,23 @@ pub fn instance_hash(name: &[u8]) -> u32 {
     crc24(&normalize(name)) | 0xFF00_0000
 }
 
+/// CRC-32/MPEG-2: polynomial 0x04C11DB7, initial value 0xFFFFFFFF, no reflection, no final
+/// XOR. Scenegraph resource words and thumbnail instances use it.
+pub fn crc32_mpeg2(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in bytes {
+        crc ^= u32::from(b) << 24;
+        for _ in 0..8 {
+            crc = if crc & 0x8000_0000 != 0 {
+                crc << 1 ^ 0x04C1_1DB7
+            } else {
+                crc << 1
+            };
+        }
+    }
+    crc
+}
+
 /// The resource word of a named resource: the standard CRC-32 of the lower-cased name.
 pub fn subtype_hash(name: &[u8]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;
@@ -51,5 +68,6 @@ mod tests {
         assert_eq!(group_hash(b"Behavior"), 0x7FE5_9FD0);
         assert_eq!(group_hash(b" behavior "), 0x7FE5_9FD0);
         assert_eq!(subtype_hash(b"123456789"), 0xCBF4_3926);
+        assert_eq!(crc32_mpeg2(b"123456789"), 0x0376_E6E7);
     }
 }
