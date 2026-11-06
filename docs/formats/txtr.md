@@ -1,6 +1,6 @@
 # TXTR and LIFO: textures
 
-TXTR (`0x1C4A276C`, RCOL block `cImageData`) is a texture with its mip chain. LIFO (`0xED534136`, RCOL block `cLevelInfo`) holds one large mip level of a TXTR, which the TXTR names instead of storing it inline. Both are RCOL containers (see [r5-previews.md](../research/r5-previews.md#formats) for the RCOL wrapper); this page describes the block bodies. Integers are little-endian, strings are .NET style (7-bit varint length, then bytes).
+TXTR (`0x1C4A276C`, RCOL block `cImageData`) is a texture with its mip chain. LIFO (`0xED534136`, RCOL block `cLevelInfo`) holds one large mip level of a TXTR, which the TXTR names instead of storing it inline. Both are [RCOL containers](scenegraph.md#rcol-container); this page describes the block bodies. Integers are little-endian, strings are .NET style (7-bit varint length, then bytes).
 
 Sources: the game's reader and writer (`txtr_cImageData_Read` and `txtr_cImageData_Write` in the Binary Ninja database, with `txtr_ReadMipBlock`, `txtr_cLevelInfo_Init_ComputeSize` and `txtr_GetPixelFormat`), checked against every TXTR in the Ultimate Collection install: 31,875 resources in `Sims3D`, `3D`, `Catalog` and `Objects` packages parse to the last byte, with every inline level the size the game computes. Facts are **RE** (read in the exe) unless marked **UC** (seen in the data only).
 
