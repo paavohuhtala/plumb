@@ -351,7 +351,11 @@ pub fn annotate(
         return crate::library::declare(index, groups, stores.library, stores.generation, address, field, text);
     }
     let store = stores.annotations;
-    let (tree, _) = parse_address(address)?;
+    let (tree, target) = parse_address(address)?;
+    if let (Target::Variable(_), "type", Some(t)) = (&target, field, text.map(str::trim).filter(|t| !t.is_empty())) {
+        let types = crate::source::types_for_tree(index, groups, stores.library, stores.generation, &tree)?;
+        crate::source::known_type(&types, t)?;
+    }
     let key = tree.replacen("plumb:tree/", "plumb:BHAV/", 1);
     let query = crate::workspace::parse_key(&key)?;
     let Some(winner) = index.winner_of(&query)? else {

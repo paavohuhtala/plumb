@@ -229,14 +229,11 @@ pub fn declare(
             )))
         }
     };
+    let types = crate::source::types(index, &symbols, Some(&snapshot.declarations))?;
     let ty = |t: Option<&str>| -> Result<sima::ast::Type> {
-        let Some(t) = t else {
-            return Ok(sima::ast::Type::i16());
-        };
-        let mut c = simantics_asm::cursor::Cursor::new(t);
-        match sima::library::ty(&mut c) {
-            Ok(parsed) if c.pos() == t.len() => Ok(parsed),
-            _ => Err(bad(format!("{t} is not a type"))),
+        match t {
+            Some(t) => crate::source::known_type(&types, t),
+            None => Ok(sima::ast::Type::i16()),
         }
     };
     let count = |n: usize, what: &str, i: usize| -> Result<()> {

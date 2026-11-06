@@ -383,7 +383,7 @@ fn make(
         webs: d.webs.clone(),
         comments,
         names,
-        types: None,
+        types: Some(types(index, &symbols, reach.declarations.as_deref())?),
     };
     let printed = sima::print::printed_with(&d.function, env.context(), &extras);
     let lines = Lines::new(&printed.text);
@@ -783,6 +783,53 @@ impl Reach {
             None => bail!("{} can't be parsed", self.query),
         }
     }
+}
+
+/// The types code prints and parses with: the library's declarations over every semi-global
+/// library's type name, with attribute labels from the groups `symbols` reaches.
+pub(crate) fn types(
+    index: &Index,
+    symbols: &PackageSymbols,
+    declarations: Option<&sima::library::Declarations>,
+) -> Result<std::sync::Arc<sima::types::Types>> {
+    let semiglobals: Vec<(String, u32)> = index
+        .semiglobal_names()?
+        .into_iter()
+        .filter_map(|(g, n)| Some((sima::types::group_type_name(&n)?, u32::try_from(g).ok()?)))
+        .collect();
+    let none = sima::library::Declarations::default();
+    Ok(std::sync::Arc::new(sima::types::Types::build(
+        declarations.unwrap_or(&none),
+        &semiglobals,
+        &|g| symbols.attr_labels(g),
+    )))
+}
+
+/// A type as written, if the types know it.
+pub(crate) fn known_type(types: &sima::types::Types, text: &str) -> Result<sima::ast::Type> {
+    let mut c = simantics_asm::cursor::Cursor::new(text);
+    match sima::library::ty(&mut c) {
+        Ok(t) if c.pos() == text.len() && types.knows(&t) => Ok(t),
+        Ok(t) if c.pos() == text.len() => bail!(BadRequest(format!(
+            "{t} is not a known type: i16, bool, Object, Person, NeighborId, an object type, or Option of one"
+        ))),
+        _ => bail!(BadRequest(format!("{text} is not a type"))),
+    }
+}
+
+/// The types for the tree `tree_uri`, as [`types`] makes them for its source.
+pub(crate) fn types_for_tree(
+    index: &Index,
+    groups: &plumb_db::Groups,
+    library: &crate::library::Store,
+    generation: u64,
+    tree_uri: &str,
+) -> Result<std::sync::Arc<sima::types::Types>> {
+    let snapshot = library.snapshot(index, generation)?;
+    let reach = Reach::new(index, groups, tree_uri, None)?;
+    let view = index.group_view(&reach.scopes)?;
+    let symbols = PackageSymbols::new(&view);
+    types(index, &symbols, Some(&snapshot.declarations))
 }
 
 /// What is wrong with the library files, when anything is: the first few problems.
