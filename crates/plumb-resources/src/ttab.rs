@@ -463,14 +463,18 @@ mod tests {
         let mut stub = vec![0; 64];
         stub.extend_from_slice(&[0, 0, 8, 0]);
         let t = Ttab::parse(&stub).unwrap();
-        let TtabBody::Table(tab) = &t.body else { panic!("a legacy table") };
+        let TtabBody::Table(tab) = &t.body else {
+            panic!("a legacy table")
+        };
         assert_eq!((tab.legacy, tab.format, tab.interactions.len()), (true, 8, 0));
         assert_eq!(t.to_bytes(), stub);
 
         let mut nine = vec![0; 64];
         nine.extend_from_slice(&[0, 0, 9, 0, 5, 0, 0, 0]);
         let t = Ttab::parse(&nine).unwrap();
-        let TtabBody::Table(tab) = &t.body else { panic!("a legacy table") };
+        let TtabBody::Table(tab) = &t.body else {
+            panic!("a legacy table")
+        };
         assert_eq!((tab.format, tab.unknown), (9, 5));
         assert_eq!(t.to_bytes(), nine);
 
