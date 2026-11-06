@@ -99,11 +99,9 @@ pub fn source(
         ..
     } = &reach;
     let (instance, tree_group, owner) = (*instance, *tree_group, *owner);
-    let owner_hex = owner.map(|g| format!("{g:08X}"));
-    let tree_uri = format!(
-        "plumb:tree/{:X}/{instance:X}",
-        u32::try_from(tree_group).unwrap_or(u32::MAX)
-    );
+    let owner_hex = owner.map(|g| index.group_text(g)).transpose()?;
+    let tree_uri = format!("plumb:tree/{}/{instance:X}", reach.query.group);
+    let _ = tree_group;
     let hash = hex(&content);
     let annotations = store.get(&tree_uri);
     let mut notes = Vec::new();
@@ -289,11 +287,11 @@ fn make(
     let printed = sima::print::printed_with(&d.function, env.context(), &extras);
     let lines = Lines::new(&printed.text);
     let targets = Targets {
-        tree: format!("plumb:tree/{:X}/{instance:X}", group(tree_group)),
-        own: group(tree_group),
+        tree: format!("plumb:tree/{}/{instance:X}", query.group),
+        own: query.group.to_string(),
         scope,
-        object: object.map(group),
-        semiglobal: semiglobal.map(group),
+        object: object.map(|g| index.group_text(g)).transpose()?,
+        semiglobal: semiglobal.map(|g| index.group_text(g)).transpose()?,
         owner: owner_hex.clone(),
     };
     let tokens: Vec<api::Token> = printed
@@ -448,22 +446,23 @@ impl<'t> Lines<'t> {
 struct Targets {
     /// `plumb:tree/<group>/<instance>` of the tree shown.
     tree: String,
-    own: u32,
+    /// The groups as key URIs write them: `7FD46CD0`, or `local:<file stem>`.
+    own: String,
     scope: Option<Scope>,
-    object: Option<u32>,
-    semiglobal: Option<u32>,
+    object: Option<String>,
+    semiglobal: Option<String>,
     owner: Option<String>,
 }
 
 impl Targets {
     /// The group a reference in `scope` reaches from the tree shown.
-    fn group(&self, scope: Option<Scope>) -> Option<u32> {
+    fn group(&self, scope: Option<Scope>) -> Option<String> {
         match scope {
-            Some(Scope::Global) => Some(plumb_db::GLOBAL_GROUP),
-            Some(Scope::Semiglobal) => self.semiglobal,
+            Some(Scope::Global) => Some(format!("{:08X}", plumb_db::GLOBAL_GROUP)),
+            Some(Scope::Semiglobal) => self.semiglobal.clone(),
             Some(Scope::Private) | None => match self.scope {
-                Some(Scope::Private) | None => Some(self.own),
-                _ => self.object,
+                Some(Scope::Private) | None => Some(self.own.clone()),
+                _ => self.object.clone(),
             },
         }
     }
@@ -475,20 +474,20 @@ impl Targets {
                 let group = self.group(scope)?;
                 let shared = scope != Some(Scope::Private);
                 match (&self.owner, shared) {
-                    (Some(owner), true) => format!("plumb:tree/{group:X}/{instance:X}?owner={owner}"),
-                    _ => format!("plumb:tree/{group:X}/{instance:X}"),
+                    (Some(owner), true) => format!("plumb:tree/{group}/{instance:X}?owner={owner}"),
+                    _ => format!("plumb:tree/{group}/{instance:X}"),
                 }
             }
             Ref::Bcon { scope, instance, entry } => {
                 let group = self.group(*scope)?;
                 match entry {
-                    Some(e) => format!("plumb:BCON/{group:X}/{instance:X}#{e}"),
-                    None => format!("plumb:BCON/{group:X}/{instance:X}"),
+                    Some(e) => format!("plumb:BCON/{group}/{instance:X}#{e}"),
+                    None => format!("plumb:BCON/{group}/{instance:X}"),
                 }
             }
             Ref::String { scope, table, index } => {
                 let group = self.group(Some(*scope))?;
-                format!("plumb:STR#/{group:X}/{table:X}#{index}")
+                format!("plumb:STR#/{group}/{table:X}#{index}")
             }
             Ref::Guid(guid) => format!("plumb:object/{guid:08X}"),
             Ref::Slot {
@@ -534,7 +533,8 @@ pub(crate) struct Reach {
 }
 
 impl Reach {
-    /// `key` is a BHAV key or `plumb:tree/<group>/<instance>`; `owner` a group in hex.
+    /// `key` is a BHAV key or `plumb:tree/<group>/<instance>`; `owner` a group in hex or
+    /// `local:<file stem>`.
     pub fn new(index: &Index, groups: &plumb_db::Groups, key: &str, owner: Option<&str>) -> Result<Self> {
         let key = key.replacen("plumb:tree/", "plumb:BHAV/", 1);
         let query = parse_key(&key)?;
@@ -551,10 +551,13 @@ impl Reach {
             (Some(Scope::Private) | None, _) => Some(tree_group),
             (_, None) => None,
             (_, Some(o)) => {
-                let Ok(g) = u32::from_str_radix(o.trim_start_matches("0x"), 16) else {
-                    bail!(BadRequest(format!("owner {o} is not a group in hex")));
+                let g = match o.strip_prefix("local:") {
+                    Some(_) => format!("BHAV/{o}/0").parse::<plumb_db::KeyQuery>()?.scope(),
+                    None => match u32::from_str_radix(o.trim_start_matches("0x"), 16) {
+                        Ok(g) => i64::from(g),
+                        Err(_) => bail!(BadRequest(format!("owner {o} is not a group in hex or local:<stem>"))),
+                    },
                 };
-                let g = i64::from(g);
                 if scope == Some(Scope::Semiglobal) && groups.semiglobal_of(g) != Some(tree_group) {
                     bail!(BadRequest(format!("{g:08X} doesn't use the library of {query}")));
                 }
@@ -565,8 +568,15 @@ impl Reach {
             Some(Scope::Semiglobal) => Some(tree_group),
             _ => owner.and_then(|o| groups.semiglobal_of(o)),
         };
+        // Read for all users, a library's users share one view, where local groups' keys would
+        // collide (all are stored as group 0xFFFFFFFF), so only users in shared groups agree.
         let users: Vec<i64> = match (scope, owner) {
-            (Some(Scope::Semiglobal), None) => groups.users(tree_group).to_vec(),
+            (Some(Scope::Semiglobal), None) => groups
+                .users(tree_group)
+                .iter()
+                .copied()
+                .filter(|&u| u32::try_from(u).is_ok())
+                .collect(),
             _ => Vec::new(),
         };
         let mut scopes = vec![tree_group];

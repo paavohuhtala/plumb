@@ -237,6 +237,11 @@ impl Index {
     }
 
     /// The key of an entry, with its local group named by file stem.
+    /// The group with `scope` as key URIs write it: `7FD46CD0`, or `local:<file stem>`.
+    pub fn group_text(&self, scope: i64) -> Result<String> {
+        Ok(self.key_of(TypeId::BHAV, scope, 0, 0)?.group.to_string())
+    }
+
     pub fn key_of(&self, type_id: TypeId, scope: i64, instance: u32, resource: u32) -> Result<KeyQuery> {
         let group = match u32::try_from(scope) {
             Ok(g) => GroupQuery::Group(g),

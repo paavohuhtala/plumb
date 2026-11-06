@@ -63,10 +63,10 @@ pub fn parse_address(address: &str) -> Result<(String, Target)> {
     let (Some(group), Some(instance), None) = (parts.next(), parts.next(), parts.next()) else {
         bail!(bad());
     };
-    let (Ok(group), Ok(instance)) = (u32::from_str_radix(group, 16), u32::from_str_radix(instance, 16)) else {
+    let Ok(query) = format!("BHAV/{group}/{instance}").parse::<plumb_db::KeyQuery>() else {
         bail!(bad());
     };
-    let tree = format!("plumb:tree/{group:X}/{instance:X}");
+    let tree = format!("plumb:tree/{}/{:X}", query.group, query.instance);
     if let Some(n) = fragment.strip_prefix('n')
         && let Ok(n) = n.parse::<u16>()
     {

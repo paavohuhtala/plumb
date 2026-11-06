@@ -67,15 +67,8 @@ impl Address {
     }
 }
 
-fn group_text(group: &GroupQuery) -> String {
-    match group {
-        GroupQuery::Group(g) => format!("{g:08X}"),
-        GroupQuery::Local(stem) => format!("local:{stem}"),
-    }
-}
-
 fn tree_uri(key: &KeyQuery) -> String {
-    format!("plumb:tree/{}/{:X}", group_text(&key.group), key.instance)
+    format!("plumb:tree/{}/{:X}", key.group, key.instance)
 }
 
 /// String `i` of `table` in `lang`, falling back to US English, and the US English text where it
@@ -262,7 +255,7 @@ fn tree_link(index: &Index, groups: &Groups, own: i64, instance: u32) -> Result<
 fn library(index: &Index, groups: &Groups, group: i64) -> Result<api::Library> {
     let trees = Group::new(index, group)?.instances(TypeId::BHAV).len();
     Ok(api::Library {
-        group: group_text(&index.key_of(TypeId::BHAV, group, 0, 0)?.group),
+        group: index.group_text(group)?,
         name: index.semiglobal_name(group)?,
         trees: trees as u32,
         users: groups.users(group).len() as u32,
@@ -513,7 +506,7 @@ pub fn object(index: &Index, groups: &Groups, address: ObjectAddress, lang: u8) 
         price: field(objd::field::PRICE),
         category: catalog::category_path(&objd.fields),
         ratings: catalog::ratings(&objd.fields),
-        group: group_text(&key.group),
+        group: key.group.to_string(),
         layer: layer(winner.layer),
         pack: winner.pack,
         package: winner.path,

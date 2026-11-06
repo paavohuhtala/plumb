@@ -65,14 +65,20 @@ impl KeyQuery {
     }
 }
 
+/// A group as key URIs write it: `7FD46CD0`, or `local:<file stem>`.
+impl std::fmt::Display for GroupQuery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            GroupQuery::Group(g) => write!(f, "{g:08X}"),
+            GroupQuery::Local(stem) => write!(f, "local:{stem}"),
+        }
+    }
+}
+
 /// The key URI: `plumb:BHAV/7FD46CD0/2042`, with the resource word if there is one.
 impl std::fmt::Display for KeyQuery {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "plumb:{}/", self.type_id.name())?;
-        match &self.group {
-            GroupQuery::Group(g) => write!(f, "{g:08X}")?,
-            GroupQuery::Local(stem) => write!(f, "local:{stem}")?,
-        }
+        write!(f, "plumb:{}/{}", self.type_id.name(), self.group)?;
         write!(f, "/{:X}", self.instance)?;
         match self.resource {
             Some(r) => write!(f, "/{r:08X}"),
