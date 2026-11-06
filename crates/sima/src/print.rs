@@ -602,6 +602,10 @@ impl Printer<'_> {
                 self.block_body(b, depth, Vec::new());
                 self.out.plain("\n");
             }
+            StmtKind::Block(b) => {
+                self.block_body(b, depth, Vec::new());
+                self.out.plain("\n");
+            }
             StmtKind::For(fr) => {
                 let def = fr.web.0;
                 let name = def

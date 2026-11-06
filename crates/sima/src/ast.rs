@@ -150,7 +150,7 @@ impl Block {
                     c.origins(out);
                     b.origins(out);
                 }
-                StmtKind::Loop(b) => b.origins(out),
+                StmtKind::Loop(b) | StmtKind::Block(b) => b.origins(out),
                 StmtKind::LetCall(l) => {
                     out.push(l.call.origin());
                     out.extend(l.binds.iter().filter(|b| b.var.is_some()).map(|b| b.at.0));
@@ -200,7 +200,7 @@ impl Block {
                     c.visit_places(f);
                     b.visit_places(f);
                 }
-                StmtKind::Loop(b) => b.visit_places(f),
+                StmtKind::Loop(b) | StmtKind::Block(b) => b.visit_places(f),
                 StmtKind::LetCall(l) => {
                     l.call.visit_places(f);
                     for b in &mut l.binds {
@@ -374,6 +374,8 @@ pub enum StmtKind {
     Assert(Cond),
     If(Cond, Block, Option<Block>),
     Loop(Block),
+    /// `{ … }`: with a label, `break` leaves it.
+    Block(Block),
     /// `match x { a | b => { … } _ => { … } }`: what it compares, the arms, and the `_` arm.
     Match(Place, Vec<Arm>, Option<Block>),
     /// `for o in objects(…) { … }`.
@@ -448,7 +450,7 @@ impl StmtKind {
     pub fn blocks(&self) -> Vec<&Block> {
         match self {
             Self::If(_, a, b) => std::iter::once(a).chain(b).collect(),
-            Self::Loop(b) | Self::While(_, b) => vec![b],
+            Self::Loop(b) | Self::While(_, b) | Self::Block(b) => vec![b],
             Self::Match(_, arms, other) => arms.iter().map(|a| &a.body).chain(other).collect(),
             Self::For(f) => vec![&f.body],
             Self::LetCall(l) => match &l.otherwise {
@@ -462,7 +464,7 @@ impl StmtKind {
     pub fn blocks_mut(&mut self) -> Vec<&mut Block> {
         match self {
             Self::If(_, a, b) => std::iter::once(a).chain(b).collect(),
-            Self::Loop(b) | Self::While(_, b) => vec![b],
+            Self::Loop(b) | Self::While(_, b) | Self::Block(b) => vec![b],
             Self::Match(_, arms, other) => arms.iter_mut().map(|a| &mut a.body).chain(other).collect(),
             Self::For(f) => vec![&mut f.body],
             Self::LetCall(l) => match &mut l.otherwise {

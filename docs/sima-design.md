@@ -29,7 +29,7 @@ What every part of the design has to respect, all **confirmed** in R3:
 What the corpus says (48,926 unique Maxis trees):
 
 - Median tree 5 nodes, p99 63. 23.5% have loops, 0.3% are irreducible.
-- A structurer with short-circuit collapsing and small tail duplication leaves **2.3% of trees needing a `goto`**, almost all with one or two.
+- A structurer with short-circuit collapsing, small tail duplication and labelled blocks needs `goto` only into irreducible regions: **0.3% of trees**, almost all with one or two.
 - False → Error on a call almost exactly means "the callee never returns false" (99.8%); on primitives that never take the false branch it is 99.6%.
 - 27.8% of calls are followed by a read of a result temp; temps-mode calls are mostly "no arguments" (96% go to callees with no parameters).
 - 29.6% of trees may yield; 8.2% reach a dynamic or unresolved call, so whether they yield is unknown statically.
@@ -205,7 +205,7 @@ Pipeline:
 
 Output comes in levels; each is complete for the whole corpus.
 
-1. **Structured.** CFG → Sima control flow: `if`/`loop`/`break`/`continue`/early `return`, short-circuit conditions, small exit tails duplicated rather than jumped to. `goto` with labels where nothing else fits (2.3% of trees, usually one or two), and for the 151 irreducible trees. Operands as intrinsics and raw slots (`temp[0]`, `param[1]`). Its output is exactly the core language of [sima-reference.md](sima-reference.md).
+1. **Structured.** CFG → Sima control flow: `if`/`loop`/`break`/`continue`/early `return`, short-circuit conditions, small exit tails duplicated rather than jumped to, and a jump forward past code as a `break` out of a labelled block. `goto` only enters irreducible regions (0.3% of trees, usually one or two jumps). Operands as intrinsics and raw slots (`temp[0]`, `param[1]`). Its output is exactly the core language of [sima-reference.md](sima-reference.md).
 2. **Analysed.** Using the primitive semantics table and callee summaries:
    - locals split into variables by def–use webs: each web is a `let` with a generated name, a slot reused for unrelated values becomes several variables, and a web that reads a slot before any write starts as `let mut x = 0;` (locals start at 0, and the compiler drops that write while the slot is untouched); in persistent trees, webs live at a stop point keep their slot with `#[slot(n)]`;
    - `x += 1; if x < y` rather than `x.inc_lt(y)` wherever the fused node can be split;

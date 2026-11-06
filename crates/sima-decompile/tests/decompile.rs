@@ -217,7 +217,7 @@ fn steps(me, _: i16) -> bool {
 }
 
 #[test]
-fn crossing_joins_need_a_goto() {
+fn crossing_joins_break_out_of_a_block() {
     // 0 → 1 | 2; 1 → 3 | 4; 2 → 4; 3 → 5; 4 → 5; 5 → true, with anchored (yielding) joins
     // that can't be copied.
     let (text, d) = run(
@@ -243,11 +243,13 @@ n5:
 "#,
         &Calm,
     );
-    assert_eq!(d.stats.gotos, 1, "{text}");
+    assert_eq!((d.stats.gotos, d.stats.block_breaks), (0, 1), "{text}");
     assert!(
-        text.contains("goto 'n5;") && text.contains("'n5: @n5 await sleep(ticks: param[0]);"),
+        text.contains("'n5: {") && text.contains("break 'n5;") && text.contains("    }\n    @n5 await sleep"),
         "{text}"
     );
+    let parsed = sima::parse::parse(&text, Default::default()).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(parsed.functions, vec![d.function.clone()]);
 }
 
 /// Every fixture's printed Sima parses back to the decompiled function.

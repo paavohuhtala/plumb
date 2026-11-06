@@ -355,6 +355,9 @@ fn label(c: &mut P) -> Result<Option<String>, AsmError> {
 
 fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
     c.skip_ws();
+    if c.peek() == Some('{') {
+        return Ok(StmtKind::Block(block(c)?));
+    }
     let start = c.pos();
     let mut kind = match c.peek_ident() {
         Some("for") => {

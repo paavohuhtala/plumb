@@ -175,7 +175,7 @@ fn first_anchor(s: &Stmt) -> Option<u32> {
         StmtKind::If(c, ..) | StmtKind::While(c, _) | StmtKind::Assert(c) | StmtKind::Return(c) => {
             first(c).and_then(of)
         }
-        StmtKind::Loop(b) => b.stmts.first().and_then(first_anchor),
+        StmtKind::Loop(b) | StmtKind::Block(b) => b.stmts.first().and_then(first_anchor),
         _ => None,
     }
 }
@@ -293,8 +293,8 @@ const END: usize = 4;
 struct Lower<'a> {
     v: Vec<V>,
     labels: HashMap<String, usize>,
-    /// Enclosing loops: label, head, the vertex after the loop.
-    loops: Vec<(Option<String>, usize, usize)>,
+    /// Enclosing loops and blocks: label, a loop's head, the vertex after it.
+    loops: Vec<(Option<String>, Option<usize>, usize)>,
     tree: &'a dyn Callees,
     /// Per `for` loop, in lowering order, whether its reset is left out.
     elide: &'a [bool],
@@ -424,7 +424,7 @@ impl Lower<'_> {
             }
             StmtKind::Loop(b) | StmtKind::While(_, b) => {
                 let head = self.add(V::Nop(None));
-                self.loops.push((s.label.clone(), head, next));
+                self.loops.push((s.label.clone(), Some(head), next));
                 let body = self.block(b, head);
                 self.loops.pop();
                 let body = body?;
@@ -437,7 +437,7 @@ impl Lower<'_> {
             }
             StmtKind::For(fr) => {
                 let head = self.add(V::Nop(None));
-                self.loops.push((s.label.clone(), head, next));
+                self.loops.push((s.label.clone(), Some(head), next));
                 let body = self.block(&fr.body, head);
                 self.loops.pop();
                 let test = self.node(&fr.search, body?, next)?;
@@ -457,8 +457,17 @@ impl Lower<'_> {
                     reset
                 }
             }
+            StmtKind::Block(b) => {
+                self.loops.push((s.label.clone(), None, next));
+                let body = self.block(b, next);
+                self.loops.pop();
+                body?
+            }
             StmtKind::Break(l) => self.find_loop(l)?.1,
-            StmtKind::Continue(l) => self.find_loop(l)?.0,
+            StmtKind::Continue(l) => self
+                .find_loop(l)?
+                .0
+                .ok_or_else(|| "`continue` names a block".to_owned())?,
             StmtKind::Goto(l) => self.label(l),
             StmtKind::Return(c) => self.cond(c, TRUE, FALSE)?,
             StmtKind::Error => ERROR,
@@ -477,10 +486,11 @@ impl Lower<'_> {
         })
     }
 
-    /// The head and the vertex after the loop a `break` or `continue` names.
-    fn find_loop(&self, l: &Option<String>) -> Result<(usize, usize), String> {
+    /// The head and the vertex after the loop a `break` or `continue` names, or the vertex
+    /// after the labelled block.
+    fn find_loop(&self, l: &Option<String>) -> Result<(Option<usize>, usize), String> {
         let found = match l {
-            None => self.loops.last(),
+            None => self.loops.iter().rev().find(|(_, head, _)| head.is_some()),
             Some(l) => self.loops.iter().rev().find(|(name, ..)| name.as_ref() == Some(l)),
         };
         found.map(|&(_, head, after)| (head, after)).ok_or_else(|| match l {

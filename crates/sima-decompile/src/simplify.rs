@@ -85,6 +85,10 @@ fn stmt(s: Stmt) -> Vec<Stmt> {
             label,
             kind: StmtKind::While(c, Block::new(block(body.stmts))),
         }],
+        StmtKind::Block(body) => vec![Stmt {
+            label,
+            kind: StmtKind::Block(Block::new(block(body.stmts))),
+        }],
         kind => vec![Stmt { label, kind }],
     }
 }
@@ -211,6 +215,7 @@ fn stmt_diverges(s: &Stmt) -> bool {
         | StmtKind::FallOffEnd => true,
         StmtKind::If(_, a, Some(b)) => diverges(a) && diverges(b),
         StmtKind::Loop(b) => !jumps(&b.stmts, s.label.as_deref(), true, false),
+        StmtKind::Block(b) => diverges(b) && !jumps(&b.stmts, s.label.as_deref(), false, false),
         _ => false,
     }
 }
@@ -228,6 +233,7 @@ fn jumps(stmts: &[Stmt], label: Option<&str>, inner: bool, continues: bool) -> b
                 || b.as_ref().is_some_and(|b| jumps(&b.stmts, label, inner, continues))
         }
         StmtKind::Loop(b) | StmtKind::While(_, b) => jumps(&b.stmts, label, false, continues),
+        StmtKind::Block(b) => jumps(&b.stmts, label, inner, continues),
         _ => false,
     })
 }
@@ -237,7 +243,7 @@ fn size(b: &Block) -> usize {
         .iter()
         .map(|s| match &s.kind {
             StmtKind::If(_, a, b) => 1 + size(a) + b.as_ref().map_or(0, size),
-            StmtKind::Loop(b) | StmtKind::While(_, b) => 1 + size(b),
+            StmtKind::Loop(b) | StmtKind::While(_, b) | StmtKind::Block(b) => 1 + size(b),
             _ => 1,
         })
         .sum()

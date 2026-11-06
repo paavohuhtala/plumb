@@ -1,8 +1,9 @@
 //! `plumb survey decompile`: decompiles every BHAV in the corpus to Sima and measures the
 //! output: jumps structured code can't express, anchors, copied tails, unsupported trees.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
+use std::hash::{Hash, Hasher};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::time::Instant;
@@ -70,12 +71,23 @@ pub struct Stats {
     pub gotos: usize,
     pub trees_with_labelled: usize,
     pub labelled: usize,
+    pub trees_with_block_breaks: usize,
+    pub block_breaks: usize,
     pub text_bytes: usize,
     /// Gotos per tree → trees.
     pub goto_hist: Histogram,
     pub examples: Vec<String>,
     /// The trees with the most gotos.
     pub most_gotos: Vec<(usize, String)>,
+    /// Gotos into irreducible regions, out of loops, and forward.
+    pub goto_kinds: [usize; 3],
+    /// Gotos by the nodes their target dominates: 1, 2–3, 4–7, 8–15, more.
+    pub goto_sizes: [usize; 5],
+    /// Gotos whose target dominates an anchored node.
+    pub anchored_gotos: usize,
+    /// Trees with gotos by content: gotos of each kind, and where one copy is.
+    #[serde(skip)]
+    pub goto_trees: HashMap<u64, ([usize; 3], String)>,
 }
 
 impl Stats {
@@ -111,6 +123,8 @@ impl Stats {
         self.gotos += o.gotos;
         self.trees_with_labelled += o.trees_with_labelled;
         self.labelled += o.labelled;
+        self.trees_with_block_breaks += o.trees_with_block_breaks;
+        self.block_breaks += o.block_breaks;
         self.text_bytes += o.text_bytes;
         merge_hist(&mut self.goto_hist, o.goto_hist);
         for e in o.examples {
@@ -121,6 +135,16 @@ impl Stats {
         self.most_gotos.extend(o.most_gotos);
         self.most_gotos.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
         self.most_gotos.truncate(MAX_EXAMPLES);
+        for k in 0..3 {
+            self.goto_kinds[k] += o.goto_kinds[k];
+        }
+        for k in 0..5 {
+            self.goto_sizes[k] += o.goto_sizes[k];
+        }
+        self.anchored_gotos += o.anchored_gotos;
+        for (h, t) in o.goto_trees {
+            self.goto_trees.entry(h).or_insert(t);
+        }
     }
 }
 
@@ -196,7 +220,7 @@ fn survey_package(file: &PackageFile) -> Stats {
         stats.let_calls += d.stats.let_calls;
         stats.propagated += d.stats.propagated;
         stats.split_slots += webs.len() - slots.len();
-        stats.unwebbed += text
+        let unwebbed = text
             .tokens
             .iter()
             .filter(|t| {
@@ -210,6 +234,7 @@ fn survey_package(file: &PackageFile) -> Stats {
                 ) && text.spans.iter().any(|s| s.start <= t.start && t.end <= s.end)
             })
             .count();
+        stats.unwebbed += unwebbed;
         stats.compiled_nodes += checks.nodes;
         if let Err(e) = checks.compile {
             stats.round_trip_errors += 1;
@@ -241,14 +266,37 @@ fn survey_package(file: &PackageFile) -> Stats {
         stats.trees_with_gotos += (s.gotos > 0) as usize;
         stats.labelled += s.labelled;
         stats.trees_with_labelled += (s.labelled > 0) as usize;
+        stats.block_breaks += s.block_breaks;
+        stats.trees_with_block_breaks += (s.block_breaks > 0) as usize;
         *stats.goto_hist.entry(s.gotos as u32).or_default() += 1;
         if s.gotos > 0 {
             stats.most_gotos.push((s.gotos, at()));
+            let mut h = std::hash::DefaultHasher::new();
+            data.hash(&mut h);
+            stats
+                .goto_trees
+                .entry(h.finish())
+                .or_insert_with(|| (s.goto_kinds, at()));
         }
+        for k in 0..3 {
+            stats.goto_kinds[k] += s.goto_kinds[k];
+        }
+        for k in 0..5 {
+            stats.goto_sizes[k] += s.goto_sizes[k];
+        }
+        stats.anchored_gotos += s.anchored_gotos;
     }
     stats.most_gotos.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
     stats.most_gotos.truncate(MAX_EXAMPLES);
     stats
+}
+
+fn distinct_gotos(s: &Stats) -> usize {
+    s.goto_trees.values().map(|(k, _)| k.iter().sum::<usize>()).sum()
+}
+
+fn sizes(s: &Stats) -> String {
+    s.goto_sizes.map(|n| n.to_string()).join(", ")
 }
 
 /// Every node the function runs has a span, and the tokens are in order without overlaps.
@@ -279,7 +327,7 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     writeln!(w, "Every BHAV decompiled to Sima: structured code checked against the tree's live edges, then locals as variables, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 30] = [
+    let rows: [(&str, String, String); 39] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
         ("Nodes", install.nodes.to_string(), downloads.nodes.to_string()),
         ("Panics", install.panics.to_string(), downloads.panics.to_string()),
@@ -321,14 +369,59 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
         ),
         ("Gotos", install.gotos.to_string(), downloads.gotos.to_string()),
         (
-            "Trees with labelled break/continue",
+            "Distinct trees with gotos",
+            install.goto_trees.len().to_string(),
+            downloads.goto_trees.len().to_string(),
+        ),
+        (
+            "Gotos in distinct trees",
+            distinct_gotos(install).to_string(),
+            distinct_gotos(downloads).to_string(),
+        ),
+        (
+            "Gotos into irreducible regions",
+            install.goto_kinds[0].to_string(),
+            downloads.goto_kinds[0].to_string(),
+        ),
+        (
+            "Gotos out of loops",
+            install.goto_kinds[1].to_string(),
+            downloads.goto_kinds[1].to_string(),
+        ),
+        (
+            "Gotos forward",
+            install.goto_kinds[2].to_string(),
+            downloads.goto_kinds[2].to_string(),
+        ),
+        (
+            "Gotos whose target dominates 1, 2–3, 4–7, 8–15, more nodes",
+            sizes(install),
+            sizes(downloads),
+        ),
+        (
+            "Gotos whose target dominates an anchor",
+            install.anchored_gotos.to_string(),
+            downloads.anchored_gotos.to_string(),
+        ),
+        (
+            "Trees with labelled break/continue of loops",
             share(install.trees_with_labelled, install.trees),
             share(downloads.trees_with_labelled, downloads.trees),
         ),
         (
-            "Labelled break/continue",
+            "Labelled break/continue of loops",
             install.labelled.to_string(),
             downloads.labelled.to_string(),
+        ),
+        (
+            "Trees with breaks out of labelled blocks",
+            share(install.trees_with_block_breaks, install.trees),
+            share(downloads.trees_with_block_breaks, downloads.trees),
+        ),
+        (
+            "Breaks out of labelled blocks",
+            install.block_breaks.to_string(),
+            downloads.block_breaks.to_string(),
         ),
         (
             "Trees with anchors",
@@ -426,10 +519,16 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             }
             writeln!(w).unwrap();
         }
-        if !s.most_gotos.is_empty() {
-            writeln!(w, "Most gotos:\n").unwrap();
-            for (n, at) in &s.most_gotos {
-                writeln!(w, "- {n}: {at}").unwrap();
+        if !s.goto_trees.is_empty() {
+            writeln!(
+                w,
+                "Distinct trees with the most gotos (irreducible, out of loops, forward):\n"
+            )
+            .unwrap();
+            let mut trees: Vec<_> = s.goto_trees.values().collect();
+            trees.sort_by(|a, b| b.0.iter().sum::<usize>().cmp(&a.0.iter().sum()).then(a.1.cmp(&b.1)));
+            for (k, at) in trees.into_iter().take(MAX_EXAMPLES) {
+                writeln!(w, "- {} ({}, {}, {}): {at}", k.iter().sum::<usize>(), k[0], k[1], k[2]).unwrap();
             }
         }
         if !s.examples.is_empty() {

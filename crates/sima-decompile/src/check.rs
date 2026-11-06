@@ -35,8 +35,8 @@ const END: usize = 4;
 struct Lower {
     v: Vec<L>,
     labels: HashMap<String, usize>,
-    /// Enclosing loops: label, head, the vertex after the loop.
-    loops: Vec<(Option<String>, usize, usize)>,
+    /// Enclosing loops and blocks: label, a loop's head, the vertex after it.
+    loops: Vec<(Option<String>, Option<usize>, usize)>,
 }
 
 impl Lower {
@@ -109,7 +109,7 @@ impl Lower {
             }
             StmtKind::Loop(b) => {
                 let head = self.add(L::Nop(None));
-                self.loops.push((s.label.clone(), head, next));
+                self.loops.push((s.label.clone(), Some(head), next));
                 let body = self.block(b, head);
                 self.loops.pop();
                 self.v[head] = L::Nop(Some(body));
@@ -117,7 +117,7 @@ impl Lower {
             }
             StmtKind::While(c, b) => {
                 let head = self.add(L::Nop(None));
-                self.loops.push((s.label.clone(), head, next));
+                self.loops.push((s.label.clone(), Some(head), next));
                 let body = self.block(b, head);
                 self.loops.pop();
                 let test = self.cond(c, body, next);
@@ -126,15 +126,21 @@ impl Lower {
             }
             StmtKind::For(fr) => {
                 let head = self.add(L::Nop(None));
-                self.loops.push((s.label.clone(), head, next));
+                self.loops.push((s.label.clone(), Some(head), next));
                 let body = self.block(&fr.body, head);
                 self.loops.pop();
                 let test = self.cond(&Cond::Node(fr.search.clone()), body, next);
                 self.v[head] = L::Nop(Some(test));
                 self.add(L::Node(Form::Assign(fr.init), head, ERROR))
             }
+            StmtKind::Block(b) => {
+                self.loops.push((s.label.clone(), None, next));
+                let body = self.block(b, next);
+                self.loops.pop();
+                body
+            }
             StmtKind::Break(l) => self.find_loop(l).map_or(END, |(_, after)| after),
-            StmtKind::Continue(l) => self.find_loop(l).map_or(END, |(head, _)| head),
+            StmtKind::Continue(l) => self.find_loop(l).and_then(|(head, _)| head).unwrap_or(END),
             StmtKind::Goto(l) => self.label(l),
             StmtKind::Return(c) => self.cond(c, TRUE, FALSE),
             StmtKind::Error => ERROR,
@@ -150,9 +156,9 @@ impl Lower {
         }
     }
 
-    fn find_loop(&self, l: &Option<String>) -> Option<(usize, usize)> {
+    fn find_loop(&self, l: &Option<String>) -> Option<(Option<usize>, usize)> {
         let found = match l {
-            None => self.loops.last(),
+            None => self.loops.iter().rev().find(|(_, head, _)| head.is_some()),
             Some(l) => self.loops.iter().rev().find(|(name, ..)| name.as_ref() == Some(l)),
         };
         found.map(|&(_, head, after)| (head, after))

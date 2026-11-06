@@ -195,7 +195,8 @@ run_tree_by_name(name: 92, strings: global, how: push, skip_global, args: (local
 | `match x { a \| b => { … } _ => { … } }` | Compares `x` with each pattern in turn and runs the first arm that matches, or `_` |
 | `loop { … }`, `while c { … }` | Loops |
 | `for o in objects(search: …) { … }` | Runs the block for each object the search finds, as the stack object, which `o` names inside it |
-| `break;`, `continue;` | Leave or restart the innermost loop; with a label, the labelled loop |
+| `'name: { … }` | A block; `break 'name;` inside it leaves it |
+| `break;`, `continue;` | Leave or restart the innermost loop; with a label, the labelled loop, or leave the labelled block |
 | `'name: statement` | Labels a statement for `goto`, `break` and `continue` |
 | `goto 'name;` | Jumps to a labelled statement anywhere in the function |
 | `return c;` | Takes the true exit if `c` holds, the false exit otherwise |
@@ -243,6 +244,7 @@ stmt         = ";"
              | "loop" block
              | "while" condition block
              | "for" IDENT "in" "objects" "(" [ arg { "," arg } [ "," ] ] ")" block
+             | block
              | "break" [ LABEL ] ";"
              | "continue" [ LABEL ] ";"
              | "goto" LABEL ";"
@@ -315,7 +317,8 @@ An assignment can't exit false, so its false edge goes to Error, as Maxis writes
 - `assert c` is `c` with (next statement, Error).
 - `return c` is `c` with (true exit, false exit).
 - `return Some((a, b))` (or `(a, b)` without `Option`) is `temp[i] = a`, then `temp[j] = b` for the result temps *i*, *j*, in order, then the true exit. A value that is its own result temp writes no node. `return None` is the false exit.
-- `break`, `continue` and `goto` are edges.
+- `{ A }` is *A*, which continues after the block.
+- `break`, `continue` and `goto` are edges. `break 'name` out of a block goes to the statement after it.
 - `error()` is an edge to the Error exit, `fall_off_end()` an edge to the index one past the last node.
 
 **Calls** use the encodings in [Calls](#calls), **primitives** the field descriptions plus `unknown` bits at the version chosen in [Primitives](#primitives). The header comes from `#[bhav]` and the signature: one parameter per declared slot, and the local count below.

@@ -246,7 +246,7 @@ fn wide_slots(b: &Block, raw: &mut std::collections::BTreeSet<u16>) {
                     wide_slots(b, raw);
                 }
             }
-            StmtKind::Loop(b) | StmtKind::While(_, b) => wide_slots(b, raw),
+            StmtKind::Loop(b) | StmtKind::While(_, b) | StmtKind::Block(b) => wide_slots(b, raw),
             _ => {}
         }
     }
@@ -277,7 +277,7 @@ fn collect(b: &Block, path: &mut Path, occurs: &mut [Vec<Path>], copies: &mut Ha
     for (i, s) in b.stmts.iter().enumerate() {
         let blocks: Vec<&Block> = match &s.kind {
             StmtKind::If(_, then, otherwise) => std::iter::once(then).chain(otherwise.as_ref()).collect(),
-            StmtKind::While(_, body) | StmtKind::Loop(body) => vec![body],
+            StmtKind::While(_, body) | StmtKind::Loop(body) | StmtKind::Block(body) => vec![body],
             _ => Vec::new(),
         };
         for (k, inner) in blocks.into_iter().enumerate() {
@@ -292,7 +292,7 @@ fn collect(b: &Block, path: &mut Path, occurs: &mut [Vec<Path>], copies: &mut Ha
 fn own_vars(s: &Stmt) -> Vec<u16> {
     match &s.kind {
         StmtKind::If(c, ..) | StmtKind::While(c, _) => cond_vars(c),
-        StmtKind::Loop(_) => Vec::new(),
+        StmtKind::Loop(_) | StmtKind::Block(_) => Vec::new(),
         _ => {
             let mut v = Vec::new();
             Block::new(vec![s.clone()]).visit_places(&mut |_, p| {
@@ -362,6 +362,7 @@ fn innermost_loop(body: &Block, path: &Path) -> Option<(usize, Option<u16>)> {
                 found = Some((i, o.first().and_then(|o| o.node)));
                 b = inner;
             }
+            StmtKind::Block(inner) => b = inner,
             StmtKind::If(_, then, otherwise) => {
                 b = if path[i + 1] == 0 {
                     then
@@ -385,7 +386,7 @@ fn first_node_block(b: &Block) -> Option<u16> {
             return Some(n);
         }
         match &s.kind {
-            StmtKind::Loop(inner) => return first_node_block(inner),
+            StmtKind::Loop(inner) | StmtKind::Block(inner) => return first_node_block(inner),
             StmtKind::Let(_, None) => continue,
             _ => return None,
         }
@@ -406,7 +407,7 @@ fn block_at<'a>(body: &'a Block, path: &[usize]) -> &'a Block {
                     otherwise.as_ref().expect("an else")
                 }
             }
-            StmtKind::Loop(inner) | StmtKind::While(_, inner) => inner,
+            StmtKind::Loop(inner) | StmtKind::While(_, inner) | StmtKind::Block(inner) => inner,
             _ => unreachable!("a statement with blocks"),
         };
     }
@@ -424,7 +425,7 @@ fn block_at_mut<'a>(body: &'a mut Block, path: &[usize]) -> &'a mut Block {
                     otherwise.as_mut().expect("an else")
                 }
             }
-            StmtKind::Loop(inner) | StmtKind::While(_, inner) => inner,
+            StmtKind::Loop(inner) | StmtKind::While(_, inner) | StmtKind::Block(inner) => inner,
             _ => unreachable!("a statement with blocks"),
         };
     }
@@ -449,12 +450,13 @@ fn first_node(body: &Block, path: &[usize], at: usize) -> Option<u16> {
     }
 }
 
+/// Whether a `goto` can enter the block. The decompiler labels blocks only for `break`.
 fn has_labels(b: &Block) -> bool {
     b.stmts.iter().any(|s| {
-        s.label.is_some()
+        (s.label.is_some() && !matches!(s.kind, StmtKind::Block(_)))
             || match &s.kind {
                 StmtKind::If(_, a, b) => has_labels(a) || b.as_ref().is_some_and(has_labels),
-                StmtKind::Loop(b) | StmtKind::While(_, b) => has_labels(b),
+                StmtKind::Loop(b) | StmtKind::While(_, b) | StmtKind::Block(b) => has_labels(b),
                 _ => false,
             }
     })
@@ -470,7 +472,7 @@ fn lets_in(b: &Block, out: &mut Vec<u16>) {
                     lets_in(b, out);
                 }
             }
-            StmtKind::Loop(b) | StmtKind::While(_, b) => lets_in(b, out),
+            StmtKind::Loop(b) | StmtKind::While(_, b) | StmtKind::Block(b) => lets_in(b, out),
             _ => {}
         }
     }
@@ -495,7 +497,7 @@ fn renumber_lets(b: &mut Block, to: &[u16]) {
                     renumber_lets(b, to);
                 }
             }
-            StmtKind::Loop(b) | StmtKind::While(_, b) => renumber_lets(b, to),
+            StmtKind::Loop(b) | StmtKind::While(_, b) | StmtKind::Block(b) => renumber_lets(b, to),
             _ => {}
         }
     }

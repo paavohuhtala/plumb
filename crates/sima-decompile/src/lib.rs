@@ -73,8 +73,16 @@ pub struct Stats {
     /// Node copies made for duplicated tails.
     pub copies: usize,
     pub gotos: usize,
-    /// Labelled `break`s and `continue`s.
+    /// Labelled `break`s and `continue`s of loops.
     pub labelled: usize,
+    /// `break`s out of blocks.
+    pub block_breaks: usize,
+    /// Gotos into irreducible regions, out of loops, and forward.
+    pub goto_kinds: [usize; 3],
+    /// Gotos by the nodes their target dominates: 1, 2–3, 4–7, 8–15, more.
+    pub goto_sizes: [usize; 5],
+    /// Gotos whose target dominates an anchored node, which can't be copied.
+    pub anchored_gotos: usize,
     pub anchors: usize,
     pub switch: bool,
     /// A tree without nodes, which the core has no form for.
@@ -242,11 +250,16 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
                 let code = structure::structure(g, p);
                 let mut r = render::Render::new(g, &stmt, &cond);
                 let stmts = r.render(&code);
-                if best.as_ref().is_none_or(|b| r.gotos + r.labelled < b.jumps()) {
+                if best
+                    .as_ref()
+                    .is_none_or(|b| r.gotos + r.labelled + r.block_breaks < b.jumps())
+                {
                     best = Some(Shape {
                         stmts,
                         gotos: r.gotos,
                         labelled: r.labelled,
+                        block_breaks: r.block_breaks,
+                        targets: r.targets,
                     });
                 }
             }
@@ -271,9 +284,17 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
             }
         }
         stats.copies = g.copies;
-        let Shape { stmts, gotos, labelled } = best;
+        let Shape {
+            stmts,
+            gotos,
+            labelled,
+            block_breaks,
+            targets,
+        } = best;
+        goto_stats(&g, anchors, &targets, &mut stats);
         stats.gotos = gotos;
         stats.labelled = labelled;
+        stats.block_breaks = block_breaks;
         simplify::body(stmts)
     };
     let name_len = bhav
@@ -392,11 +413,42 @@ struct Shape {
     stmts: Vec<Stmt>,
     gotos: usize,
     labelled: usize,
+    block_breaks: usize,
+    targets: Vec<(u32, render::Jump)>,
+}
+
+/// Classifies the gotos to `targets` into `stats`.
+fn goto_stats(g: &Graph, anchors: &[bool], targets: &[(u32, render::Jump)], stats: &mut Stats) {
+    if targets.is_empty() {
+        return;
+    }
+    let dom = simantics_ir::cfg::dominators(&g.cfg(), 0);
+    for &(y, kind) in targets {
+        stats.goto_kinds[kind as usize] += 1;
+        let mut nodes = 0;
+        let mut anchored = false;
+        for &v in &dom.order {
+            if dom.dominates(y, v) {
+                let ns = g.v[v as usize].nodes();
+                nodes += ns.len();
+                anchored |= ns.iter().any(|&n| anchors[n as usize]);
+            }
+        }
+        let bucket = match nodes {
+            0..=1 => 0,
+            2..=3 => 1,
+            4..=7 => 2,
+            8..=15 => 3,
+            _ => 4,
+        };
+        stats.goto_sizes[bucket] += 1;
+        stats.anchored_gotos += usize::from(anchored);
+    }
 }
 
 impl Shape {
     fn jumps(&self) -> usize {
-        self.gotos + self.labelled
+        self.gotos + self.labelled + self.block_breaks
     }
 }
 
