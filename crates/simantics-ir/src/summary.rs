@@ -367,6 +367,38 @@ fn summarize_unit<'s>(unit: &Unit, summary: impl Fn(usize) -> Option<&'s Summary
     s
 }
 
+/// Each unit's results: the temps it writes on every path that returns true which a caller
+/// in `units` reads after it returns true. A caller that returns right away passes its
+/// callee's temps on to its own callers, so results are found together, to a fixpoint.
+pub fn results(units: &[Option<Unit>], summaries: &[Summary]) -> Vec<SlotSet> {
+    let n = units.len();
+    let temps = SlotSet::all_temps();
+    let mut out = vec![SlotSet::EMPTY; n];
+    loop {
+        let mut read = vec![SlotSet::EMPTY; n];
+        for (u, unit) in units.iter().enumerate() {
+            let Some(unit) = unit else { continue };
+            let callee = |i: usize| unit.callees.get(i).copied().flatten().filter(|&c| c < n);
+            let flow = Flow::new(unit.tree, unit.effects, |i| callee(i).map(|c| summaries[c].call()));
+            let live = dataflow::liveness(&flow, out[u]);
+            for (i, f) in flow.nodes.iter().enumerate() {
+                let Some(c) = callee(i) else { continue };
+                let after = match f.on_true {
+                    Some(Succ::Node(m)) => live.live_in.get(m as usize).copied().unwrap_or_default(),
+                    Some(Succ::Exit(Exit::True | Exit::False)) => live.at_exit,
+                    _ => SlotSet::EMPTY,
+                };
+                read[c] |= after & temps;
+            }
+        }
+        let next: Vec<SlotSet> = read.iter().zip(summaries).map(|(&r, s)| r & s.writes_on_true).collect();
+        if next == out {
+            return out;
+        }
+        out = next;
+    }
+}
+
 /// Strongly connected components, callees before callers (Tarjan, iterative).
 fn sccs(succ: &[Vec<usize>]) -> Vec<Vec<usize>> {
     const UNSEEN: usize = usize::MAX;

@@ -22,7 +22,7 @@ use crate::context;
 use plumb_source::PackageSymbols;
 
 /// Group of the global BHAVs in `objects.package`.
-const GLOBAL_GROUP: u32 = 0x7FD4_6CD0;
+use plumb_core::GLOBAL_GROUP;
 const ENGLISH: u8 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

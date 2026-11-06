@@ -56,23 +56,12 @@ impl Index {
                 hash: r.get(8)?,
                 game: game.map(|g| {
                     let (path, hash) = g.split_once('\u{1f}').unwrap_or((&g, ""));
-                    (path.to_owned(), parse_hex(hash))
+                    (path.to_owned(), plumb_core::hash::parse_hex(hash))
                 }),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
-}
-
-fn parse_hex(hex: &str) -> Option<[u8; 16]> {
-    let mut out = [0u8; 16];
-    if hex.len() != 32 {
-        return None;
-    }
-    for (i, b) in out.iter_mut().enumerate() {
-        *b = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).ok()?;
-    }
-    Some(out)
 }
 
 /// A winning live copy, as `live_winner` records it with its key.

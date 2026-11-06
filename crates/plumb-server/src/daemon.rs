@@ -119,5 +119,5 @@ pub fn build() -> String {
 pub fn token() -> Result<String> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("no random source: {e}"))?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+    Ok(plumb_core::hash::to_hex(&bytes))
 }

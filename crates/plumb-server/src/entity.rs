@@ -1187,7 +1187,7 @@ fi = [\"Käytä\"]",
         let hits = index.search("juttu", 10, 11).unwrap();
         assert_eq!((hits.len(), hits[0].language), (1, Some(11)));
         assert!(index.search("juttu", 10, 1).unwrap().is_empty());
-        let found = crate::workspace::search(&index, "juttu", 10, 11).unwrap();
+        let found = crate::workspace::search(&index, &index.groups().unwrap(), "juttu", 10, 11).unwrap();
         let catalog_hits: Vec<(&str, &str, Option<&str>)> = found
             .iter()
             .filter(|h| h.kind == "catalog")

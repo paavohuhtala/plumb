@@ -209,6 +209,7 @@ impl Workspace {
             game_index: game.unwrap_or_else(|| index_info(&self.setup.paths.game, &Totals::default())),
             user_index: user,
             indexing: self.indexing.load(Ordering::Acquire) > 0,
+            differing_keys: self.mod_copies.peek(self.generation()).map(|c| c.differing),
         }
     }
 
@@ -255,6 +256,13 @@ impl Workspace {
             // The first catalog request would otherwise wait for it.
             if let Err(e) = self.catalog() {
                 eprintln!("reading the catalog: {e:#}");
+            }
+            // The status counts the keys mods differ on from it.
+            if self.setup.user_dir.is_some()
+                && let Err(e) =
+                    self.with_index(|index| crate::mods::Copies::at(index, &self.mod_copies.at(self.generation())))
+            {
+                eprintln!("scanning user content: {e:#}");
             }
             last
         };
@@ -367,7 +375,7 @@ fn role(r: Role) -> api::Role {
 }
 
 pub fn hex(hash: &[u8; 16]) -> String {
-    hash.iter().map(|b| format!("{b:02x}")).collect()
+    plumb_core::hash::to_hex(hash)
 }
 
 /// The packs of the install and the user folder, in pack order, with their packages per role.
@@ -580,7 +588,7 @@ fn scope_name(scope: u8) -> &'static str {
 
 /// What the winning copy of `key` refers to, and at most `limit` of the winning copies that
 /// refer to it.
-pub fn references(index: &Index, key: &str, limit: usize) -> Result<api::References> {
+pub fn references(index: &Index, groups: &Groups, key: &str, limit: usize) -> Result<api::References> {
     let query = parse_key(key)?;
     let named = |k: &KeyQuery| -> Result<api::Named> {
         Ok(api::Named {
@@ -589,7 +597,7 @@ pub fn references(index: &Index, key: &str, limit: usize) -> Result<api::Referen
         })
     };
     let outgoing = index
-        .references_from(&query)?
+        .references_from_in(&query, groups)?
         .into_iter()
         .map(|r| {
             Ok(api::OutgoingRef {
@@ -604,7 +612,7 @@ pub fn references(index: &Index, key: &str, limit: usize) -> Result<api::Referen
             })
         })
         .collect::<Result<_>>()?;
-    let incoming = index.references_to(&query)?;
+    let incoming = index.references_to_in(&query, groups)?;
     let more_incoming = incoming.len().saturating_sub(limit) as u32;
     Ok(api::References {
         key: query.to_string(),
@@ -631,7 +639,7 @@ pub fn references(index: &Index, key: &str, limit: usize) -> Result<api::Referen
 
 /// Loaded resources matching `text`: a key URI or a GUID exactly, then names containing it and
 /// strings with its words, at most `limit` of each.
-pub fn search(index: &Index, text: &str, limit: usize, lang: u8) -> Result<Vec<api::SearchHit>> {
+pub fn search(index: &Index, groups: &Groups, text: &str, limit: usize, lang: u8) -> Result<Vec<api::SearchHit>> {
     let mut out = Vec::new();
     let mut exact = |key: &KeyQuery, kind: &str| -> Result<()> {
         if let Some(w) = index.winner_of(key)? {
@@ -666,10 +674,9 @@ pub fn search(index: &Index, text: &str, limit: usize, lang: u8) -> Result<Vec<a
         .filter(|h| h.kind == "string" && h.key.type_id == TypeId::CTSS && h.index == Some(0))
         .collect();
     if !catalog_names.is_empty() {
-        let groups = index.groups()?;
         let mut seen = HashSet::new();
         for hit in catalog_names {
-            for r in index.references_to_in(&hit.key, &groups)? {
+            for r in index.references_to_in(&hit.key, groups)? {
                 if r.via == "catalog"
                     && r.key.type_id == TypeId::OBJD
                     && !is_tile(index, &r.key)?
@@ -726,19 +733,17 @@ fn is_tile(index: &Index, key: &KeyQuery) -> Result<bool> {
     let Ok(objd) = plumb_resources::Objd::parse(&index.contents(&winner)?) else {
         return Ok(false);
     };
-    let field = |f: usize| objd.fields.get(f).copied().unwrap_or(0);
-    Ok(field(plumb_resources::objd::field::MULTI_TILE_MASTER_ID) != 0
-        && field(plumb_resources::objd::field::MULTI_TILE_SUB_INDEX) != 0xFFFF)
+    Ok(plumb_resources::objd::is_secondary_tile(&objd.fields))
 }
 
 /// The contents of the copy of `query` whose content hash is `hash` (32 hex digits), from the
 /// override stack or pack history: its package path, its hash and its contents.
 pub fn copy_contents(index: &Index, query: &KeyQuery, hash: &str) -> Result<(String, [u8; 16], Vec<u8>)> {
-    let hex = |h: &[u8; 16]| h.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let want = plumb_core::hash::parse_hex::<16>(hash);
     let found = index
         .copies(query)?
         .into_iter()
-        .find(|c| c.hash.is_some_and(|h| hex(&h).eq_ignore_ascii_case(hash)));
+        .find(|c| want.is_some() && c.hash == want);
     let Some(found) = found else {
         bail!(BadRequest(format!("{query} has no copy {hash}")));
     };
@@ -790,17 +795,16 @@ impl plumb_source::Resources for WithCopy<'_> {
 /// The text form of the winning copy of `key`, written with names from its group, its
 /// semi-global library and the global group.
 pub fn read(index: &Index, key: &str) -> Result<api::ResourceText> {
-    read_copy(index, key, None)
+    read_copy(index, &index.groups()?, key, None)
 }
 
 /// [`read`], or of the copy whose content hash is `copy`.
-pub fn read_copy(index: &Index, key: &str, copy: Option<&str>) -> Result<api::ResourceText> {
+pub fn read_copy(index: &Index, groups: &Groups, key: &str, copy: Option<&str>) -> Result<api::ResourceText> {
     let query = parse_key(key)?;
     let Some(winner) = index.winner_of(&query)? else {
         bail!(NotFound(format!("{query} is not loaded")));
     };
     let scope = query.scope();
-    let groups = index.groups()?;
     let mut scopes = vec![scope];
     scopes.extend(groups.semiglobal_of(scope));
     // A semi-global group is named by its users' GLOBs, which place it under `semiglobals/`.

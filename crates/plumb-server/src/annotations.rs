@@ -342,7 +342,7 @@ pub fn annotate(
     let Some(winner) = index.winner_of(&query)? else {
         bail!(NotFound(format!("{tree} is not loaded")));
     };
-    let hash: String = winner.hash.iter().map(|b| format!("{b:02x}")).collect();
+    let hash = plumb_core::hash::to_hex(&winner.hash);
     let sasm = crate::workspace::read(index, &key)?.path;
     let file_name: PathBuf = Path::new(&sasm)
         .components()

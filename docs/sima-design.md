@@ -117,7 +117,7 @@ Magic numbers are the main obstacle to reading SimAntics, so every index into a 
 
 - **Exits.** `-> bool` is the true/false exit. `-> T` exits true with the value in temps. `-> Option<T>` exits false for `None` and true with the value. `-> never` for main loops and parked threads. `error()` takes the Error exit.
 - **A bare call means "false is an error"**, as in half of all Maxis calls. `f()?` returns false from the caller; `if f() { … }` branches; `_ = f()` discards the result (Maxis' `-> X else X`, about 20k nodes).
-- **Results in temps.** Results go to temps 0, 1, … in order; `#[results(temp1, temp2)]` keeps an existing tree's layout. At most 8 results; temps are thread-wide, so a caller copies a result before its next call (the compiler does this).
+- **Results in temps.** Results go to temps 0, 1, … in order; `#[results(temp[1], temp[2])]` keeps an existing tree's layout. At most 8 results; temps are thread-wide, so a caller copies a result before its next call (the compiler does this).
 - **Arguments.** At most 8. The compiler picks the encoding per call: data-owner values (up to 4 computed), literals (up to 8), or temps (up to 8, written just before the call). Padding past the callee's parameter count is never generated.
 - **Pinned ABIs.** Externs (bindings to Maxis and other mods' trees), overrides (`#[bhav(0x200A)]` replacing an existing tree) and `pub` functions other mods may call have a fixed ABI: parameter count, argument encoding, result temps and the full set of temps written. The compiler reports a body that writes a temp the declared ABI doesn't allow. Internal functions get whatever the compiler chooses.
 
@@ -210,7 +210,7 @@ Output comes in levels; each is complete for the whole corpus.
    - locals split into variables by def–use webs: each web is a `let` with a generated name, a slot reused for unrelated values becomes several variables, and a web that reads a slot before any write starts as `let mut x = 0;` (locals start at 0, and the compiler drops that write while the slot is untouched); in persistent trees, webs live at a stop point keep their slot with `#[slot(n)]`;
    - `x += 1; if x < y` rather than `x.inc_lt(y)` wherever the fused node can be split;
    - copy propagation and dead-store removal over slots (saving the stack object in a local that is never read back is dead, since it is per frame);
-   - signatures: dead-on-entry parameters, results in temps, `Option` when the false exit means "not found", `self` where the tree reads the inherited stack object as an object and never as a plain number;
+   - signatures: dead-on-entry parameters, results in temps (the temps a tree writes on every path that returns true and a caller reads after it does, found over the call graph to a fixpoint since a caller that returns at once passes them on), `Option` when the tree can also return false, `self` where the tree reads the inherited stack object as an object and never as a plain number;
    - implicit `else error` dropped where the callee never returns false;
    - padding arguments trimmed to the callee's parameter count;
    - `for o in objects(…)` from `set_to_next` loops, `match` from `==` chains (5,696 of length ≥2), `chance` from `random` + compare;

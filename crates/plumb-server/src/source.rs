@@ -655,7 +655,7 @@ impl Reach {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    plumb_core::hash::to_hex(bytes)
 }
 
 fn group(g: i64) -> u32 {

@@ -14,6 +14,7 @@ mod lets;
 mod matches;
 mod node;
 mod render;
+mod results;
 mod simplify;
 mod structure;
 mod vars;
@@ -52,6 +53,12 @@ pub trait Env {
     fn callee_summary(&self, _tree: u16) -> Option<CallSummary> {
         None
     }
+    /// The temps, as a mask, that the tree a call of this ID reaches writes on every path that
+    /// returns true and that its callers read after it does: its results. The decompiled tree
+    /// asks this of its own ID.
+    fn result_temps(&self, _tree: u16) -> Option<u8> {
+        None
+    }
 }
 
 /// Measurements of one decompiled tree.
@@ -72,6 +79,8 @@ pub struct Stats {
     pub matches: usize,
     /// `for` loops over objects.
     pub fors: usize,
+    /// Whether the function returns results in temps.
+    pub results: bool,
     /// Stores into locals nothing reads, left out.
     pub dead_stores: usize,
 }
@@ -287,6 +296,7 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
         me,
         params: vec![None; bhav.arg_count as usize],
         vars: Vec::new(),
+        results: None,
         body,
     };
     let check = check_prepared(&function, &prepared, &nodes);
@@ -295,6 +305,9 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
     if level >= 2 && check.is_ok() {
         dead = lets::drop_dead_stores(&mut function, tree, fx);
         stats.dead_stores = dead.len();
+        if let Some(temps) = env.result_temps(instance) {
+            stats.results = results::introduce(&mut function, temps);
+        }
         lets::introduce(&mut function, tree, fx, &prepared.yields);
         stats.matches = matches::introduce(&mut function.body);
         stats.fors = fors::introduce(&mut function.body, tree, fx);

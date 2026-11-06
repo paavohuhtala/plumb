@@ -795,6 +795,13 @@ fn classify(e: &mut Effects, p: &Prim, ops: &[u8; 16]) {
     };
 }
 
+/// The slots reading `r` reads, its address included.
+pub fn ref_reads(r: DataRef) -> Vec<Slot> {
+    let mut e = Effects::new();
+    e.read(r);
+    e.reads
+}
+
 /// Whether two nodes that run one right after the other can swap places unobservably: both are
 /// plain `:=` assignments, neither writes what the other reads or writes, and at most one can
 /// raise an error. When one can, the other writes only locals or the stack object, which belong

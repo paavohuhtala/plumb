@@ -150,6 +150,11 @@ impl Lower {
         match c {
             Cond::True => t,
             Cond::False => f,
+            Cond::Values(v) => v
+                .iter()
+                .rev()
+                .filter(|a| a.lhs != a.rhs)
+                .fold(t, |next, a| self.add(L::Node(Form::Assign(*a), next, ERROR))),
             Cond::Node(e) => self.add(L::Node(Form::Expr(e.clone()), t, f)),
             Cond::Not(c) => self.cond(c, f, t),
             Cond::And(items) => items.iter().rev().fold(t, |next, c| self.cond(c, next, f)),

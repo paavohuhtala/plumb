@@ -1,9 +1,10 @@
 //! Sima for the CLI: decompiling trees in the context of a set of resources.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 
-use plumb_core::{ResourceKey, TypeId};
+use plumb_core::{GLOBAL_GROUP, ResourceKey, TypeId};
 use plumb_resources::Bhav;
 use plumb_source::{PackageSymbols, Resources};
 use sima::print::Printed;
@@ -17,55 +18,156 @@ use simantics_ir::{Tree, effects, summary};
 /// Trees a summary may take in: a call graph larger than this leaves the call unknown.
 const SUMMARY_TREES: usize = 2000;
 
-/// The global group, whose trees every object's tree table holds.
-const GLOBAL_GROUP: u32 = 0x7FD46CD0;
-
 /// A tree's surroundings in a set of resources: names, and the trees its calls reach. Calls
 /// resolve as the running object's tree table would: global trees from the global group,
 /// semi-global ones from the semi-global group, private ones from the object's group, which is
 /// known only when the tree itself is private.
 pub struct ViewEnv<'a> {
     resources: &'a dyn Resources,
+    symbols: &'a PackageSymbols<'a>,
     names: Symbols,
     frame: Frame,
-    object: Option<u32>,
-    semiglobal: Option<u32>,
+    group: u32,
+    tables: Tables,
     yields: RefCell<HashMap<u16, Option<bool>>>,
     summaries: RefCell<HashMap<u16, Option<CallSummary>>>,
+    results: OnceCell<Rc<Results>>,
 }
 
-impl<'a> ViewEnv<'a> {
-    pub fn new(resources: &'a dyn Resources, symbols: &PackageSymbols, group: u32, instance: u32) -> Self {
+/// The groups a tree's calls resolve in: the object's own, known only when the tree is
+/// private, and the semi-global one.
+#[derive(Clone, Copy)]
+struct Tables {
+    object: Option<u32>,
+    semiglobal: Option<u32>,
+}
+
+impl Tables {
+    fn of(symbols: &PackageSymbols, group: u32, instance: u32) -> Self {
         let (object, semiglobal) = match Scope::of_tree(instance) {
             Some(Scope::Global) => (None, None),
             Some(Scope::Semiglobal) => (None, Some(symbols.semiglobal_of(group).unwrap_or(group))),
             _ => (Some(group), symbols.semiglobal_of(group)),
         };
+        Self { object, semiglobal }
+    }
+
+    /// The group a call of `tree` runs a tree from.
+    fn group(&self, tree: u16) -> Option<u32> {
+        match Scope::of_tree(tree as u32)? {
+            Scope::Global => Some(GLOBAL_GROUP),
+            Scope::Semiglobal => self.semiglobal,
+            Scope::Private => self.object,
+        }
+    }
+}
+
+fn bhav_key(group: u32, tree: u16) -> ResourceKey {
+    ResourceKey {
+        type_id: TypeId::BHAV,
+        group,
+        instance: tree as u32,
+        resource: 0,
+    }
+}
+
+/// The results of trees ([`summary::results`]), by group and ID, as far as the callers among
+/// some set of trees show them.
+pub struct Results(HashMap<(u32, u16), u8>);
+
+impl Results {
+    /// Over the BHAVs of `resources` in `groups`, or all of them.
+    pub fn new(resources: &dyn Resources, symbols: &PackageSymbols, groups: Option<&[u32]>) -> Self {
+        let keys: Vec<ResourceKey> = resources
+            .keys()
+            .into_iter()
+            .filter(|k| k.type_id == TypeId::BHAV && groups.is_none_or(|g| g.contains(&k.group)))
+            .collect();
+        let bhavs: Vec<(ResourceKey, Bhav)> = keys
+            .into_iter()
+            .filter_map(|k| Some((k, Bhav::parse(&resources.get(&k)?).ok()?)))
+            .collect();
+        let at: HashMap<(u32, u16), usize> = bhavs
+            .iter()
+            .enumerate()
+            .map(|(i, (k, _))| ((k.group, k.instance as u16), i))
+            .collect();
+        let trees: Vec<Tree> = bhavs.iter().map(|(_, b)| Tree::from_bhav(b)).collect();
+        let mut fxs = Vec::with_capacity(trees.len());
+        let mut callees = Vec::with_capacity(trees.len());
+        for ((k, _), tree) in bhavs.iter().zip(&trees) {
+            let tables = Tables::of(symbols, k.group, k.instance);
+            let unit = |id: u16| tables.group(id).and_then(|g| at.get(&(g, id)).copied());
+            let fx: Vec<_> = tree
+                .nodes
+                .iter()
+                .map(|n| {
+                    let args = match n.op {
+                        simantics_ir::Op::Call { tree, .. } => unit(tree).map(|u| bhavs[u].1.arg_count),
+                        _ => None,
+                    };
+                    effects(n, args)
+                })
+                .collect();
+            callees.push(
+                fx.iter()
+                    .map(|e| match e.push {
+                        Push::Tree(id) => unit(id),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            fxs.push(fx);
+        }
+        let units: Vec<Option<summary::Unit>> = trees
+            .iter()
+            .zip(&fxs)
+            .zip(&callees)
+            .map(|((tree, effects), callees)| Some(summary::Unit { tree, effects, callees }))
+            .collect();
+        let summaries = summary::summarize(&units);
+        let results = summary::results(&units, &summaries);
+        Self(
+            bhavs
+                .iter()
+                .zip(results)
+                .filter(|(_, r)| !r.is_empty())
+                .map(|((k, _), r)| ((k.group, k.instance as u16), r.temp_mask()))
+                .collect(),
+        )
+    }
+
+    fn get(&self, group: u32, tree: u16) -> u8 {
+        self.0.get(&(group, tree)).copied().unwrap_or(0)
+    }
+}
+
+impl<'a> ViewEnv<'a> {
+    pub fn new(resources: &'a dyn Resources, symbols: &'a PackageSymbols<'a>, group: u32, instance: u32) -> Self {
         Self {
             resources,
+            symbols,
             names: symbols.for_tree(group, instance),
             // Level 1 writes raw slots; the signature declares no names.
             frame: Frame::new(),
-            object,
-            semiglobal,
+            group,
+            tables: Tables::of(symbols, group, instance),
             yields: RefCell::new(HashMap::new()),
             summaries: RefCell::new(HashMap::new()),
+            results: OnceCell::new(),
         }
     }
 
+    /// With the results of every tree, from callers in all of `resources`; otherwise they come
+    /// from the callers in the tree's own group, its semi-global group and the global group.
+    pub fn with_results(self, results: Rc<Results>) -> Self {
+        let _ = self.results.set(results);
+        self
+    }
+
     fn callee(&self, tree: u16) -> Option<Bhav> {
-        let group = match Scope::of_tree(tree as u32)? {
-            Scope::Global => GLOBAL_GROUP,
-            Scope::Semiglobal => self.semiglobal?,
-            Scope::Private => self.object?,
-        };
-        let key = ResourceKey {
-            type_id: TypeId::BHAV,
-            group,
-            instance: tree as u32,
-            resource: 0,
-        };
-        Bhav::parse(&self.resources.get(&key)?).ok()
+        let group = self.tables.group(tree)?;
+        Bhav::parse(&self.resources.get(&bhav_key(group, tree))?).ok()
     }
 
     /// Whether a tree can yield: one of its nodes yields, or a call or push that may.
@@ -139,6 +241,16 @@ impl Env for ViewEnv<'_> {
     fn callee_summary(&self, tree: u16) -> Option<CallSummary> {
         self.tree_summary(tree)
     }
+
+    fn result_temps(&self, tree: u16) -> Option<u8> {
+        let group = self.tables.group(tree)?;
+        let results = self.results.get_or_init(|| {
+            let mut groups = vec![self.group, GLOBAL_GROUP];
+            groups.extend(self.tables.semiglobal);
+            Rc::new(Results::new(self.resources, self.symbols, Some(&groups)))
+        });
+        Some(results.get(group, tree))
+    }
 }
 
 /// Decompiles a BHAV to `level` and prints it.
@@ -176,8 +288,12 @@ pub fn decompile_checked(
     key: ResourceKey,
     bhav: &Bhav,
     check: bool,
+    results: Option<Rc<Results>>,
 ) -> (Printed, Decompiled, Checks) {
-    let env = ViewEnv::new(resources, symbols, key.group, key.instance);
+    let mut env = ViewEnv::new(resources, symbols, key.group, key.instance);
+    if let Some(r) = results {
+        env = env.with_results(r);
+    }
     let d = sima_decompile::decompile(key.instance as u16, bhav, &env);
     let extras = sima::print::Extras {
         webs: d.webs.clone(),

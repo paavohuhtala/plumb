@@ -53,7 +53,17 @@ The compiler always writes format `0x8009`.
 **Signature.**
 - **Parameters** each take one argument slot. A parameter is `name: i16`, or `_: i16` for a slot without a name. `param[i]` reaches slot *i* whether or not the slot has a name.
 - **`me`** comes first when the function reads or writes Me's data. It takes no slot. Its type defaults to `Object`.
-- **`-> bool`** is the true/false exit, the tree's raw ABI. Results travel in temps, which the body writes explicitly.
+- **`-> bool`** is the true/false exit, the tree's raw ABI.
+- **Results.** `-> i16` or a tuple `-> (i16, i16)` returns values in temps 0, 1, … and exits true. `-> Option<…>` also exits false, which is `None`. `#[results(temp[1], temp[2])]` names other temps, one per result, to keep an existing tree's layout. Exits give the values: `return Some((x, y));`, `return None;`, or a tail `Some((x, y))`. A result written as its own temp (`return Some((temp[1], 5));`) keeps what the temp holds. In a function with results, every exit gives them; `f()?;` returns `None`.
+
+```sima
+#[bhav(0x2016, name = "Channel - Get Fun", locals = 1)]
+#[results(temp[1], temp[2])]
+fn channel_get_fun(_: i16) -> (i16, i16) {
+    …
+    (tv_channel_tuning_defaults[3], tv_channel_tuning_defaults[8])
+}
+```
 
 The core has three types: `i16`, `bool` and `Object`.
 
@@ -186,10 +196,11 @@ run_tree_by_name(name: 92, strings: global, how: push, skip_global, args: (local
 | `'name: statement` | Labels a statement for `goto`, `break` and `continue` |
 | `goto 'name;` | Jumps to a labelled statement anywhere in the function |
 | `return c;` | Takes the true exit if `c` holds, the false exit otherwise |
+| `return Some(v);`, `return v;`, `return None;` | In a function with results: assigns the results and takes the true exit, or takes the false exit |
 | `error();` | Takes the Error exit: VM error 1100, the in-game error dialog |
 | `fall_off_end();` | Branches past the last node: VM error 1104 |
 
-A block's last item may be a condition without `;`, which returns it, as in `return c;`. A function body has to end in a statement that leaves it (`return`, `goto`, `error()`, `fall_off_end()`, a `loop` without `break`) or in such a condition.
+A block's last item may be a condition without `;`, which returns it, as in `return c;`, or in a function with results what `return` takes. A function body has to end in a statement that leaves it (`return`, `goto`, `error()`, `fall_off_end()`, a `loop` without `break`) or in such a condition.
 
 `goto` may enter loops and blocks. Labels share one namespace per function.
 
@@ -205,13 +216,17 @@ EBNF. Terminals are quoted or upper case: `IDENT`, `LABEL` (`'name`), `ANCHOR` (
 file         = { item } ;
 item         = { attribute } function ;
 attribute    = "#[" IDENT [ "(" attr_arg { "," attr_arg } [ "," ] ")" ] "]" ;
-attr_arg     = INT | STRING | IDENT "=" ( INT | STRING ) ;
+attr_arg     = INT | STRING | IDENT "=" ( INT | STRING ) | place ;
 
-function     = "fn" IDENT "(" [ param { "," param } [ "," ] ] ")" "->" type block ;
+function     = "fn" IDENT "(" [ param { "," param } [ "," ] ] ")" "->" returns block ;
 param        = "me" [ ":" type ] | ( IDENT | "_" ) ":" type ;
 type         = IDENT ;
+returns      = "bool" | results | "Option" "<" results ">" ;
+results      = type | "(" type "," type { "," type } ")" ;
 
-block        = "{" { statement } [ condition ] "}" ;
+block        = "{" { statement } [ exit ] "}" ;
+exit         = condition | values | "Some" "(" values ")" | "None" ;
+values       = value | "(" value "," value { "," value } ")" ;
 statement    = { attribute } [ LABEL ":" ] stmt ;
 stmt         = ";"
              | "let" [ "mut" ] IDENT [ ":" type ] [ "=" value ] ";"
@@ -227,7 +242,7 @@ stmt         = ";"
              | "break" [ LABEL ] ";"
              | "continue" [ LABEL ] ";"
              | "goto" LABEL ";"
-             | "return" condition ";" ;
+             | "return" exit ";" ;
 
 assignment   = place assign_op value
              | place "=" "abs" "(" value ")"
@@ -291,6 +306,7 @@ An assignment can't exit false, so its false edge goes to Error, as Maxis writes
 - `for o in objects(…) { A }` is `stack.id = 0`, then `set_to_next(…)` with its arguments, with (*A*, after the loop); *A* continues at the `set_to_next`. Inside *A*, `o` is `stack`, and nothing in *A* may move the stack object. The reset is left out where every write of the stack object that reaches the loop is `stack.id = 0`. The decompiler moves a reset down to its loop past assignments that commute with it, which the round trip allows; where anything else comes between, the reset stays where it runs and the `for` gets none of its own.
 - `assert c` is `c` with (next statement, Error).
 - `return c` is `c` with (true exit, false exit).
+- `return Some((a, b))` (or `(a, b)` without `Option`) is `temp[i] = a`, then `temp[j] = b` for the result temps *i*, *j*, in order, then the true exit. A value that is its own result temp writes no node. `return None` is the false exit.
 - `break`, `continue` and `goto` are edges.
 - `error()` is an edge to the Error exit, `fall_off_end()` an edge to the index one past the last node.
 

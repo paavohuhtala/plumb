@@ -41,9 +41,11 @@ pub struct Stats {
     pub fors: usize,
     /// Stores into locals nothing reads, left out.
     pub dead_stores: usize,
+    /// Functions returning results in temps.
+    pub results: usize,
     /// Temps and locals that hold more than one variable in a tree.
     pub split_slots: usize,
-    /// Temp and local tokens without a variable: slots past the tree's count, or code after a
+    /// Temp and local tokens in node expressions without a variable: slots past the tree's count, or code after a
     /// node that always raises an error.
     pub unwebbed: usize,
     /// Trees whose source map leaves a live node without a span, or whose tokens overlap.
@@ -87,6 +89,7 @@ impl Stats {
         self.trees_with_matches += o.trees_with_matches;
         self.fors += o.fors;
         self.dead_stores += o.dead_stores;
+        self.results += o.results;
         self.split_slots += o.split_slots;
         self.unwebbed += o.unwebbed;
         self.round_trip_errors += o.round_trip_errors;
@@ -151,6 +154,7 @@ fn survey_package(file: &PackageFile) -> Stats {
         return stats;
     };
     let symbols = PackageSymbols::new(&package);
+    let results = std::rc::Rc::new(sima::Results::new(&package, &symbols, None));
     for entry in package.entries_of_type(TypeId::BHAV) {
         let Ok(data) = package.read(entry) else { continue };
         let Ok(bhav) = Bhav::parse(&data) else { continue };
@@ -158,7 +162,7 @@ fn survey_package(file: &PackageFile) -> Stats {
         stats.trees += 1;
         stats.nodes += bhav.nodes.len();
         let result = catch_unwind(AssertUnwindSafe(|| {
-            sima::decompile_checked(&package, &symbols, entry.key, &bhav, true)
+            sima::decompile_checked(&package, &symbols, entry.key, &bhav, true, Some(results.clone()))
         }));
         let Ok((text, d, checks)) = result else {
             stats.panics += 1;
@@ -182,6 +186,7 @@ fn survey_package(file: &PackageFile) -> Stats {
         stats.trees_with_matches += usize::from(d.stats.matches > 0);
         stats.fors += d.stats.fors;
         stats.dead_stores += d.stats.dead_stores;
+        stats.results += usize::from(d.stats.results);
         stats.split_slots += webs.len() - slots.len();
         stats.unwebbed += text
             .tokens
@@ -194,7 +199,7 @@ fn survey_package(file: &PackageFile) -> Stats {
                         def: None,
                         ..
                     })
-                )
+                ) && text.spans.iter().any(|s| s.start <= t.start && t.end <= s.end)
             })
             .count();
         stats.compiled_nodes += checks.nodes;
@@ -266,7 +271,7 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     writeln!(w, "Every BHAV decompiled to Sima: structured code checked against the tree's live edges, then locals as variables, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 27] = [
+    let rows: [(&str, String, String); 28] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
         ("Nodes", install.nodes.to_string(), downloads.nodes.to_string()),
         ("Panics", install.panics.to_string(), downloads.panics.to_string()),
@@ -362,6 +367,11 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             "`for` loops over objects",
             install.fors.to_string(),
             downloads.fors.to_string(),
+        ),
+        (
+            "Functions with results in temps",
+            share(install.results, install.trees),
+            share(downloads.results, downloads.trees),
         ),
         (
             "Dead stores left out",

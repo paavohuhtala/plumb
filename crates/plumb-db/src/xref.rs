@@ -14,7 +14,7 @@ use crate::index::{Index, local_scope};
 use crate::query::{GroupQuery, KeyQuery, Layer};
 
 /// The group of global trees, constants and strings.
-pub const GLOBAL_GROUP: u32 = 0x7FD4_6CD0;
+pub use plumb_core::GLOBAL_GROUP;
 
 /// Which groups use which semi-global libraries, from the loaded GLOBs.
 #[derive(Debug, Default)]

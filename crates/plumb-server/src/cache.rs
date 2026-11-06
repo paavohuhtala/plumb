@@ -34,6 +34,13 @@ impl<T> Cached<T> {
         Ok(value)
     }
 
+    /// The value for `generation` if it was already computed, without waiting for one being
+    /// computed.
+    pub fn peek(&self, generation: u64) -> Option<Arc<T>> {
+        let slot = self.0.try_lock().ok()?;
+        slot.as_ref().filter(|(g, _)| *g == generation).map(|(_, v)| v.clone())
+    }
+
     /// The value for index generation `generation`, for a function that computes it when asked.
     pub fn at(&self, generation: u64) -> At<'_, T> {
         At {

@@ -12,4 +12,9 @@ user_index: IndexInfo | null,
 /**
  * Whether an index is being updated; an `indexed` event follows.
  */
-indexing: boolean, };
+indexing: boolean, 
+/**
+ * The keys two or more user packages carry in copies that differ; `None` until user
+ * content is indexed and scanned.
+ */
+differing_keys: number | null, };

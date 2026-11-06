@@ -23,7 +23,24 @@ pub struct Function {
     pub params: Vec<Option<String>>,
     /// The variables `let` declares, in the order of their `let`s.
     pub vars: Vec<Var>,
+    /// `-> T` or `-> Option<T>` with the results in temps; `None` is `-> bool`.
+    pub results: Option<Results>,
     pub body: Block,
+}
+
+/// What a function returns in temps: one `i16` per temp, `Option` when false is `None`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Results {
+    /// The temps, in order: `0, 1, …` unless `#[results(…)]` says otherwise.
+    pub temps: Vec<u16>,
+    pub option: bool,
+}
+
+impl Results {
+    /// Whether the temps are `0, 1, …`, which needs no `#[results(…)]`.
+    pub fn in_order(&self) -> bool {
+        self.temps.iter().enumerate().all(|(i, &t)| usize::from(t) == i)
+    }
 }
 
 /// A variable: an `i16` in a local slot the compiler picks.
@@ -251,6 +268,12 @@ impl Cond {
             Self::Node(e) => e.visit_places(f),
             Self::Not(c) => c.visit_places(f),
             Self::And(v) | Self::Or(v) => v.iter_mut().for_each(|c| c.visit_places(f)),
+            Self::Values(v) => {
+                for a in v {
+                    f(a.at.0, &mut a.lhs);
+                    f(a.at.0, &mut a.rhs);
+                }
+            }
             Self::True | Self::False => {}
         }
     }
@@ -261,6 +284,7 @@ impl Cond {
             Self::Node(e) => out.push(e.origin()),
             Self::Not(c) => c.origins(out),
             Self::And(v) | Self::Or(v) => v.iter().for_each(|c| c.origins(out)),
+            Self::Values(v) => out.extend(v.iter().map(|a| a.at.0)),
             Self::True | Self::False => {}
         }
     }
@@ -415,6 +439,10 @@ pub enum Cond {
     Or(Vec<Cond>),
     True,
     False,
+    /// A function's results at an exit (`Some((a, b))`, or `(a, b)` without `Option`): true,
+    /// after assigning each value to its result temp. An assignment of a temp to itself is
+    /// no node.
+    Values(Vec<Assign>),
 }
 
 impl Cond {

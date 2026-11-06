@@ -216,7 +216,7 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
         "overrides" => ws.with_index(|index| Ok(text::overrides(&workspace::overrides(index, key, fields)?))),
         "lua" => {
             let query = args.get("query").and_then(Value::as_str).unwrap_or_default();
-            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
+            let limit = limit(&args, 50);
             Ok(crate::lua::search(query, limit))
         }
         "annotate" => {
@@ -250,12 +250,12 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
             }
         },
         "references" => {
-            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(200) as usize;
-            ws.with_index(|index| Ok(text::references(&workspace::references(index, key, limit)?)))
+            let limit = limit(&args, 200);
+            ws.with_groups(|index, groups| Ok(text::references(&workspace::references(index, groups, key, limit)?)))
         }
         "resolve" => {
             let uri = args.get("uri").and_then(Value::as_str).unwrap_or_default();
-            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
+            let limit = limit(&args, 50);
             ws.with_groups(|index, groups| Ok(entity::resolve(index, groups, uri, limit, DEFAULT_LANGUAGE)?.text()))
         }
         "callers" | "callees" => {
@@ -286,15 +286,17 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
             let sort = args.get("sort").and_then(Value::as_str).unwrap_or("name").parse()?;
             let desc = args.get("desc").and_then(Value::as_bool).unwrap_or(false);
             let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
-            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(100).min(10_000) as usize;
+            let limit = limit(&args, 100);
             let all = ws.catalog()?;
             let page = catalog::objects(&all, category, sort, desc, offset, limit, DEFAULT_LANGUAGE);
             Ok(text::objects(category, &page))
         })(),
         "search" => {
             let query = args.get("text").and_then(Value::as_str).unwrap_or_default();
-            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
-            ws.with_index(|index| Ok(text::search(&workspace::search(index, query, limit, DEFAULT_LANGUAGE)?)))
+            let limit = limit(&args, 50);
+            ws.with_groups(|index, groups| {
+                Ok(text::search(&workspace::search(index, groups, query, limit, DEFAULT_LANGUAGE)?))
+            })
         }
         _ => Err(anyhow::anyhow!("no tool {name}")),
     };
@@ -302,4 +304,9 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
         Ok(text) => json!({"content": [{"type": "text", "text": text}], "isError": false}),
         Err(e) => json!({"content": [{"type": "text", "text": format!("{e:#}")}], "isError": true}),
     }
+}
+
+/// The `limit` argument, `default` without one, and at most 10,000 like the HTTP routes.
+fn limit(args: &Value, default: u64) -> usize {
+    args.get("limit").and_then(Value::as_u64).unwrap_or(default).min(10_000) as usize
 }
