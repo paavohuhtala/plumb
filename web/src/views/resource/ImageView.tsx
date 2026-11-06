@@ -1,7 +1,8 @@
 // A texture as an image: its size, pixel format and mip levels, any level at fit, actual or double size, over a
 // checkerboard so alpha shows. A cube map shows its first face.
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { useImage, useTexture } from "../../lib/queries";
+import { useObjectUrl } from "../../ui/objectUrl";
 import { Segmented } from "../../ui/Segmented";
 import styles from "./ImageView.module.css";
 
@@ -12,21 +13,6 @@ const ZOOMS = [
 ] as const;
 
 type Zoom = (typeof ZOOMS)[number][0];
-
-/** An object URL for PNG bytes, revoked when the bytes change or the view goes. */
-export function useObjectUrl(bytes: ArrayBuffer | undefined): string | undefined {
-  const url = useMemo(
-    () => (bytes ? URL.createObjectURL(new Blob([bytes], { type: "image/png" })) : undefined),
-    [bytes],
-  );
-  useEffect(
-    () => () => {
-      if (url) URL.revokeObjectURL(url);
-    },
-    [url],
-  );
-  return url;
-}
 
 export function ImageView({ resourceKey, copy = null }: { resourceKey: string; copy?: string | null }) {
   const texture = useTexture(resourceKey, copy);

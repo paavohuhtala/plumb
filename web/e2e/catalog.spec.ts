@@ -29,6 +29,29 @@ test("a category in the browser opens everything under it", async ({ page }) => 
   await expect(sidebar(page).getByRole("button", { name: /^Audio/ })).toBeVisible();
 });
 
+test("rows show the game's thumbnail where it has one, asking once for each object", async ({ page }) => {
+  const asked = new Map<string, number>();
+  page.on("request", (r) => {
+    const key = r.url().includes("/api/thumbnail") ? new URL(r.url()).searchParams.get("key") : null;
+    if (key) asked.set(key, (asked.get(key) ?? 0) + 1);
+  });
+  await page.goto("/catalog?path=buy%2Felectronics#token=test");
+  await expect(rows(page)).toHaveCount(3);
+  await expect(rows(page).filter({ hasText: object.name! }).locator("img")).toHaveCount(1);
+  await expect(grid(page).locator("img")).toHaveCount(1);
+  await expect.poll(() => asked.size).toBe(3);
+  expect([...asked.values()].every((n) => n === 1)).toBe(true);
+
+  const loaded = (img: ReturnType<Page["locator"]>) =>
+    expect.poll(() => img.evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await loaded(grid(page).locator("img"));
+
+  await rows(page).filter({ hasText: object.name! }).dblclick();
+  const hero = page.getByRole("region", { name: "Editors" }).locator("header img");
+  await expect(hero).toHaveCount(1);
+  await loaded(hero);
+});
+
 test("columns sort, and the filter narrows the list", async ({ page }) => {
   await page.goto("/catalog?path=buy#token=test");
   await expect(rows(page).first()).toContainText("SoMa Wall-Eye");

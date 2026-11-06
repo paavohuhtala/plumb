@@ -93,6 +93,17 @@ export const useTexture = (key: string, copy: string | null = null, enabled = tr
     staleTime: Infinity,
   });
 
+/** The game's own thumbnail of an object (OBJD key) as JPEG bytes. Most objects have none: that 404 is kept as the
+ *  answer, not retried. */
+export const useThumbnail = (key: string) =>
+  useQuery({
+    queryKey: ["thumbnail", key],
+    queryFn: () => getBytes("thumbnail", { key }),
+    staleTime: Infinity,
+    gcTime: 10 * 60 * 1000,
+    retry: false,
+  });
+
 /** A material definition (TXMT): its shader family, properties and the textures it samples. */
 export const useMaterial = (key: string, copy: string | null = null) =>
   useQuery({

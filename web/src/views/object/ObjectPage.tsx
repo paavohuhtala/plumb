@@ -11,6 +11,7 @@ import { treeFor } from "../../lib/tree";
 import { href, navigate, type ObjectPart, type Route } from "../../route";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Label } from "../../ui/Label";
+import { Thumbnail } from "../../ui/Thumbnail";
 import { LocationBar } from "../../ui/LocationBar";
 import { Segmented } from "../../ui/Segmented";
 import { money, needName } from "../catalog/objects";
@@ -108,14 +109,17 @@ function Overview({ o, show }: { o: GameObject; show: (view: View) => void }) {
   return (
     <div className={styles.page}>
       <header className={styles.hero}>
-        <h2>{o.name ?? o.definition}</h2>
-        {o.name_en && (
-          <div className={styles.en} lang="en">
-            {o.name_en}
-          </div>
-        )}
-        {o.name && o.definition !== o.name && <div className={styles.sub}>{o.definition}</div>}
-        {o.description && <p className={styles.desc}>{o.description}</p>}
+        <Thumbnail objectKey={o.key} size={96} hideEmpty />
+        <div className={styles.heroText}>
+          <h2>{o.name ?? o.definition}</h2>
+          {o.name_en && (
+            <div className={styles.en} lang="en">
+              {o.name_en}
+            </div>
+          )}
+          {o.name && o.definition !== o.name && <div className={styles.sub}>{o.definition}</div>}
+          {o.description && <p className={styles.desc}>{o.description}</p>}
+        </div>
       </header>
       {o.shadowed_by && (
         <p className={styles.notice}>

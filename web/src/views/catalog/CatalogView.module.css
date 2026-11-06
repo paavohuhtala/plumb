@@ -162,3 +162,14 @@
   color: var(--muted);
   font-size: 11.5px;
 }
+
+.nameCell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.nameText {
+  min-width: 0;
+}

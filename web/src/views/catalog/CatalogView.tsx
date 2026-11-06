@@ -9,6 +9,7 @@ import { useCatalog, useObjects } from "../../lib/queries";
 import { navigate } from "../../route";
 import { LocationBar } from "../../ui/LocationBar";
 import { SearchField } from "../../ui/SearchField";
+import { Thumbnail } from "../../ui/Thumbnail";
 import { NEEDS, firstDesc, matches, money, packOf, rating, sortObjects, type Sort, type SortKey } from "./objects";
 import styles from "./CatalogView.module.css";
 
@@ -209,12 +210,17 @@ export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
                     className={styles.row}
                   >
                     <td className={styles.name} title={o.name_en ? `${o.name}\n${o.name_en}` : o.name}>
-                      <b>{o.name}</b>
-                      {o.name_en ? (
-                        <small lang="en">{o.name_en}</small>
-                      ) : (
-                        o.definition && o.definition !== o.name && <small>{o.definition}</small>
-                      )}
+                      <div className={styles.nameCell}>
+                        <Thumbnail objectKey={o.key} size={32} />
+                        <div className={styles.nameText}>
+                          <b>{o.name}</b>
+                          {o.name_en ? (
+                            <small lang="en">{o.name_en}</small>
+                          ) : (
+                            o.definition && o.definition !== o.name && <small>{o.definition}</small>
+                          )}
+                        </div>
+                      </div>
                     </td>
                     {several && <td className={styles.dim}>{categoryName(o.category)}</td>}
                     <td className={styles.num}>{money(o.price)}</td>

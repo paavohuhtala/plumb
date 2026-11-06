@@ -1,0 +1,18 @@
+.thumb {
+  display: inline-block;
+  flex: none;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
+}
+
+.thumb img {
+  display: block;
+  object-fit: cover;
+}
+
+/* No thumbnail, or not yet: a faint tile rather than an icon, so rows without one stay quiet. */
+.thumb[data-empty] {
+  background: linear-gradient(135deg, var(--panel), var(--line-soft));
+}

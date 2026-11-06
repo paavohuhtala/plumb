@@ -19,6 +19,16 @@
   padding: 18px 22px 34px;
 }
 
+.hero {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.heroText {
+  min-width: 0;
+}
+
 .hero h2 {
   margin: 0;
   font-size: 20px;

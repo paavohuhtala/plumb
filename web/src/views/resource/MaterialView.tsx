@@ -4,7 +4,7 @@ import type { MaterialTexture } from "../../api/MaterialTexture";
 import { useImage, useMaterial, useTexture } from "../../lib/queries";
 import { navigate } from "../../route";
 import { Label } from "../../ui/Label";
-import { useObjectUrl } from "./ImageView";
+import { useObjectUrl } from "../../ui/objectUrl";
 import { slotName, swatch, thumbMip } from "./material";
 import styles from "./MaterialView.module.css";
 
