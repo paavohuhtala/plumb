@@ -1,9 +1,9 @@
 # The default gates every change passes before it merges: formatting, clippy and tests for the
 # Rust workspace, the generated API types matching the Rust ones, and the web checks. Corpus
-# surveys are heavier and run separately (`plumb survey`). `-Web:$false` skips the web checks,
+# surveys are heavier and run separately (`plumb survey`). `-NoWeb` skips the web checks,
 # `-E2e` adds the Playwright suite.
 param(
-    [bool]$Web = $true,
+    [switch]$NoWeb,
     [switch]$E2e
 )
 $ErrorActionPreference = 'Stop'
@@ -29,7 +29,7 @@ if ($untracked) {
     exit 1
 }
 
-if ($Web) {
+if (-not $NoWeb) {
     Push-Location web
     try {
         Step 'pnpm typecheck' { pnpm typecheck }
