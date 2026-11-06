@@ -141,15 +141,21 @@ impl Env for ViewEnv<'_> {
     }
 }
 
-/// Decompiles a BHAV in its surroundings and prints it.
-pub fn decompile(
+/// Decompiles a BHAV to `level` and prints it.
+pub fn decompile_level(
     resources: &dyn Resources,
     symbols: &PackageSymbols,
     key: ResourceKey,
     bhav: &Bhav,
-) -> (Printed, Decompiled) {
-    let (text, d, _) = decompile_checked(resources, symbols, key, bhav, false);
-    (text, d)
+    level: u8,
+) -> Printed {
+    let env = ViewEnv::new(resources, symbols, key.group, key.instance);
+    let d = sima_decompile::decompile_level(key.instance as u16, bhav, &env, level);
+    let extras = sima::print::Extras {
+        webs: d.webs.clone(),
+        ..Default::default()
+    };
+    sima::print::printed_with(&d.function, env.context(), &extras)
 }
 
 /// The round trip of a decompiled tree.

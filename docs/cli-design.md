@@ -16,7 +16,7 @@ plumb [--config <file>] [--db <file>] <command>
 
   resource (res)                     one resource in the effective view
     read <key>                       its text form (--package <file>: from that file; --syntax, --owner for trees)
-    decompile <key>                  a BHAV as Sima (--package <file>)
+    decompile <key>                  a BHAV as Sima (--package <file>, --level <n>)
     references (refs) <key>          what it refers to and what refers to it
     overrides <key>                  its live copies, the winner first (--fields)
     history <key>                    its versions across the packs (--fields)
