@@ -117,7 +117,7 @@ pub fn round_trip(printed: &Printed, d: &Decompiled, env: &OwnerEnv, bhav: &Bhav
     let mut nodes = 0;
     let compile = match parsed.functions.first() {
         None => Err("no function".to_owned()),
-        Some(f) => sima_compile::compile(f, &|n| env.names().tree_by_identifier(n))
+        Some(f) => sima_compile::compile(f, &Callees(env))
             .map_err(|e| format!("compile: {}", e.message))
             .and_then(|c| {
                 nodes = c.bhav.nodes.len();
@@ -130,6 +130,20 @@ pub fn round_trip(printed: &Printed, d: &Decompiled, env: &OwnerEnv, bhav: &Bhav
             }),
     };
     Checks { parse, compile, nodes }
+}
+
+/// The trees and results the compiler takes from an environment.
+struct Callees<'a, 'b>(&'a OwnerEnv<'b>);
+
+impl sima_compile::Callees for Callees<'_, '_> {
+    fn tree(&self, name: &str) -> Option<u16> {
+        self.0.names().tree_by_identifier(name)
+    }
+
+    fn results(&self, tree: u16) -> Option<Vec<u16>> {
+        let mask = self.0.result_temps(tree)?;
+        (mask != 0).then(|| (0..8).filter(|k| mask & (1 << k) != 0).collect())
+    }
 }
 
 /// The first line where two texts differ.

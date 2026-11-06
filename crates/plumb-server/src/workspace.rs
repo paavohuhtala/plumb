@@ -602,11 +602,10 @@ pub fn pack_history(index: &Index, key: &str, fields: bool) -> Result<api::Histo
     })
 }
 
-fn scope_name(scope: u8) -> &'static str {
-    ["private", "semiglobal", "global", "own", "guid"]
-        .get(scope as usize)
-        .copied()
-        .unwrap_or("unknown")
+/// A reference's scope as the index stores it.
+fn ref_scope(scope: u8) -> Option<api::Scope> {
+    use api::Scope::*;
+    [Private, Semiglobal, Global, Own, Guid].get(scope as usize).copied()
 }
 
 /// What the winning copy of `key` refers to, and at most `limit` of the winning copies that
@@ -619,22 +618,20 @@ pub fn references(index: &Index, groups: &Groups, key: &str, limit: usize) -> Re
             name: index.name_of(k)?,
         })
     };
-    let outgoing = index
-        .references_from_in(&query, groups)?
-        .into_iter()
-        .map(|r| {
-            Ok(api::OutgoingRef {
-                site: r.site,
-                via: r.via,
-                type_name: r.type_id.name(),
-                scope: scope_name(r.scope).to_owned(),
-                instance: r.instance,
-                sub: r.sub,
-                targets: r.targets.iter().map(named).collect::<Result<_>>()?,
-                depends_on_object: r.depends_on_object,
-            })
-        })
-        .collect::<Result<_>>()?;
+    let mut outgoing = Vec::new();
+    for r in index.references_from_in(&query, groups)? {
+        let Some(scope) = ref_scope(r.scope) else { continue };
+        outgoing.push(api::OutgoingRef {
+            site: r.site,
+            via: r.via,
+            type_name: r.type_id.name(),
+            scope,
+            instance: r.instance,
+            sub: r.sub,
+            targets: r.targets.iter().map(named).collect::<Result<_>>()?,
+            depends_on_object: r.depends_on_object,
+        });
+    }
     let incoming = index.references_to_in(&query, groups)?;
     let more_incoming = incoming.len().saturating_sub(limit) as u32;
     Ok(api::References {
@@ -664,11 +661,11 @@ pub fn references(index: &Index, groups: &Groups, key: &str, limit: usize) -> Re
 /// strings with its words, at most `limit` of each.
 pub fn search(index: &Index, groups: &Groups, text: &str, limit: usize, lang: u8) -> Result<Vec<api::SearchHit>> {
     let mut out = Vec::new();
-    let mut exact = |key: &KeyQuery, kind: &str| -> Result<()> {
+    let mut exact = |key: &KeyQuery, kind: api::SearchKind| -> Result<()> {
         if let Some(w) = index.winner_of(key)? {
             out.push(api::SearchHit {
                 key: key.to_string(),
-                kind: kind.to_owned(),
+                kind,
                 text: index.name_of(key)?.unwrap_or_default(),
                 index: None,
                 language: None,
@@ -680,14 +677,14 @@ pub fn search(index: &Index, groups: &Groups, text: &str, limit: usize, lang: u8
         Ok(())
     };
     if let Ok(key) = text.trim().parse::<KeyQuery>() {
-        exact(&key, "key")?;
+        exact(&key, api::SearchKind::Key)?;
     }
     let hex = text.trim().trim_start_matches("0x").trim_start_matches("0X");
     if hex.len() == 8
         && let Ok(guid) = u32::from_str_radix(hex, 16)
     {
         for key in index.objects_with_guid(guid)? {
-            exact(&key, "guid")?;
+            exact(&key, api::SearchKind::Guid)?;
         }
     }
     let hits = index.search(text, limit, lang)?;
@@ -707,7 +704,7 @@ pub fn search(index: &Index, groups: &Groups, text: &str, limit: usize, lang: u8
                 {
                     out.push(api::SearchHit {
                         key: r.key.to_string(),
-                        kind: "catalog".to_owned(),
+                        kind: api::SearchKind::Catalog,
                         text: hit.text.clone(),
                         index: None,
                         language: hit.language.map(crate::language::code),
@@ -720,9 +717,10 @@ pub fn search(index: &Index, groups: &Groups, text: &str, limit: usize, lang: u8
         }
     }
     for hit in hits {
+        let Ok(kind) = hit.kind.parse() else { continue };
         out.push(api::SearchHit {
             key: hit.key.to_string(),
-            kind: hit.kind,
+            kind,
             text: hit.text,
             index: hit.index,
             language: hit.language.map(crate::language::code),
@@ -736,7 +734,7 @@ pub fn search(index: &Index, groups: &Groups, text: &str, limit: usize, lang: u8
             .into_iter()
             .map(|(id, signature)| api::SearchHit {
                 key: id,
-                kind: "lua".to_owned(),
+                kind: api::SearchKind::Lua,
                 text: signature,
                 index: None,
                 language: None,
@@ -859,16 +857,16 @@ pub fn read_copy(index: &Index, groups: &Groups, key: &str, copy: Option<&str>) 
         bail!("{query} can't be read");
     };
     let (form, note) = match &file.form {
-        plumb_source::Form::Sasm => ("sasm", None),
-        plumb_source::Form::Toml => ("toml", None),
-        plumb_source::Form::Group => ("group", None),
-        plumb_source::Form::Raw(why) => ("raw", why.clone()),
+        plumb_source::Form::Sasm => (api::ResourceForm::Sasm, None),
+        plumb_source::Form::Toml => (api::ResourceForm::Toml, None),
+        plumb_source::Form::Group => (api::ResourceForm::Group, None),
+        plumb_source::Form::Raw(why) => (api::ResourceForm::Raw, why.clone()),
     };
-    let text = (form != "raw").then(|| String::from_utf8_lossy(&file.data).into_owned());
+    let text = (form != api::ResourceForm::Raw).then(|| String::from_utf8_lossy(&file.data).into_owned());
     Ok(api::ResourceText {
         key: query.to_string(),
         path: file.path,
-        form: form.to_owned(),
+        form,
         text,
         note,
         size: file.data.len() as u32,

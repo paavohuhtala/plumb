@@ -21,37 +21,7 @@ use simantics_ir::summary::Summary;
 use crate::cache::lock;
 use crate::workspace::{BadRequest, NotFound, parse_key};
 
-/// The syntaxes a tree can be read in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Syntax {
-    Sima,
-    /// `.sasm` with only what the game reads.
-    Sasm,
-    /// `.sasm` byte for byte, as source trees store it.
-    SasmExact,
-}
-
-impl Syntax {
-    pub fn name(self) -> &'static str {
-        match self {
-            Syntax::Sima => "sima",
-            Syntax::Sasm => "sasm",
-            Syntax::SasmExact => "sasm_exact",
-        }
-    }
-}
-
-impl std::str::FromStr for Syntax {
-    type Err = BadRequest;
-    fn from_str(s: &str) -> Result<Self, BadRequest> {
-        match s {
-            "sima" => Ok(Syntax::Sima),
-            "sasm" => Ok(Syntax::Sasm),
-            "sasm_exact" => Ok(Syntax::SasmExact),
-            _ => Err(BadRequest(format!("unknown syntax {s}: sima, sasm or sasm_exact"))),
-        }
-    }
-}
+pub use api::Syntax;
 
 /// A tree to read.
 #[derive(Debug, Clone, Copy)]
@@ -150,7 +120,7 @@ pub fn source(
         Some(a) if a.hash.eq_ignore_ascii_case(&hash) => a.comments.clone(),
         Some(a) => {
             notes.push(diagnostic(
-                "warning",
+                api::Severity::Warning,
                 "stale_annotations",
                 format!(
                     "The annotations in {} were written against another copy of this tree and are not shown.",
@@ -269,8 +239,8 @@ fn make(
             .collect();
         api::Source {
             key: query.to_string(),
-            syntax: syntax.name().to_owned(),
-            origin: "disassembled".to_owned(),
+            syntax,
+            origin: api::SourceOrigin::Disassembled,
             path: None,
             owner: owner_hex.clone(),
             partial: None,
@@ -288,7 +258,7 @@ fn make(
     let d = sima_decompile::decompile(instance as u16, &bhav, &env);
     if let Err(why) = &d.check {
         let failed = diagnostic(
-            "error",
+            api::Severity::Error,
             "decompile_failed",
             format!("The decompiler's structural check failed: {why}"),
         );
@@ -301,7 +271,7 @@ fn make(
         let Some(key) = web_key(address) else { continue };
         if !crate::annotations::is_variable_name(name) || !taken.insert(name.clone()) {
             notes.push(diagnostic(
-                "warning",
+                api::Severity::Warning,
                 "ignored_annotation",
                 format!(
                     "The name {name} for {address} is not used: it is not a variable name, or another variable has it."
@@ -331,7 +301,7 @@ fn make(
         .iter()
         .map(|t| api::Token {
             range: lines.range(t.start, t.end),
-            kind: t.kind.name().to_owned(),
+            kind: token_kind(t.kind),
             target: t.refers.as_ref().and_then(|r| targets.of(r)),
         })
         .collect();
@@ -350,7 +320,7 @@ fn make(
     );
     if !lost.is_empty() {
         notes.push(diagnostic(
-            "warning",
+            api::Severity::Warning,
             "orphaned_annotation",
             format!(
                 "These annotations name nothing in this tree any more: {}.",
@@ -382,7 +352,7 @@ fn make(
         };
         diagnostics.push(api::SourceDiagnostic {
             nodes: d.dropped.clone(),
-            ..diagnostic("info", "unreachable", message)
+            ..diagnostic(api::Severity::Info, "unreachable", message)
         });
     }
     if !d.dead.is_empty() {
@@ -394,7 +364,7 @@ fn make(
         };
         diagnostics.push(api::SourceDiagnostic {
             nodes: d.dead.clone(),
-            ..diagnostic("info", "dead_store", message)
+            ..diagnostic(api::Severity::Info, "dead_store", message)
         });
     }
     let mut note = |n: usize, code: &str, one: &str, many: &str| {
@@ -404,7 +374,7 @@ fn make(
             } else {
                 many.replace('#', &n.to_string())
             };
-            diagnostics.push(diagnostic("info", code, what));
+            diagnostics.push(diagnostic(api::Severity::Info, code, what));
         }
     };
     note(
@@ -427,8 +397,8 @@ fn make(
     );
     Ok(api::Source {
         key: query.to_string(),
-        syntax: Syntax::Sima.name().to_owned(),
-        origin: "decompiled".to_owned(),
+        syntax: Syntax::Sima,
+        origin: api::SourceOrigin::Decompiled,
         path: None,
         owner: owner_hex.clone(),
         partial: None,
@@ -668,13 +638,30 @@ fn group(g: i64) -> u32 {
     u32::try_from(g).unwrap_or(u32::MAX)
 }
 
-fn diagnostic(severity: &str, code: &str, message: String) -> api::SourceDiagnostic {
+fn diagnostic(severity: api::Severity, code: &str, message: String) -> api::SourceDiagnostic {
     api::SourceDiagnostic {
-        severity: severity.to_owned(),
+        severity,
         code: code.to_owned(),
         message,
         range: None,
         nodes: Vec::new(),
+    }
+}
+
+fn token_kind(kind: sima::print::TokenKind) -> api::TokenKind {
+    use sima::print::TokenKind as K;
+    match kind {
+        K::Keyword => api::TokenKind::Keyword,
+        K::Name => api::TokenKind::Name,
+        K::Call => api::TokenKind::Call,
+        K::Primitive => api::TokenKind::Primitive,
+        K::Operator => api::TokenKind::Operator,
+        K::Number => api::TokenKind::Number,
+        K::String => api::TokenKind::String,
+        K::Comment => api::TokenKind::Comment,
+        K::Constant => api::TokenKind::Constant,
+        K::Label => api::TokenKind::Label,
+        K::Anchor => api::TokenKind::Anchor,
     }
 }
 
@@ -809,7 +796,7 @@ impl SourceEnv<'_> {
             };
             out.push(api::SourceDiagnostic {
                 nodes,
-                ..diagnostic("info", code, message)
+                ..diagnostic(api::Severity::Info, code, message)
             });
         }
         out

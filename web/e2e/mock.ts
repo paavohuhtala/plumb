@@ -25,9 +25,11 @@ import type { Page as ApiPage } from "../src/api/Page";
 import type { References } from "../src/api/References";
 import type { ResourceText } from "../src/api/ResourceText";
 import type { SearchHit } from "../src/api/SearchHit";
+import type { SearchKind } from "../src/api/SearchKind";
 import type { Source } from "../src/api/Source";
 import type { SourceAnnotations } from "../src/api/SourceAnnotations";
 import type { Status } from "../src/api/Status";
+import type { Syntax } from "../src/api/Syntax";
 import type { Texture } from "../src/api/Texture";
 import type { Tree } from "../src/api/Tree";
 
@@ -292,7 +294,7 @@ export const graph: Graph = {
 };
 
 function sourceOf(
-  syntax: string,
+  syntax: Syntax,
   owner: string | null,
   annotations: SourceAnnotations | null,
   copy: string | null,
@@ -486,7 +488,7 @@ function objectsIn(category: string, lang: string | null): ApiPage<ObjectSummary
   return { total: items.length, offset: 0, items };
 }
 
-const hit = (kind: string, key: string, found: string, index: number | null = null): SearchHit => ({
+const hit = (kind: SearchKind, key: string, found: string, index: number | null = null): SearchHit => ({
   key,
   kind,
   text: found,
@@ -952,7 +954,7 @@ export async function mockDaemon(page: Page) {
       graph,
       read: readOf(key, url.searchParams.get("copy")),
       source: sourceOf(
-        url.searchParams.get("syntax") ?? "sima",
+        (url.searchParams.get("syntax") ?? "sima") as Syntax,
         url.searchParams.get("owner"),
         file,
         url.searchParams.get("copy"),

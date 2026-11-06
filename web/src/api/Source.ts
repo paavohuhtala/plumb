@@ -2,6 +2,8 @@
 import type { NodeSpans } from "./NodeSpans";
 import type { SourceAnnotations } from "./SourceAnnotations";
 import type { SourceDiagnostic } from "./SourceDiagnostic";
+import type { SourceOrigin } from "./SourceOrigin";
+import type { Syntax } from "./Syntax";
 import type { Token } from "./Token";
 
 /**
@@ -10,14 +12,9 @@ import type { Token } from "./Token";
  */
 export type Source = { key: string, 
 /**
- * The syntax produced: the one asked for (`sima`, `sasm` or `sasm_exact`), or `sasm_exact`
- * when decompiling failed.
+ * The syntax produced: the one asked for, or `sasm_exact` when decompiling failed.
  */
-syntax: string, 
-/**
- * `project` (with `path`), `decompiled` or `disassembled`.
- */
-origin: string, path: string | null, 
+syntax: Syntax, origin: SourceOrigin, path: string | null, 
 /**
  * The owner group the tree was read for, in hex; `None` for all users of a shared tree.
  */

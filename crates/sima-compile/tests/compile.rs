@@ -43,7 +43,7 @@ fn round_trip(src: &str) -> (Bhav, Bhav) {
     let d = decompile(a[0].instance as u16, &original, &Alone);
     let text = sima::print::function(&d.function, Context::empty());
     let parsed = sima::parse::parse(&text, Default::default()).unwrap_or_else(|e| panic!("{e}\n{text}"));
-    let c = compile(&parsed.functions[0], &|_| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    let c = compile(&parsed.functions[0], &|_: &str| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(c.id, a[0].instance as u16);
     // Every compiled node maps back to the text of a node expression.
     let exprs: Vec<(u32, u32)> = parsed.functions[0].origins().iter().filter_map(|o| o.span).collect();
@@ -119,7 +119,7 @@ n4:
 fn compile_errors_name_the_problem() {
     let f = |src: &str| {
         let p = sima::parse::parse(src, Default::default()).unwrap_or_else(|e| panic!("{e}"));
-        compile(&p.functions[0], &|_| None).unwrap_err().message
+        compile(&p.functions[0], &|_: &str| None).unwrap_err().message
     };
     assert!(f("#[bhav(0x1000)] fn f() -> bool { temp[0] = 1; }").contains("past its end"));
     assert!(f("#[bhav(0x1000)] fn f() -> bool { nowhere(); true }").contains("no tree is named"));
@@ -145,7 +145,7 @@ fn f() -> bool {
 }";
     let p = sima::parse::parse(src, Default::default()).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(p.functions[0].vars.len(), 3);
-    let c = compile(&p.functions[0], &|_| None).unwrap_or_else(|e| panic!("{e}"));
+    let c = compile(&p.functions[0], &|_: &str| None).unwrap_or_else(|e| panic!("{e}"));
     let asm = simantics_asm::disassemble(0x1005, &c.bhav, Context::empty());
     // best → local[0], a → local[1], and b reuses a's slot.
     for line in [
@@ -165,7 +165,7 @@ fn f() -> bool {
 fn variable_errors_name_the_problem() {
     let f = |src: &str| {
         let p = sima::parse::parse(src, Default::default()).unwrap_or_else(|e| panic!("{e}"));
-        compile(&p.functions[0], &|_| None).unwrap_err().message
+        compile(&p.functions[0], &|_: &str| None).unwrap_err().message
     };
     let body = |b: &str| format!("#[bhav(0x1000)] fn f() -> bool {{ {b} true }}");
     assert!(f(&body("let mut x; temp[0] = x;")).contains("read before"));
@@ -339,7 +339,64 @@ n4:
     assert!(text.contains("None"), "{text}");
     let parsed = sima::parse::parse(&text, Default::default()).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(parsed.functions[0], d.function);
-    let c = compile(&parsed.functions[0], &|_| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    let c = compile(&parsed.functions[0], &|_: &str| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(c.bhav.nodes.len(), a[0].bhav.nodes.len());
+    assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
+}
+
+/// A call whose true exit copies its results into new variables binds them with `let`, and the
+/// compiler copies them back from the callee's result temps.
+#[test]
+fn a_call_binds_its_results() {
+    struct Pair;
+    impl Env for Pair {
+        fn context(&self) -> Context<'_> {
+            Context::empty()
+        }
+        fn result_temps(&self, tree: u16) -> Option<u8> {
+            Some(if tree == 0x1001 { 0b110 } else { 0 })
+        }
+    }
+    struct Callees;
+    impl sima_compile::Callees for Callees {
+        fn tree(&self, _: &str) -> Option<u16> {
+            None
+        }
+        fn results(&self, tree: u16) -> Option<Vec<u16>> {
+            (tree == 0x1001).then(|| vec![1, 2])
+        }
+    }
+    const CALLER: &str = r#"
+bhav 0x100B "Caller" {
+    format 0x8009
+    args 0
+    locals 2
+
+    call private 0x1001 ()                       -> n1 else n4
+n1:
+    local[1] = temp[2]                           -> n2
+n2:
+    local[1] > 3                                 -> n3 else false
+n3:
+    local[0] = local[1]
+    me.attr[0] = local[0]                        -> true
+n4:
+    temp[0] = 1                                  -> false
+}
+"#;
+    let a = assemble(CALLER).unwrap_or_else(|e| panic!("{e}"));
+    let d = decompile(0x100B, &a[0].bhav, &Pair);
+    let text = sima::print::function(&d.function, Context::empty());
+    assert!(
+        text.contains("let Some((_, local1)) = @n0 await bhav(0x1001)(")
+            && text.contains(
+                ") else {
+        temp[0] = 1;"
+            ),
+        "{text}"
+    );
+    let parsed = sima::parse::parse(&text, Default::default()).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(parsed.functions[0], d.function);
+    let c = compile(&parsed.functions[0], &Callees).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
 }

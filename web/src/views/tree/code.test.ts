@@ -1,12 +1,13 @@
 import { expect, test } from "vitest";
 import type { Token } from "../../api/Token";
+import type { TokenKind } from "../../api/TokenKind";
 import { codeLines, highlightKey, isTree, lineNodes, nodeOf, opens } from "./code";
 
 const range = (l1: number, c1: number, l2: number, c2: number) => ({
   start: { line: l1, column: c1 },
   end: { line: l2, column: c2 },
 });
-const token = (r: ReturnType<typeof range>, kind: string, target: string | null = null): Token => ({
+const token = (r: ReturnType<typeof range>, kind: TokenKind, target: string | null = null): Token => ({
   range: r,
   kind,
   target,

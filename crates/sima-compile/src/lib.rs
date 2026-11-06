@@ -11,10 +11,10 @@ mod vars;
 use std::collections::HashMap;
 
 use plumb_resources::bhav::{Bhav, FILENAME_LEN, Node};
-use sima::ast::{Block, Cond, File, Function, NodeExpr, OnFalse, Place, Stmt, StmtKind};
+use sima::ast::{Assign, Block, Callee, Cond, File, Function, NodeExpr, OnFalse, Otherwise, Place, Stmt, StmtKind};
 use sima::print::Span;
 use simantics_asm::operands::EXPRESSION;
-use simantics_asm::owner::{DataRef, LITERAL, STACK_ID};
+use simantics_asm::owner::{DataRef, LITERAL, STACK_ID, TEMP};
 
 pub use encode::Op;
 
@@ -45,18 +45,46 @@ pub struct Compiled {
 
 /// Compiles every function of a file. `tree` resolves a callee's name to its ID when the file
 /// doesn't declare it.
-pub fn compile_file(file: &File, tree: &dyn Fn(&str) -> Option<u16>) -> Result<Vec<Compiled>, Error> {
+pub fn compile_file(file: &File, tree: &dyn Callees) -> Result<Vec<Compiled>, Error> {
     let own: HashMap<&str, u16> = file
         .functions
         .iter()
         .filter_map(|f| Some((f.name.as_str(), f.header.id?)))
         .collect();
-    let resolve = |name: &str| own.get(name).copied().or_else(|| tree(name));
+    struct Own<'a> {
+        own: HashMap<&'a str, u16>,
+        rest: &'a dyn Callees,
+    }
+    impl Callees for Own<'_> {
+        fn tree(&self, name: &str) -> Option<u16> {
+            self.own.get(name).copied().or_else(|| self.rest.tree(name))
+        }
+        fn results(&self, tree: u16) -> Option<Vec<u16>> {
+            self.rest.results(tree)
+        }
+    }
+    let resolve = Own { own, rest: tree };
     file.functions.iter().map(|f| compile(f, &resolve)).collect()
 }
 
+/// What the compiler knows of the functions a function calls.
+pub trait Callees {
+    /// The tree a function name stands for.
+    fn tree(&self, name: &str) -> Option<u16>;
+    /// The result temps, in order, of the tree a call of `tree` reaches.
+    fn results(&self, _tree: u16) -> Option<Vec<u16>> {
+        None
+    }
+}
+
+impl<F: Fn(&str) -> Option<u16>> Callees for F {
+    fn tree(&self, name: &str) -> Option<u16> {
+        self(name)
+    }
+}
+
 /// Compiles one function.
-pub fn compile(f: &Function, tree: &dyn Fn(&str) -> Option<u16>) -> Result<Compiled, Error> {
+pub fn compile(f: &Function, tree: &dyn Callees) -> Result<Compiled, Error> {
     let err = |message: String| Error {
         function: f.name.clone(),
         message,
@@ -143,6 +171,7 @@ fn first_anchor(s: &Stmt) -> Option<u32> {
     }
     match &s.kind {
         StmtKind::Eval(e, _) => of(e),
+        StmtKind::LetCall(l) => of(&l.call),
         StmtKind::If(c, ..) | StmtKind::While(c, _) | StmtKind::Assert(c) | StmtKind::Return(c) => {
             first(c).and_then(of)
         }
@@ -152,23 +181,13 @@ fn first_anchor(s: &Stmt) -> Option<u32> {
 }
 
 /// The function's nodes with variables in `slots`, and their source spans.
-fn lower(
-    f: &Function,
-    tree: &dyn Fn(&str) -> Option<u16>,
-    slots: &[u16],
-    skip: &[bool],
-) -> Result<(Vec<Node>, Vec<Span>), String> {
+fn lower(f: &Function, tree: &dyn Callees, slots: &[u16], skip: &[bool]) -> Result<(Vec<Node>, Vec<Span>), String> {
     lower_with(f, tree, slots, skip, &[]).map(|(n, s, _)| (n, s))
 }
 
 /// Which `for` loops, in lowering order, need no reset: every write of the stack object that
 /// reaches them is `stack.id = 0`.
-fn resets_to_drop(
-    f: &Function,
-    tree: &dyn Fn(&str) -> Option<u16>,
-    slots: &[u16],
-    skip: &[bool],
-) -> Result<Vec<bool>, String> {
+fn resets_to_drop(f: &Function, tree: &dyn Callees, slots: &[u16], skip: &[bool]) -> Result<Vec<bool>, String> {
     let (nodes, _, resets) = lower_with(f, tree, slots, skip, &[])?;
     if resets.is_empty() {
         return Ok(Vec::new());
@@ -216,7 +235,7 @@ type Lowered = (Vec<Node>, Vec<Span>, Vec<Option<usize>>);
 /// the resets `elide` marks.
 fn lower_with(
     f: &Function,
-    tree: &dyn Fn(&str) -> Option<u16>,
+    tree: &dyn Callees,
     slots: &[u16],
     skip: &[bool],
     elide: &[bool],
@@ -276,7 +295,7 @@ struct Lower<'a> {
     labels: HashMap<String, usize>,
     /// Enclosing loops: label, head, the vertex after the loop.
     loops: Vec<(Option<String>, usize, usize)>,
-    tree: &'a dyn Fn(&str) -> Option<u16>,
+    tree: &'a dyn Callees,
     /// Per `for` loop, in lowering order, whether its reset is left out.
     elide: &'a [bool],
     /// Per `for` loop, its reset's vertex.
@@ -293,7 +312,7 @@ impl Lower<'_> {
     }
 
     fn node(&mut self, e: &NodeExpr, t: usize, f: usize) -> Result<usize, String> {
-        let op = encode::node(e, self.tree, self.slots)?;
+        let op = encode::node(e, &|n| self.tree.tree(n), self.slots)?;
         let anchor = match e {
             NodeExpr::Call(c) => c.marks.anchor,
             NodeExpr::Intrinsic(i) => i.marks.anchor,
@@ -336,6 +355,44 @@ impl Lower<'_> {
                 span: a.at.0.span,
             }),
             StmtKind::Let(..) => next,
+            StmtKind::LetCall(l) => {
+                let NodeExpr::Call(call) = &l.call else {
+                    return Err("results come from a call of a function".to_owned());
+                };
+                let id = match &call.callee {
+                    Callee::Id(id) => Some(*id),
+                    Callee::Name(n) => self.tree.tree(n),
+                };
+                let temps = id
+                    .and_then(|id| self.tree.results(id))
+                    .ok_or_else(|| "the callee's results aren't known".to_owned())?;
+                if temps.len() != l.binds.len() {
+                    return Err(format!("the callee returns {} results", temps.len()));
+                }
+                let mut copies = next;
+                for (b, &t) in l.binds.iter().zip(&temps).rev() {
+                    let Some(v) = b.var else { continue };
+                    let a = Assign {
+                        lhs: Place::Var(v),
+                        op: 0x05,
+                        rhs: Place::Ref(DataRef::new(TEMP, t)),
+                        at: b.at,
+                    };
+                    copies = self.add(V::Node {
+                        op: encode::assign(&a, self.slots),
+                        anchor: None,
+                        t: copies,
+                        f: ERROR,
+                        span: b.at.0.span,
+                    });
+                }
+                let f = match &l.otherwise {
+                    Otherwise::Error => ERROR,
+                    Otherwise::Return => FALSE,
+                    Otherwise::Else(b) => self.block(b, next)?,
+                };
+                self.node(&l.call, copies, f)?
+            }
             StmtKind::Match(_, arms, other) => {
                 let mut miss = match other {
                     Some(b) => self.block(b, next)?,
