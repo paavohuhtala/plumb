@@ -12,7 +12,7 @@ use simantics_asm::Context;
 use simantics_asm::symbols::{Frame, Scope, Symbols};
 use simantics_ir::dataflow::CallSummary;
 use simantics_ir::semantics::Push;
-use simantics_ir::{Effects, Tree, Unit, effects, summarize};
+use simantics_ir::{Tree, effects, summary};
 
 /// Trees a summary may take in: a call graph larger than this leaves the call unknown.
 const SUMMARY_TREES: usize = 2000;
@@ -98,64 +98,17 @@ impl ViewEnv<'_> {
         if let Some(&known) = self.summaries.borrow().get(&root) {
             return known;
         }
-        // The trees `root` reaches, callees after their first caller.
-        let mut ids = vec![root];
-        let mut at: HashMap<u16, usize> = HashMap::from([(root, 0)]);
-        let mut trees: Vec<Option<(Tree, Vec<Effects>)>> = Vec::new();
-        while trees.len() < ids.len() {
-            if ids.len() > SUMMARY_TREES {
-                self.summaries.borrow_mut().insert(root, None);
-                return None;
-            }
-            let id = ids[trees.len()];
-            let unit = self.callee(id).map(|bhav| {
-                let tree = Tree::from_bhav(&bhav);
-                let fx: Vec<Effects> = tree
-                    .nodes
-                    .iter()
-                    .map(|n| {
-                        let args = match n.op {
-                            simantics_ir::Op::Call { tree, .. } => self.callee_args(tree),
-                            _ => None,
-                        };
-                        effects(n, args)
-                    })
-                    .collect();
-                for e in &fx {
-                    if let Push::Tree(c) = e.push
-                        && !at.contains_key(&c)
-                    {
-                        at.insert(c, ids.len());
-                        ids.push(c);
-                    }
-                }
-                (tree, fx)
-            });
-            trees.push(unit);
-        }
-        let callees: Vec<Vec<Option<usize>>> = trees
-            .iter()
-            .map(|t| match t {
-                Some((_, fx)) => fx
-                    .iter()
-                    .map(|e| match e.push {
-                        Push::Tree(c) => at.get(&c).copied().filter(|&i| trees[i].is_some()),
-                        _ => None,
-                    })
-                    .collect(),
-                None => Vec::new(),
-            })
-            .collect();
-        let units: Vec<Option<Unit>> = trees
-            .iter()
-            .zip(&callees)
-            .map(|(t, callees)| t.as_ref().map(|(tree, effects)| Unit { tree, effects, callees }))
-            .collect();
-        let summaries = summarize(&units);
+        let found = summary::reachable(root, &|t| self.callee(t), &|t| self.callee_args(t), SUMMARY_TREES);
         let mut memo = self.summaries.borrow_mut();
-        for (i, &id) in ids.iter().enumerate() {
-            memo.entry(id)
-                .or_insert(trees[i].is_some().then(|| summaries[i].call()));
+        match found {
+            None => {
+                memo.insert(root, None);
+            }
+            Some(all) => {
+                for (id, s) in all {
+                    memo.entry(id).or_insert(s.map(|s| s.call()));
+                }
+            }
         }
         memo[&root]
     }
