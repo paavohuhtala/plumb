@@ -7,12 +7,14 @@ The `plumb` binary is one client of the shared core ([toolchain plan](toolchain-
 ```
 plumb [--config <file>] [--db <file>] <command>
 
-  unpack <package> -o <dir>          package → source tree
+  unpack <package> -o <dir>          package → source tree (--sima: trees as Sima where they build back)
   build [<dir>] [-o <package>]       source tree → package
+  check <dir>                        a source tree's problems, building nothing
+  convert <dir> [<path>…]            a tree's .sasm files → .sima where they build back
   set <file> <key> [<value>]         one value in a tree's TOML file (--remove)
   extract <query> -o <dir>           a game object as an overriding source tree
   clone <tree> -o <dir> --name <n>   a tree as a standalone object
-  new, check, deploy, fmt, test      to come, with mod.toml and Sima
+  new, deploy, fmt, test             to come, with mod.toml and Sima
 
   resource (res)                     one resource in the effective view
     read <key>                       its text form (--package <file>: from that file; --syntax, --owner for trees)

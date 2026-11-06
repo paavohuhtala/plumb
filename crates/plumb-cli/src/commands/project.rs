@@ -1,4 +1,5 @@
-//! `plumb unpack`, `plumb build` and `plumb set`: source trees and the packages built from them.
+//! `plumb unpack`, `plumb build`, `plumb check`, `plumb convert` and `plumb set`: source trees
+//! and the packages built from them.
 //! See `docs/formats/source-tree.md`.
 
 use std::path::PathBuf;
@@ -10,8 +11,8 @@ use plumb_source::{self as source, PackageSymbols};
 
 use crate::context::Context;
 
-/// Unpack a package into a source tree: a folder per group, BHAVs as `.sasm`, other resources as
-/// TOML or raw files.
+/// Unpack a package into a source tree: a folder per group, BHAVs as `.sasm` (or `.sima`), other
+/// resources as TOML or raw files.
 #[derive(Args)]
 pub struct Unpack {
     package: PathBuf,
@@ -21,6 +22,9 @@ pub struct Unpack {
     /// Resolve names against the package only, not also the game's objects.package.
     #[arg(long)]
     no_game_names: bool,
+    /// Write each BHAV that builds back to an equivalent tree as `.sima`.
+    #[arg(long)]
+    sima: bool,
 }
 
 impl Unpack {
@@ -32,15 +36,23 @@ impl Unpack {
             Some(Package::open(cx.config()?.objects_package()?)?)
         };
         let base = game.as_ref().map(|g| PackageSymbols::new(g));
-        let unpacked = source::unpack(&package, base.as_ref())?;
+        let compiler = self.sima.then_some(&sima_source::Compiler as &dyn source::sima::Sima);
+        let unpacked = source::unpack_with(&package, base.as_ref(), None, compiler)?;
         unpacked.tree.write(&self.out)?;
+        let sima = match self.sima {
+            true => format!(", {} as .sima", unpacked.sima),
+            false => String::new(),
+        };
         println!(
-            "wrote {} files to {}: {} BHAVs as .sasm, {} resources as TOML",
+            "wrote {} files to {}: {} BHAVs as .sasm{sima}, {} resources as TOML",
             unpacked.tree.files.len(),
             self.out.display(),
             unpacked.sasm,
             unpacked.toml
         );
+        for (key, why) in &unpacked.kept_sasm {
+            println!("kept {key} as .sasm: {why}");
+        }
         if unpacked.english_only > 0 {
             println!(
                 "{} model, animation and other name tables keep only US English, the language the game reads them in",
@@ -63,18 +75,23 @@ pub struct Build {
     out: PathBuf,
 }
 
+/// The game's objects.package, if a tree's manifest needs it.
+fn game_for(tree: &source::SourceTree, cx: &Context) -> Result<Option<Package>> {
+    let manifest = source::Manifest::of(tree)?;
+    Ok(if manifest.names == source::Names::Game || manifest.omit_unchanged {
+        Some(Package::open(cx.config()?.objects_package()?)?)
+    } else {
+        None
+    })
+}
+
 impl Build {
     pub fn run(self, cx: &Context) -> Result<()> {
         let dir = &self.source;
         let tree = source::SourceTree::read(dir)?;
-        let manifest = source::Manifest::of(&tree)?;
-        let game = if manifest.names == source::Names::Game || manifest.omit_unchanged {
-            Some(Package::open(cx.config()?.objects_package()?)?)
-        } else {
-            None
-        };
+        let game = game_for(&tree, cx)?;
         let base = game.as_ref().map(|g| PackageSymbols::new(g));
-        let (writer, report) = source::build(&tree, base.as_ref())?;
+        let (writer, report) = source::build_with(&tree, base.as_ref(), Some(&sima_source::Compiler))?;
         std::fs::write(&self.out, writer.write()?)?;
         for (path, text) in &report.sidecars {
             let path = dir.join(path);
@@ -95,6 +112,63 @@ impl Build {
                 "wrote {}, leaving out {n} resources identical to the game's",
                 self.out.display()
             ),
+        }
+        Ok(())
+    }
+}
+
+/// Check a source tree: build it without writing a package, and report its problems.
+#[derive(Args)]
+pub struct Check {
+    source: PathBuf,
+}
+
+impl Check {
+    pub fn run(self, cx: &Context) -> Result<()> {
+        let tree = source::SourceTree::read(&self.source)?;
+        let game = game_for(&tree, cx)?;
+        let base = game.as_ref().map(|g| PackageSymbols::new(g));
+        let built = source::build_resources_with(&tree, base.as_ref(), Some(&sima_source::Compiler))?;
+        let sima = built.origin.values().filter(|p| p.ends_with(".sima")).count();
+        println!(
+            "{} builds: {} resources, {sima} trees from .sima",
+            self.source.display(),
+            built.resources.len()
+        );
+        Ok(())
+    }
+}
+
+/// Convert a source tree's `.sasm` files to `.sima`, each where its tree builds back to an
+/// equivalent one; the rest stay `.sasm`.
+#[derive(Args)]
+pub struct Convert {
+    source: PathBuf,
+    /// Files or folders of the tree to convert, relative to it (default: all).
+    paths: Vec<String>,
+}
+
+impl Convert {
+    pub fn run(self, cx: &Context) -> Result<()> {
+        let dir = &self.source;
+        let mut tree = source::SourceTree::read(dir)?;
+        let before = tree.files.clone();
+        let game = game_for(&tree, cx)?;
+        let base = game.as_ref().map(|g| PackageSymbols::new(g));
+        let paths: Vec<String> = self.paths.iter().map(|p| p.replace('\\', "/")).collect();
+        let paths = (!paths.is_empty()).then_some(paths.as_slice());
+        let converted = sima_source::convert(&mut tree, base.as_ref(), paths)?;
+        for path in before.keys().filter(|p| !tree.files.contains_key(*p)) {
+            std::fs::remove_file(dir.join(path))?;
+        }
+        for (path, data) in &tree.files {
+            if before.get(path) != Some(data) {
+                std::fs::write(dir.join(path), data)?;
+            }
+        }
+        println!("converted {} trees to .sima", converted.sima.len());
+        for (key, why) in &converted.kept {
+            println!("kept {key} as .sasm: {why}");
         }
         Ok(())
     }

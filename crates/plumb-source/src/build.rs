@@ -11,6 +11,7 @@ use simantics_asm::{Scope, assemble_allocated, declared_trees, forms};
 use crate::diag::{Diagnostic, Diagnostics};
 use crate::meta;
 use crate::naming::{group_token, parse_raw_name};
+use crate::sima::{Map, Sima, SimaFile};
 use crate::symbols::{GLOBAL_GROUP, PackageSymbols, Resources, tree_name};
 use crate::tree::{GROUP_FILE, MANIFEST, Manifest, Names, SourceTree};
 use crate::unpack::english_only;
@@ -108,12 +109,21 @@ pub struct BuildReport {
 /// Builds a tree into a package. `base` must be given when the manifest asks for game names or to
 /// omit unchanged resources. A tree with problems fails with its [`Diagnostics`].
 pub fn build(tree: &SourceTree, base: Option<&PackageSymbols>) -> Result<(PackageWriter, BuildReport)> {
+    build_with(tree, base, None)
+}
+
+/// [`build`], compiling `.sima` files with `sima`.
+pub fn build_with(
+    tree: &SourceTree,
+    base: Option<&PackageSymbols>,
+    sima: Option<&dyn Sima>,
+) -> Result<(PackageWriter, BuildReport)> {
     let Built {
         manifest,
         mut resources,
         mut report,
         ..
-    } = build_resources(tree, base)?;
+    } = build_resources_with(tree, base, sima)?;
     let all = resources.len();
     if manifest.omit_unchanged {
         let game =
@@ -146,17 +156,19 @@ pub fn build(tree: &SourceTree, base: Option<&PackageSymbols>) -> Result<(Packag
 
 pub struct Built<'t> {
     pub manifest: Manifest,
-    /// Uncompressed: raw files as they are, `.sasm` assembled.
+    /// Uncompressed: raw files as they are, `.sasm` assembled, `.sima` compiled.
     pub resources: BTreeMap<ResourceKey, Cow<'t, [u8]>>,
     /// The file each resource comes from.
     pub origin: BTreeMap<ResourceKey, &'t str>,
     pub report: BuildReport,
 }
 
+/// A file of trees, `.sasm` or `.sima`.
 struct SasmFile<'t> {
     path: &'t str,
     group: u32,
     text: &'t str,
+    sima: bool,
     /// Names of the trees that leave out their instance, in file order.
     unnumbered: Vec<String>,
     /// Their instances once allocated.
@@ -181,15 +193,27 @@ impl<'t> Gathered<'t> {
     }
 
     /// Reads one file of a group folder; `rest` is its path inside the folder.
-    fn read_file(&mut self, path: &'t str, rest: &str, data: &'t [u8], group: u32) -> Result<(), Diagnostic> {
+    fn read_file(
+        &mut self,
+        path: &'t str,
+        rest: &str,
+        data: &'t [u8],
+        group: u32,
+        compiler: Option<&dyn Sima>,
+    ) -> Result<(), Diagnostic> {
         if let Some(file) = rest.strip_prefix("raw/") {
             let key =
                 parse_raw_name(file, group).ok_or_else(|| Diagnostic::file(path, "not a TYPE-INSTANCE.bin name"))?;
             self.claim(key, path)?;
             self.source.resources.insert(key, Cow::Borrowed(data));
-        } else if rest.starts_with("bhav/") && rest.ends_with(".sasm") {
+        } else if rest.starts_with("bhav/") && (rest.ends_with(".sasm") || rest.ends_with(".sima")) {
             let text = utf8(path, data)?;
-            let declared = declared_trees(text).map_err(|e| Diagnostic::asm(path, text, &e))?;
+            let sima = rest.ends_with(".sima");
+            let declared = match (sima, compiler) {
+                (false, _) => declared_trees(text).map_err(|e| Diagnostic::asm(path, text, &e))?,
+                (true, Some(compiler)) => compiler.declared(path, text)?,
+                (true, None) => return Err(Diagnostic::file(path, "building Sima needs Plumb's Sima compiler")),
+            };
             let mut unnumbered = Vec::new();
             for (instance, name) in declared {
                 match instance {
@@ -219,6 +243,7 @@ impl<'t> Gathered<'t> {
                 path,
                 group,
                 text,
+                sima,
                 unnumbered,
                 allocated: HashMap::new(),
             });
@@ -261,7 +286,7 @@ impl<'t> Gathered<'t> {
         } else {
             return Err(Diagnostic::file(
                 path,
-                "unknown file; group folders hold bhav/*.sasm, bcon/, fwav/, objd/, objf/, slot/, tprp/, ttab/, str/, ttas/ and ctss/*.toml, mmat/*.toml and *.xml, and raw/*.bin",
+                "unknown file; group folders hold bhav/*.sasm and *.sima, bcon/, fwav/, objd/, objf/, slot/, tprp/, ttab/, str/, ttas/ and ctss/*.toml, mmat/*.toml and *.xml, and raw/*.bin",
             ));
         }
         Ok(())
@@ -271,8 +296,12 @@ impl<'t> Gathered<'t> {
 /// Records that `path` builds `key`, refusing a key another file builds.
 fn claim<'t>(origin: &mut BTreeMap<ResourceKey, &'t str>, key: ResourceKey, path: &'t str) -> Result<(), Diagnostic> {
     if let Some(&other) = origin.get(&key) {
+        let sources = [path, other].map(|p| p.strip_suffix(meta::SUFFIX).unwrap_or(p));
         let hint = match [path, other].iter().find(|p| p.ends_with(meta::SUFFIX)) {
             Some(sidecar) => format!(" (delete its entry in {sidecar} to allocate a new instance)"),
+            None if sources.iter().any(|p| p.ends_with(".sima")) && sources.iter().any(|p| p.ends_with(".sasm")) => {
+                " (a tree has one source, its .sima or its .sasm)".to_owned()
+            }
             None => String::new(),
         };
         return Err(Diagnostic::file(path, format!("{other} also builds {key}{hint}")));
@@ -322,6 +351,15 @@ impl Problems {
 /// with every problem found. Trees are allocated and assembled only once every `group.toml` and
 /// `.sasm` header reads, so a broken file doesn't make every call to its trees a problem too.
 pub fn build_resources<'t>(tree: &'t SourceTree, base: Option<&PackageSymbols>) -> Result<Built<'t>, Diagnostics> {
+    build_resources_with(tree, base, None)
+}
+
+/// [`build_resources`], compiling `.sima` files with `sima` once the `.sasm` ones are assembled.
+pub fn build_resources_with<'t>(
+    tree: &'t SourceTree,
+    base: Option<&PackageSymbols>,
+    sima: Option<&dyn Sima>,
+) -> Result<Built<'t>, Diagnostics> {
     let manifest = Manifest::of(tree)?;
     let base = match manifest.names {
         Names::Game => Some(base.ok_or_else(|| Diagnostic::file(MANIFEST, "asks for game names; the game is needed"))?),
@@ -361,8 +399,9 @@ pub fn build_resources<'t>(tree: &'t SourceTree, base: Option<&PackageSymbols>) 
         };
         // A group.toml with problems has its own diagnostic.
         if let Some(group) = *group {
-            let read = g.read_file(path, &path[folder.len()..], data, group);
-            names_complete &= problems.take(read).is_some() || !path.ends_with(".sasm");
+            let read = g.read_file(path, &path[folder.len()..], data, group, sima);
+            let trees = path.ends_with(".sasm") || path.ends_with(".sima");
+            names_complete &= problems.take(read).is_some() || !trees;
         }
     }
     if !names_complete {
@@ -404,7 +443,7 @@ pub fn build_resources<'t>(tree: &'t SourceTree, base: Option<&PackageSymbols>) 
 
     let symbols = PackageSymbols::layered(&source, base);
     let mut resources: BTreeMap<_, _> = source.resources.iter().map(|(&k, d)| (k, d.clone())).collect();
-    for f in sasm {
+    for f in sasm.iter().filter(|f| !f.sima) {
         let assembled = assemble_allocated(
             f.text,
             |name| f.allocated.get(name).copied(),
@@ -418,6 +457,31 @@ pub fn build_resources<'t>(tree: &'t SourceTree, base: Option<&PackageSymbols>) 
             );
         }
     }
+    let sima_files: Vec<SimaFile> = sasm
+        .iter()
+        .filter(|f| f.sima)
+        .map(|f| SimaFile {
+            path: f.path,
+            group: f.group,
+            text: f.text,
+            allocated: &f.allocated,
+        })
+        .collect();
+    // `read_file` refuses `.sima` files without a compiler.
+    if let (false, Some(compiler)) = (sima_files.is_empty(), sima) {
+        let compiled = compiler.compile(&sima_files, &Map(&resources), &symbols);
+        for (f, trees) in sima_files.iter().zip(compiled) {
+            match trees {
+                Ok(trees) => {
+                    for (instance, data) in trees {
+                        resources.insert(ResourceKey::new(TypeId::BHAV, f.group, instance, 0), Cow::Owned(data));
+                    }
+                }
+                Err(found) => problems.0.extend(found),
+            }
+        }
+    }
+    drop(sima_files);
     problems.check()?;
 
     // Instances a sidecar keeps come from the file it sits next to.
@@ -445,7 +509,7 @@ pub fn check_file(path: &str, data: &[u8]) -> Result<(), Diagnostic> {
     let (Some(file), Some(dir)) = (parts.next(), parts.next()) else {
         return Err(Diagnostic::file(path, "not in a group folder"));
     };
-    Gathered::default().read_file(path, &format!("{dir}/{file}"), data, 0)
+    Gathered::default().read_file(path, &format!("{dir}/{file}"), data, 0, None)
 }
 
 /// The folder of a `group.toml`, with its trailing `/`, if `path` is one.

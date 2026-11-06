@@ -61,6 +61,9 @@ enum Kind {
         /// Also packages without BHAVs (meshes, textures, neighbourhoods): much slower.
         #[arg(long)]
         all: bool,
+        /// Unpack BHAVs as `.sima` where they build back to equivalent trees.
+        #[arg(long)]
+        sima: bool,
     },
 }
 
@@ -76,7 +79,7 @@ impl Survey {
             Kind::Flow => flow::run(config, &out),
             Kind::Decompile { annotations } => decompile::run(config, &out, annotations),
             Kind::Packages => packages::run(config, &out),
-            Kind::Unpack { all } => unpack::run(config, &out, all),
+            Kind::Unpack { all, sima } => unpack::run(config, &out, all, sima),
         }
     }
 }

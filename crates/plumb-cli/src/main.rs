@@ -31,6 +31,8 @@ struct Cli {
 enum Command {
     Unpack(project::Unpack),
     Build(project::Build),
+    Check(project::Check),
+    Convert(project::Convert),
     Set(project::Set),
     Extract(workshop::Extract),
     Clone(workshop::CloneObject),
@@ -72,6 +74,8 @@ fn main() -> Result<()> {
     match cli.command {
         Command::Unpack(c) => c.run(&cx),
         Command::Build(c) => c.run(&cx),
+        Command::Check(c) => c.run(&cx),
+        Command::Convert(c) => c.run(&cx),
         Command::Set(c) => c.run(),
         Command::Extract(c) => c.run(&cx),
         Command::Clone(c) => c.run(&cx),

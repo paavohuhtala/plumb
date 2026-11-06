@@ -68,6 +68,7 @@ Names become lowercase ASCII with other characters replaced by `-`, at most 48 c
 Inside a group folder:
 
 - `bhav/<instance> <name>.sasm`: one BHAV in [`.sasm`](sasm.md). The instance and name in the file name are informational; the `bhav` header inside the file decides. A file may hold several `bhav` blocks. A new tree can leave out its instance, which build then allocates and records in `<file>.meta` ([below](#allocated-instances)).
+- `bhav/<instance> <name>.sima`: the same in [Sima](../sima-reference.md), functions in place of `bhav` blocks ([below](#trees-as-sima)). A tree has one source, its `.sasm` or its `.sima`; two files building the same tree is a problem.
 - `objd/<instance> <name>.toml`: object definitions with their name references ([below](#object-definitions)).
 - `objf/<instance> <name>.toml`: function tables ([below](#function-tables)).
 - `tprp/<instance> <name>.toml`: a tree's parameter and local labels ([below](#tree-labels)), named after the tree when the TPRP has no name of its own.
@@ -289,6 +290,16 @@ Build records the instance in a sidecar next to the file, `bhav/wave.sasm.meta`,
 - Nothing else needs the number. Calls name the tree (`call private "Interaction - Wave" …`), and TTAB `action` and `guard` and OBJf hooks accept the name of a tree in the same group in place of an instance. Unpack always writes instances.
 - Saved lots refer to running trees by instance ([r3-save-stacks.md](../research/r3-save-stacks.md)), so an instance shouldn't change once a build has been played with. The sidecar is what keeps it stable.
 
+## Trees as Sima
+
+A tree can be Sima instead of `.sasm`. `plumb unpack --sima` writes `.sima` for each tree that builds back from it to an equivalent tree, and `plumb convert <dir> [<path>…]` turns a tree's `.sasm` files into `.sima` the same way: all of them, or those at or under the paths. The other trees stay `.sasm`, listed with why. A `.sasm` file holding several trees stays as it is.
+
+- **Equivalent, not identical.** A `.sima` tree builds through the compiler, which writes format `0x8009` at the newest node versions, lays the nodes out itself, shares identical nodes and leaves out unreachable ones. The built tree does what the original does, but its bytes differ, so `.sasm` stays the byte-exact form and the one unpack writes by default. Equivalent means what `plumb survey decompile` gates on: the same primitives and calls along the same paths, with the same values flowing. Nodes where a thread can stop keep their indices through anchors (`@n17`), so a lot saved with a Sim inside the tree loads into the built one.
+- **Names.** A file's functions resolve names as its first tree does: a private tree with its object's semi-global and the globals, a semi-global tree with its library and the globals. So a file's trees share a scope. Calls name trees, as in `.sasm`.
+- **Instances.** `#[bhav(0x1002)]` gives a tree its instance. A function without one is allocated like a `.sasm` tree and recorded in `<file>.meta`. Converting deletes the `.sasm` file's sidecar, since the `.sima` file writes the instance.
+- **Results.** A call binds its callee's results: `let x = f();`. A `.sima` tree's results are the ones its `#[results]` and signature declare. A tree that declares none, and every `.sasm` tree, returns the temps its callers read, so the build compiles the `.sima` trees, works out the results over every BHAV of the tree and compiles again until they settle. Until its callers show them, a tree returns as many results as its calls bind, in temps 0, 1, … Unpack and convert decide by building, so a tree whose conversion would change another's results stays `.sasm`.
+- **Declarations.** Trees decompile with the package's semi-globals as types, and without library declarations or annotations.
+
 ## Unpack
 
 - A BHAV whose `.sasm` does not assemble back to its exact bytes is kept as `raw/BHAV-….bin` and reported. No BHAV in the corpus needs this.
@@ -301,7 +312,9 @@ Every resource is built from its file, and the package is written with entries i
 
 A tree with problems builds nothing: `plumb build` lists every problem with its file and, where it has one, line and column: the `.sasm` token, the TOML key or value. Trees are allocated and assembled only when every `group.toml` and `.sasm` header reads, so one broken file doesn't also turn every call to its trees into a problem.
 
-`plumb survey unpack` checks this over the corpus, and counts the raw files left by type: it unpacks every package with BHAVs in memory, builds the resources again and compares them with the original's decompressed contents. `--all` includes the packages without BHAVs.
+`plumb check <dir>` builds a tree without writing the package and lists its problems the same way.
+
+`plumb survey unpack` checks this over the corpus, and counts the raw files left by type: it unpacks every package with BHAVs in memory, builds the resources again and compares them with the original's decompressed contents. `--all` includes the packages without BHAVs. `--sima` unpacks [trees as Sima](#trees-as-sima) and checks those for equivalence instead, counting how many are also the same bytes: every one of the corpus's 554,235 trees builds back from Sima to an equivalent tree, and 25,966 of them to the same bytes.
 
 ## Editing values
 
