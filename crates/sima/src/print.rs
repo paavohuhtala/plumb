@@ -9,10 +9,11 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use simantics_asm::operands::EXPRESSION;
-use simantics_asm::owner::{CONST, CONST_TEMP, DataRef, LITERAL, LOCAL, PARAM, TEMP};
+use simantics_asm::owner::{CONST, CONST_TEMP, LITERAL, LOCAL, PARAM, TEMP};
 use simantics_asm::symbols::Scope;
 use simantics_asm::{Context, mnemonic};
 
+pub use crate::ast::DefSite;
 use crate::ast::*;
 
 /// Conditions longer than this break before each `||` or `&&` at their top level.
@@ -131,15 +132,6 @@ impl SlotKind {
     }
 }
 
-/// Where a variable's def–use web is first defined: on entry (the caller's value, or a
-/// local's zero), or at its lowest defining node. With the slot, it is the variable's address
-/// (`local[0]@n4`, `local[3]@entry`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum DefSite {
-    Entry,
-    Node(u16),
-}
-
 /// What a printout adds to the function itself.
 #[derive(Debug, Clone, Default)]
 pub struct Extras {
@@ -147,6 +139,8 @@ pub struct Extras {
     pub comments: BTreeMap<u16, String>,
     /// The variable each temp and local holds at a node: (node, kind, index) → its web.
     pub webs: BTreeMap<(u16, SlotKind, u16), DefSite>,
+    /// Names for variables by address (slot kind, index, web), over the names they declare.
+    pub names: BTreeMap<(SlotKind, u16, DefSite), String>,
 }
 
 /// The text a node's expression occupies.
@@ -182,6 +176,8 @@ pub fn printed_with(f: &Function, cx: Context, extras: &Extras) -> Printed {
     let mut p = Printer {
         e: Exprs {
             cx,
+            vars: &f.vars,
+            names: &extras.names,
             webs: &extras.webs,
             node: Cell::new(None),
         },
@@ -335,6 +331,8 @@ struct Printer<'a> {
 /// Prints expressions; separate from [`Printer`] so it can write into the printer's text.
 struct Exprs<'a> {
     cx: Context<'a>,
+    vars: &'a [Var],
+    names: &'a BTreeMap<(SlotKind, u16, DefSite), String>,
     webs: &'a BTreeMap<(u16, SlotKind, u16), DefSite>,
     /// The node whose expression is being printed.
     node: Cell<Option<u16>>,
@@ -410,6 +408,17 @@ impl Printer<'_> {
             }
             self.comment_lines(&indent, &nodes);
         }
+        if let StmtKind::Let(v, _) = s.kind
+            && let Some(n) = self.e.vars[v as usize].slot
+        {
+            self.out
+                .plain(&indent)
+                .plain("#[")
+                .kw("slot")
+                .plain("(")
+                .num(&n.to_string())
+                .plain(")]\n");
+        }
         let line = self.out.len();
         self.out.plain(&indent);
         if let Some(l) = &s.label {
@@ -420,6 +429,27 @@ impl Printer<'_> {
             StmtKind::Assign(a) => {
                 self.e.assign(&mut self.out, a);
                 let notes = self.e.constant_notes(&[a.lhs, a.rhs]);
+                self.out.plain(";").notes(&notes).plain("\n");
+            }
+            StmtKind::Let(v, init) => {
+                self.out.kw("let").plain(" ");
+                if self.e.vars[*v as usize].mutable {
+                    self.out.kw("mut").plain(" ");
+                }
+                let mut notes = Vec::new();
+                match init {
+                    Some(a) => {
+                        let start = self.out.len();
+                        let outer = self.e.node.replace(a.at.0.node);
+                        self.e.value(&mut self.out, &Place::Var(*v));
+                        self.out.plain(" ").op("=").plain(" ");
+                        self.e.value(&mut self.out, &a.rhs);
+                        self.out.span(a.at.0, start);
+                        self.e.node.set(outer);
+                        notes = self.e.constant_notes(&[a.rhs]);
+                    }
+                    None => self.e.value(&mut self.out, &Place::Var(*v)),
+                }
                 self.out.plain(";").notes(&notes).plain("\n");
             }
             StmtKind::Eval(e, on_false) => {
@@ -584,9 +614,9 @@ impl Exprs<'_> {
 
     /// `[4] = 3` for each constant entry among `refs` whose value is known; `label = 3` when
     /// the entry has a label.
-    fn constant_notes(&self, refs: &[DataRef]) -> Vec<String> {
+    fn constant_notes(&self, refs: &[Place]) -> Vec<String> {
         let mut n: Vec<String> = Vec::new();
-        for r in refs {
+        for r in refs.iter().filter_map(|p| p.data_ref()) {
             let Some((Some(scope), instance, Some(entry))) = r.constant() else {
                 continue;
             };
@@ -672,7 +702,30 @@ impl Exprs<'_> {
         t
     }
 
-    fn value(&self, t: &mut Text, r: &DataRef) {
+    /// A variable's name, as annotated or declared, and the address of its web.
+    fn var(&self, v: u16) -> (&str, Option<Ref>) {
+        let var = &self.vars[v as usize];
+        let web = var.web.0;
+        let name = web
+            .and_then(|(i, d)| self.names.get(&(SlotKind::Local, i, d)))
+            .map_or(var.name.as_str(), String::as_str);
+        let refers = web.map(|(index, def)| Ref::Slot {
+            kind: SlotKind::Local,
+            index,
+            def: Some(def),
+        });
+        (name, refers)
+    }
+
+    fn value(&self, t: &mut Text, p: &Place) {
+        let r = match p {
+            Place::Ref(r) => r,
+            Place::Var(v) => {
+                let (name, refers) = self.var(*v);
+                t.tok(TokenKind::Name, name, refers);
+                return;
+            }
+        };
         let slot = |kind| {
             Some(Ref::Slot {
                 kind,
@@ -699,11 +752,13 @@ impl Exprs<'_> {
     }
 
     /// A flag argument: its name when the place's flags have names.
-    fn flag(&self, t: &mut Text, lhs: &DataRef, rhs: &DataRef) {
+    fn flag(&self, t: &mut Text, lhs: &Place, rhs: &Place) {
         match lhs
-            .flag_names()
-            .filter(|_| rhs.owner == LITERAL)
-            .and_then(|names| names.iter().find(|(v, _)| *v == rhs.value as u32))
+            .data_ref()
+            .and_then(|l| l.flag_names())
+            .zip(rhs.data_ref())
+            .filter(|(_, rhs)| rhs.owner == LITERAL)
+            .and_then(|(names, rhs)| names.iter().find(|(v, _)| *v == rhs.value as u32))
         {
             Some((_, n)) => {
                 t.tok(TokenKind::Constant, n, None);
@@ -713,7 +768,7 @@ impl Exprs<'_> {
     }
 
     /// `l.name(…)`, where `arg` writes the argument.
-    fn method(&self, t: &mut Text, l: &DataRef, name: &str, arg: impl FnOnce(&mut Text)) {
+    fn method(&self, t: &mut Text, l: &Place, name: &str, arg: impl FnOnce(&mut Text)) {
         self.value(t, l);
         t.plain(".").primitive(name, EXPRESSION).plain("(");
         arg(t);
@@ -927,7 +982,7 @@ fn else_if(b: &Block) -> Option<(&Cond, &Block, Option<&Block>)> {
 }
 
 /// The places a node expression reads or writes.
-fn places(e: &NodeExpr) -> Vec<DataRef> {
+fn places(e: &NodeExpr) -> Vec<Place> {
     match e {
         NodeExpr::Compare(c) => vec![c.lhs, c.rhs],
         NodeExpr::Method(m) => vec![m.lhs, m.rhs],

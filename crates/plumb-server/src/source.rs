@@ -231,6 +231,7 @@ fn make(
     let extras = sima::print::Extras {
         webs: d.webs.clone(),
         comments,
+        ..Default::default()
     };
     let printed = sima::print::printed_with(&d.function, env.context(), &extras);
     let lines = Lines::new(&printed.text);

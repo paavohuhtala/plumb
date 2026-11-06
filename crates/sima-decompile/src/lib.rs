@@ -18,7 +18,7 @@ mod vars;
 use plumb_resources::bhav::Bhav;
 use sima::ast::{self, Block, Function, Header, Marks, NodeExpr, Stmt, StmtKind};
 use simantics_asm::Context;
-use simantics_asm::owner::DataRef;
+
 use simantics_asm::symbols::{Scope, identifier};
 use simantics_ir::dataflow::CallSummary;
 use simantics_ir::semantics::Push;
@@ -250,7 +250,12 @@ pub fn decompile(instance: u16, bhav: &Bhav, env: &dyn Env) -> Decompiled {
     let name_bytes = &bhav.filename[..name_len];
     let fn_name = function_name(&String::from_utf8_lossy(name_bytes)).unwrap_or_else(|| format!("bhav_{instance:04x}"));
     let mut me = false;
-    visit_refs(&body, &mut |r| me |= node::is_me(r));
+    let mut body = body;
+    body.visit_places(&mut |_, p| {
+        if let ast::Place::Ref(r) = p {
+            me |= node::is_me(r);
+        }
+    });
     let function = Function {
         header: Header {
             id: Some(instance),
@@ -264,6 +269,7 @@ pub fn decompile(instance: u16, bhav: &Bhav, env: &dyn Env) -> Decompiled {
         name: fn_name,
         me,
         params: vec![None; bhav.arg_count as usize],
+        vars: Vec::new(),
         body,
     };
     let check = check_prepared(&function, &prepared, &nodes);
@@ -396,70 +402,5 @@ fn to_cond(c: &graph::Cond, expr: &dyn Fn(u32) -> NodeExpr) -> ast::Cond {
         graph::Cond::Not(c) => to_cond(c, expr).negate(),
         graph::Cond::And(a, b) => ast::Cond::and(vec![to_cond(a, expr), to_cond(b, expr)]),
         graph::Cond::Or(a, b) => ast::Cond::or(vec![to_cond(a, expr), to_cond(b, expr)]),
-    }
-}
-
-fn visit_refs(b: &Block, f: &mut dyn FnMut(&DataRef)) {
-    for s in &b.stmts {
-        match &s.kind {
-            StmtKind::Assign(a) => {
-                f(&a.lhs);
-                f(&a.rhs);
-            }
-            StmtKind::Eval(e, _) => expr_refs(e, f),
-            StmtKind::Assert(c) | StmtKind::Return(c) => cond_refs(c, f),
-            StmtKind::If(c, a, b) => {
-                cond_refs(c, f);
-                visit_refs(a, f);
-                if let Some(b) = b {
-                    visit_refs(b, f);
-                }
-            }
-            StmtKind::While(c, b) => {
-                cond_refs(c, f);
-                visit_refs(b, f);
-            }
-            StmtKind::Loop(b) => visit_refs(b, f),
-            _ => {}
-        }
-    }
-    if let Some(c) = &b.tail {
-        cond_refs(c, f);
-    }
-}
-
-fn cond_refs(c: &ast::Cond, f: &mut dyn FnMut(&DataRef)) {
-    match c {
-        ast::Cond::Node(e) => expr_refs(e, f),
-        ast::Cond::Not(c) => cond_refs(c, f),
-        ast::Cond::And(v) | ast::Cond::Or(v) => v.iter().for_each(|c| cond_refs(c, f)),
-        _ => {}
-    }
-}
-
-fn expr_refs(e: &NodeExpr, f: &mut dyn FnMut(&DataRef)) {
-    match e {
-        NodeExpr::Compare(c) => {
-            f(&c.lhs);
-            f(&c.rhs);
-        }
-        NodeExpr::Method(m) => {
-            f(&m.lhs);
-            f(&m.rhs);
-        }
-        NodeExpr::Call(c) => {
-            if let ast::CallArgs::List(v) = &c.args {
-                v.iter().for_each(&mut *f);
-            }
-        }
-        NodeExpr::Intrinsic(i) => {
-            for a in &i.args {
-                match a {
-                    ast::Arg::Named(_, ast::ArgValue::Place(r)) | ast::Arg::Positional(ast::ArgValue::Place(r)) => f(r),
-                    ast::Arg::Named(_, ast::ArgValue::List(v)) => v.iter().for_each(&mut *f),
-                    _ => {}
-                }
-            }
-        }
     }
 }

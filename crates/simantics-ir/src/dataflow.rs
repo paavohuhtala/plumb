@@ -6,6 +6,7 @@
 //! callee does; [`Flow::new`] takes that from a [`CallSummary`] per call, and assumes the worst
 //! for calls without one.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::ops::{BitAnd, BitOr, BitOrAssign, Sub};
 
@@ -508,6 +509,98 @@ pub fn reaching(tree: &Tree, flow: &Flow) -> Reaching {
         }
     }
     Reaching { defs, reach_in }
+}
+
+/// Def–use webs of the slots `keep` selects. Every use joins the definitions that reach it,
+/// and a node that reads and writes a slot (`x += 1`) joins its read and its write, so each
+/// web is one variable.
+#[derive(Debug, Clone, Default)]
+pub struct Webs {
+    /// The web of each kept slot a reachable node reads or writes.
+    pub at: HashMap<(u32, Slot), usize>,
+    /// Per web: whether a value from entry (the caller's, or a local's zero) reaches a use.
+    pub entry: Vec<bool>,
+    /// Per web: its lowest defining node.
+    pub first: Vec<Option<u32>>,
+}
+
+pub fn webs(tree: &Tree, flow: &Flow, keep: impl Fn(Slot) -> bool) -> Webs {
+    if tree.nodes.is_empty() {
+        return Webs::default();
+    }
+    let reach = reaching(tree, flow);
+    let reachable = flow.reachable();
+    let index: HashMap<Def, usize> = reach.defs.iter().enumerate().map(|(i, d)| (*d, i)).collect();
+    let mut parent: Vec<usize> = (0..reach.defs.len()).collect();
+    fn find(p: &mut [usize], mut x: usize) -> usize {
+        while p[x] != x {
+            p[x] = p[p[x]];
+            x = p[x];
+        }
+        x
+    }
+    let union = |p: &mut Vec<usize>, a: usize, b: usize| {
+        let (a, b) = (find(p, a), find(p, b));
+        p[a] = b;
+    };
+    // A use's web, by one of the definitions reaching it.
+    let mut uses: HashMap<(u32, Slot), usize> = HashMap::new();
+    for n in (0..tree.nodes.len()).filter(|&n| reachable[n]) {
+        for slot in flow.nodes[n].uses.iter().filter(|&s| keep(s)) {
+            let defs: Vec<usize> = reach.of(n, slot).map(|d| index[d]).collect();
+            for w in defs.windows(2) {
+                union(&mut parent, w[0], w[1]);
+            }
+            if let Some(&d) = defs.first() {
+                uses.insert((n as u32, slot), d);
+            }
+        }
+    }
+    let mut at_def: Vec<((u32, Slot), usize)> = Vec::new();
+    for (i, d) in reach.defs.iter().enumerate() {
+        if let Site::Node(n) = d.site
+            && keep(d.slot)
+            && reachable[n as usize]
+        {
+            if let Some(&u) = uses.get(&(n, d.slot)) {
+                union(&mut parent, i, u);
+            }
+            at_def.push(((n, d.slot), i));
+        }
+    }
+    // Dense web numbers, in order of first definition.
+    let mut number: HashMap<usize, usize> = HashMap::new();
+    let mut w = Webs::default();
+    let mut web_of = |p: &mut Vec<usize>, d: usize, w: &mut Webs| {
+        let root = find(p, d);
+        *number.entry(root).or_insert_with(|| {
+            w.entry.push(false);
+            w.first.push(None);
+            w.entry.len() - 1
+        })
+    };
+    for (i, d) in reach.defs.iter().enumerate() {
+        if !keep(d.slot) {
+            continue;
+        }
+        let k = web_of(&mut parent, i, &mut w);
+        match d.site {
+            Site::Entry => {}
+            Site::Node(n) => w.first[k] = Some(w.first[k].map_or(n, |f| f.min(n))),
+        }
+    }
+    for (&at, &d) in &uses {
+        let k = web_of(&mut parent, d, &mut w);
+        w.at.insert(at, k);
+        // A use the entry value reaches.
+        let entry = reach.of(at.0 as usize, at.1).any(|d| d.site == Site::Entry);
+        w.entry[k] |= entry;
+    }
+    for (at, d) in at_def {
+        let k = web_of(&mut parent, d, &mut w);
+        w.at.entry(at).or_insert(k);
+    }
+    w
 }
 
 #[cfg(test)]
