@@ -5,6 +5,11 @@
 //! paused. It uses the same engine entry as Run Tree by Name's immediate modes. Afterwards the
 //! object's thread is put back as it was: its temps, and after an error its frame stack and the
 //! run's bookkeeping, which the error skipped.
+//!
+//! A timed test is pushed onto an object's thread instead and runs with the clock, a node per
+//! interpreter step, until it returns. Below it the plugin pushes the host tree, whose next node
+//! tells the test's exit. Its steps run through a C++ catch, so a VM error stops the test without
+//! reaching the game.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -15,6 +20,11 @@ use crate::game::{self, Frame, expect_bytes};
 
 /// Test trees report through this global tree: `(check, actual, expected)`.
 pub const REPORT_TREE: u16 = 0x0fff;
+/// The timed-test host tree: node 0 takes the pushed test's exit, to node 1 (true) or 2 (false).
+pub const HOST_TREE: u16 = 0x0ffd;
+/// Run before a timed test is pushed: a Sleep of 0 ticks, which resets the object's sleep counter.
+/// The pushed tree's first Sleep would otherwise read the interrupted sleep's counter and end at once.
+pub const RESET_SLEEP_TREE: u16 = 0x0ffb;
 /// The largest object ID searched when no object is named.
 const MAX_OBJECT_ID: usize = 4096;
 
@@ -22,6 +32,10 @@ const MAX_OBJECT_ID: usize = 4096;
 /// `thiscall(thread, tree table, stack object, tree, Me, 4, args, 0, 0) -> bool`.
 const RUN_TREE_NOW: usize = 0x008c_84e0;
 const RUN_TREE_NOW_BYTES: [u8; 10] = [0x8b, 0x44, 0x24, 0x20, 0x8b, 0x54, 0x24, 0x18, 0x53, 0x56];
+/// Pushes a tree onto a thread as a call: `thiscall(thread, tree table, args, tree, 0, Me,
+/// stack object, kind) -> bool`. Kind 1 is a pushed call (3 is Reset's main, 4 a synchronous run).
+const PUSH_FRAME: usize = 0x0092_a360;
+const PUSH_FRAME_BYTES: [u8; 10] = [0x55, 0x8b, 0xec, 0x6a, 0xff, 0x68, 0x88, 0x26, 0x17, 0x01];
 /// Slot 0x34 of every VM thread's vtable is the step function. An object's thread is at
 /// object + 4; each object class has its own vtables.
 const THREAD_STEP: usize = 0x34;
@@ -59,6 +73,9 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 static REPORTS: Mutex<Vec<Report>> = Mutex::new(Vec::new());
 /// The first VM error raised during the test, as `valid << 48 | code << 32 | tree << 16 | node`.
 static FIRST_ERROR: AtomicU64 = AtomicU64::new(0);
+/// The thread of the timed test in progress, or 0.
+static TIMED_THREAD: AtomicUsize = AtomicUsize::new(0);
+static TIMED: Mutex<Option<Timed>> = Mutex::new(None);
 
 unsafe extern "C" {
     fn plumb_run_tree_guarded(
@@ -74,7 +91,8 @@ unsafe extern "C" {
 }
 
 pub fn verify() -> Result<(), String> {
-    expect_bytes("run tree now", RUN_TREE_NOW, &RUN_TREE_NOW_BYTES)
+    expect_bytes("run tree now", RUN_TREE_NOW, &RUN_TREE_NOW_BYTES)?;
+    expect_bytes("push frame", PUSH_FRAME, &PUSH_FRAME_BYTES)
 }
 
 /// Whether `thread` looks like a VM thread: its vtable's step slot is the step function.
@@ -142,6 +160,10 @@ pub fn on_step(thread: usize, frame: usize) {
             TABLE.store(read::<usize>(thread - 4 + OBJECT_TABLE), Ordering::Relaxed);
         }
     }
+    if is_timed_step(thread) {
+        on_timed_step(frame);
+        return;
+    }
     if ACTIVE.load(Ordering::Relaxed)
         && let Some(frame) = Frame::read(frame)
         && frame.tree == REPORT_TREE
@@ -157,7 +179,21 @@ pub fn on_step(thread: usize, frame: usize) {
 }
 
 /// Called by the exception handler for every VM error, with the top frame of the thread running.
-pub fn on_vm_error(code: u32, top: Option<&Frame>) {
+pub fn on_vm_error(thread: usize, code: u32, top: Option<&Frame>) {
+    if is_timed_step(thread) {
+        let mut timed = TIMED.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(timed) = timed.as_mut()
+            && timed.error.is_none()
+        {
+            let (tree, node) = top.map_or((0, 0), |f| (f.tree, f.node));
+            timed.error = Some(VmError {
+                code: code as i32,
+                tree,
+                node,
+            });
+        }
+        return;
+    }
     if ACTIVE.load(Ordering::Relaxed) {
         let (tree, node) = top.map_or((0, 0), |f| (f.tree, f.node));
         let packed = 1 << 48 | (code as u64 & 0xffff) << 32 | (tree as u64) << 16 | node as u64;
@@ -198,6 +234,17 @@ unsafe fn guid(object: usize) -> u32 {
     }
 }
 
+/// The object with ID `me`, else the first one with definition GUID `guid_filter`, else the first.
+fn find(me: Option<u16>, guid_filter: Option<u32>) -> Result<usize, String> {
+    match me {
+        Some(id) => unsafe { object(id) }.ok_or(format!("no object {id}")),
+        None => (1..=MAX_OBJECT_ID as u16)
+            .filter_map(|id| unsafe { object(id) })
+            .find(|&object| guid_filter.is_none_or(|g| unsafe { guid(object) } == g))
+            .ok_or_else(|| "no matching object on the lot".into()),
+    }
+}
+
 /// The lot's objects. Main thread.
 pub fn objects() -> Result<Vec<Object>, String> {
     if TABLE.load(Ordering::Relaxed) == 0 {
@@ -218,13 +265,7 @@ pub fn objects() -> Result<Vec<Object>, String> {
 /// Runs a tree to completion on an object (the first one with `guid` when given, else the first
 /// object), with `args` as its parameters. Main thread.
 pub fn run(tree: u16, me: Option<u16>, guid_filter: Option<u32>, args: [u16; 8]) -> Result<Outcome, String> {
-    let object = match me {
-        Some(id) => unsafe { object(id) }.ok_or(format!("no object {id}"))?,
-        None => (1..=MAX_OBJECT_ID as u16)
-            .filter_map(|id| unsafe { object(id) })
-            .find(|&object| guid_filter.is_none_or(|g| unsafe { guid(object) } == g))
-            .ok_or("no matching object on the lot")?,
-    };
+    let object = find(me, guid_filter)?;
     unsafe {
         let me = read::<u16>(object + OBJECT_ID);
         let thread = object + 4;
@@ -341,4 +382,164 @@ impl Saved {
             set(lock, self.lock);
         }
     }
+}
+
+/// A timed test in progress.
+struct Timed {
+    thread: usize,
+    me: u16,
+    temps_at: usize,
+    temps: [u16; 8],
+    saved: Saved,
+    reports: Vec<Report>,
+    /// The test's exit, once the host tree has taken it.
+    exit: Option<bool>,
+    error: Option<VmError>,
+}
+
+#[derive(Serialize)]
+pub struct TimedStatus {
+    /// `running`; then `true`, `false`, `error` or `aborted`, once the test is over and cleaned up.
+    pub result: &'static str,
+    pub me: u16,
+    pub reports: Vec<Report>,
+    pub error: Option<VmError>,
+}
+
+/// Whether a step on `thread` belongs to the timed test: its thread, and not a synchronous run
+/// the plugin started on it between frames.
+pub fn is_timed_step(thread: usize) -> bool {
+    thread != 0 && TIMED_THREAD.load(Ordering::Relaxed) == thread && !ACTIVE.load(Ordering::Relaxed)
+}
+
+fn on_timed_step(frame: usize) {
+    let Some(frame) = Frame::read(frame) else { return };
+    let mut timed = TIMED.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(timed) = timed.as_mut() else { return };
+    if timed.exit.is_some() || timed.error.is_some() {
+        return;
+    }
+    if frame.tree == REPORT_TREE && frame.node == 0 && frame.params.len() >= 3 {
+        timed.reports.push(Report {
+            check: frame.params[0] as i16,
+            actual: frame.params[1] as i16,
+            expected: frame.params[2] as i16,
+        });
+    } else if frame.tree == HOST_TREE && (frame.node == 1 || frame.node == 2) {
+        timed.exit = Some(frame.node == 1);
+    }
+}
+
+/// Called by the step hook when a timed test's step raised `code` (-2 for another exception). The
+/// exception handler has usually recorded the error with its tree and node already.
+pub fn on_timed_error(code: i32) {
+    let mut timed = TIMED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(timed) = timed.as_mut()
+        && timed.error.is_none()
+    {
+        timed.error = Some(VmError { code, tree: 0, node: 0 });
+    }
+}
+
+/// Pushes the host tree and then `tree` onto an object's thread, to run with the clock. Main thread.
+pub fn push(tree: u16, kind: u32, me: Option<u16>, guid_filter: Option<u32>, args: [u16; 8]) -> Result<u16, String> {
+    if TIMED_THREAD.load(Ordering::Relaxed) != 0 {
+        return Err("a timed test is already running".into());
+    }
+    let object = find(me, guid_filter)?;
+    type Push = unsafe extern "thiscall" fn(usize, usize, *const u16, u32, u32, u32, u32, u32) -> u8;
+    unsafe {
+        let me = read::<u16>(object + OBJECT_ID);
+        let thread = object + 4;
+        if !is_thread(thread) {
+            return Err(format!("object {me} has no VM thread"));
+        }
+        if read::<u16>(thread + THREAD_PENDING_ERROR) != 0 {
+            return Err(format!("object {me} has a pending VM error"));
+        }
+        let table = call0(object, OBJECT_TREE_TABLE);
+        let temps_at = read::<usize>(thread + THREAD_TEMPS);
+        let timed = Timed {
+            thread,
+            me,
+            temps_at,
+            temps: read(temps_at),
+            saved: Saved::take(thread),
+            reports: Vec::new(),
+            exit: None,
+            error: None,
+        };
+        let none = [0u16; 8];
+        let mut exit = 0u8;
+        let code = plumb_run_tree_guarded(
+            RUN_TREE_NOW,
+            thread,
+            table,
+            0,
+            RESET_SLEEP_TREE as u32,
+            me as u32,
+            none.as_ptr(),
+            &mut exit,
+        );
+        if code != -1 || exit == 0 || read::<u16>(thread + THREAD_PENDING_ERROR) != 0 {
+            timed.saved.restore(thread);
+            write(temps_at, timed.temps);
+            return Err(format!(
+                "the sleep reset tree {RESET_SLEEP_TREE:#06x} failed (code {code})"
+            ));
+        }
+        let push: Push = std::mem::transmute(PUSH_FRAME);
+        if push(thread, table, none.as_ptr(), HOST_TREE as u32, 0, me as u32, 0, 1) == 0 {
+            timed.saved.restore(thread);
+            return Err(format!("couldn't push the host tree {HOST_TREE:#06x}"));
+        }
+        if push(thread, table, args.as_ptr(), tree as u32, 0, me as u32, 0, kind) == 0 {
+            timed.saved.restore(thread);
+            return Err(format!("couldn't push tree {tree:#06x}"));
+        }
+        *TIMED.lock().unwrap_or_else(|e| e.into_inner()) = Some(timed);
+        TIMED_THREAD.store(thread, Ordering::Relaxed);
+        Ok(me)
+    }
+}
+
+/// The timed test's progress. A test that is over, or aborted, is cleaned up: after an error or an
+/// abort the frames it left are popped and the thread's bookkeeping put back, and its temps are
+/// restored either way. Main thread.
+pub fn timed_status(abort: bool) -> Result<TimedStatus, String> {
+    let mut slot = TIMED.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(timed) = slot.as_ref() else {
+        return Err("no timed test is running".into());
+    };
+    if timed.error.is_none() && timed.exit.is_none() && !abort {
+        return Ok(TimedStatus {
+            result: "running",
+            me: timed.me,
+            reports: timed.reports.clone(),
+            error: None,
+        });
+    }
+    let Some(timed) = slot.take() else {
+        return Err("no timed test is running".into());
+    };
+    drop(slot);
+    TIMED_THREAD.store(0, Ordering::Relaxed);
+    unsafe {
+        // After a normal exit the host tree has returned to what the thread was running.
+        if timed.exit.is_none() || timed.error.is_some() {
+            timed.saved.restore(timed.thread);
+        }
+        write(timed.temps_at, timed.temps);
+    }
+    Ok(TimedStatus {
+        result: match (&timed.error, timed.exit) {
+            (Some(_), _) => "error",
+            (None, Some(true)) => "true",
+            (None, Some(false)) => "false",
+            (None, None) => "aborted",
+        },
+        me: timed.me,
+        reports: timed.reports,
+        error: timed.error,
+    })
 }

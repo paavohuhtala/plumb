@@ -1,0 +1,6 @@
+// Sleep counts its parameter down in place: afterwards it is 0.
+bhav 0x0F08 "Plumb Test - Sleep Counts Down" {
+    args ticks
+    sleep(ticks: param[0])
+    call global 0x0FFF (1, param[0], 0)          -> true
+}

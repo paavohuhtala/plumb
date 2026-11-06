@@ -1,0 +1,4 @@
+bhav 0x0F01 "Plumb Test - Sleep Then True" {
+    args ticks
+    sleep(ticks: param[0])                       -> true else true
+}

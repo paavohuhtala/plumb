@@ -34,6 +34,10 @@ static CURRENT_THREAD: AtomicUsize = AtomicUsize::new(0);
 static SAMPLES_LEFT: AtomicU32 = AtomicU32::new(0);
 
 const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
+
+unsafe extern "C" {
+    fn plumb_step_guarded(step: usize, thread: usize, frame: usize, arg: i32, code: *mut i32) -> i32;
+}
 const MSVC_CPP_EXCEPTION: u32 = 0xE06D_7363;
 const MSVC_CPP_MAGIC: usize = 0x1993_0520;
 
@@ -78,8 +82,19 @@ pub fn log_stats(elapsed: Duration) {
 
 unsafe extern "thiscall-unwind" fn step_hook(thread: usize, frame: usize, arg: i32) -> i32 {
     let sampled = before_step(thread, frame);
-    let original: StepFn = unsafe { std::mem::transmute(ORIGINAL_STEP.load(Ordering::Relaxed)) };
-    let result = unsafe { original(thread, frame, arg) };
+    let original = ORIGINAL_STEP.load(Ordering::Relaxed);
+    let result = if crate::testing::is_timed_step(thread) {
+        // A timed test's errors are caught here, so they never reach the game's tick loop.
+        let mut code = -1;
+        let result = unsafe { plumb_step_guarded(original, thread, frame, arg, &mut code) };
+        if code != -1 {
+            guarded(|| crate::testing::on_timed_error(code));
+        }
+        result
+    } else {
+        let original: StepFn = unsafe { std::mem::transmute(original) };
+        unsafe { original(thread, frame, arg) }
+    };
     if sampled {
         guarded(|| log::line(format_args!("  -> {result}")));
     }
@@ -144,7 +159,7 @@ unsafe extern "system" fn vm_error_handler(info: *mut EXCEPTION_POINTERS) -> i32
         let thread = CURRENT_THREAD.load(Ordering::Relaxed);
         let depth = game::thread_depth(thread).unwrap_or(0);
         let top = game::thread_top_frame(thread).and_then(Frame::read);
-        crate::testing::on_vm_error(code, top.as_ref());
+        crate::testing::on_vm_error(thread, code, top.as_ref());
         match top {
             Some(frame) => log::try_line(format_args!(
                 "VM error {code} on OS thread {}: thread {thread:#x} depth {depth} {frame}",

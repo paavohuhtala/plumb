@@ -1,0 +1,6 @@
+// Idles forever, a tick at a time. Timed tests are pushed on top; whatever they return, the loop
+// goes on.
+bhav 0x1000 "Function - Main" {
+n0:
+    call global 0x0118 (1)                       -> n0 else n0
+}

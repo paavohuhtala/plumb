@@ -12,7 +12,7 @@ UI interaction (catalogue tiles, prices, dialogs) is out of scope, since posted 
 
 ## A suite
 
-A suite is a folder with `suite.toml` and the test package's [source tree](formats/source-tree.md) in `source/`. The first suite, `tests/in-game/vm-basics`, checks known Expression, call and error semantics.
+A suite is a folder with `suite.toml` and the test package's [source tree](formats/source-tree.md) in `source/`. The in-repo suites are `tests/in-game/vm-basics` (Expression, call and error semantics) and `tests/in-game/timed` (timed tests, the controller and Sleep).
 
 ```toml
 name = "vm-basics"            # the package is ts2test-vm-basics.package
@@ -20,30 +20,33 @@ name = "vm-basics"            # the package is ts2test-vm-basics.package
 [[test]]
 tree = 0x0F05
 name = "Division by zero raises 38"
-expect = { error = 38 }       # "true" (the default), "false", or { error = <code> }
+expect = { error = 38 }       # "true" (the default), "false", "timeout", or { error = <code> }
 # guid = 0x…                  # run on the first object with this definition GUID
+# controller = true           # run on the test controller
+# minutes = 10                # a timed test, failing after 10 game minutes
 # args = [1, 2]               # the tree's parameters, at most 8
 ```
 
-- **Tests are global trees** at instances `0x0F00`–`0x0FFF`. No tree in the install or the user's Downloads uses them (the highest global is `0x067B`), so the package only adds resources. A global runs against any object's tree table, so a test needs no object of its own.
-- **Checks** call the reserved report tree `0x0FFF`, "Plumb Test - Report", with `(check, actual, expected)`. The tree itself only returns true. The plugin's step hook sees its frame start and records the three parameters. A test passes when its exit or error matches `expect` and every check has `actual == expected`.
-- The source tree uses `names = "package"`, so it builds without the game's `objects.package`; a unit test builds the in-repo suites in the default gates.
+- **Tests are global trees** at instances `0x0F00`–`0x0FFA`. No tree in the install or the user's Downloads uses them (the highest global is `0x067B`), so the package only adds resources. A global runs against any object's tree table, so a test needs no object of its own.
+- **Checks** call the report tree `0x0FFF`, "Plumb Test - Report", with `(check, actual, expected)`. The tree itself only returns true. The plugin's step hook sees its frame start and records the three parameters. A test passes when its exit or error matches `expect` and every check has `actual == expected`.
+- **The harness's own resources** are added to every test package: the report tree, `0x0FFB`–`0x0FFE` for timed tests and the controller, and the controller object. A suite's file for the same resource replaces the harness's. They live in `crates/plumb-cli/src/commands/game/harness/`.
+- The source tree uses `names = "package"`, so it builds without the game's `objects.package`; a unit test builds the in-repo suites, with the harness, in the default gates.
 
 ## A run
 
 ```
-plumb game test <suite> --hood N004 --lot "Alue 52" [--filter <text>] [--keep] [--reuse]
+plumb game test <suite> --hood N004 --lot "Alue 52" [--filter <text>] [--keep] [--reuse] [--json]
 ```
 
 1. Build the package from `source/` in memory.
 2. List every file under the documents folder (size and modification time).
 3. Prepare a fresh scratch user-data folder under the user cache directory (`Plumb/game-test/<hood>`; [Isolation](research/game-automation.md#isolation)) and write `Downloads/ts2test-<suite>.package` into it. With `--reuse`, keep the folder a `--keep` run left, so tests can run on a scratch neighbourhood edited in between.
 4. Launch into the lot in Live mode, as `plumb game run` does. The lot stays paused; tests don't need the clock.
-5. Send one `run_test` request per test and print a line for each.
+5. Run each test and print a line for it: a `run_test` request, or for a timed test `push_test` and `timed_status` polls with the clock at ultra speed. The clock is paused again after the last test.
 6. Quit the game and delete the scratch folder, unless `--keep` is given.
 7. List the documents folder again and fail if any file was added, changed or removed.
 
-The command exits non-zero when a test fails or the documents folder changed. **Confirmed** in Testilaakso: the vm-basics suite passes unattended, 8 tests in about 40 seconds from launch to exit, and the documents folder is unchanged.
+The command exits non-zero when a test fails or the documents folder changed. With `--json` it prints one JSON document on stdout instead of the lines (they go to stderr): the suite name, per test the tree, name, `passed`, `result` (`true`, `false`, `error`, `timeout`, or `failed` when the harness couldn't run it), `me`, `reports`, `error`, `minutes` for a timed test and `message`, and `documents_changed`. It is the format for the daemon and CI. **Confirmed** in Testilaakso: the vm-basics suite passes unattended, 8 tests in about 40 seconds from launch to exit, and the documents folder is unchanged.
 
 ## How a test runs
 
@@ -59,12 +62,29 @@ The command exits non-zero when a test fails or the documents folder changed. **
   - The plugin's first-chance exception handler records the code, tree and node either way.
   - After an error the plugin pops the frames the run left, restores the run's bookkeeping (iteration counter, synchronous-run depth and flag, clock lock), and clears the pending error. The object then carries on as if nothing happened: no dialog, no reset, no `ObjectError` log, and the lot runs normally at ultra speed afterwards.
 
+## The test controller
+
+A test with `controller = true` runs on the harness's controller, "Plumb Test Controller" (GUID `0x50C2FC01`), an object with no model whose main tree idles a tick at a time. The first such test creates it out of the world by running `0x0FFE`, which reports the new object's ID. It stays on the scratch lot for the rest of the run. Its OBJD copies the fields of a Maxis controller (Controller - Age), type 7 (`sim_type`) and the global-Sim-object flag included. **Confirmed:** with a minimal OBJD of type 4 (`normal`), Create New Object Instance took its false exit; which field matters isn't narrowed down.
+
+## Timed tests
+
+A test with `minutes` runs with the clock instead of to completion between frames, for routing, animation, Sleep and anything else that yields. **Confirmed** in Testilaakso by the `timed` suite:
+
+- The plugin first runs `0x0FFB` synchronously on the object: a Sleep of 0 ticks. Sleep keeps a per-object counter of the sleep in progress, and the first Sleep of a tree pushed onto a sleeping object reads the interrupted one's and ends at once. The reset clears it.
+- It then pushes the host tree `0x0FFD` and the test tree onto the object's thread with `vm_PushFrame` (`0x92A360`), the push behind calls, as a call with stack object 0 and the test's arguments. The host's node 0 never runs. When the test returns, it takes the test's exit, so the step hook seeing node 1 or 2 run tells true or false. The host then returns to whatever the thread was doing; on the controller, that is its idle loop.
+- While the test runs, the steps of its thread go through a C++ catch in the plugin's step hook. A VM error ends the test as `error` and never reaches the game: the step yields, and the next `timed_status` pops the frames the test left and puts the thread's bookkeeping back. The controller carries on afterwards.
+- The CLI sets ultra speed, reads the game clock through `0x0FFC` (minute of the day, as a report) every 250 ms, and aborts the test once `minutes` game minutes have passed, or after `--timeout` seconds. An abort pops the test's frames like an error. The CLI then lets the clock run on for a game minute, so the interrupted Sleep resumes and clears the counter the aborted one left.
+- Reports and the thread's temps work as for an immediate test; the temps are restored afterwards.
+- A timed test on an object other than the controller interrupts whatever that object was doing: its interrupted Sleep or Idle restarts from the counter, and a Sim's interaction may not survive it.
+
 ## Control channel
 
 | Request | Reply | Notes |
 |---|---|---|
 | `{"cmd":"objects"}` | `objects`: `[{id, guid}]` | The lot's objects |
 | `{"cmd":"run_test","tree":N,"me":N,"guid":N,"args":[…]}` | `result` (`true`, `false`, `error`), `me`, `reports` (`[{check, actual, expected}]`), `error` (`{code, tree, node}`) | `me`, `guid` and `args` are optional |
+| `{"cmd":"push_test","tree":N,"me":N,"guid":N,"args":[…]}` | `me` | Starts a timed test; one at a time |
+| `{"cmd":"timed_status","abort":false}` | `result` (`running`, then `true`, `false`, `error` or `aborted`), `me`, `reports`, `error` | Cleans up once the test is over; `abort` ends it now |
 
 ## Safety
 
@@ -75,6 +95,5 @@ The command exits non-zero when a test fails or the documents folder changed. **
 
 ## Not yet
 
-- **Timed tests** for routing, animation and the clock: push the tree onto a thread, run the clock, and end at the exit or a timeout in game minutes. It needs the clock running without the UI's pause holds getting in the way ([game-automation.md](research/game-automation.md#pause-and-speed)).
-- **A test-controller object** for tests that need their own object: a bootstrap tree that creates it with Create New Object Instance, or object creation from the plugin.
-- **Results in the daemon**, for the IDE's test view.
+- **Results in the daemon**, for the IDE's test view, from `--json`.
+- **Several controllers**, or one placed in the world, for tests that route or need a tile.

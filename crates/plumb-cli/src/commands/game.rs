@@ -17,6 +17,8 @@ use serde_json::{Value, json};
 
 use crate::context::Context;
 
+mod harness;
+
 /// The plugin's file in the loader's folder.
 const PLUGIN_FILE: &str = "plumb-debugger.asi";
 /// Earlier builds of the plugin, removed when it is deployed.
@@ -272,9 +274,12 @@ pub struct Test {
     /// The plugin to deploy (default: the i686 build next to this executable's target folder).
     #[arg(long)]
     plugin: Option<PathBuf>,
-    /// Seconds to wait for each step of the launch.
+    /// Seconds to wait for each step of the launch, and at most for each timed test.
     #[arg(long, default_value_t = 300)]
     timeout: u64,
+    /// Print the results as one JSON document on stdout; the progress lines go to stderr.
+    #[arg(long)]
+    json: bool,
 }
 
 /// `suite.toml`.
@@ -293,6 +298,12 @@ struct SuiteTest {
     expect: Expect,
     /// Run on the first object with this definition GUID instead of the lot's first object.
     guid: Option<u32>,
+    /// Run on the harness's test controller, an object of its own created out of the world.
+    #[serde(default)]
+    controller: bool,
+    /// A timed test: pushed onto the object's thread and run with the clock, failing when it hasn't
+    /// returned after this many game minutes.
+    minutes: Option<u32>,
     #[serde(default)]
     args: Vec<u16>,
 }
@@ -329,8 +340,8 @@ impl Test {
         for test in &suite.tests {
             if let Expect::Exit(exit) = &test.expect {
                 ensure!(
-                    exit == "true" || exit == "false",
-                    "{}: expect is true, false or {{ error = <code> }}",
+                    exit == "true" || exit == "false" || (exit == "timeout" && test.minutes.is_some()),
+                    "{}: expect is true, false, timeout (for a timed test) or {{ error = <code> }}",
                     test.name
                 );
             }
@@ -343,7 +354,8 @@ impl Test {
             "the game is already running; `plumb game stop` first"
         );
 
-        let tree = plumb_source::SourceTree::read(&self.suite.join("source"))?;
+        let mut tree = plumb_source::SourceTree::read(&self.suite.join("source"))?;
+        harness::add_to(&mut tree);
         let manifest = plumb_source::Manifest::of(&tree)?;
         ensure!(
             manifest.names == plumb_source::Names::Package && !manifest.omit_unchanged,
@@ -375,69 +387,170 @@ impl Test {
             plugin: self.plugin.clone(),
             timeout: self.timeout,
         };
+        let options = RunOptions {
+            filter: self.filter.as_deref(),
+            wall: Duration::from_secs(self.timeout),
+            json: self.json,
+        };
         let result = run.start(&root, &bin).and_then(|mut client| {
-            let failures = run_suite(&mut client, &suite, self.filter.as_deref());
+            let results = run_suite(&mut client, &suite, &options);
             if !self.keep {
                 stop(client)?;
             }
-            failures
+            results
         });
         if !self.keep {
             std::fs::remove_dir_all(&root).with_context(|| format!("deleting {}", root.display()))?;
         }
         let changed = changes(&before, &snapshot(documents)?);
+        if self.json {
+            let report = json!({
+                "suite": suite.name,
+                "tests": result.as_ref().ok(),
+                "error": result.as_ref().err().map(|e| format!("{e:#}")),
+                "documents_changed": changed,
+            });
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        }
         ensure!(
             changed.is_empty(),
             "the documents folder changed: {}",
             changed.join(", ")
         );
-        let failures = result?;
+        let failures = result?.iter().filter(|r| !r.passed).count();
         ensure!(failures == 0, "{failures} of the suite's tests failed");
         Ok(())
     }
 }
 
-/// Runs each test and prints a line for it. Returns the number that failed.
-fn run_suite(client: &mut Client, suite: &Suite, filter: Option<&str>) -> Result<usize> {
-    let mut failures = 0;
+struct RunOptions<'a> {
+    filter: Option<&'a str>,
+    /// The longest a timed test may take in real time.
+    wall: Duration,
+    json: bool,
+}
+
+/// One test's result, as `--json` prints it.
+#[derive(serde::Serialize)]
+struct TestResult {
+    tree: u16,
+    name: String,
+    passed: bool,
+    /// `true`, `false`, `error`, `timeout`, or `failed` when the harness couldn't run it.
+    result: String,
+    me: Option<u64>,
+    reports: Value,
+    error: Value,
+    /// Game minutes a timed test ran.
+    minutes: Option<i64>,
+    /// Why the harness couldn't run the test.
+    message: Option<String>,
+}
+
+/// Runs each test and prints a line for it.
+fn run_suite(client: &mut Client, suite: &Suite, options: &RunOptions) -> Result<Vec<TestResult>> {
+    let mut results = Vec::new();
+    let mut controller = None;
+    let mut clock = harness::Clock::new(Duration::from_secs(60));
     for test in &suite.tests {
-        if filter.is_some_and(|f| !test.name.contains(f)) {
+        if options.filter.is_some_and(|f| !test.name.contains(f)) {
             continue;
         }
-        let mut request = json!({ "cmd": "run_test", "tree": test.tree, "args": test.args });
-        if let Some(guid) = test.guid {
-            request["guid"] = json!(guid);
+        let result = run_one(client, test, options, &mut controller, &mut clock).unwrap_or_else(|error| TestResult {
+            tree: test.tree,
+            name: test.name.clone(),
+            passed: false,
+            result: "failed".into(),
+            me: None,
+            reports: Value::Null,
+            error: Value::Null,
+            minutes: None,
+            message: Some(format!("{error:#}")),
+        });
+        let line = describe(&result);
+        if options.json {
+            eprintln!("{line}");
+        } else {
+            println!("{line}");
         }
-        let outcome = client.request(request)?;
-        let bad_checks: Vec<String> = outcome["reports"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|r| r["actual"] != r["expected"])
-            .map(|r| format!("check {}: {} (expected {})", r["check"], r["actual"], r["expected"]))
-            .collect();
-        let passed = test.expect.matches(&outcome) && bad_checks.is_empty();
-        let got = match outcome["result"].as_str() {
-            Some("error") => format!(
-                "error {} at tree 0x{:04X} node {}",
-                outcome["error"]["code"],
-                outcome["error"]["tree"].as_u64().unwrap_or(0),
-                outcome["error"]["node"]
-            ),
-            other => other.unwrap_or("?").to_owned(),
-        };
-        let checks = outcome["reports"].as_array().map_or(0, Vec::len);
-        println!(
-            "{} 0x{:04X} {} ({got}, {checks} checks{}{})",
-            if passed { "pass" } else { "FAIL" },
-            test.tree,
-            test.name,
-            if bad_checks.is_empty() { "" } else { "; " },
-            bad_checks.join("; ")
-        );
-        failures += usize::from(!passed);
+        results.push(result);
     }
-    Ok(failures)
+    clock.pause(client)?;
+    Ok(results)
+}
+
+fn run_one(
+    client: &mut Client,
+    test: &SuiteTest,
+    options: &RunOptions,
+    controller: &mut Option<u16>,
+    clock: &mut harness::Clock,
+) -> Result<TestResult> {
+    let mut request = json!({ "cmd": "run_test", "tree": test.tree, "args": test.args });
+    if test.controller {
+        request["me"] = json!(harness::controller(client, controller)?);
+    } else if let Some(guid) = test.guid {
+        request["guid"] = json!(guid);
+    }
+    let (mut outcome, minutes) = match test.minutes {
+        Some(limit) => {
+            let (outcome, minutes) = harness::run_timed(client, clock, request, limit, options.wall)?;
+            (outcome, Some(minutes))
+        }
+        None => (client.request(request)?, None),
+    };
+    if outcome["result"] == "aborted" {
+        outcome["result"] = json!("timeout");
+    }
+    let checks_pass = outcome["reports"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .all(|r| r["actual"] == r["expected"]);
+    Ok(TestResult {
+        tree: test.tree,
+        name: test.name.clone(),
+        passed: test.expect.matches(&outcome) && checks_pass,
+        result: outcome["result"].as_str().unwrap_or("?").to_owned(),
+        me: outcome["me"].as_u64(),
+        reports: outcome["reports"].clone(),
+        error: outcome["error"].clone(),
+        minutes,
+        message: None,
+    })
+}
+
+/// A result's line: pass or FAIL, the tree, the name, what it did and the failed checks.
+fn describe(result: &TestResult) -> String {
+    let got = match result.result.as_str() {
+        "error" => format!(
+            "error {} at tree 0x{:04X} node {}",
+            result.error["code"],
+            result.error["tree"].as_u64().unwrap_or(0),
+            result.error["node"]
+        ),
+        "timeout" => format!("timed out after {} game minutes", result.minutes.unwrap_or(0)),
+        "failed" => format!("couldn't run: {}", result.message.as_deref().unwrap_or("")),
+        other => match result.minutes {
+            Some(minutes) => format!("{other} after {minutes} game minutes"),
+            None => other.to_owned(),
+        },
+    };
+    let reports = result.reports.as_array().map_or(&[][..], Vec::as_slice);
+    let bad: Vec<String> = reports
+        .iter()
+        .filter(|r| r["actual"] != r["expected"])
+        .map(|r| format!("check {}: {} (expected {})", r["check"], r["actual"], r["expected"]))
+        .collect();
+    format!(
+        "{} 0x{:04X} {} ({got}, {} checks{}{})",
+        if result.passed { "pass" } else { "FAIL" },
+        result.tree,
+        result.name,
+        reports.len(),
+        if bad.is_empty() { "" } else { "; " },
+        bad.join("; ")
+    )
 }
 
 /// Every file under the documents folder with its size and modification time.
@@ -792,10 +905,11 @@ mod tests {
         for entry in std::fs::read_dir(&suites).unwrap() {
             let dir = entry.unwrap().path();
             let suite: Suite = toml::from_str(&std::fs::read_to_string(dir.join("suite.toml")).unwrap()).unwrap();
-            let tree = plumb_source::SourceTree::read(&dir.join("source")).unwrap();
+            let mut tree = plumb_source::SourceTree::read(&dir.join("source")).unwrap();
+            harness::add_to(&mut tree);
             let (writer, _) = plumb_source::build(&tree, None).unwrap();
             let package = Package::parse(writer.write().unwrap()).unwrap();
-            for instance in suite.tests.iter().map(|t| t.tree).chain([0x0FFF]) {
+            for instance in suite.tests.iter().map(|t| t.tree) {
                 assert!(
                     (0x0F00..=0x0FFF).contains(&instance),
                     "{}: tree {instance:#x}",

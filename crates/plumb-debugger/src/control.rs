@@ -117,6 +117,24 @@ enum Request {
         #[serde(default)]
         args: Vec<u16>,
     },
+    /// Pushes a tree onto an object's thread, to run with the clock as a timed test.
+    PushTest {
+        tree: u16,
+        /// The frame kind to push with (1, a call, by default).
+        #[serde(default)]
+        kind: Option<u32>,
+        #[serde(default)]
+        me: Option<u16>,
+        #[serde(default)]
+        guid: Option<u32>,
+        #[serde(default)]
+        args: Vec<u16>,
+    },
+    /// The timed test's progress; once it is over, its outcome. `abort` ends it now.
+    TimedStatus {
+        #[serde(default)]
+        abort: bool,
+    },
 }
 
 fn handle(line: &str) -> Value {
@@ -138,14 +156,26 @@ fn handle(line: &str) -> Value {
             .and_then(|found| found)
             .map(|objects| json!({ "objects": objects })),
         Request::RunTest { tree, me, guid, args } => {
-            let mut words = [0u16; 8];
-            for (word, value) in words.iter_mut().zip(&args) {
-                *word = *value;
-            }
+            let words = words(&args);
             automation::on_main_thread(move || testing::run(tree, me, guid, words))
                 .and_then(|outcome| outcome)
                 .map(|outcome| serde_json::to_value(outcome).unwrap_or(Value::Null))
         }
+        Request::PushTest {
+            tree,
+            kind,
+            me,
+            guid,
+            args,
+        } => {
+            let words = words(&args);
+            automation::on_main_thread(move || testing::push(tree, kind.unwrap_or(1), me, guid, words))
+                .and_then(|me| me)
+                .map(|me| json!({ "me": me }))
+        }
+        Request::TimedStatus { abort } => automation::on_main_thread(move || testing::timed_status(abort))
+            .and_then(|status| status)
+            .map(|status| serde_json::to_value(status).unwrap_or(Value::Null)),
     };
     match result {
         Ok(Value::Object(mut fields)) => {
@@ -155,6 +185,15 @@ fn handle(line: &str) -> Value {
         Ok(_) => json!({ "ok": true }),
         Err(error) => json!({ "ok": false, "error": error }),
     }
+}
+
+/// A tree's arguments as the 8-word block the engine reads.
+fn words(args: &[u16]) -> [u16; 8] {
+    let mut words = [0u16; 8];
+    for (word, value) in words.iter_mut().zip(args) {
+        *word = *value;
+    }
+    words
 }
 
 /// A pipe handle as a byte stream; the server owns and closes the handle.

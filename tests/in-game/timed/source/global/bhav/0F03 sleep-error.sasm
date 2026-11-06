@@ -1,0 +1,7 @@
+bhav 0x0F03 "Plumb Test - Sleep Then Divide By Zero" {
+    args ticks
+    locals 1
+    sleep(ticks: param[0])
+    local[0] = 1
+    local[0] /= 0                                -> true
+}

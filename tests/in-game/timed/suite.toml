@@ -1,0 +1,73 @@
+# Timed tests and the test controller, checked in the running game by `plumb game test`.
+name = "timed"
+
+[[test]]
+tree = 0x0F00
+name = "A test runs on the controller"
+controller = true
+
+[[test]]
+tree = 0x0F01
+name = "A timed test returns true after sleeping"
+controller = true
+minutes = 10
+args = [30]
+
+[[test]]
+tree = 0x0F02
+name = "A timed test returns false"
+controller = true
+minutes = 10
+args = [30]
+expect = "false"
+
+[[test]]
+tree = 0x0F03
+name = "A timed test's VM error is caught"
+controller = true
+minutes = 10
+args = [30]
+expect = { error = 38 }
+
+[[test]]
+tree = 0x0F01
+name = "The controller runs on after an error"
+controller = true
+minutes = 10
+args = [30]
+
+[[test]]
+tree = 0x0F04
+name = "A timed test that never returns times out"
+controller = true
+minutes = 3
+args = [30, 0]
+expect = "timeout"
+
+[[test]]
+tree = 0x0F05
+name = "A game minute is 30 ticks"
+controller = true
+minutes = 60
+args = [300, 10]
+
+[[test]]
+tree = 0x0F07
+name = "Idle waits its ticks"
+controller = true
+minutes = 60
+args = [600, 20]
+
+[[test]]
+tree = 0x0F08
+name = "Sleep counts its parameter down to 0"
+controller = true
+minutes = 10
+args = [30]
+
+[[test]]
+tree = 0x0F06
+name = "A timed test gets its arguments"
+controller = true
+minutes = 10
+args = [30]
