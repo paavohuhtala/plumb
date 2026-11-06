@@ -618,7 +618,7 @@ pub fn build<'t>(tree: &'t SourceTree, options: &BuildOptions) -> Result<Built<'
     let mut resources = source.resources;
     resources.append(&mut trees);
     problems.check()?;
-    report.unchanged = check_inherited(&inherited, &resources, &origin, &mut warnings);
+    report.unchanged = check_inherited(tree, &inherited, &resources, &origin, &mut warnings);
     report.warnings = warnings;
 
     // Instances a sidecar keeps come from the file it sits next to.
@@ -645,6 +645,8 @@ struct Materialized<'t> {
     base_guids: Vec<u32>,
     /// Inherited resources a file replaces, with what it would inherit.
     shadowed: Vec<(ResourceKey, Vec<u8>)>,
+    /// The base copy of each inherited resource.
+    bases: BTreeMap<ResourceKey, inherit::BaseCopy>,
     copied: usize,
     recolored: usize,
 }
@@ -664,10 +666,7 @@ fn materialize<'t>(
         let Some(game) = game else {
             problems.0.push(Diagnostic::file(
                 path,
-                format!(
-                    "inherits from the game's object 0x{:08X}; building it needs the game",
-                    inherit.object
-                ),
+                format!("inherits from {}; building it needs the game", inherit.base),
             ));
             continue;
         };
@@ -676,7 +675,7 @@ fn materialize<'t>(
             let data = g.source.resources.get(&objd(instance))?;
             Some(plumb_resources::Objd::parse(data).ok()?.guid())
         };
-        let inheritance = match inherit::inheritance(game, colours, group, inherit, &clone_guid) {
+        let mut inheritance = match inherit::inheritance(game, colours, group, inherit, &clone_guid) {
             Ok(i) => i,
             Err(e) => {
                 problems.0.push(Diagnostic::file(path, e));
@@ -722,6 +721,7 @@ fn materialize<'t>(
             is_override: inheritance.is_override,
             base_guids: inheritance.tiles.iter().map(|t| t.guid).collect(),
             shadowed: Vec::new(),
+            bases: std::mem::take(&mut inheritance.bases),
             copied: 0,
             recolored: 0,
         };
@@ -747,10 +747,11 @@ fn materialize<'t>(
     out
 }
 
-/// Warns about forks identical to what they inherit, and about a clone's trees that name its
-/// base by GUID. Returns the resources overrides build as the game has them, which the game
-/// supplies in place.
+/// Warns about forks identical to what they inherit, forks whose base copy has changed since
+/// they were made, and a clone's trees that name its base by GUID. Returns the resources
+/// overrides build as the game has them, which the game supplies in place.
 fn check_inherited(
+    tree: &SourceTree,
     inherited: &[Materialized],
     resources: &BTreeMap<ResourceKey, Cow<[u8]>>,
     origin: &BTreeMap<ResourceKey, &str>,
@@ -760,6 +761,8 @@ fn check_inherited(
     for m in inherited {
         // A file is identical when every inherited resource it builds is.
         let mut files: BTreeMap<&str, bool> = BTreeMap::new();
+        // The base copies of the inherited resources each file builds, in key order.
+        let mut bases: BTreeMap<&str, Vec<[u8; 16]>> = BTreeMap::new();
         for (key, data) in &m.shadowed {
             let same = resources
                 .get(key)
@@ -769,6 +772,11 @@ fn check_inherited(
             }
             let identity = matches!(key.type_id, TypeId::OBJD | TypeId::GLOB | TypeId::NREF);
             let Some(file) = origin.get(key).copied() else { continue };
+            if file != m.path
+                && let Some(base) = m.bases.get(key)
+            {
+                bases.entry(file).or_default().push(base.hash);
+            }
             if (identity && !m.is_override) || file == m.path {
                 continue;
             }
@@ -784,6 +792,20 @@ fn check_inherited(
                 ));
             }
         }
+        for (file, hashes) in bases {
+            let sidecar = format!("{file}{}", meta::SUFFIX);
+            let Some(data) = tree.files.get(&sidecar) else { continue };
+            match meta::Sidecar::parse(data) {
+                Ok(meta::Sidecar { fork: Some(base), .. }) if base != inherit::fork_base(&hashes) => {
+                    warnings.push(Diagnostic::file(
+                        file,
+                        "the base's copy has changed since this was forked; `plumb resource lineage` lists the parts that moved",
+                    ));
+                }
+                Ok(_) => {}
+                Err(e) => warnings.push(Diagnostic::file(&sidecar, format!("can't be read: {e}"))),
+            }
+        }
         if m.is_override {
             continue;
         }
@@ -791,17 +813,9 @@ fn check_inherited(
             if key.type_id != TypeId::BHAV || key.group != m.group {
                 continue;
             }
-            let Ok(bhav) = plumb_resources::Bhav::parse(data) else {
-                continue;
-            };
-            let sites: Vec<String> = simantics_asm::refs::references(&bhav)
+            let sites: Vec<String> = inherit::guid_sites(data, &m.base_guids)
                 .into_iter()
-                .filter_map(|r| match r.target {
-                    simantics_asm::refs::Target::Object { guid } if m.base_guids.contains(&guid) => {
-                        Some(format!("node {} names 0x{guid:08X}", r.node))
-                    }
-                    _ => None,
-                })
+                .map(|(node, guid)| format!("node {node} names 0x{guid:08X}"))
                 .collect();
             if !sites.is_empty() {
                 let file = origin.get(key).copied().unwrap_or(m.path);
@@ -980,7 +994,10 @@ fn allocate<'t>(
             continue;
         }
         let path = sidecar_path.map_or_else(|| format!("{}{}", f.path, meta::SUFFIX), str::to_owned);
-        let mut sidecar = meta::Sidecar::default();
+        let mut sidecar = meta::Sidecar {
+            fork: old.fork.clone(),
+            ..Default::default()
+        };
         let mut allocated = Vec::new();
         for (name, instance) in f.unnumbered.iter().zip(instances) {
             let used = used.entry(f.group).or_insert_with(|| {
@@ -1048,7 +1065,7 @@ fn allocate<'t>(
             sidecar.trees.insert(name.clone(), instance);
         }
         report.allocated.extend(allocated);
-        let text = (!sidecar.trees.is_empty()).then(|| sidecar.to_toml());
+        let text = (!sidecar.is_empty()).then(|| sidecar.to_toml());
         if sidecar_path.is_some_and(|_| sidecar != old) || (sidecar_path.is_none() && text.is_some()) {
             report.sidecars.push((path, text));
         }

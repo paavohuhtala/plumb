@@ -62,22 +62,49 @@ impl Recolors {
     }
 }
 
+/// What a folder inherits from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Base {
+    /// A game object, by its lead GUID.
+    Object(u32),
+    /// A group of the game that no object names, a semi-global library's or the global group,
+    /// for an override of it.
+    Group(u32),
+}
+
+impl std::fmt::Display for Base {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Object(guid) => write!(f, "the game's object 0x{guid:08X}"),
+            Self::Group(group) => write!(f, "the game's group 0x{group:08X}"),
+        }
+    }
+}
+
 /// A folder's `[inherit]` table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inherit {
-    /// The base's lead GUID.
-    pub object: u32,
+    pub base: Base,
     pub recolors: Recolors,
     /// Resources of the base left out, by type and instance.
     pub exclude: Vec<(TypeId, u32)>,
 }
 
 impl Inherit {
+    /// Inheriting from the object whose lead GUID is `object`.
     pub fn new(object: u32) -> Self {
         Self {
-            object,
+            base: Base::Object(object),
             recolors: Recolors::All,
             exclude: Vec::new(),
+        }
+    }
+
+    /// Overriding the game's group `group`.
+    pub fn group(group: u32) -> Self {
+        Self {
+            base: Base::Group(group),
+            ..Self::new(0)
         }
     }
 
@@ -85,9 +112,12 @@ impl Inherit {
     /// for a comment.
     pub fn to_toml(&self, name: Option<&str>) -> String {
         let comment = name.map(|n| format!("  # {n}")).unwrap_or_default();
+        let object = match self.base {
+            Base::Group(group) => return format!("\n[inherit]\ngroup = 0x{group:08X}{comment}\n"),
+            Base::Object(object) => object,
+        };
         let mut text = format!(
-            "\n[inherit]\nobject = 0x{:08X}{comment}\nrecolors = \"{}\"\n",
-            self.object,
+            "\n[inherit]\nobject = 0x{object:08X}{comment}\nrecolors = \"{}\"\n",
             self.recolors.name()
         );
         if !self.exclude.is_empty() {
@@ -106,13 +136,35 @@ impl Inherit {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RawInherit {
-    object: u32,
+    object: Option<u32>,
+    group: Option<u32>,
     recolors: Option<Spanned<String>>,
     exclude: Option<Vec<Spanned<String>>>,
 }
 
 impl RawInherit {
     pub(crate) fn read(self, path: &str, text: &str) -> Result<Inherit, Diagnostic> {
+        let base = match (self.object, self.group) {
+            (Some(object), None) => Base::Object(object),
+            (None, Some(group)) => {
+                if self.recolors.is_some() || self.exclude.is_some() {
+                    return Err(Diagnostic::file(
+                        path,
+                        "[inherit] with a group overrides it: recolors and exclude are for objects",
+                    ));
+                }
+                Base::Group(group)
+            }
+            (Some(_), Some(_)) => {
+                return Err(Diagnostic::file(path, "[inherit] names an object or a group, not both"));
+            }
+            (None, None) => {
+                return Err(Diagnostic::file(
+                    path,
+                    "[inherit] names its base: object = <lead GUID> or group = <group>",
+                ));
+            }
+        };
         let recolors = match &self.recolors {
             None => Recolors::All,
             Some(v) => Recolors::parse(v.get_ref()).ok_or_else(|| {
@@ -129,7 +181,7 @@ impl RawInherit {
             exclude.push(resource);
         }
         Ok(Inherit {
-            object: self.object,
+            base,
             recolors,
             exclude,
         })
@@ -145,6 +197,21 @@ pub fn parse_resource(s: &str) -> Option<(TypeId, u32)> {
         .or_else(|| TypeId::from_name(type_name))?;
     let instance = u32::from_str_radix(instance.trim_start_matches("0x"), 16).ok()?;
     Some((type_id, instance))
+}
+
+/// A key, `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex, with or without `plumb:`
+/// (`BHAV/7FD46CD0/105`, `plumb:STR#/7F03B3AF/85`).
+pub fn parse_key(s: &str) -> Option<ResourceKey> {
+    let s = s.strip_prefix("plumb:").unwrap_or(s);
+    let (type_name, rest) = s.split_once('/')?;
+    let (type_id, _) = parse_resource(&format!("{type_name}/0"))?;
+    let hex = |p: &str| u32::from_str_radix(p.trim_start_matches("0x"), 16).ok();
+    let parts: Vec<&str> = rest.split('/').collect();
+    match parts[..] {
+        [group, instance] => Some(ResourceKey::new(type_id, hex(group)?, hex(instance)?, 0)),
+        [group, instance, resource] => Some(ResourceKey::new(type_id, hex(group)?, hex(instance)?, hex(resource)?)),
+        _ => None,
+    }
 }
 
 /// A resource as [`parse_resource`] reads it.
@@ -271,9 +338,34 @@ pub struct Inheritance {
     pub resources: BTreeMap<ResourceKey, Vec<u8>>,
     /// The re-keyed colour options, with the key each comes from.
     pub recolored: BTreeMap<ResourceKey, ResourceKey>,
+    /// Where each inherited resource comes from: the base's copy, before it is re-keyed.
+    pub bases: BTreeMap<ResourceKey, BaseCopy>,
     /// The folder is the base's own group: an override, which keeps the base's identity and
     /// inherits from the game in place.
     pub is_override: bool,
+}
+
+/// The base's copy of an inherited resource.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BaseCopy {
+    /// Its key in the game: in the base's group, or a colour option's own.
+    pub key: ResourceKey,
+    /// Its content hash, as the indexes record it.
+    pub hash: [u8; 16],
+}
+
+/// The content hash of a resource's decompressed bytes, as the indexes record it: xxh3-128.
+pub fn content_hash(data: &[u8]) -> [u8; 16] {
+    xxhash_rust::xxh3::xxh3_128(data).to_le_bytes()
+}
+
+/// The hash a fork's sidecar records for the base copies of the resources its file holds, in key
+/// order, as 32 hex digits: the content hash of a file's one resource, else the hash of theirs.
+pub fn fork_base(hashes: &[[u8; 16]]) -> String {
+    match hashes {
+        [one] => plumb_core::hash::to_hex(one),
+        many => plumb_core::hash::to_hex(&content_hash(&many.concat())),
+    }
 }
 
 /// What the folder of `group` with `inherit` inherits from `game` and `colours`.
@@ -286,8 +378,20 @@ pub fn inheritance(
     inherit: &Inherit,
     clone_guid: &dyn Fn(u32) -> Option<u32>,
 ) -> Result<Inheritance, String> {
-    let (base_group, tiles) = base_object(game, inherit.object)
-        .ok_or_else(|| format!("no object in the game has the GUID 0x{:08X}", inherit.object))?;
+    let (base_group, tiles) = match inherit.base {
+        Base::Object(guid) => {
+            base_object(game, guid).ok_or_else(|| format!("no object in the game has the GUID 0x{guid:08X}"))?
+        }
+        Base::Group(base) if base != group => {
+            return Err(format!(
+                "inherits the game's group 0x{base:08X} to override it, so its group must be 0x{base:08X}"
+            ));
+        }
+        Base::Group(base) if game.group_keys(base).is_empty() => {
+            return Err(format!("the game has nothing in group 0x{base:08X}"));
+        }
+        Base::Group(base) => (base, Vec::new()),
+    };
     let is_override = group == base_group;
     let excluded = |type_id, instance| inherit.exclude.contains(&(type_id, instance));
     let tile_guids: HashSet<u32> = tiles.iter().map(|t| t.guid).collect();
@@ -303,6 +407,7 @@ pub fn inheritance(
         }
     }
     let mut resources = BTreeMap::new();
+    let mut bases = BTreeMap::new();
     for key in base_keys {
         let own = matches!(key.type_id, TypeId::OBJD | TypeId::OBJF | TypeId::NREF);
         if key.type_id == TypeId::DIR || (own && others.contains(&key.instance)) {
@@ -323,7 +428,15 @@ pub fn inheritance(
         if names_base && !is_override {
             continue;
         }
-        resources.insert(ResourceKey { group, ..key }, data.into_owned());
+        let at = ResourceKey { group, ..key };
+        bases.insert(
+            at,
+            BaseCopy {
+                key,
+                hash: content_hash(&data),
+            },
+        );
+        resources.insert(at, data.into_owned());
     }
 
     let mut recolored = BTreeMap::new();
@@ -349,6 +462,13 @@ pub fn inheritance(
             }
             resources.insert(at, bytes);
             recolored.insert(at, key);
+            bases.insert(
+                at,
+                BaseCopy {
+                    key,
+                    hash: content_hash(data),
+                },
+            );
         }
     }
     Ok(Inheritance {
@@ -357,6 +477,7 @@ pub fn inheritance(
         tiles,
         resources,
         recolored,
+        bases,
         is_override,
     })
 }
@@ -466,7 +587,8 @@ pub fn fork_catalog(data: &[u8], name: &str, description: Option<&str>) -> Resul
 /// Files [`fork`] writes into a folder, and the resources they hold.
 #[derive(Debug, Default)]
 pub struct Forked {
-    /// Path in the tree → contents; `group.toml` when a GLOB is forked into its `semiglobal`.
+    /// Path in the tree → contents: each fork with its sidecar recording the base copy, and
+    /// `group.toml` when a GLOB is forked into its `semiglobal`.
     pub files: BTreeMap<String, Vec<u8>>,
     /// Every resource the files hold, the asked-for ones and those folded in with them.
     pub keys: Vec<ResourceKey>,
@@ -562,9 +684,24 @@ pub fn fork(
         if tree.files.contains_key(&path) {
             bail!("{path} exists already");
         }
+        let mut holds = file.holds.clone();
+        holds.sort();
+        let hashes: Vec<[u8; 16]> = holds
+            .iter()
+            .filter_map(|k| inheritance.bases.get(k).map(|b| b.hash))
+            .collect();
+        let sidecar = crate::meta::Sidecar::fork(fork_base(&hashes));
+        out.files
+            .insert(format!("{path}{}", crate::meta::SUFFIX), sidecar.to_toml().into_bytes());
         out.files.insert(path, file.data);
     }
     Ok(out)
+}
+
+/// The base copy a fork's file was made from, as its sidecar records it.
+pub fn forked_from(tree: &SourceTree, file: &str) -> Option<String> {
+    let data = tree.files.get(&format!("{file}{}", crate::meta::SUFFIX))?;
+    crate::meta::Sidecar::parse(data).ok()?.fork
 }
 
 /// Gives the inherited tile OBJDs, their name references and their catalog strings the clone's
@@ -782,6 +919,8 @@ pub struct Folder {
     /// Whether the tree builds; when it doesn't, `current` lacks the trees and the interaction
     /// and function tables.
     pub builds: bool,
+    /// The build's warnings about the folder's files, or its problems when it doesn't build.
+    pub diagnostics: Vec<Diagnostic>,
 }
 
 /// The folder `path` of `tree`, which must inherit.
@@ -814,26 +953,29 @@ pub fn open_folder(
         sima,
         colours,
     };
-    let (current, builds): (BTreeMap<ResourceKey, Vec<u8>>, bool) = match build(tree, &options) {
-        Ok(built) => {
-            for (k, p) in &built.origin {
-                if k.group == group && *p != group_path {
-                    files.entry(*k).or_insert_with(|| (*p).to_owned());
+    let in_folder = |d: &Diagnostic| d.file.starts_with(&path);
+    let (current, builds, diagnostics): (BTreeMap<ResourceKey, Vec<u8>>, bool, Vec<Diagnostic>) =
+        match build(tree, &options) {
+            Ok(built) => {
+                for (k, p) in &built.origin {
+                    if k.group == group && *p != group_path {
+                        files.entry(*k).or_insert_with(|| (*p).to_owned());
+                    }
                 }
+                let current = built
+                    .resources
+                    .iter()
+                    .filter(|(k, _)| files.contains_key(k))
+                    .map(|(k, d)| (*k, d.to_vec()))
+                    .collect();
+                let warnings = built.report.warnings.into_iter().filter(in_folder).collect();
+                (current, true, warnings)
             }
-            let current = built
-                .resources
-                .iter()
-                .filter(|(k, _)| files.contains_key(k))
-                .map(|(k, d)| (*k, d.to_vec()))
-                .collect();
-            (current, true)
-        }
-        Err(_) => {
-            let current = gathered.into_iter().filter(|(k, _)| files.contains_key(k)).collect();
-            (current, false)
-        }
-    };
+            Err(problems) => {
+                let current = gathered.into_iter().filter(|(k, _)| files.contains_key(k)).collect();
+                (current, false, problems.0.into_iter().filter(in_folder).collect())
+            }
+        };
     let objd_guid = |instance| {
         let data = current.get(&ResourceKey::new(TypeId::OBJD, group, instance, 0))?;
         Some(Objd::parse(data).ok()?.guid())
@@ -847,6 +989,7 @@ pub fn open_folder(
         current,
         files,
         builds,
+        diagnostics,
     })
 }
 
@@ -859,7 +1002,11 @@ impl Folder {
             .keys()
             .chain(self.current.keys())
             .chain(self.files.keys());
-        let keys: BTreeSet<ResourceKey> = match parse_resource(token) {
+        let resource = parse_resource(token).or_else(|| {
+            let key = parse_key(token)?;
+            (key.group == self.inheritance.group).then_some((key.type_id, key.instance))
+        });
+        let keys: BTreeSet<ResourceKey> = match resource {
             Some((type_id, instance)) => known
                 .filter(|k| k.type_id == type_id && k.instance == instance)
                 .copied()
@@ -888,6 +1035,55 @@ impl Folder {
             .copied()
             .collect()
     }
+}
+
+/// A new folder overriding the game's group `group`: its path in a tree (with its `/`), named as
+/// `plumb unpack` names the group's folder, and its `group.toml`. An object's group inherits
+/// from its lead object, any other group from itself.
+pub fn override_folder(game: &PackageSymbols, group: u32) -> Result<(String, String)> {
+    let mut keys = game.group_keys(group);
+    keys.retain(|k| k.type_id != TypeId::DIR);
+    keys.sort();
+    if keys.is_empty() {
+        bail!("the game has nothing in group 0x{group:08X}");
+    }
+    let resources: BTreeMap<ResourceKey, Cow<[u8]>> = keys.iter().filter_map(|k| Some((*k, game.get(k)?))).collect();
+    let map = Map(&resources);
+    let layout = Layout::new(&map, game, Some(&[group]));
+    let folder = format!("{}/", layout.folder(group).context("the group has no folder")?);
+    let lead = keys
+        .iter()
+        .filter(|k| k.type_id == TypeId::OBJD)
+        .filter_map(|k| Objd::parse(resources.get(k)?).ok())
+        .find(|o| !plumb_resources::objd::is_secondary_tile(&o.fields))
+        .filter(|o| base_object(game, o.guid()).is_some_and(|(g, _)| g == group));
+    let (inherit, name) = match lead {
+        Some(o) => (Inherit::new(o.guid()), Some(filename_text(&o.filename))),
+        None => {
+            let name = match group {
+                crate::GLOBAL_GROUP => Some("the global trees".to_owned()),
+                g => game.semiglobal_name(g).map(str::to_owned),
+            };
+            (Inherit::group(group), name)
+        }
+    };
+    let mut text = group_toml(group, None, None);
+    text.push_str(&inherit.to_toml(name.as_deref()));
+    Ok((folder, text))
+}
+
+/// The nodes of a tree that name one of `guids`, with the GUID each names.
+pub fn guid_sites(bhav: &[u8], guids: &[u32]) -> Vec<(u16, u32)> {
+    let Ok(bhav) = plumb_resources::Bhav::parse(bhav) else {
+        return Vec::new();
+    };
+    simantics_asm::refs::references(&bhav)
+        .into_iter()
+        .filter_map(|r| match r.target {
+            simantics_asm::refs::Target::Object { guid } if guids.contains(&guid) => Some((r.node, guid)),
+            _ => None,
+        })
+        .collect()
 }
 
 #[cfg(test)]

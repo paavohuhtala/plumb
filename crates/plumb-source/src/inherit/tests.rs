@@ -195,8 +195,10 @@ fn shallow_forked_and_deep_clones_build_the_same() {
         files,
         [
             "objects/retro-tv/ctss/07D0.toml",
+            "objects/retro-tv/ctss/07D0.toml.meta",
             "objects/retro-tv/group.toml",
             "objects/retro-tv/objd/41A7 retro-tv.toml",
+            "objects/retro-tv/objd/41A7 retro-tv.toml.meta",
             "package.toml"
         ]
     );
@@ -538,7 +540,7 @@ fn an_override_builds_only_its_forks() {
 #[test]
 fn inherit_tables_read_back() {
     let inherit = Inherit {
-        object: TV,
+        base: Base::Object(TV),
         recolors: Recolors::Default,
         exclude: vec![(TypeId::OBJD, 0x41AB), (TypeId::MMAT, 0x2E1A_4DE8)],
     };

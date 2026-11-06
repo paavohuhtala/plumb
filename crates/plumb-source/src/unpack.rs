@@ -180,6 +180,15 @@ pub fn to_sima(
                 let sidecar = tree.files.remove(&format!("{path}{}", crate::meta::SUFFIX));
                 let sima_path = format!("{}.sima", path.strip_suffix(".sasm").unwrap_or(&path));
                 tree.files.insert(sima_path.clone(), text.into_bytes());
+                // A fork's record of its base goes with it.
+                let fork = sidecar
+                    .as_deref()
+                    .and_then(|s| crate::meta::Sidecar::parse(s).ok())
+                    .and_then(|s| s.fork);
+                if let Some(base) = fork {
+                    let record = crate::meta::Sidecar::fork(base).to_toml().into_bytes();
+                    tree.files.insert(format!("{sima_path}{}", crate::meta::SUFFIX), record);
+                }
                 sima.insert(
                     key,
                     Pending {
@@ -229,6 +238,7 @@ pub fn to_sima(
         for (key, why) in failed {
             if let Some(p) = sima.remove(&key) {
                 tree.files.remove(&p.sima_path);
+                tree.files.remove(&format!("{}{}", p.sima_path, crate::meta::SUFFIX));
                 if let Some(sidecar) = p.sidecar {
                     tree.files.insert(format!("{}{}", p.path, crate::meta::SUFFIX), sidecar);
                 }

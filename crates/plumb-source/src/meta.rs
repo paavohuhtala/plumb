@@ -1,6 +1,7 @@
-//! `.meta` sidecars: the instances `plumb build` allocates for the trees of a `.sasm` file that
-//! don't give one, recorded next to the file so they stay the same from build to build. The
-//! format is specified in `docs/formats/source-tree.md#allocated-instances`.
+//! `.meta` sidecars, recorded next to a file: the instances `plumb build` allocates for the trees
+//! of a `.sasm` or `.sima` file that don't give one, so they stay the same from build to build,
+//! and for a fork, the content hash of the base copy it was made from. The format is specified
+//! in `docs/formats/source-tree.md#allocated-instances` and `#inheritance`.
 //!
 //! ```toml
 //! # Instances plumb build allocated for this file's trees. Keep this file next to it.
@@ -19,33 +20,69 @@ pub const SUFFIX: &str = ".meta";
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Sidecar {
+    /// For a fork, the content hash of the base copy it was made from: 32 hex digits.
+    pub fork: Option<String>,
     /// Tree name → instance.
     pub trees: BTreeMap<String, u32>,
 }
 
 impl Sidecar {
+    /// A fork's sidecar.
+    pub fn fork(base: String) -> Self {
+        Self {
+            fork: Some(base),
+            trees: BTreeMap::new(),
+        }
+    }
+
     pub fn parse(data: &[u8]) -> Result<Self> {
         let table: toml::Table = toml::from_str(std::str::from_utf8(data)?)?;
-        let mut trees = BTreeMap::new();
+        let mut out = Self::default();
         for (key, value) in table {
-            let (true, toml::Value::Table(t)) = (key == "bhav", value) else {
-                bail!("unknown key `{key}`");
-            };
-            for (name, v) in t {
-                let instance = v
-                    .as_integer()
-                    .and_then(|i| u32::try_from(i).ok())
-                    .ok_or_else(|| anyhow!("bhav.{name:?} must be an instance"))?;
-                trees.insert(name, instance);
+            match (key.as_str(), value) {
+                ("bhav", toml::Value::Table(t)) => {
+                    for (name, v) in t {
+                        let instance = v
+                            .as_integer()
+                            .and_then(|i| u32::try_from(i).ok())
+                            .ok_or_else(|| anyhow!("bhav.{name:?} must be an instance"))?;
+                        out.trees.insert(name, instance);
+                    }
+                }
+                ("fork", toml::Value::Table(t)) => {
+                    for (k, v) in t {
+                        match (k.as_str(), v) {
+                            ("base", toml::Value::String(s)) => out.fork = Some(s),
+                            _ => bail!("unknown key `fork.{k}`"),
+                        }
+                    }
+                }
+                _ => bail!("unknown key `{key}`"),
             }
         }
-        Ok(Self { trees })
+        Ok(out)
+    }
+
+    /// Whether it records nothing, so it can be deleted.
+    pub fn is_empty(&self) -> bool {
+        self.fork.is_none() && self.trees.is_empty()
     }
 
     pub fn to_toml(&self) -> String {
-        let mut o = String::from(
-            "# Instances plumb build allocated for this file's trees. Keep this file next to it.\n[bhav]\n",
-        );
+        let mut o = String::from(match (&self.fork, self.trees.is_empty()) {
+            (None, _) => "# Instances plumb build allocated for this file's trees. Keep this file next to it.\n",
+            (Some(_), true) => "# The base copy plumb fork made this file from. Keep this file next to it.\n",
+            (Some(_), false) => {
+                "# The base copy plumb fork made this file from, and the instances plumb build allocated\n\
+                 # for its trees. Keep this file next to it.\n"
+            }
+        });
+        if let Some(base) = &self.fork {
+            writeln!(o, "[fork]\nbase = \"{base}\"").unwrap();
+        }
+        if !self.trees.is_empty() {
+            o.push_str("[bhav]\n");
+        }
         for (name, instance) in &self.trees {
             writeln!(o, "{} = 0x{instance:04X}", toml::Value::String(name.clone())).unwrap();
         }
@@ -84,6 +121,7 @@ mod tests {
     fn round_trips() {
         let sidecar = Sidecar {
             trees: [("Interaction - Dance \"Fast\"".to_owned(), 0x1012)].into(),
+            fork: None,
         };
         let text = sidecar.to_toml();
         assert!(
@@ -92,12 +130,24 @@ mod tests {
         );
         assert_eq!(Sidecar::parse(text.as_bytes()).unwrap(), sidecar);
         assert!(Sidecar::parse(b"uid = 1").is_err());
+
+        let fork = Sidecar {
+            fork: Some("00112233445566778899aabbccddeeff".to_owned()),
+            ..sidecar.clone()
+        };
+        let text = fork.to_toml();
+        assert!(text.contains("[fork]\nbase = \"0011"), "{text}");
+        assert_eq!(Sidecar::parse(text.as_bytes()).unwrap(), fork);
+        let only = Sidecar::fork("ab".to_owned());
+        assert!(!only.is_empty() && !only.to_toml().contains("[bhav]"));
+        assert!(Sidecar::parse(b"[fork]\nother = 1\n").is_err());
     }
 
     #[test]
     fn a_lone_rename_keeps_its_instance() {
         let sidecar = Sidecar {
             trees: [("A".to_owned(), 0x1001), ("B".to_owned(), 0x1002)].into(),
+            fork: None,
         };
         let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let free = |_| false;
