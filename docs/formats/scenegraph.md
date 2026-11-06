@@ -177,13 +177,17 @@ An **item** is `i32 lod`, `u8 flag`, then in versions 6 and 7 `i32` and `u8`, an
 
 **Choosing an item** (RE; LOD 0 confirmed in game):
 
-- The engine draws every shape at one global LOD level: the `systemSpecifiedPreferredLOD` property when it is set, otherwise the value of a graphics service (−1 counts as 0), otherwise 0. With default settings the level is 0.
+- The engine draws every shape at one global LOD level: the `systemSpecifiedPreferredLOD` property when it is set, otherwise the value of a graphics service (−1 counts as 0), otherwise 0. The game sets the property by screen, not by distance: 90 on entering the neighbourhood view and −1 on leaving it, so a lot draws at level 0 and the neighbourhood at 90 (RE: `gamestate_EnterNeighbourhood` `0xEEE2A4`, `gamestate_LeaveNeighbourhoodLOD` `0xEECB05`). The same switch turns `ignoreImageDataSizeReductionOnLoad` on in the neighbourhood and off on a lot.
 - A shape with one item always draws that item.
 - Otherwise the shape draws the item whose `lod` equals the level, or failing that the item with the largest `lod` below it. Level 0 therefore selects the `lod` 0 item, which is full detail.
 - When a shape's LOD list has more than one entry, loading drops every item except the one for the chosen level.
-- Buy mode, thumbnails and the lot all go through the same lookup; none of them chooses a LOD of its own.
+- Buy mode, thumbnails and the lot all go through the same lookup; none of them chooses a LOD of its own. There is no distance LOD on a lot.
 
-Distance LODs are separate models: the engine also preloads `<model>LOD90_cres` for each model it loads, when that CRES exists (RE). Which code draws them, and at what distance, has not been traced.
+**`LOD90` models** are separate CRESs named `<model>LOD90_cres`, drawn only in the neighbourhood view (RE):
+
+- Loading a neighbourhood preloads `<model>LOD90_cres` for each model in its set, when that CRES exists (`models_PreloadLOD90` `0x9E9800`). In the corpus they are neighbourhood decorations, cars, columns, fountains and staircases.
+- A lot's neighbourhood imposter (`imposter_BuildLot` `0xA073F0`, render context `neighbourhoodImposter`) builds its scene from `LOD90` models. Architecture pieces such as staircases and columns use `<name>LOD90` (`imposter_FindLOD90Models` `0xB35E30`). An object qualifies when one of its CRESs lists LOD 90 (`obj_HasShapeLOD` `0x9C0B80`), and then draws `<model>LOD90_cres`, or its own model when there is none (`imposter_LoadModelLOD` `0xB33270`). How objects without LOD 90 data reach the imposter is not traced.
+- Shapes with `lod` 90 items cover the same case inside one model: at level 90 they draw those items.
 
 A **part** is `string subset`, `string material`, `u8[9]`. The subset names a GMDC group; the material is a TXMT name without `_txmt`. The subsets are the GMDC's group names in 4,332 of 4,342 SHPEs in the object chain; the rest are LOD variants and one fountain (UC).
 
@@ -333,6 +337,6 @@ For a static preview: take the `lod` 0 SHPE items, as the game does at default s
 
 ## Open questions
 
-- Which code draws the `…LOD90` models, and at what distance.
+- How objects without LOD 90 data appear in a lot's neighbourhood imposter.
 - What the opacity bits mean in the renderer.
 - The cShapeRefNode, cResourceNode and SHPE part fields marked unknown.
