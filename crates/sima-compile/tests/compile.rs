@@ -189,3 +189,34 @@ fn equivalence_renames_locals() {
     assert_eq!(equivalent(&a, &renamed, &|_| None), Ok(()));
     assert!(equivalent(&a, &swapped, &|_| None).is_err());
 }
+
+/// A chain of `==` tests of one value reads as a `match` and compiles to the same chain.
+#[test]
+fn a_chain_of_tests_is_a_match() {
+    const PICK: &str = r#"
+bhav 0x1007 "Pick" {
+    format 0x8009
+    args 1
+    locals 0
+
+    param[0] == 1                                -> n3 else n1
+n1:
+    param[0] == 2                                -> n4 else n2
+n2:
+    param[0] == 3                                -> n4 else false
+n3:
+    temp[0] = 10                                 -> true
+n4:
+    temp[0] = 20                                 -> true
+}
+"#;
+    let a = assemble(PICK).unwrap_or_else(|e| panic!("{e}"));
+    let d = decompile(0x1007, &a[0].bhav, &Alone);
+    let text = sima::print::function(&d.function, Context::empty());
+    assert!(
+        text.contains("match param[0] {") && text.contains("2 | 3 => {"),
+        "{text}"
+    );
+    let (original, compiled) = round_trip(PICK);
+    assert_eq!(equivalent(&original, &compiled, &|_| None), Ok(()));
+}

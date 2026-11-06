@@ -60,6 +60,18 @@ impl Lower {
         let entry = match &s.kind {
             StmtKind::Assign(a) | StmtKind::Let(_, Some(a)) => self.add(L::Node(Form::Assign(*a), next, ERROR)),
             StmtKind::Let(_, None) => next,
+            StmtKind::Match(_, arms, other) => {
+                let mut miss = match other {
+                    Some(b) => self.block(b, next),
+                    None => next,
+                };
+                for a in arms.iter().rev() {
+                    let body = self.block(&a.body, next);
+                    let pats = Cond::or(a.pats.iter().map(|p| Cond::Node(NodeExpr::Compare(*p))).collect());
+                    miss = self.cond(&pats, body, miss);
+                }
+                miss
+            }
             StmtKind::Eval(e, on_false) => {
                 let f = match on_false {
                     OnFalse::Error => ERROR,

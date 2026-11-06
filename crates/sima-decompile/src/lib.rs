@@ -10,6 +10,7 @@
 mod check;
 mod graph;
 mod lets;
+mod matches;
 mod node;
 mod render;
 mod simplify;
@@ -66,6 +67,8 @@ pub struct Stats {
     pub switch: bool,
     /// A tree without nodes, which the core has no form for.
     pub empty: bool,
+    /// `match` statements.
+    pub matches: usize,
 }
 
 pub struct Decompiled {
@@ -283,6 +286,7 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
     let mut function = function;
     if level >= 2 && check.is_ok() {
         lets::introduce(&mut function, tree, fx, &prepared.yields);
+        stats.matches = matches::introduce(&mut function.body);
     }
     let mut live = vec![true; tree.nodes.len()];
     for &d in &dropped {

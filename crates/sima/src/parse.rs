@@ -273,6 +273,7 @@ fn item(c: &mut P) -> Result<Item, AsmError> {
                 | "wide"
                 | "expression"
                 | "let"
+                | "match"
         )
     ) && let Ok(cond) = condition(c)
         && c.peek() == Some('}')
@@ -295,6 +296,44 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
     c.skip_ws();
     let start = c.pos();
     let mut kind = match c.peek_ident() {
+        Some("match") => {
+            c.ident();
+            let x = place(c)?;
+            c.expect("{")?;
+            let (mut arms, mut other) = (Vec::new(), None);
+            while !c.eat("}") {
+                if other.is_some() {
+                    return Err(c.error("`_` is the last arm"));
+                }
+                if c.eat_keyword("_") {
+                    c.expect("=>")?;
+                    other = Some(block(c)?);
+                } else {
+                    let mut pats = Vec::new();
+                    loop {
+                        c.skip_ws();
+                        let at = c.pos();
+                        let rhs = place(c)?;
+                        pats.push(Compare {
+                            lhs: x,
+                            op: CmpOp::Eq,
+                            rhs,
+                            at: Origin::span(at, c.end()),
+                        });
+                        if !c.eat("|") {
+                            break;
+                        }
+                    }
+                    c.expect("=>")?;
+                    arms.push(Arm { pats, body: block(c)? });
+                }
+                c.eat(",");
+            }
+            if arms.is_empty() {
+                return Err(c.error("a `match` needs an arm with a pattern"));
+            }
+            return Ok(StmtKind::Match(x, arms, other));
+        }
         Some("let") => {
             c.ident();
             let mutable = c.eat_keyword("mut");
