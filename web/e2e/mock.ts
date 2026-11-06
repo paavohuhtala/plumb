@@ -231,10 +231,10 @@ const ownSource: Source = {
   owner: TV,
   text: '#[bhav(0x2010, name = "Interaction - Watch", locals = 2)]\nfn interaction_watch() -> bool {\n    find_channel()\n    idle()\n    local[0] = 5\n}\n',
   tokens: [
-    { range: at(1, 0, 2), kind: "keyword", target: null },
-    { range: at(2, 4, 16), kind: "call", target: `plumb:tree/${TV}/1001` },
-    { range: at(3, 4, 8), kind: "call", target: "plumb:tree/7FD46CD0/118" },
-    { range: at(4, 4, 12), kind: "name", target: LOCAL },
+    { range: at(1, 0, 2), kind: "keyword", target: null, value: null },
+    { range: at(2, 4, 16), kind: "call", target: `plumb:tree/${TV}/1001`, value: null },
+    { range: at(3, 4, 8), kind: "call", target: "plumb:tree/7FD46CD0/118", value: null },
+    { range: at(4, 4, 12), kind: "name", target: LOCAL, value: null },
   ],
   map: [
     { node: 0, ranges: [at(2, 4, 18)] },
