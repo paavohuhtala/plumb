@@ -85,6 +85,64 @@ What is **not** in the OBJD:
 - **OBJf.** The event-hook table is a separate resource with the same group and instance.
 - **Tree-table text.** In the TTAs.
 
+## What the game reads
+
+The game keeps the OBJD as an object holding the 108 words (at `+4`) and pointers to the 32-bit fields. One getter serves every reader: index `0x00`–`0x6B` returns the word, and `0xC9`–`0xD2` returns a combined 32-bit field (`0xCA` GUID, `0xCB` original GUID, `0xCC` default graphic, `0xCE` diagonal selector, `0xCF` grid-aligned selector, `0xD0` proxy GUID, `0xD1` job object GUID, `0xD2` valid EP flags, the names in Maxis' label table). **Verified** (`objd_GetField`, `objd_GetFieldValue`). Three kinds of code read it:
+
+- **Engine**: C++ code gets the definition's OBJD and asks for a field by constant index. Found by scanning every call of that shape (decompiles of 2,418 functions), plus the OBJD's own helpers: `objd_IsSingleTile` (`0x0A` is 0), `objd_IsMultiTileLead` (`0x0B` is `0xFFFF`), `objd_GetTileOffset` (`0x0B` as x in the high byte and y in the low byte), and two bits of `0x5B` (`objd_MiscFlagsBit0`, `objd_MiscFlagsBit1`).
+- **SimAntics**: the data owners Stack Object's definition (`0x15`), Neighbor's object definition (`0x26`) and Stack Object's master definition (`0x33`) read any field by index ([primitives.md](../research/primitives.md)). The counts below are from the trees in the UC's newest `objects.package`.
+- **Lua**: `GetObjectDefinitionField(guid, field)` and `ObjectDefinition:getField(field)` read any field. The shipped compiled object scripts name fields through the `ObjDef` table.
+
+| Field | Name | Engine | Shipped trees | Shipped Lua |
+|---|---|---|---|---|
+| `0x02` | initial stack size | yes | | |
+| `0x07` | interaction table ID | yes | 4 | |
+| `0x08` | interaction group | | 2 | |
+| `0x09` | type | 17 functions, e.g. object creation | 101 | yes |
+| `0x0A`, `0x0B` | multi-tile master id, sub index | helpers above | 275 | yes |
+| `0x0E`–`0x0F` (`0xCA`) | GUID | object definition loading | 428 | yes |
+| `0x12` | price | 5 functions, including the catalog filter | 50 | yes |
+| `0x13` | body strings ID | | 1 | |
+| `0x14` | slots ID | | 5 | |
+| `0x15`–`0x16` (`0xCE`) | diagonal selector GUID | yes | | |
+| `0x19` | object ownership flags | yes ([r3-ttab-flags.md](../research/r3-ttab-flags.md)) | 4 | |
+| `0x1A` | ignore GlobalSim field in CAS lot | yes | | |
+| `0x1C` | hauntable | Set to Next (`0x1F`) | 8 | |
+| `0x1D`–`0x1E` (`0xD0`) | proxy GUID | save table | 4 | |
+| `0x20`, `0x21` | aspiration flags, memory nice/bad | read for memories (type 15) | | |
+| `0x26` | depreciation limit | | 2 | |
+| `0x27` | room sort flags | catalog | 1 | |
+| `0x28` | function sort flags | catalog | 2 | yes |
+| `0x29` | catalog strings ID | 4 functions | | |
+| `0x2A` | is global sim object | yes | 1 | |
+| `0x2B` | tooltip name type | yes | | |
+| `0x2F` | want category | catalog filter, Set to Next | 12 | |
+| `0x32` | default thumbnail ID | yes | 8 | |
+| `0x38` | level offset | | 12 | |
+| `0x3A`, `0x3B` | num attributes, number of object arrays | save table, one other function | 19 | |
+| `0x3C` | for sale flags | | 6 | |
+| `0x3D` | front direction | yes | | |
+| `0x3F` | multi-tile lead object | | 11 | yes |
+| `0x40`–`0x41` (`0xD2`) | valid EP flags | object definition loading | 1 | |
+| `0x45` | build mode type | 11 functions | 3 | |
+| `0x46`–`0x47` (`0xCB`) | original GUID | yes | 24 | yes |
+| `0x48`–`0x49` (`0xCC`) | default graphic | yes | 45 | |
+| `0x4A` | build mode subsort | 6 functions | | |
+| `0x4B`, `0x4C` | selector category, sub-category | 8 and 4 functions | 28 | yes |
+| `0x4F` | object size (quantity per shelf) | | 23 | |
+| `0x59` | rating skill flags | | 2 | |
+| `0x5A` | num type attributes | yes | | |
+| `0x5B` | misc flags | bits 0 and 1, callers not traced | | |
+| `0x5E` | function sub-sort | catalog | 1 | yes |
+| `0x63` | 3D object type | | 3 | |
+| `0x64` | community sort | catalog | 2 | |
+
+Engine entries come from the scan: a value returned by a definition's slot `0x10` getter (the OBJD) whose field getter is then called with a constant. About a dozen of these functions were checked by hand, among them `objt_WriteEntry` (`0x09`, `0x3A`, `0x3B`, `0xD0`, matching [r3-save-stacks.md](../research/r3-save-stacks.md)), `catalog_ObjdFilter` and `memory_ReadDefinition`; the rest are **inferred** from the pattern. The grid-aligned selector GUID (`0xCF`), job object GUID (`0xD1`) and `0x37` (ignore current model index in icons) also appear at call sites of the same shape whose receiver wasn't checked.
+
+The engine list is a lower bound. It covers only constant-index reads through the definition, and some fields that obviously matter have no such reader: the placement flags (`0x03`–`0x06`), the depreciation fields, footprint and tile width (`0x43`, `0x4D`, `0x4E`) and the catalog ratings (`0x52`–`0x58`), which Buy mode displays. They are read some other way, not yet traced. So a field with no reader in the table is not necessarily ignored by the game. The fields Maxis labels unused (`0x3E`, `0x50`, `0x51`, `0x5C`–`0x5D`, `0x69`, `0x6A`) have no reader anywhere, which is consistent with the labels. A mod's own trees or scripts can read any field.
+
+The game also writes OBJDs (`objd_Write`), always as version `0x8D`.
+
 ## Catalog categories
 
 Where Buy and Build mode list an object. Every catalog object in the UC install sets exactly one category bit and at most one subcategory bit. Multi-tile objects are listed by their master OBJD (`multi tile master id` nonzero, `sub index` 0xFFFF), which also holds the whole object's price; the tiles carry the category too and are left out. An object with neither field set (0 or 0xFFFF) is outside the catalog: controllers, tokens, memories, outfits, and parts other objects place, such as diagonal windows and counter variants.
