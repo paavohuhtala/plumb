@@ -169,7 +169,7 @@ Views, in the order they are built:
 9. **Previews**: catalog thumbnails and the 3D model viewer.
 10. **Overrides and conflicts** across Downloads (mockup 2).
 11. **Annotations** on decompiled Maxis code (mockup 3), stored in the annotation sidecars.
-12. **Debugger**: threads, stack, params, locals, temps, the stack object and object data, breakpoints and stepping, over the interpreter or the running game ([live-debugger.md](live-debugger.md)).
+12. **Debugger**: threads, stack, params, locals, temps, the stack object and object data, breakpoints and stepping, over the interpreter or the running game ([debugger.md](debugger.md)).
 
 ### VS Code extension
 

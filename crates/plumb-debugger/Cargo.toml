@@ -1,5 +1,5 @@
 [package]
-name = "plumb-live"
+name = "plumb-debugger"
 description = "In-game SimAntics debugger plugin for The Sims 2, loaded into the game as an .asi"
 version.workspace = true
 edition.workspace = true

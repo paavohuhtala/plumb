@@ -1,4 +1,4 @@
-//! A line log next to the plugin file, `plumb-live.log`.
+//! A line log next to the plugin file, `plumb-debugger.log`.
 
 use std::fmt::Arguments;
 use std::fs::File;
@@ -15,7 +15,7 @@ static LOG: Mutex<Option<File>> = Mutex::new(None);
 pub fn open(module: usize) {
     let mut buffer = [0u16; 1024];
     let length = unsafe { GetModuleFileNameW(module as _, buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
-    let path = PathBuf::from(std::ffi::OsString::from_wide(&buffer[..length])).with_file_name("plumb-live.log");
+    let path = PathBuf::from(std::ffi::OsString::from_wide(&buffer[..length])).with_file_name("plumb-debugger.log");
     if let Ok(file) = File::create(path) {
         *LOG.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
     }

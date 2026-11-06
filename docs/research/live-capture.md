@@ -1,6 +1,6 @@
 # Live capture with a console debugger
 
-How to log values from the running game without elevation or an injected plugin: attach the Windows SDK's 32-bit `cdb`, set breakpoints whose commands print and continue, and let the session detach itself. The shader light constants in [r5-previews.md](r5-previews.md#lighting) were captured this way. `plumb-live` ([live-debugger.md](../live-debugger.md)) will replace this for anything recurring.
+How to log values from the running game without elevation or an injected plugin: attach the Windows SDK's 32-bit `cdb`, set breakpoints whose commands print and continue, and let the session detach itself. The shader light constants in [r5-previews.md](r5-previews.md#lighting) were captured this way. `plumb-debugger` ([debugger.md](../debugger.md)) will replace this for anything recurring.
 
 ## Rules
 

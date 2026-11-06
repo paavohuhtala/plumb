@@ -875,7 +875,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "plumb-live"
+name = "plumb-debugger"
 version = "0.1.0"
 dependencies = [
  "minhook",

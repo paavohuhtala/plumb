@@ -30,7 +30,7 @@ core crates → analysis database → CLI / daemon (HTTP API, MCP, LSP) → web 
 | `plumb-db` | SQLite game and user indexes: override stacks, content hashes, history, field diffs, xrefs, search |
 | `plumb-server`, `plumb-api` | Daemon (axum HTTP + WebSocket + MCP); API types exported to TypeScript via ts-rs (`cargo test -p plumb-api`) |
 | `plumb-cli` | The `plumb` binary; command tree in `docs/cli-design.md` |
-| `plumb-live` | In-game debugger: a 32-bit `.asi` plugin hooking the SimAntics VM |
+| `plumb-debugger` | In-game debugger: a 32-bit `.asi` plugin hooking the SimAntics VM |
 | `web/` | PlumbEd web UI (React, Vite, pnpm), embedded in and served by the daemon; conventions in `web/README.md` |
 | `docs/` | Plan (`toolchain-plan.md`), design docs, `formats/` specs, `research/` findings |
 | `design/mockups/` | IDE mockups |

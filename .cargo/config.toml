@@ -2,6 +2,6 @@
 # Where `cargo test -p plumb-api` writes the TypeScript types of the backend API.
 TS_RS_EXPORT_DIR = { value = "web/src/api", relative = true }
 
-# The in-game plugin (plumb-live) runs without the Visual C++ runtime installed.
+# The in-game plugin (plumb-debugger) runs without the Visual C++ runtime installed.
 [target.i686-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]

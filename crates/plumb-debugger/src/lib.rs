@@ -1,7 +1,7 @@
-//! In-game debugger plugin, loaded into The Sims 2 as an `.asi` ([docs/live-debugger.md]).
+//! In-game debugger plugin, loaded into The Sims 2 as an `.asi` ([docs/debugger.md]).
 //!
 //! The spike: hooks the VM's per-node step function and VM error exceptions and writes what it sees
-//! to `plumb-live.log` next to the plugin. Nothing in the game's state is changed.
+//! to `plumb-debugger.log` next to the plugin. Nothing in the game's state is changed.
 //!
 //! Builds only for `i686-pc-windows-msvc`; on other targets the crate is empty.
 #![cfg(all(windows, target_arch = "x86"))]
@@ -41,7 +41,7 @@ pub unsafe extern "system" fn DllMain(module: HINSTANCE, reason: u32, _reserved:
 
 fn run() {
     log::open(MODULE.load(Ordering::Relaxed));
-    log::line(format_args!("plumb-live {} loaded", env!("CARGO_PKG_VERSION")));
+    log::line(format_args!("plumb-debugger {} loaded", env!("CARGO_PKG_VERSION")));
     if let Err(problem) = game::check_executable() {
         log::line(format_args!("not hooking: {problem}"));
         return;

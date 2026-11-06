@@ -24,7 +24,7 @@ The interpreter stays useful next to this: it runs without the game, on a mocked
 ```
   game process (Sims2EP9RPC.exe)                     the daemon
  ┌──────────────────────────────────────┐          ┌──────────────────────────┐
- │ plumb-live.asi                       │          │ live session             │
+ │ plumb-debugger.asi                       │          │ live session             │
  │  hooks ─► sim-thread agent ◄─ queue ─┼── TCP ──►│  breakpoints, source maps│──► DAP (VS Code)
  │  (step, Break Point, VEH)            │ loopback │  same session model as   │──► web UI debugger
  │  IPC thread ─────────────────────────┤          │  the interpreter         │──► MCP
@@ -73,7 +73,7 @@ The interpreter stays useful next to this: it runs without the game, on a mocked
 ### Protocol
 
 - **Transport:** TCP on 127.0.0.1. The plugin listens on a free port and writes a discovery file (port, token, process ID, executable identity) to the user cache directory; the daemon connects when a live session starts and authenticates with the token. A Windows named pipe would avoid the port but not simplify anything, and TCP lets the daemon use one networking stack.
-- **Messages:** length-prefixed, serde-encoded, from a small `plumb-live-protocol` crate both sides compile (the plugin for i686, the daemon for the host). Requests: attach, set breakpoints, resume and step modes, read frame, evaluate values, write values. Events: stopped (reason, thread, location), error, tree fingerprint, object list changes.
+- **Messages:** length-prefixed, serde-encoded, from a small `plumb-debugger-protocol` crate both sides compile (the plugin for i686, the daemon for the host). Requests: attach, set breakpoints, resume and step modes, read frame, evaluate values, write values. Events: stopped (reason, thread, location), error, tree fingerprint, object list changes.
 - **State lives in the daemon.** On every connect it resends breakpoints; the plugin keeps none across connections and does nothing while no session is attached.
 
 ### In the daemon and clients
