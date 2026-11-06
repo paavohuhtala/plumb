@@ -911,7 +911,7 @@ export async function mockDaemon(page: Page) {
     // Only the television has a thumbnail in the seed caches.
     if (url.pathname === "/api/thumbnail")
       return url.searchParams.get("key") === object.key
-        ? route.fulfill({ body: PNG, contentType: "image/jpeg" })
+        ? route.fulfill({ body: PNG, contentType: "image/png" })
         : route.fulfill({ status: 404, json: { message: "no thumbnail" } });
     if (url.pathname === "/api/open" && route.request().method() === "POST") {
       const { path } = route.request().postDataJSON() as OpenFile;

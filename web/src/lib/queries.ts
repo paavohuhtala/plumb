@@ -99,7 +99,7 @@ export const useTexture = (key: string, copy: string | null = null, enabled = tr
     staleTime: Infinity,
   });
 
-/** The game's own thumbnail of an object (OBJD key) as JPEG bytes, or null. Most objects have none, so the 404 is
+/** The game's own thumbnail of an object (OBJD key) as PNG bytes with its alpha, or null. Most objects have none, so the 404 is
  *  an answer to keep: as an error it would be fetched again on every mount. */
 export const useThumbnail = (key: string) =>
   useQuery({
@@ -135,11 +135,12 @@ export const useImage = (key: string, copy: string | null, mip: number, enabled 
     staleTime: Infinity,
   });
 
-/** A tree's control flow as basic blocks. The owner decides which calls can return false. */
-export const useGraph = (key: string, owner: string | null) =>
+/** A tree's control flow as basic blocks, of the copy in use or of the copy with content hash `copy`. The owner
+ *  decides which calls can return false. */
+export const useGraph = (key: string, owner: string | null, copy: string | null = null) =>
   useQuery({
-    queryKey: ["graph", key, owner],
-    queryFn: () => get<Graph>("graph", { key, owner: owner ?? undefined }),
+    queryKey: ["graph", key, owner, copy],
+    queryFn: () => get<Graph>("graph", { key, owner: owner ?? undefined, copy: copy ?? undefined }),
   });
 
 /** A tree's callers or callees to `depth`; `owner` resolves callees that depend on the running object. */
