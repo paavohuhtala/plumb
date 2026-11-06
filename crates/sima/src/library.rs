@@ -232,6 +232,8 @@ pub struct MethodDecl {
     pub global: bool,
     /// `me`, with its type; the tree runs in the caller's thread, with the caller's `me`.
     pub me: Option<Option<Type>>,
+    /// At most 4: Run Tree by Name passes up to 3 values, the caller's parameters or its temps.
+    pub params: Vec<ParamDecl>,
     pub results: Option<ResultsDecl>,
     pub doc: Option<String>,
     pub at: Location,
@@ -1213,11 +1215,14 @@ impl Reader<'_, '_> {
         }
         let tree_name = tree_name.ok_or_else(|| (at, "a method needs `#[tree_name(\"…\")]`".to_owned()))?;
         let sig = signature(c, temps)?;
-        if sig.receiver || !sig.params.is_empty() {
+        if sig.receiver {
             return Err((
                 at,
-                "a method takes only `me` until Run Tree by Name's arguments are known".to_owned(),
+                "a method is called on the stack object; it takes no `self`".to_owned(),
             ));
+        }
+        if sig.params.len() > 4 {
+            return Err((at, "a method takes at most 4 arguments".to_owned()));
         }
         c.expect(";").map_err(fail)?;
         let line = self.src[..start].matches('\n').count() + 1;
@@ -1227,6 +1232,7 @@ impl Reader<'_, '_> {
             semiglobal,
             global,
             me: sig.me,
+            params: sig.params,
             results: sig.results,
             doc,
             at: Location {

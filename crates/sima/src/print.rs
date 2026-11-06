@@ -1297,7 +1297,7 @@ impl Exprs<'_> {
                 match &c.callee {
                     Callee::Name(n) => t.tok(TokenKind::Call, n, c.tree.0.map(tree)),
                     Callee::Id(id) => t.tok(TokenKind::Call, &format!("bhav(0x{id:04X})"), Some(tree(*id))),
-                    Callee::Method { name, me } => {
+                    Callee::Method { name, .. } => {
                         let receiver = self.alias.borrow().clone().unwrap_or_else(|| "stack".to_owned());
                         let def = self
                             .node
@@ -1311,17 +1311,15 @@ impl Exprs<'_> {
                         t.tok(TokenKind::Name, &receiver, Some(refers))
                             .plain(".")
                             .tok(TokenKind::Call, name, None)
-                            .plain("(");
-                        if *me {
-                            t.kw("me");
-                        }
-                        t.plain(")");
-                        t.span(e.origin(), start);
-                        self.node.set(outer);
-                        return;
                     }
                 };
                 t.plain("(");
+                if let Callee::Method { me: true, .. } = c.callee {
+                    t.kw("me");
+                    if !matches!(&c.args, CallArgs::List(v) if v.is_empty()) {
+                        t.plain(", ");
+                    }
+                }
                 match &c.args {
                     CallArgs::Temps => {
                         t.op("..").kw("temps");

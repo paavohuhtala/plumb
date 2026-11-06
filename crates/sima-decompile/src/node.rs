@@ -61,16 +61,16 @@ impl Nodes<'_> {
                     .types()
                     .and_then(|ts| ts.method_of(&i, self.env.context().symbols))
                 {
-                    Some((m, d)) => Form::Expr(NodeExpr::Call(Call {
+                    Some((m, d, args)) => Form::Expr(NodeExpr::Call(Call {
                         marks,
                         callee: Callee::Method {
                             name: m.name.clone(),
                             me: m.me,
                         },
-                        args: CallArgs::List(Vec::new()),
+                        args,
                         note: Meta(None),
                         tree: Meta(None),
-                        params: Meta::default(),
+                        params: Meta(m.params.clone()),
                         dynamic: Meta(Some(std::sync::Arc::new(d))),
                         at,
                     })),

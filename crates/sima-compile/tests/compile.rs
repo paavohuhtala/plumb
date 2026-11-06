@@ -928,6 +928,99 @@ n5:
     assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
 }
 
+/// A method's arguments are Run Tree by Name's three values, the caller's parameters or its
+/// temps, and they print typed by the method's parameters.
+#[test]
+fn methods_take_arguments() {
+    use std::sync::Arc;
+
+    use sima::library::{Library, LibraryFile};
+    use sima::types::Types;
+    use simantics_asm::symbols::{Frame, Layer, Symbols};
+    struct Typed(Symbols, Frame, Arc<Types>);
+    impl Env for Typed {
+        fn context(&self) -> Context<'_> {
+            Context {
+                symbols: &self.0,
+                frame: &self.1,
+            }
+        }
+        fn types(&self) -> Option<&Types> {
+            Some(&self.2)
+        }
+    }
+    const ARGS: &str = r#"
+bhav 0x100A "Args" {
+    format 0x8009
+    args 2
+    locals 0
+
+    run_tree_by_name(name: 0, strings: semiglobal, how: run, args: (me.attr[3], 1, 1)) -> n1 else false
+n1:
+    run_tree_by_name(name: 0, strings: semiglobal, how: run, pass_params) -> n2 else false
+n2:
+    temp[0] = 5
+    run_tree_by_name(name: 0, strings: semiglobal, how: run) -> n4 else false
+n4:
+    run_tree_by_name(name: 1, strings: semiglobal, how: run, args: (me.attr[2])) -> n5 else false
+n5:
+    run_tree_by_name(name: 1, strings: semiglobal, how: run, args: (2, 3)) -> true else false
+}
+"#;
+    let library = r#"
+enum Mood { Sad, Happy }
+interface Channel {
+    #[tree_name("CT - Tune")]
+    fn tune(me: Person, level: i16, on: bool, mood: Mood) -> bool;
+    #[tree_name("CT - Ping")]
+    fn ping(level: i16) -> bool;
+}
+"#;
+    let file = LibraryFile::parse(std::path::Path::new("channel.sima"), 0, library);
+    assert!(file.problems.is_empty(), "{:?}", file.problems);
+    let decls = Library { files: vec![file] }.resolve(&|_| None);
+    let types = Arc::new(Types::build(&decls, &[], &|_| Vec::new()));
+    let mut layer = Layer::default();
+    layer.group = Some(0x7F00_0002);
+    layer.add_strings(0x12F, ["CT - Tune", "CT - Ping"].map(str::to_owned).to_vec());
+    let symbols = Symbols {
+        layers: [None, Some(Arc::new(layer)), None],
+        objects: None,
+    };
+    let env = Typed(symbols.clone(), Frame::new(), types.clone());
+    let a = assemble(ARGS).unwrap_or_else(|e| panic!("{e}"));
+    let d = sima_decompile::decompile(0x100A, &a[0].bhav, &env);
+    let extras = sima::print::Extras {
+        types: Some(types.clone()),
+        ..Default::default()
+    };
+    let text = sima::print::printed_with(&d.function, env.context(), &extras).text;
+    for want in [
+        "stack.tune(me, me.attr[3], true, Mood::Happy)",
+        "stack.tune(me, ..params)",
+        "stack.tune(me, ..temps)",
+        "stack.ping(me.attr[2])",
+        "run_tree_by_name(name: 1, strings: semiglobal, how: run, args: (2, 3))",
+    ] {
+        assert!(text.contains(want), "{want}\n{text}");
+    }
+    let parsed =
+        sima::parse::parse_with(&text, symbols.clone(), Some(types.clone())).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(parsed.functions[0], d.function);
+    let c = compile(&parsed.functions[0], &|_: &str| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
+
+    for (source, error) in [
+        ("stack.tune(me)", "pass them or `..temps`"),
+        ("stack.tune(1)", "takes `me` first"),
+        ("stack.tune(me, 1, 2, 3, 4)", "3 values at most"),
+    ] {
+        let program = format!("#[bhav(0x1000)] fn f(me) -> bool {{ {source}; true }}");
+        let e = sima::parse::parse_with(&program, symbols.clone(), Some(types.clone())).unwrap_err();
+        assert!(e.to_string().contains(error), "{source}: {e}");
+    }
+}
+
 /// A loop's object takes the interface of the methods called on it, and its fields with it;
 /// methods of two interfaces leave it untyped, as a conflict.
 #[test]

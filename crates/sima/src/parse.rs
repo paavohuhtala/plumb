@@ -1269,13 +1269,34 @@ fn method_call(c: &mut P, marks: Marks, name: String) -> Result<NodeExpr, AsmErr
     let at = c.pos();
     c.ident();
     c.eat_here("(");
-    let me = c.eat_keyword("me");
-    c.expect(")")?;
     let types = c.types.clone().expect("a method has types");
     let m = types.method_named(&name).expect("a declared method");
-    if me != m.me {
-        let wants = if m.me { "takes `me`" } else { "takes nothing" };
-        return Err(c.error_at(at, format!("`{name}` {wants}")));
+    // A method without `me` may still take a value of `me` first: `stack.ping(me.attr[3])`.
+    if m.me && !c.eat_keyword("me") {
+        return Err(c.error_at(at, format!("`{name}` takes `me` first")));
+    }
+    let args = if c.eat(")") {
+        CallArgs::List(Vec::new())
+    } else {
+        if m.me {
+            c.expect(",")?;
+        }
+        args_rest(c)?
+    };
+    let me = m.me;
+    let n = m.params.len();
+    match &args {
+        CallArgs::Temps if n == 0 => return Err(c.error_at(at, format!("`{name}` takes no arguments"))),
+        CallArgs::List(v) if v.is_empty() && n > 0 => {
+            return Err(c.error_at(at, format!("`{name}` takes {n} arguments; pass them or `..temps`")));
+        }
+        CallArgs::List(v) if v.len() > n.min(3) => {
+            return Err(c.error_at(
+                at,
+                format!("`{name}` takes {} values at most; pass more by `..temps`", n.min(3)),
+            ));
+        }
+        _ => {}
     }
     let d = types.dynamic(m, &c.symbols).ok_or_else(|| {
         c.error_at(
@@ -1285,11 +1306,11 @@ fn method_call(c: &mut P, marks: Marks, name: String) -> Result<NodeExpr, AsmErr
     })?;
     Ok(NodeExpr::Call(Call {
         marks,
+        params: Meta(m.params.clone()),
         callee: Callee::Method { name, me },
-        args: CallArgs::List(Vec::new()),
+        args,
         note: Meta(None),
         tree: Meta(None),
-        params: Meta::default(),
         dynamic: Meta(Some(std::sync::Arc::new(d))),
         at: Meta::default(),
     }))
@@ -1396,6 +1417,11 @@ fn byte_list(c: &mut P) -> Result<Vec<u8>, AsmError> {
 
 fn call_args(c: &mut P) -> Result<CallArgs, AsmError> {
     c.expect("(")?;
+    args_rest(c)
+}
+
+/// A call's arguments after its `(`, through the `)`.
+fn args_rest(c: &mut P) -> Result<CallArgs, AsmError> {
     if c.eat("..") {
         let at = c.pos();
         let args = match c.ident() {

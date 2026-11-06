@@ -13,7 +13,7 @@ use simantics_asm::symbols::identifier;
 
 use simantics_asm::symbols::{Scope, Symbols};
 
-use crate::ast::{Arg, ArgValue, Dynamic, Intrinsic, Marks, Meta, Type};
+use crate::ast::{Arg, ArgValue, CallArgs, Dynamic, Intrinsic, Marks, Meta, Type};
 use crate::library::{Declarations, FieldLayout, TypeKind};
 
 /// Types every program has.
@@ -192,6 +192,8 @@ pub struct Method {
     pub semiglobal: bool,
     pub global: bool,
     pub me: bool,
+    /// The parameters' types; `None` is `i16`.
+    pub params: Vec<Option<Type>>,
     pub results: Vec<u16>,
     /// The results' types; `None` is `i16`.
     pub types: Vec<Option<Type>>,
@@ -199,8 +201,17 @@ pub struct Method {
 
 impl Method {
     /// What a call of it is: methods that agree on it call alike.
-    fn protocol(&self) -> (&str, bool, bool, bool, &[u16]) {
-        (&self.tree_name, self.semiglobal, self.global, self.me, &self.results)
+    #[allow(clippy::type_complexity)]
+    fn protocol(&self) -> (&str, bool, bool, bool, &[Option<Type>], &[u16], &[Option<Type>]) {
+        (
+            &self.tree_name,
+            self.semiglobal,
+            self.global,
+            self.me,
+            &self.params,
+            &self.results,
+            &self.types,
+        )
     }
 }
 
@@ -310,6 +321,7 @@ impl Types {
                     semiglobal: m.semiglobal,
                     global: m.global,
                     me: m.me.is_some(),
+                    params: m.params.iter().map(|p| p.ty.clone().stored()).collect(),
                     results: m.results.as_ref().map_or(Vec::new(), |r| r.temps.clone()),
                     types: m
                         .results
@@ -393,7 +405,7 @@ impl Types {
     }
 
     /// The method a Run Tree by Name node calls, where a call of it is that node.
-    pub fn method_of(&self, i: &Intrinsic, symbols: &Symbols) -> Option<(&Method, Dynamic)> {
+    pub fn method_of(&self, i: &Intrinsic, symbols: &Symbols) -> Option<(&Method, Dynamic, CallArgs)> {
         if i.name != "run_tree_by_name" || i.out.is_some() {
             return None;
         }
@@ -411,7 +423,35 @@ impl Types {
         let flag = |f: &str| i.args.iter().any(|a| matches!(a, Arg::Flag(g) if g == f));
         let m = self.method_for(tree_name, !flag("skip_semiglobal"), !flag("skip_global"))?;
         let d = self.dynamic(m, symbols)?;
-        (d.node.args == i.args).then_some((m, d))
+        let args = match (flag("pass_params"), named("args")) {
+            (true, None) => CallArgs::Params,
+            (false, Some(ArgValue::List(v))) if !v.is_empty() && v.len() <= m.params.len() => CallArgs::List(v.clone()),
+            (false, None) if m.params.is_empty() => CallArgs::List(Vec::new()),
+            (false, None) => CallArgs::Temps,
+            _ => return None,
+        };
+        let base: Vec<Arg> = i
+            .args
+            .iter()
+            .filter(|a| {
+                !matches!(a, Arg::Flag(f) if f == "pass_params") && !matches!(a, Arg::Named(k, _) if k == "args")
+            })
+            .cloned()
+            .collect();
+        (d.node.args == base).then_some((m, d, args))
+    }
+
+    /// The node a call of a method is: its Run Tree by Name with the call's arguments.
+    pub fn method_node(d: &Dynamic, args: &CallArgs) -> Intrinsic {
+        let mut node = d.node.clone();
+        match args {
+            CallArgs::Params => node.args.push(Arg::Flag("pass_params".to_owned())),
+            CallArgs::List(v) if !v.is_empty() => {
+                node.args.push(Arg::Named("args".to_owned(), ArgValue::List(v.clone())))
+            }
+            _ => {}
+        }
+        node
     }
 
     /// The table named `name`.

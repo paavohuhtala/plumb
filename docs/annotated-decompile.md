@@ -101,9 +101,9 @@ from `run_tree_by_name(name: 4, strings: semiglobal, how: run, skip_global, skip
 2. **Matching by name.** A Run Tree by Name node whose string is a declared `tree_name`, with the same search flags, prints as a method call on the stack object. The receiver's type is derived from the call when it has none, and a receiver with another type gives `type_conflict`. The string is the protocol, so a call matches even when the receiver's type isn't known.
 3. **`Option` results.** The call exits false when the tree is missing or returns false, so it reads as `Option<T>`, with the interface's result temps. This needs `let Some(x) = … else { … };` and `if let` over a call, which level 2 doesn't print yet.
 4. **Compiling back.** A method call lowers to Run Tree by Name with the string's entry in the code owner's table of that scope. The printer keeps the intrinsic when the string isn't unique in that table.
-5. **Run Tree by Name's argument passing**, still an open question in [sima-design.md](sima-design.md#open-questions). Until it is confirmed, a method can declare only `me`.
+5. **Arguments**, as Run Tree by Name passes them ([r3-vm-runtime.md](research/r3-vm-runtime.md#run-tree-by-name)). A method declares up to 4 parameters after `me`. A call passes up to 3 values (`channel.tune(me, level, true)`, the node's `args`), the caller's parameters (`..params`, its `pass_params`) or the temps (`..temps`, neither flag); the values print typed by the method's parameters.
 
-**Interfaces can wait.** They depend on the open RE question, on dynamic calls as `Option`, and on the declarations the steps before them build. Names, types and enums make most of the TV example readable without them. With them comes the database's proposal: an interface generated from same-named trees that agree on result temps and exits, which the library refines.
+**Interfaces come last.** They build on dynamic calls as `Option` and on the declarations the steps before them build. Names, types and enums make most of the TV example readable without them. With them comes the database's proposal: an interface generated from same-named trees that agree on result temps and exits, which the library refines.
 
 ## Surviving regeneration
 
@@ -150,6 +150,6 @@ Crate ownership:
 1. **Library declarations for trees:** the parser, loading and merging over the generated layer, tree and parameter names, and `stale_declaration`. Calls everywhere print the declared names.
 2. **Types:** on variables and parameters, with derivation, field names, `bool` and literal enums. Address resolution by defining node lands with this step.
 3. **BCON-backed enums and tables.**
-4. **Interfaces**, after the Run Tree by Name RE and `Option` over dynamic calls.
+4. **Interfaces**, with `Option` over dynamic calls.
 
 Each step is gated by the synthetic survey.

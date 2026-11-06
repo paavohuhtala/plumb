@@ -54,7 +54,7 @@ pub fn node(e: &NodeExpr, tree: &dyn Fn(&str) -> Option<u16>, slots: Slots) -> R
                         .0
                         .as_ref()
                         .ok_or_else(|| format!("`{name}` isn't resolved to a node"))?;
-                    return intrinsic(&d.node, slots);
+                    return intrinsic(&sima::types::Types::method_node(d, &c.args), slots);
                 }
             };
             if opcode < 0x100 {

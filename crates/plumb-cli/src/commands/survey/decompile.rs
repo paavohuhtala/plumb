@@ -111,6 +111,8 @@ pub struct Stats {
     pub bcon_names: usize,
     /// Run Tree by Name nodes printed as method calls.
     pub methods: usize,
+    /// Method calls passing arguments.
+    pub method_args: usize,
     /// Calls whose results bind in `if let`.
     pub if_lets: usize,
     /// Loops whose objects take their type from the methods called on them.
@@ -193,6 +195,7 @@ impl Stats {
         self.bcon_names += o.bcon_names;
         self.methods += o.methods;
         self.if_lets += o.if_lets;
+        self.method_args += o.method_args;
         self.method_typed += o.method_typed;
         for (h, t) in o.goto_trees {
             self.goto_trees.entry(h).or_insert(t);
@@ -356,11 +359,17 @@ fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats
             .iter()
             .filter(|t| matches!(t.refers, Some(::sima::print::Ref::Variant { .. })))
             .count();
-        stats.methods += text
+        let methods = text
             .tokens
             .iter()
-            .filter(|t| t.kind == ::sima::print::TokenKind::Call && text.text[..t.start as usize].ends_with('.'))
-            .count();
+            .filter(|t| t.kind == ::sima::print::TokenKind::Call && text.text[..t.start as usize].ends_with('.'));
+        for t in methods {
+            stats.methods += 1;
+            let after = &text.text[t.end as usize..];
+            if !after.starts_with("()") && !after.starts_with("(me)") {
+                stats.method_args += 1;
+            }
+        }
         stats.if_lets += text.text.matches("if let Some(").count();
         stats.method_typed += text.text.matches(": Dyn in objects(").count();
         stats.bcon_names += text
@@ -488,8 +497,8 @@ fn synthetic_types(d: &sima_decompile::Decompiled, object: Option<String>) -> si
 /// the decompiler makes up) and `me` typed on even IDs, printed as declarations; an object type
 /// for each object, its attribute 0 `flag0: bool`; and the literal enum `E`.
 /// An interface with a method for each tree name and search that Run Tree by Name nodes of
-/// `package` run in the caller's thread without arguments. Every other method has a result in
-/// temp 0, and every third declares `me`.
+/// `package` run in the caller's thread. Every other method has a result in temp 0, every third
+/// declares `me` and every fourth the parameters `x: i16, y: bool, z: E`.
 fn synthetic_methods(package: &Package, symbols: &PackageSymbols, out: &mut String) {
     use simantics_asm::prim::Value;
     let mut found: std::collections::BTreeSet<(String, bool, bool)> = std::collections::BTreeSet::new();
@@ -507,7 +516,7 @@ fn synthetic_methods(package: &Package, symbols: &PackageSymbols, out: &mut Stri
                 _ => None,
             };
             let flag = |n: &str| matches!(p.value(n), Some(Value::Flag(true)));
-            if num("how") != Some(0) || flag("pass_params") || p.value("args").is_some() {
+            if num("how") != Some(0) {
                 continue;
             }
             let (Some(index), Some(strings)) = (num("name").and_then(|n| n.checked_sub(1)), num("strings")) else {
@@ -538,9 +547,16 @@ fn synthetic_methods(package: &Package, symbols: &PackageSymbols, out: &mut Stri
             scopes.push_str(", global");
         }
         let results = if k % 2 == 1 { "i16" } else { "bool" };
-        let me = if k % 3 == 0 { "me: Person" } else { "" };
+        let me = (k % 3 == 0).then_some("me: Person");
+        let params = (k % 4 == 0).then_some("x: i16, y: bool, z: E");
+        let params: Vec<&str> = me.into_iter().chain(params).collect();
+        let params = params.join(", ");
         let name = ::sima::print::quote(text.as_bytes());
-        writeln!(out, "    #[tree_name({name}{scopes})]\n    fn m{k}({me}) -> {results};").unwrap();
+        writeln!(
+            out,
+            "    #[tree_name({name}{scopes})]\n    fn m{k}({params}) -> {results};"
+        )
+        .unwrap();
     }
     writeln!(out, "}}").unwrap();
 }
@@ -697,7 +713,7 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     writeln!(w, "Every BHAV decompiled to Sima: structured code checked against the tree's live edges, then locals as variables, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 53] = [
+    let rows: [(&str, String, String); 54] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
         (
             "Declarations followed",
@@ -743,6 +759,11 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             "Run Tree by Name as method calls",
             install.methods.to_string(),
             downloads.methods.to_string(),
+        ),
+        (
+            "Method calls with arguments",
+            install.method_args.to_string(),
+            downloads.method_args.to_string(),
         ),
         (
             "`if let` over calls",
