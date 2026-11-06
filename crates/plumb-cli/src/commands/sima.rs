@@ -4,7 +4,7 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use plumb_core::{ResourceKey, TypeId};
+use plumb_core::{GLOBAL_GROUP, ResourceKey, TypeId};
 use plumb_resources::Bhav;
 use plumb_source::{PackageSymbols, Resources};
 use sima::print::Printed;
@@ -17,9 +17,6 @@ use simantics_ir::{Tree, effects, summary};
 
 /// Trees a summary may take in: a call graph larger than this leaves the call unknown.
 const SUMMARY_TREES: usize = 2000;
-
-/// The global group, whose trees every object's tree table holds.
-use plumb_core::GLOBAL_GROUP;
 
 /// A tree's surroundings in a set of resources: names, and the trees its calls reach. Calls
 /// resolve as the running object's tree table would: global trees from the global group,
