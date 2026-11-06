@@ -145,6 +145,16 @@ A callee with more than 4 arguments reads past the block into the primitive's st
 - Every handler's operand reads are traced (catalogue in [primitives.md](primitives.md#catalogue)). Expression never reads byte 4 or bytes 8–15, so byte 4 is no signedness flag.
 - The executable also contains Edith's primitive disassembler: one display function per primitive, 61 in all. It can serve as a reference for operand meanings.
 
+## Sleep
+
+**Confirmed** in game by the `timed` suite ([in-game tests](../in-game-tests.md#timed-tests)) unless marked; handler `prim_00_Sleep` (`0x92FF70`):
+
+- Sleep's tick count is a parameter of the running frame, and Sleep counts that parameter down in place, one per tick, yielding until it reaches 0; then it takes the true exit. Afterwards the parameter is 0, so a loop that sleeps on the same parameter has to reload it each round. The global Idle tree (`0x0118`) sleeps on its own parameter, so it takes a fresh count each call.
+- A game minute is 30 ticks: 300 ticks of Sleep took 10 game minutes and 600 ticks of Idle 20.
+- An object also has a sleep counter in the simulator. Notify Stack Object out of Idle (`0x31`) sets it to 0 when the stack object's current node is a Sleep or Idle, and a Sleep that reads 0 there zeroes its parameter and ends at once; this is how a notify wakes a sleeper (RE). Sleep writes the counter itself only for objects for which a virtual check, not identified, is true (RE).
+- A tree pushed onto an object in the middle of a sleep shares that counter: its first Sleep can end at once, and a Sleep of 0 ticks clears the counter first. After a pushed tree is abandoned mid-sleep, the interrupted Sleep clears the counter when it resumes.
+- While a simulation flag (bits `0x06` of a simulator state word) is clear, Sleep yields without counting (RE; presumably while the clock is paused).
+
 ## Data primitives
 
 **Confirmed** from the handlers of the primitives that only touch object data, for the interpreter's native implementations:

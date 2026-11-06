@@ -1,0 +1,8 @@
+// Reports the game clock: check 1 is the minute of the day.
+bhav 0x0FFC "Plumb Test - Clock" {
+    locals 1
+    local[0] = global.hour
+    local[0] *= 60
+    local[0] += global.minute
+    call global 0x0FFF (1, local[0], 0)          -> true
+}

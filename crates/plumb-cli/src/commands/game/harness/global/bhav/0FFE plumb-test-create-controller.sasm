@@ -1,0 +1,5 @@
+// Creates the test controller out of the world and reports its object ID as check 1.
+bhav 0x0FFE "Plumb Test - Create Controller" {
+    create_object(guid: 0x50C2FC01, place: out_of_world, how: normal) else false
+    call global 0x0FFF (1, stack.id, 0)          -> true
+}

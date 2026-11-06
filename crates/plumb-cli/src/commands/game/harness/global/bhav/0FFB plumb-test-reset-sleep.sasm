@@ -1,0 +1,7 @@
+// Run synchronously before a timed test is pushed. Sleep keeps a per-object counter of the sleep
+// in progress, and a pushed tree's first Sleep would read the interrupted one's: a sleep of 0
+// ticks resets it and returns at once.
+bhav 0x0FFB "Plumb Test - Reset Sleep" {
+    args ticks
+    sleep(ticks: param[0])                       -> true else true
+}

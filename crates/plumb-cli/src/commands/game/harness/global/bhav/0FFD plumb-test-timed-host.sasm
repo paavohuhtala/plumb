@@ -1,0 +1,9 @@
+// Pushed below a timed test. Node 0 never runs: when the test returns, it takes the test's exit,
+// and the plugin reads which node comes next.
+bhav 0x0FFD "Plumb Test - Timed Host" {
+    temp[0] == temp[0]                           -> n1 else n2
+n1:
+    temp[0] == temp[0]                           -> true else true
+n2:
+    temp[0] == temp[0]                           -> true else true
+}

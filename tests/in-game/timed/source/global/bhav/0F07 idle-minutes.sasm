@@ -1,0 +1,14 @@
+// Idles param 0 ticks through the global Idle tree and reports the game minutes that passed.
+bhav 0x0F07 "Plumb Test - Idle Minutes" {
+    args ticks, minutes
+    locals 2
+    local[0] = global.hour
+    local[0] *= 60
+    local[0] += global.minute
+    call global 0x0118 (param[0])
+    local[1] = global.hour
+    local[1] *= 60
+    local[1] += global.minute
+    local[1] -= local[0]
+    call global 0x0FFF (1, local[1], param[1])   -> true
+}
