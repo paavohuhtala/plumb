@@ -252,13 +252,23 @@ fn guid(row: &ObjectRow) -> u32 {
 }
 
 /// The game finds objects by GUID, so of the OBJDs sharing one only the copy loaded last is
-/// used ([format notes](../../../docs/formats/objd.md#objects-sharing-a-guid)).
+/// used, and an object in the final pack's `Res/Overrides` replaces one already defined, even by
+/// user content, and defines none of its own
+/// ([format notes](../../../docs/formats/objd.md#objects-sharing-a-guid)).
 fn one_per_guid(mut rows: Vec<ObjectRow>) -> Vec<ObjectRow> {
-    rows.sort_by_key(|r| (r.layer != Layer::User, Reverse(r.position), r.idx));
+    let defined: HashSet<u32> = rows.iter().filter(|r| !is_override(r)).map(guid).collect();
+    rows.retain(|r| !is_override(r) || defined.contains(&guid(r)));
+    rows.sort_by_key(|r| (!is_override(r), r.layer != Layer::User, Reverse(r.position), r.idx));
     let mut seen = HashSet::new();
     rows.retain(|r| guid(r) == 0 || seen.insert(guid(r)));
     rows.sort_by_key(|r| (r.scope, r.key.instance));
     rows
+}
+
+/// Whether an OBJD comes from the final pack's `Res/Overrides` folder, which the game reads
+/// after every other object definition.
+fn is_override(row: &ObjectRow) -> bool {
+    row.layer == Layer::Game && row.path.replace('\\', "/").to_lowercase().contains("/res/overrides/")
 }
 
 fn is_tile(row: &ObjectRow) -> bool {
@@ -572,5 +582,16 @@ mod tests {
         ]);
         let kept: Vec<u32> = kept.iter().map(|r| r.key.instance).collect();
         assert_eq!(kept, [0x41AD, 0x41AE, 0x41AF]);
+
+        // An overrides copy beats a mod's object with the same GUID, and defines nothing new.
+        let mut modded = row(0x41B0, "Arch", &[(GUID, 0x5678)]);
+        modded.layer = Layer::User;
+        let mut replaced = row(0x41B1, "Arch", &[(GUID, 0x5678)]);
+        replaced.path = "G:/TS2/SP9/TSData/Res/Overrides/Overrides.package".to_owned();
+        let mut alone = row(0x41B2, "Arch", &[(GUID, 0x9ABC)]);
+        alone.path = replaced.path.clone();
+        let kept = one_per_guid(vec![modded, replaced, alone]);
+        let kept: Vec<u32> = kept.iter().map(|r| r.key.instance).collect();
+        assert_eq!(kept, [0x41B1]);
     }
 }

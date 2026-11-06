@@ -7,10 +7,14 @@
 //! several units, one per context. Summaries are computed bottom-up over the call graph's
 //! strongly connected components, iterating recursive ones to a fixpoint.
 
+use std::collections::HashMap;
+
+use plumb_resources::bhav::Bhav;
+
 use crate::cfg::{Exit, Succ};
 use crate::dataflow::{self, CallSummary, Flow, SlotSet};
-use crate::ir::Tree;
-use crate::semantics::{Effects, Engine, Push, World};
+use crate::ir::{Op, Tree};
+use crate::semantics::{Effects, Engine, Push, World, effects};
 
 /// A tree in its program context.
 pub struct Unit<'a> {
@@ -196,6 +200,77 @@ impl Summary {
         }
         self
     }
+}
+
+/// Summaries of `root` and every tree its static calls reach, by tree ID; `None` for a tree
+/// `resolve` doesn't find. `resolve` gives the tree a call of an ID runs (through the code
+/// owner's tree table), `args` its parameter count. `None` when more than `limit` trees are
+/// reachable.
+pub fn reachable(
+    root: u16,
+    resolve: &dyn Fn(u16) -> Option<Bhav>,
+    args: &dyn Fn(u16) -> Option<u8>,
+    limit: usize,
+) -> Option<HashMap<u16, Option<Summary>>> {
+    // The trees `root` reaches, callees after their first caller.
+    let mut ids = vec![root];
+    let mut at: HashMap<u16, usize> = HashMap::from([(root, 0)]);
+    let mut trees: Vec<Option<(Tree, Vec<Effects>)>> = Vec::new();
+    while trees.len() < ids.len() {
+        if ids.len() > limit {
+            return None;
+        }
+        let unit = resolve(ids[trees.len()]).map(|bhav| {
+            let tree = Tree::from_bhav(&bhav);
+            let fx: Vec<Effects> = tree
+                .nodes
+                .iter()
+                .map(|n| {
+                    let a = match n.op {
+                        Op::Call { tree, .. } => args(tree),
+                        _ => None,
+                    };
+                    effects(n, a)
+                })
+                .collect();
+            for e in &fx {
+                if let Push::Tree(c) = e.push
+                    && !at.contains_key(&c)
+                {
+                    at.insert(c, ids.len());
+                    ids.push(c);
+                }
+            }
+            (tree, fx)
+        });
+        trees.push(unit);
+    }
+    let callees: Vec<Vec<Option<usize>>> = trees
+        .iter()
+        .map(|t| match t {
+            Some((_, fx)) => fx
+                .iter()
+                .map(|e| match e.push {
+                    Push::Tree(c) => at.get(&c).copied().filter(|&i| trees[i].is_some()),
+                    _ => None,
+                })
+                .collect(),
+            None => Vec::new(),
+        })
+        .collect();
+    let units: Vec<Option<Unit>> = trees
+        .iter()
+        .zip(&callees)
+        .map(|(t, callees)| t.as_ref().map(|(tree, effects)| Unit { tree, effects, callees }))
+        .collect();
+    let summaries = summarize(&units);
+    Some(
+        ids.iter()
+            .zip(summaries)
+            .zip(&trees)
+            .map(|((&id, s), t)| (id, t.is_some().then_some(s)))
+            .collect(),
+    )
 }
 
 /// Summaries of every unit; `None` units are trees nothing is known about.

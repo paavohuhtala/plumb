@@ -53,7 +53,7 @@ The object GUID is the global identity of the object type: primitives refer to o
 
 ### Objects sharing a GUID
 
-The game finds objects by GUID, so of the OBJDs sharing one it uses the copy loaded last, as it does for copies of one key; the others are not in the catalog. The shipped game has a few dozen such objects, mostly a pack's object repeated, in another group, in the final pack's `Res/Overrides/Overrides.package`. Confirmed in game with the Big and Brown Dishwasher: §1100 in SP7, §1000 in the overrides copy, and §1000 in Buy mode.
+The game finds objects by GUID, so of the OBJDs sharing one it uses the copy loaded last, as it does for copies of one key; the others are not in the catalog. The shipped game has a few dozen such objects, mostly a pack's object repeated, in another group, in the final pack's `Res/Overrides/Overrides.package`. Confirmed in game with the Big and Brown Dishwasher: §1100 in SP7, §1000 in the overrides copy, and §1000 in Buy mode. The game reads `Res/Overrides` in a pass of its own after every other object definition, Downloads included, and only replaces definitions that already exist: an overrides copy wins over a mod's object with the same GUID, and an overrides object with a GUID nothing else defines is not loaded ([r3-resource-loading.md](../research/r3-resource-loading.md)).
 
 ## Fields that matter for code
 

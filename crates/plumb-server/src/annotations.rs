@@ -15,6 +15,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use toml_edit::{DocumentMut, InlineTable, Item, Table, value};
@@ -87,8 +88,13 @@ pub fn parse_address(address: &str) -> Result<(String, Target)> {
 pub struct Store {
     /// Read in order, the first holding a tree's file winning; edits go to the first.
     folders: Vec<PathBuf>,
-    files: RwLock<Option<HashMap<String, PathBuf>>>,
+    /// The files by tree, and when the folders were scanned for them.
+    files: RwLock<Option<(HashMap<String, PathBuf>, Instant)>>,
 }
+
+/// A tree without a file is looked for again after this long, so files that people and agents
+/// create show up without a restart. Edits to existing files are read on every request.
+const RESCAN: Duration = Duration::from_secs(2);
 
 impl Store {
     pub fn new(folders: Vec<PathBuf>) -> Self {
@@ -108,7 +114,7 @@ impl Store {
     }
 
     fn index(&self) -> HashMap<String, PathBuf> {
-        if let Some(files) = self.files.read().unwrap().as_ref() {
+        if let Some((files, _)) = self.files.read().unwrap().as_ref() {
             return files.clone();
         }
         let mut files = HashMap::new();
@@ -124,14 +130,19 @@ impl Store {
                 }
             }
         }
-        *self.files.write().unwrap() = Some(files.clone());
+        *self.files.write().unwrap() = Some((files.clone(), Instant::now()));
         files
     }
 
     /// The annotations of the tree `tree` (`plumb:tree/<group>/<instance>`), if it has any.
     pub fn get(&self, tree: &str) -> Option<TreeAnnotations> {
-        let path = self.index().get(tree)?.clone();
-        read(&path).ok()
+        let mut path = self.index().get(tree).cloned();
+        let stale = |at: &Instant| at.elapsed() > RESCAN;
+        if path.is_none() && self.files.read().unwrap().as_ref().is_some_and(|(_, at)| stale(at)) {
+            self.invalidate();
+            path = self.index().get(tree).cloned();
+        }
+        read(&path?).ok()
     }
 
     /// Sets or, with `None`, removes `field` (`comment` for a node; `name` or `type` for a

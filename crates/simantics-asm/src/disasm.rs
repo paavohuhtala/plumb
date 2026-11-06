@@ -1,5 +1,6 @@
 //! BHAV → `.sasm` text.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use plumb_resources::bhav::{Bhav, Node, Target};
@@ -38,6 +39,17 @@ pub struct Disassembly {
 /// bits, no fields the game stores but ignores, and no bytes after the name or the nodes. That
 /// text is for reading and doesn't assemble back to the same bytes.
 pub fn disassemble_with(instance: u32, bhav: &Bhav, cx: Context, exact: bool) -> Disassembly {
+    disassemble_annotated(instance, bhav, cx, exact, &BTreeMap::new())
+}
+
+/// [`disassemble_with`], with each of `comments` as `//` lines above its node.
+pub fn disassemble_annotated(
+    instance: u32,
+    bhav: &Bhav,
+    cx: Context,
+    exact: bool,
+    comments: &BTreeMap<u16, String>,
+) -> Disassembly {
     let frame = Frame {
         params: cx.frame.params.truncated(bhav.arg_count as u16),
         locals: cx.frame.locals.truncated(bhav.local_count as u16),
@@ -117,6 +129,12 @@ pub fn disassemble_with(instance: u32, bhav: &Bhav, cx: Context, exact: bool) ->
         if labelled[i] {
             writeln!(o, "n{i}:").unwrap();
             line_no += 1;
+        }
+        if let Some(comment) = u16::try_from(i).ok().and_then(|n| comments.get(&n)) {
+            for text in comment.lines() {
+                writeln!(o, "    // {text}").unwrap();
+                line_no += 1;
+            }
         }
         node_lines.push(line_no);
         line_no += 1;

@@ -58,6 +58,7 @@ plumb [--config <file>] [--db <file>] <command>
     bhav, resources, sasm, flow, packages, unpack, inventory, decompile
 
   stdlib dump                        to come
+  lua stubs                          LuaLS definitions for the engine API (--state vm|ui, -o)
 ```
 
 - **Project verbs stay at the top**, as in cargo: they are what a modder types most, and the IDE's commands and MCP write tools use the same names (extract, clone, build, deploy).

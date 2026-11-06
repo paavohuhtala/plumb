@@ -127,7 +127,7 @@ Typical values: `untitled tree table`, `Interactions`, `semiglobal methods`, the
 
 The fields after `ui display type` follow the game's reader ([r3-ttab-flags.md](../research/r3-ttab-flags.md#item-layout)). PJSE reads the same bytes under other names: its "model table id" is the facial anim type at `0x46`–`0x49` and the mem iterative mult at `0x4A`/`0x4B`, and from `0x4C` its "object type" and "model table id" are the icon GUID and icon table index.
 
-Anomaly: 17 copies of one format-`0x48` TTAB ("Reaction Interaction Table") have counts `[16,0,0,0,0,0,0]` but 96 extra zero bytes before the u8 name, as if a second group of 16 entries were present. Treat unparsed bytes as opaque until R3 shows how the game reads this format.
+Anomaly: 17 copies of one format-`0x48` TTAB ("Reaction Interaction Table", e.g. group `0x7F9FC607` in Apartment Life) have counts `[16,0,0,0,0,0,0]` but 96 extra zero bytes before the u8 name, as if a second group of 16 entries were present. The game reads them by the counts: one item with 16 adult entries, then the name's length byte, which is the first of the zero bytes, so the table's name is empty. The 96 bytes after that byte and the stored name are never read (`ttab_Read`, **RE**). A source form keeps them as trailing bytes.
 
 ## Flags
 
