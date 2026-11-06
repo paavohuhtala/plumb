@@ -96,12 +96,16 @@ export function useCalls(direction: "callers" | "callees", key: string, owner: s
 export const useMods = () => useQuery({ queryKey: ["mods"], queryFn: () => get<Mods>("mods") });
 
 /** The keys two or more mods carry, those whose copies differ first. */
-export const useConflicts = () =>
-  useQuery({ queryKey: ["conflicts"], queryFn: () => get<Conflicts>("conflicts", { limit: 2000 }) });
+export const useConflicts = (enabled = true) =>
+  useQuery({ queryKey: ["conflicts"], queryFn: () => get<Conflicts>("conflicts", { limit: 2000 }), enabled });
 
 /** What one mod package does with each of its keys. */
-export const useModDetail = (path: string) =>
-  useQuery({ queryKey: ["mods", path], queryFn: () => get<ModDetail>("mods/package", { path, limit: 500 }) });
+export const useModDetail = (path: string, enabled = true) =>
+  useQuery({
+    queryKey: ["mods", path],
+    queryFn: () => get<ModDetail>("mods/package", { path, limit: 500 }),
+    enabled,
+  });
 
 /** What a resource refers to and what refers to it. */
 export const useReferences = (key: string | null) =>

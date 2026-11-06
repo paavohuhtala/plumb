@@ -82,13 +82,26 @@ function Keys({
   more: number;
   nameOf: (p: string) => string;
 }) {
+  // Keys identical to the copy beneath change nothing; they show on request where there are any.
+  const identical = keys.filter((k) => k.same_as_beneath).length;
+  const [differsOnly, setDiffersOnly] = useState(true);
+  const shown = differsOnly ? keys.filter((k) => !k.same_as_beneath) : keys;
   if (!keys.length) return null;
   return (
     <section className={styles.sect} aria-label={title}>
-      <Label as="h3">{title}</Label>
+      <div className={styles.sectHead}>
+        <Label as="h3">{title}</Label>
+        {identical > 0 && (
+          <label className={styles.check}>
+            <input type="checkbox" checked={!differsOnly} onChange={(e) => setDiffersOnly(!e.target.checked)} />
+            Show {n(identical)} identical to the copy beneath
+          </label>
+        )}
+      </div>
+      {shown.length === 0 && <p className={styles.dim}>Every copy is identical to the one beneath.</p>}
       <table className={styles.table}>
         <tbody>
-          {keys.map((k) => (
+          {shown.map((k) => (
             <tr key={k.key} data-harmless={k.same_as_beneath || undefined}>
               <td>
                 <button

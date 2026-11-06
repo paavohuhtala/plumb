@@ -1,7 +1,9 @@
 import { useDaemonEvents } from "../lib/events";
+import { useEditors } from "../lib/editors";
 import { useLayout } from "../lib/layout";
 import { useStatus } from "../lib/queries";
 import { Icon } from "../ui/Icon";
+import { modProblemText, useModProblems } from "../views/mods/ModProblems";
 import { countText, useFocusedProblems } from "../views/tree/Problems";
 import { LanguageMenu } from "./LanguageMenu";
 import styles from "./StatusBar.module.css";
@@ -13,6 +15,7 @@ export function StatusBar() {
   const status = useStatus();
   const s = status.data;
   const problems = useFocusedProblems();
+  const modProblems = useModProblems(useEditors((e) => e.focused?.route));
   return (
     <footer className={styles.status}>
       <span className={connected ? styles.live : undefined}>
@@ -26,6 +29,12 @@ export function StatusBar() {
         <button type="button" onClick={() => useLayout.getState().setBottomTab("problems")}>
           <Icon name={problems.length ? "info" : "check"} size={13} />
           {countText(problems)}
+        </button>
+      )}
+      {modProblems && (
+        <button type="button" onClick={() => useLayout.getState().setBottomTab("problems")}>
+          <Icon name={modProblems.length ? "alert" : "check"} size={13} />
+          {modProblemText(modProblems)}
         </button>
       )}
       <span className={styles.grow} />

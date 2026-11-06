@@ -220,3 +220,13 @@
   gap: 6px;
   color: var(--muted);
 }
+
+.sectHead {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin: 0 22px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 12px;
+}

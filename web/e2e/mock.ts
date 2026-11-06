@@ -721,6 +721,14 @@ function modDetail(path: string): ModDetail {
         hash: OLDER,
         beneath: { package: PACKAGE, layer: "game", hash: "0".repeat(32) },
       }),
+      modKey({
+        key: "plumb:TXTR/1C0532FA/77",
+        name: "tv-screen",
+        wins: false,
+        winner: SET,
+        same_as_beneath: true,
+        beneath: { package: SET, layer: "user", hash: "e".repeat(32) },
+      }),
     ],
     more: { adds: 0, overrides_game: 0, conflicts: 0 },
   };

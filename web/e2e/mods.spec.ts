@@ -19,6 +19,12 @@ test("mods list in load order, and a mod shows what it shares and which copy win
   await expect(editors.getByRole("region", { name: "Shares keys with" })).toContainText("tv-set1 key, wins 0");
   const shared = editors.getByRole("region", { name: "Shared with other mods" });
   await expect(shared).toContainText("loses to tv-set");
+  await expect(shared).not.toContainText("tv-screen");
+  await shared.getByRole("checkbox", { name: "Show 1 identical to the copy beneath" }).check();
+  await expect(shared).toContainText("tv-screen");
+
+  await page.getByRole("contentinfo").getByRole("button", { name: "1 conflict" }).click();
+  await expect(page.getByRole("list", { name: "Problems" })).toContainText("Tuningloses to tv-set");
   await expect(editors.getByRole("region", { name: "Over the game" })).toContainText("in use");
   await expect(editors.getByRole("region", { name: "Adds" })).toContainText("Fix strings");
 
@@ -36,6 +42,8 @@ test("conflicts list the keys whose copies differ, identical ones on request", a
   await expect(table.getByRole("row")).toHaveCount(2);
   await expect(table).toContainText("Tuning");
   await expect(table).toContainText("Also in the game");
+  await page.getByRole("contentinfo").getByRole("button", { name: "1 conflict" }).click();
+  await expect(page.getByRole("list", { name: "Problems" })).toContainText("tv-set hides tv-fix");
   await editors.getByRole("checkbox", { name: "Show 1 with identical copies" }).check();
   await expect(table.getByRole("row")).toHaveCount(3);
   await table.getByRole("button", { name: "Compare" }).click();

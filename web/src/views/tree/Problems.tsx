@@ -1,5 +1,6 @@
-// What the decompiler says about the focused tree: jumps it couldn't structure, copied nodes, calls that differ
-// between users, and why it failed. A row with nodes selects them in the tree's code.
+// The Problems panel: what the decompiler says about the focused tree (jumps it couldn't structure, copied nodes,
+// calls that differ between users, why it failed), or the conflicts of the focused Mods tab. A row with nodes
+// selects them in the tree's code.
 import { useState } from "react";
 import type { OpenFile } from "../../api/OpenFile";
 import type { Source } from "../../api/Source";
@@ -10,6 +11,7 @@ import { useSource } from "../../lib/queries";
 import { selectNodes, useFocusedTree } from "../../lib/selection";
 import { navigate } from "../../route";
 import { Icon } from "../../ui/Icon";
+import { ModProblems, useModProblems } from "../mods/ModProblems";
 import styles from "./Problems.module.css";
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -74,8 +76,11 @@ export function Problems() {
   const tree = useFocusedTree();
   const route = useEditors((s) => s.focused?.route);
   const sima = useFocusedSima();
+  const modItems = useModProblems(route);
   const diagnostics = sima?.diagnostics;
-  if (!tree || !diagnostics) return <p className={styles.empty}>Problems show for the tree in the focused editor.</p>;
+  if (route?.view === "mods") return <ModProblems items={modItems} />;
+  if (!tree || !diagnostics)
+    return <p className={styles.empty}>Problems show for the tree or the mods in the focused editor.</p>;
   if (!diagnostics.length) return <p className={styles.empty}>No problems</p>;
   const select = (nodes: number[]) => {
     selectNodes(tree.tabId, tree.key, nodes);
