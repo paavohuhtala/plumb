@@ -2,6 +2,7 @@
 //! only names the top-level commands. Design: `docs/cli-design.md`.
 
 pub mod browse;
+pub mod clone;
 pub mod daemon;
 pub mod fmt;
 pub mod game;

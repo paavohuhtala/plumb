@@ -14,7 +14,9 @@ plumb [--config <file>] [--db <file>] <command>
   fmt <dir> [<path>…]                a tree's .sima files formatted, comments kept (--check)
   set <file> <key> [<value>]         one value in a tree's TOML file (--remove)
   extract <query> -o <dir>           a game object as an overriding source tree
-  clone <tree> -o <dir> --name <n>   a tree as a standalone object
+  clone <object> -o <dir> --name <n> a game object as a new object that inherits from it (--deep)
+  fork <folder> <resource>…          inherited parts into files of a clone or override (--all)
+  revert <file>…                     a fork's file deleted, so the part is inherited again (--folder)
   new, deploy, test                  to come, with mod.toml
 
   resource (res)                     one resource in the effective view
@@ -62,13 +64,13 @@ plumb [--config <file>] [--db <file>] <command>
     install, uninstall, status
 
   survey <kind>                      corpus-wide checks and statistics (--out)
-    bhav, resources, sasm, flow, packages, unpack, inventory, decompile
+    bhav, resources, sasm, flow, packages, unpack, clone, inventory, decompile
 
   stdlib dump                        to come
   lua stubs                          LuaLS definitions for the engine API (--state vm|ui, -o)
 ```
 
-- **Project verbs stay at the top**, as in cargo: they are what a modder types most, and the IDE's commands and MCP write tools use the same names (extract, clone, build, deploy).
+- **Project verbs stay at the top**, as in cargo: they are what a modder types most, and the IDE's commands and MCP write tools use the same names (extract, clone, fork, revert, build, deploy).
 - **Groups are nouns, their commands verbs**: `resource`, `package`, `index`, `daemon`, `mods`, `live`, `survey`. Nesting stops at two levels.
 - **The stdio proxies stay at the top level** (`mcp`, `lsp`, `dap`). Editors and agents store these command lines in their own configuration, so they never move.
 - **`survey` is for toolchain developers.** It holds every corpus pass, `inventory` included. `browse` is hidden from help and retired once the IDE's object view replaces it.
@@ -90,8 +92,9 @@ crates/plumb-cli/src/
   main.rs             Cli, the top-level Command enum, dispatch
   context.rs          Context: global options, Config and index Setup loaded on first use
   commands/
-    project.rs        unpack, build, set
-    workshop.rs       extract, clone
+    project.rs        unpack, build, check, convert, set
+    workshop.rs       extract
+    clone.rs          clone, fork, revert
     resource.rs       resource *
     package.rs        package *, the .sasm commands
     index.rs          index *

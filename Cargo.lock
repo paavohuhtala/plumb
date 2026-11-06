@@ -1076,6 +1076,7 @@ dependencies = [
  "toml",
  "toml_edit",
  "walkdir",
+ "xxhash-rust",
 ]
 
 [[package]]

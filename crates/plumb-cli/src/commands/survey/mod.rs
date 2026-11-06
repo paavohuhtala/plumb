@@ -11,6 +11,7 @@ use clap::{Args, Subcommand};
 use crate::context::Context;
 
 pub mod bhav;
+pub mod clone;
 pub mod decompile;
 pub mod flow;
 mod flow_cfg;
@@ -65,6 +66,9 @@ enum Kind {
         #[arg(long)]
         sima: bool,
     },
+    /// Clone every object of objects.package in memory, shallow and deep, build each and check
+    /// the clone against its base.
+    Clone,
 }
 
 impl Survey {
@@ -80,6 +84,7 @@ impl Survey {
             Kind::Decompile { annotations } => decompile::run(config, &out, annotations),
             Kind::Packages => packages::run(config, &out),
             Kind::Unpack { all, sima } => unpack::run(config, &out, all, sima),
+            Kind::Clone => clone::run(config, &out),
         }
     }
 }

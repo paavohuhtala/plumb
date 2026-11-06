@@ -208,6 +208,26 @@ impl Cpf {
     }
 }
 
+impl Cpf {
+    /// Sets an existing string property; false if there is none. In the XML form the text is
+    /// escaped.
+    pub fn set_text(&mut self, name: &str, value: &str) -> bool {
+        if let Self::Opaque(bytes) = self {
+            let Some(text) = xml_value(bytes, name) else {
+                return false;
+            };
+            let escaped = value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+            text.set(bytes, escaped.as_bytes());
+            return true;
+        }
+        match self.get_mut(name) {
+            Some(Value::String(s)) => *s = value.as_bytes().to_vec(),
+            _ => return false,
+        }
+        true
+    }
+}
+
 /// Where the text of an XML property is.
 enum XmlText {
     /// The byte range of the element's text.
@@ -411,6 +431,13 @@ mod tests {
         );
         assert!(!cpf.set_u32("missing", 1));
 
+        let xml = b"<cGZPropertySetString>\n  <AnyString key=\"family\" type=\"0x0b8bea18\">a</AnyString>\n  <AnyString key=\"name\" type=\"0x0b8bea18\" />\n</cGZPropertySetString>";
+        let mut cpf = Cpf::parse(xml).unwrap();
+        assert!(cpf.set_text("family", "b<c"));
+        assert!(cpf.set_text("name", "n"));
+        assert_eq!(cpf.get_text("family").as_deref(), Some("b<c"));
+        assert_eq!(cpf.get_text("name").as_deref(), Some("n"));
+
         let mut bin = Cpf::Binary(PropertySet {
             version: 2,
             items: vec![Property {
@@ -420,6 +447,7 @@ mod tests {
             trailing: vec![],
         });
         assert!(bin.set_u32("objectGUID", 2));
+        assert!(!bin.set_text("objectGUID", "x"));
         assert_eq!(bin.get_u32("objectGUID"), Some(2));
     }
 }

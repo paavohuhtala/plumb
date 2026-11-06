@@ -8,7 +8,9 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
-use crate::commands::{browse, daemon, fmt, game, index, lsp, lua, package, project, resource, survey, workshop};
+use crate::commands::{
+    browse, clone, daemon, fmt, game, index, lsp, lua, package, project, resource, survey, workshop,
+};
 use crate::context::Context;
 
 #[derive(Parser)]
@@ -36,7 +38,9 @@ enum Command {
     Fmt(fmt::Fmt),
     Set(project::Set),
     Extract(workshop::Extract),
-    Clone(workshop::CloneObject),
+    Clone(clone::Clone),
+    Fork(clone::Fork),
+    Revert(clone::Revert),
     /// One resource in the effective view of the game and installed mods.
     #[command(subcommand, visible_alias = "res")]
     Resource(resource::Command),
@@ -84,6 +88,8 @@ fn main() -> Result<()> {
         Command::Set(c) => c.run(),
         Command::Extract(c) => c.run(&cx),
         Command::Clone(c) => c.run(&cx),
+        Command::Fork(c) => c.run(&cx),
+        Command::Revert(c) => c.run(&cx),
         Command::Resource(c) => c.run(&cx),
         Command::Package(c) => c.run(),
         Command::Index(c) => c.run(&cx),

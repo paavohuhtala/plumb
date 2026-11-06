@@ -9,6 +9,7 @@ use plumb_core::{ResourceKey, TypeId};
 use simantics_asm::{Scope, assemble_allocated, declared_trees, forms};
 
 use crate::diag::{Diagnostic, Diagnostics};
+use crate::inherit::{self, ColourOptions, Inherit, RawInherit, Recolors, resource_token};
 use crate::meta;
 use crate::naming::{group_token, parse_raw_name};
 use crate::sima::{Map, Sima, SimaFile};
@@ -104,6 +105,16 @@ pub struct BuildReport {
     pub sidecars: Vec<(String, Option<String>)>,
     /// Trees given a new instance: the sidecar recording it, the tree's key and name.
     pub allocated: Vec<(String, ResourceKey, String)>,
+    /// Resources copied in from the bases of folders that inherit.
+    pub inherited: usize,
+    /// Of those, colour options re-keyed to a clone.
+    pub recolored: usize,
+    /// Resources an override's files build as the game has them; the package leaves them out,
+    /// since the game supplies them under the same keys.
+    pub unchanged: Vec<ResourceKey>,
+    /// Things that build but may not be meant: forks identical to what they inherit, inherited
+    /// code naming the base by GUID.
+    pub warnings: Vec<Diagnostic>,
 }
 
 /// Builds a tree into a package. `base` must be given when the manifest asks for game names or to
@@ -118,13 +129,26 @@ pub fn build_with(
     base: Option<&PackageSymbols>,
     sima: Option<&dyn Sima>,
 ) -> Result<(PackageWriter, BuildReport)> {
+    build_inheriting(tree, base, sima, None)
+}
+
+/// [`build_with`], re-keying the `colours` of the objects folders inherit from.
+pub fn build_inheriting(
+    tree: &SourceTree,
+    base: Option<&PackageSymbols>,
+    sima: Option<&dyn Sima>,
+    colours: Option<&ColourOptions>,
+) -> Result<(PackageWriter, BuildReport)> {
     let Built {
         manifest,
         mut resources,
         mut report,
         ..
-    } = build_resources_with(tree, base, sima)?;
+    } = build_resources_inheriting(tree, base, sima, colours)?;
     let all = resources.len();
+    for key in &report.unchanged {
+        resources.remove(key);
+    }
     if manifest.omit_unchanged {
         let game =
             base.ok_or_else(|| Diagnostic::file(MANIFEST, "asks to omit unchanged resources; the game is needed"))?;
@@ -310,15 +334,32 @@ fn claim<'t>(origin: &mut BTreeMap<ResourceKey, &'t str>, key: ResourceKey, path
     Ok(())
 }
 
-/// A group folder's `group.toml`: the group, and the GLOB it describes.
-fn read_group(path: &str, data: &[u8]) -> Result<(u32, Option<Resource>), Diagnostic> {
+/// A group folder's `group.toml`.
+pub(crate) struct GroupFile {
+    pub group: u32,
+    /// The GLOB its `semiglobal` describes.
+    pub glob: Option<Resource>,
+    pub inherit: Option<Inherit>,
+}
+
+/// A group folder's `group.toml`: its group and, if it inherits, its `[inherit]` table.
+pub fn read_group_file(path: &str, data: &[u8]) -> Result<(u32, Option<Inherit>), Diagnostic> {
+    read_group(path, data).map(|g| (g.group, g.inherit))
+}
+
+fn read_group(path: &str, data: &[u8]) -> Result<GroupFile, Diagnostic> {
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Group {
         group: u32,
         semiglobal: Option<toml::Value>,
+        inherit: Option<RawInherit>,
     }
     let g: Group = read_toml(path, data)?;
+    let inherit = match g.inherit {
+        Some(raw) => Some(raw.read(path, text_of(data))?),
+        None => None,
+    };
     let glob = match g.semiglobal {
         Some(v) => {
             let (instance, glob) =
@@ -327,7 +368,11 @@ fn read_group(path: &str, data: &[u8]) -> Result<(u32, Option<Resource>), Diagno
         }
         None => None,
     };
-    Ok((g.group, glob))
+    Ok(GroupFile {
+        group: g.group,
+        glob,
+        inherit,
+    })
 }
 
 /// Problems found so far; a phase that finds any ends the build after it.
@@ -347,38 +392,32 @@ impl Problems {
     }
 }
 
-/// The resources a tree builds into, and the instances allocated for trees without one. Fails
-/// with every problem found. Trees are allocated and assembled only once every `group.toml` and
-/// `.sasm` header reads, so a broken file doesn't make every call to its trees a problem too.
-pub fn build_resources<'t>(tree: &'t SourceTree, base: Option<&PackageSymbols>) -> Result<Built<'t>, Diagnostics> {
-    build_resources_with(tree, base, None)
-}
-
-/// [`build_resources`], compiling `.sima` files with `sima` once the `.sasm` ones are assembled.
-pub fn build_resources_with<'t>(
+/// Reads every `group.toml` and every file of a group folder: the resources files hold before
+/// trees are assembled, and the folders that inherit. Also says whether every `group.toml` and
+/// tree file read, without which trees can't be given their names.
+#[allow(clippy::type_complexity)]
+fn gather<'t>(
     tree: &'t SourceTree,
-    base: Option<&PackageSymbols>,
     sima: Option<&dyn Sima>,
-) -> Result<Built<'t>, Diagnostics> {
-    let manifest = Manifest::of(tree)?;
-    let base = match manifest.names {
-        Names::Game => Some(base.ok_or_else(|| Diagnostic::file(MANIFEST, "asks for game names; the game is needed"))?),
-        Names::Package => None,
-    };
-    let mut problems = Problems::default();
-
+    problems: &mut Problems,
+) -> (Gathered<'t>, Vec<(&'t str, u32, Inherit)>, bool) {
     // Group folders by path, without their group if their group.toml has problems.
     let mut groups: BTreeMap<&str, Option<u32>> = BTreeMap::new();
     let mut names_complete = true;
     let mut g = Gathered::default();
+    let mut inherits = Vec::new();
     for (path, data) in &tree.files {
         if let Some(folder) = group_folder(path) {
             let read = problems.take(read_group(path, data));
             names_complete &= read.is_some();
-            groups.insert(folder, read.as_ref().map(|(group, _)| *group));
-            if let Some((_, Some((key, glob)))) = read {
+            groups.insert(folder, read.as_ref().map(|r| r.group));
+            let Some(read) = read else { continue };
+            if let Some((key, glob)) = read.glob {
                 g.origin.insert(key, path);
                 g.source.resources.insert(key, Cow::Owned(glob));
+            }
+            if let Some(inherit) = read.inherit {
+                inherits.push((path.as_str(), read.group, inherit));
             }
         }
     }
@@ -404,12 +443,75 @@ pub fn build_resources_with<'t>(
             names_complete &= problems.take(read).is_some() || !trees;
         }
     }
+    (g, inherits, names_complete)
+}
+
+/// What a tree's files hold, read without building it: the file each key comes from and the
+/// contents of those known before trees are assembled (raw files, TOML forms other than the
+/// interaction and function tables, GLOBs). Trees without an instance are left out.
+#[allow(clippy::type_complexity)]
+pub fn file_resources<'t>(
+    tree: &'t SourceTree,
+    sima: Option<&dyn Sima>,
+) -> Result<(BTreeMap<ResourceKey, &'t str>, BTreeMap<ResourceKey, Vec<u8>>), Diagnostics> {
+    let mut problems = Problems::default();
+    let (g, _, _) = gather(tree, sima, &mut problems);
+    problems.check()?;
+    let resources = g
+        .source
+        .resources
+        .into_iter()
+        .map(|(k, d)| (k, d.into_owned()))
+        .collect();
+    Ok((g.origin, resources))
+}
+
+/// The resources a tree builds into, and the instances allocated for trees without one. Fails
+/// with every problem found. Trees are allocated and assembled only once every `group.toml` and
+/// `.sasm` header reads, so a broken file doesn't make every call to its trees a problem too.
+pub fn build_resources<'t>(tree: &'t SourceTree, base: Option<&PackageSymbols>) -> Result<Built<'t>, Diagnostics> {
+    build_resources_with(tree, base, None)
+}
+
+/// [`build_resources`], compiling `.sima` files with `sima` once the `.sasm` ones are assembled.
+pub fn build_resources_with<'t>(
+    tree: &'t SourceTree,
+    base: Option<&PackageSymbols>,
+    sima: Option<&dyn Sima>,
+) -> Result<Built<'t>, Diagnostics> {
+    build_resources_inheriting(tree, base, sima, None)
+}
+
+/// [`build_resources_with`], re-keying the `colours` of the objects folders inherit from. A folder
+/// with an `[inherit]` table needs `base`, the game, whatever the manifest's names; without
+/// `colours` it gets no colour options.
+pub fn build_resources_inheriting<'t>(
+    tree: &'t SourceTree,
+    base: Option<&PackageSymbols>,
+    sima: Option<&dyn Sima>,
+    colours: Option<&ColourOptions>,
+) -> Result<Built<'t>, Diagnostics> {
+    let game = base;
+    let manifest = Manifest::of(tree)?;
+    let base = match manifest.names {
+        Names::Game => Some(base.ok_or_else(|| Diagnostic::file(MANIFEST, "asks for game names; the game is needed"))?),
+        Names::Package => None,
+    };
+    let mut problems = Problems::default();
+    let (mut g, inherits, names_complete) = gather(tree, sima, &mut problems);
     if !names_complete {
         problems.check()?;
     }
 
     let before = problems.0.len();
-    let report = allocate(tree, &mut g, base, &mut problems);
+    let mut warnings = Vec::new();
+    let inherited = materialize(&mut g, &inherits, game, colours, &mut problems, &mut warnings);
+    if problems.0.len() > before {
+        problems.check()?;
+    }
+    let mut report = allocate(tree, &mut g, base, &mut problems);
+    report.inherited = inherited.iter().map(|m| m.copied).sum();
+    report.recolored = inherited.iter().map(|m| m.recolored).sum();
     if problems.0.len() > before {
         problems.check()?;
     }
@@ -483,6 +585,8 @@ pub fn build_resources_with<'t>(
     }
     drop(sima_files);
     problems.check()?;
+    report.unchanged = check_inherited(&inherited, &resources, &origin, &mut warnings);
+    report.warnings = warnings;
 
     // Instances a sidecar keeps come from the file it sits next to.
     for path in origin.values_mut() {
@@ -496,6 +600,190 @@ pub fn build_resources_with<'t>(
         origin,
         report,
     })
+}
+
+/// One folder that inherits, as the build copied its base in.
+struct Materialized<'t> {
+    /// Its `group.toml`.
+    path: &'t str,
+    group: u32,
+    is_override: bool,
+    /// The GUIDs of the base's tiles.
+    base_guids: Vec<u32>,
+    /// Inherited resources a file replaces, with what it would inherit.
+    shadowed: Vec<(ResourceKey, Vec<u8>)>,
+    copied: usize,
+    recolored: usize,
+}
+
+/// Copies every inherited resource without a file into its folder's group, after checking that
+/// a clone forks each tile's OBJD and gives it a GUID the game doesn't use.
+fn materialize<'t>(
+    g: &mut Gathered<'t>,
+    inherits: &[(&'t str, u32, Inherit)],
+    game: Option<&PackageSymbols>,
+    colours: Option<&ColourOptions>,
+    problems: &mut Problems,
+    warnings: &mut Vec<Diagnostic>,
+) -> Vec<Materialized<'t>> {
+    let mut out = Vec::new();
+    for &(path, group, ref inherit) in inherits {
+        let Some(game) = game else {
+            problems.0.push(Diagnostic::file(
+                path,
+                format!(
+                    "inherits from the game's object 0x{:08X}; building it needs the game",
+                    inherit.object
+                ),
+            ));
+            continue;
+        };
+        let objd = |instance| ResourceKey::new(TypeId::OBJD, group, instance, 0);
+        let clone_guid = |instance| {
+            let data = g.source.resources.get(&objd(instance))?;
+            Some(plumb_resources::Objd::parse(data).ok()?.guid())
+        };
+        let inheritance = match inherit::inheritance(game, colours, group, inherit, &clone_guid) {
+            Ok(i) => i,
+            Err(e) => {
+                problems.0.push(Diagnostic::file(path, e));
+                continue;
+            }
+        };
+        if !inheritance.is_override {
+            for tile in &inheritance.tiles {
+                if !g.origin.contains_key(&objd(tile.instance)) {
+                    problems.0.push(Diagnostic::file(
+                        path,
+                        format!(
+                            "OBJD 0x{:04X} ({}) is inherited, so it would carry the base's GUID 0x{:08X}; fork it",
+                            tile.instance, tile.filename, tile.guid
+                        ),
+                    ));
+                }
+            }
+            for (key, data) in &g.source.resources {
+                if key.type_id != TypeId::OBJD || key.group != group {
+                    continue;
+                }
+                let Ok(o) = plumb_resources::Objd::parse(data) else {
+                    continue;
+                };
+                if let Some(taken) = game.object_key(o.guid()) {
+                    problems.0.push(Diagnostic::file(
+                        g.origin[key],
+                        format!("the GUID 0x{:08X} is the game's OBJD {taken}", o.guid()),
+                    ));
+                }
+            }
+            if colours.is_none() && inherit.recolors != Recolors::None {
+                warnings.push(Diagnostic::file(
+                    path,
+                    "the build was given no colour options to re-key, so the clone has none",
+                ));
+            }
+        }
+        let mut m = Materialized {
+            path,
+            group,
+            is_override: inheritance.is_override,
+            base_guids: inheritance.tiles.iter().map(|t| t.guid).collect(),
+            shadowed: Vec::new(),
+            copied: 0,
+            recolored: 0,
+        };
+        for (key, data) in inheritance.resources {
+            let recolored = usize::from(inheritance.recolored.contains_key(&key));
+            match g.origin.entry(key) {
+                std::collections::btree_map::Entry::Occupied(_) => {
+                    m.recolored += recolored;
+                    m.shadowed.push((key, data));
+                }
+                // An override inherits in place: the game already has these under the same keys.
+                std::collections::btree_map::Entry::Vacant(_) if inheritance.is_override => {}
+                std::collections::btree_map::Entry::Vacant(e) => {
+                    m.copied += 1;
+                    m.recolored += recolored;
+                    e.insert(path);
+                    g.source.resources.insert(key, Cow::Owned(data));
+                }
+            }
+        }
+        out.push(m);
+    }
+    out
+}
+
+/// Warns about forks identical to what they inherit, and about a clone's trees that name its
+/// base by GUID. Returns the resources overrides build as the game has them, which the game
+/// supplies in place.
+fn check_inherited(
+    inherited: &[Materialized],
+    resources: &BTreeMap<ResourceKey, Cow<[u8]>>,
+    origin: &BTreeMap<ResourceKey, &str>,
+    warnings: &mut Vec<Diagnostic>,
+) -> Vec<ResourceKey> {
+    let mut unchanged = Vec::new();
+    for m in inherited {
+        // A file is identical when every inherited resource it builds is.
+        let mut files: BTreeMap<&str, bool> = BTreeMap::new();
+        for (key, data) in &m.shadowed {
+            let same = resources
+                .get(key)
+                .is_some_and(|built| **built == **data || english_only(key, data, true).is_some_and(|e| **built == *e));
+            if same && m.is_override {
+                unchanged.push(*key);
+            }
+            let identity = matches!(key.type_id, TypeId::OBJD | TypeId::GLOB) || key.type_id == NREF;
+            let Some(file) = origin.get(key).copied() else { continue };
+            if (identity && !m.is_override) || file == m.path {
+                continue;
+            }
+            *files.entry(file).or_insert(true) &= same;
+        }
+        // A deep clone, with every part forked, is meant to be all files.
+        let deep = !m.is_override && m.copied == 0;
+        for (file, same) in files {
+            if same && !deep {
+                warnings.push(Diagnostic::file(
+                    file,
+                    "the same as what it inherits; revert it to inherit it again",
+                ));
+            }
+        }
+        if m.is_override {
+            continue;
+        }
+        for (key, data) in resources {
+            if key.type_id != TypeId::BHAV || key.group != m.group {
+                continue;
+            }
+            let Ok(bhav) = plumb_resources::Bhav::parse(data) else {
+                continue;
+            };
+            let sites: Vec<String> = simantics_asm::refs::references(&bhav)
+                .into_iter()
+                .filter_map(|r| match r.target {
+                    simantics_asm::refs::Target::Object { guid } if m.base_guids.contains(&guid) => {
+                        Some(format!("node {} names 0x{guid:08X}", r.node))
+                    }
+                    _ => None,
+                })
+                .collect();
+            if !sites.is_empty() {
+                let file = origin.get(key).copied().unwrap_or(m.path);
+                warnings.push(Diagnostic::file(
+                    file,
+                    format!(
+                        "{} refers to the base by GUID ({}), so it still means the base",
+                        resource_token(key.type_id, key.instance),
+                        sites.join(", ")
+                    ),
+                ));
+            }
+        }
+    }
+    unchanged
 }
 
 /// Checks one file of a group folder on its own, as far as it can be without the rest of the
