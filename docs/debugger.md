@@ -24,16 +24,16 @@ The interpreter stays useful next to this: it runs without the game, on a mocked
 ```
   game process (Sims2EP9RPC.exe)                     the daemon
  ┌──────────────────────────────────────┐          ┌──────────────────────────┐
- │ plumb-debugger.asi                       │          │ live session             │
- │  hooks ─► sim-thread agent ◄─ queue ─┼── TCP ──►│  breakpoints, source maps│──► DAP (VS Code)
- │  (step, Break Point, VEH)            │ loopback │  same session model as   │──► web UI debugger
- │  IPC thread ─────────────────────────┤          │  the interpreter         │──► MCP
+ │ plumb-debugger.asi                   │          │ live session             │
+ │  hooks ─► main-thread agent ◄─ queue ┼── named ►│  breakpoints, source maps│──► DAP (VS Code)
+ │  (step, Break Point, VEH, pump)      │   pipe   │  same session model as   │──► web UI debugger
+ │  control thread ─────────────────────┤          │  the interpreter         │──► MCP
  └──────────────────────────────────────┘          └──────────────────────────┘
 ```
 
 ### The plugin
 
-- **A Rust `cdylib` for `i686-pc-windows-msvc`**, built with the static CRT, renamed `.asi`. `plumb live install` copies it into the loader's folder (`mods\` for Sims2RPC) and `plumb live uninstall` removes it. It is not part of any mod package.
+- **A Rust `cdylib` for `i686-pc-windows-msvc`**, built with the static CRT, renamed `.asi`. `plumb game run` copies it into the loader's folder as `mods\plumb-debugger.asi` (for Sims2RPC), replacing earlier builds; deleting that file removes it. It is not part of any mod package.
 - **Hooks:**
   - an inline detour (MinHook through the `minhook` crate, or `retour`) on the step function: one patch covers every thread class, where vtable patching would need each vtable that points at it;
   - a detour on the Break Point primitive;
@@ -42,8 +42,8 @@ The interpreter stays useful next to this: it runs without the game, on a mocked
   Vtable patching is for the cases where one class's slot is the target, such as a per-frame update to drive the agent while the game runs.
 - **Exceptions pass through the hook.** VM errors are thrown inside the original step function and unwind through the detour into the game's catch. The detour is `extern "thiscall-unwind"`, holds no values with destructors across the call to the original, and does its own work in separate non-unwinding functions. Panics never cross into game code; a panic disables the plugin and logs.
 - **Executable check.** Each hook site is found by a byte pattern with its expected UC address, as TS2 Extender does. If any pattern fails, the plugin installs nothing and logs why. The Sims2RPC executable differs from the original only in a header flag, so one table covers both; a Legacy table is added the same way when Legacy is in scope.
-- **Startup.** DllMain only records the module handle and starts the IPC thread; hooks go in from that thread while the game's main thread is still suspended. **Inferred:** the injected `LoadLibraryA` returns before Sims2RPC resumes the game, so hooks are in place before the first tick; to check.
-- **All game state is touched on the simulation thread.** The IPC thread only moves messages. Requests to read or write state queue up and are served by the agent inside a hook on the simulation thread: while stopped, from the stop loop; while running, at the next step or per-frame hook. Every node runs on one OS thread (**confirmed** in the game).
+- **Startup.** DllMain only records the module handle and starts the plugin's thread; hooks go in from that thread while the game's main thread is still suspended. **Confirmed**: the intro hook, installed this way, catches the intro's first movie.
+- **All game state is touched on the main thread.** The control thread only moves messages. Requests to read or write state queue up and are served by the agent inside a hook on the main thread: while stopped, from the stop loop; while running, at the next step or in the message pump (`PeekMessageA`, called once per frame), which a request wakes with `WM_NULL`. Every node runs on the game's main thread (**confirmed** in the game).
 - **Cost when idle.** With no session attached, the step hook does one load and one branch per node, and a lot runs a few thousand nodes a second, so the cost is negligible. Attached, a breakpoint check is a bit test on a 64 K-bit set indexed by tree ID, and the full key comparison only on a hit.
 
 ### Stopping
@@ -72,9 +72,22 @@ The interpreter stays useful next to this: it runs without the game, on a mocked
 
 ### Protocol
 
-- **Transport:** TCP on 127.0.0.1. The plugin listens on a free port and writes a discovery file (port, token, process ID, executable identity) to the user cache directory; the daemon connects when a live session starts and authenticates with the token. A Windows named pipe would avoid the port but not simplify anything, and TCP lets the daemon use one networking stack.
-- **Messages:** length-prefixed, serde-encoded, from a small `plumb-debugger-protocol` crate both sides compile (the plugin for i686, the daemon for the host). Requests: attach, set breakpoints, resume and step modes, read frame, evaluate values, write values. Events: stopped (reason, thread, location), error, tree fingerprint, object list changes.
+- **Transport:** the control channel below, a named pipe per game process. Its name carries the process ID, so clients find a game by listing `\\.\pipe\`, and pipes need no port, token or discovery file.
+- **Messages:** one JSON object per line each way. The debugger adds its requests (attach, set breakpoints, resume and step modes, read frame, evaluate values, write values) and events (stopped, error, tree fingerprint, object list changes) to the same channel, with types shared through a small protocol crate once the daemon is a client.
 - **State lives in the daemon.** On every connect it resends breakpoints; the plugin keeps none across connections and does nothing while no session is attached.
+
+### Control channel
+
+The plugin serves `\\.\pipe\plumb-game-<process ID>`: local clients only, one at a time, a JSON request per line and a JSON reply per line. Every reply has `ok`; a failed request has `ok: false` and `error`. Requests run on the game's main thread and fail after 10 seconds if it doesn't get to them.
+
+| Request | Reply | Notes |
+|---|---|---|
+| `{"cmd":"ping"}` | `version`, `process` | |
+| `{"cmd":"state"}` | `state`, `lot_mode`, `paused`, `speed`, `intro_skipped` | `state` is the game state ID; `lot_mode` the last mode the lot mode manager set; `speed` the last speed requested through the channel ([game-automation.md](research/game-automation.md#game-states)) |
+| `{"cmd":"cheat","line":"…"}` | | Runs one cheat console line; errors go to the game's `Logs/AppErrors.log` |
+| `{"cmd":"post","type":N,"data1":N,"data2":N}` | | Posts a framework message, as the UI's key bindings do |
+
+The launcher sets `PLUMB_GAME_SKIP_INTRO=1` in the game's environment to skip the intro movies, since they play before any client can connect.
 
 ### In the daemon and clients
 

@@ -34,7 +34,7 @@ pub fn check_executable() -> Result<(), String> {
     expect_bytes("VM error throw info", VM_ERROR_THROW_INFO, &VM_ERROR_THROW_INFO_BYTES)
 }
 
-fn expect_bytes(what: &str, address: usize, expected: &[u8]) -> Result<(), String> {
+pub(crate) fn expect_bytes(what: &str, address: usize, expected: &[u8]) -> Result<(), String> {
     let mut actual = vec![0u8; expected.len()];
     if !read_bytes(address, &mut actual) || actual != expected {
         return Err(format!(

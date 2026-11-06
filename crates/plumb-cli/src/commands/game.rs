@@ -1,0 +1,466 @@
+//! `plumb game`: start the game on a scratch copy of the user data and drive it through the
+//! plugin's control channel (`docs/research/game-automation.md`, `docs/debugger.md#control-channel`).
+//!
+//! The user's documents folder is only read: every file the game writes goes to the scratch
+//! folder, and the only file written to the install is the plugin in the loader's `mods` folder.
+
+use std::fs::{File, OpenOptions};
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command as Process;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context as _, Result, bail, ensure};
+use clap::{Args, Subcommand, ValueEnum};
+use plumb_core::install::find_uc_packs;
+use serde_json::{Value, json};
+
+use crate::context::Context;
+
+/// The plugin's file in the loader's folder.
+const PLUGIN_FILE: &str = "plumb-debugger.asi";
+/// Earlier builds of the plugin, removed when it is deployed.
+const OLD_PLUGIN_FILES: [&str; 1] = ["plumb-live.asi"];
+const LAUNCHER: &str = "Sims2RPC.exe";
+const PIPE_DIR: &str = r"\\.\pipe\";
+const PIPE_PREFIX: &str = "plumb-game-";
+
+/// Game state IDs (`docs/research/game-automation.md#game-states`).
+const STATE_NEIGHBORHOOD: u32 = 0xabea_28c7;
+const STATE_LOT: u32 = 0x0bea_28c2;
+/// Lot modes outside a lot: between screens, and the neighbourhood view.
+const MODE_NONE: u32 = 0;
+const MODE_NEIGHBORHOOD: u32 = 8;
+/// `loadLot` is registered only with testing cheats on.
+const TESTING_CHEATS: &str = "boolProp testingCheatsEnabled true";
+
+/// Framework messages behind the lot UI's key bindings.
+const MESSAGE_MODE: u32 = 0x6ca2_9aba;
+const MESSAGE_PAUSE: u32 = 0x6ca2_9b13;
+const MESSAGE_SPEED: u32 = 0x6ca2_9b2d;
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// Start the game on a scratch copy of a neighbourhood and drive it to a lot, mode and speed.
+    Run(Run),
+    /// The running game's state.
+    State,
+    /// Run a cheat console line in the running game.
+    Cheat { line: String },
+    /// Switch the lot mode in the running game.
+    Mode { mode: Mode },
+    /// Set the game speed in the running game.
+    Speed { speed: Speed },
+    /// Quit the running game without saving.
+    Stop,
+}
+
+#[derive(Args)]
+pub struct Run {
+    /// The neighbourhood folder to load, e.g. `N004`; copied from the user's documents folder.
+    #[arg(long)]
+    hood: String,
+    /// The lot to load, by its name in the neighbourhood.
+    #[arg(long)]
+    lot: Option<String>,
+    /// The lot mode to switch to once the lot is loaded.
+    #[arg(long, requires = "lot")]
+    mode: Option<Mode>,
+    /// The game speed to set once the lot is loaded.
+    #[arg(long, requires = "lot")]
+    speed: Option<Speed>,
+    /// A cheat line for the scratch `userStartup.cheat`, run at startup; repeatable.
+    #[arg(long = "startup-cheat")]
+    startup_cheats: Vec<String>,
+    /// Copy the neighbourhood again even if the scratch folder has it.
+    #[arg(long)]
+    fresh: bool,
+    /// Play the intro movies.
+    #[arg(long)]
+    intro: bool,
+    /// The plugin to deploy (default: the i686 build next to this executable's target folder).
+    #[arg(long)]
+    plugin: Option<PathBuf>,
+    /// Seconds to wait for each step.
+    #[arg(long, default_value_t = 300)]
+    timeout: u64,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Mode {
+    Live,
+    Buy,
+    Build,
+}
+
+impl Mode {
+    /// The mode message's data, as the F1–F3 bindings send it.
+    fn message_data(self) -> u32 {
+        match self {
+            Self::Live => 0,
+            Self::Buy => 1,
+            Self::Build => 2,
+        }
+    }
+
+    /// The mode the lot mode manager reports.
+    fn lot_mode(self) -> u32 {
+        match self {
+            Self::Live => 2,
+            Self::Buy => 3,
+            Self::Build => 4,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Speed {
+    #[value(name = "1")]
+    Normal,
+    #[value(name = "2")]
+    Fast,
+    #[value(name = "3")]
+    Ultra,
+    Pause,
+}
+
+impl Command {
+    pub fn run(self, cx: &Context) -> Result<()> {
+        match self {
+            Self::Run(run) => run.run(cx),
+            Self::State => {
+                println!("{}", Client::connect_running()?.request(json!({ "cmd": "state" }))?);
+                Ok(())
+            }
+            Self::Cheat { line } => {
+                Client::connect_running()?.request(json!({ "cmd": "cheat", "line": line }))?;
+                Ok(())
+            }
+            Self::Mode { mode } => switch_mode(&mut Client::connect_running()?, mode, Duration::from_secs(60)),
+            Self::Speed { speed } => set_speed(&mut Client::connect_running()?, speed, Duration::from_secs(10)),
+            Self::Stop => stop(Client::connect_running()?),
+        }
+    }
+}
+
+impl Run {
+    fn run(self, cx: &Context) -> Result<()> {
+        let config = cx.config()?;
+        let documents = config.user_dir.as_deref().context("user_dir isn't set in the config")?;
+        let bin = launcher_dir(&config.game_dir)?;
+        ensure!(
+            running_pipes()?.is_empty(),
+            "the game is already running; `plumb game stop` first"
+        );
+
+        let root = dirs::cache_dir()
+            .context("no cache directory")?
+            .join("Plumb")
+            .join("game")
+            .join(&self.hood);
+        ensure!(
+            !root.starts_with(documents),
+            "the scratch folder must not be inside the documents folder"
+        );
+        prepare_user_data(documents, &root, &self.hood, self.fresh)?;
+        let mut startup_cheats = self.startup_cheats.clone();
+        if self.lot.is_some() && !startup_cheats.iter().any(|c| c == TESTING_CHEATS) {
+            startup_cheats.insert(0, TESTING_CHEATS.to_owned());
+        }
+        write_startup_cheats(&root, &startup_cheats)?;
+        let plugin = match self.plugin {
+            Some(path) => path,
+            None => default_plugin()?,
+        };
+        deploy_plugin(&plugin, &bin.join("mods"))?;
+
+        let mut launch = Process::new(bin.join(LAUNCHER));
+        launch.current_dir(&bin).args([
+            format!("-activeUserDataDir:{}\\", root.display()),
+            "-propsNoSave".to_owned(),
+            format!("-load:{}", self.hood),
+        ]);
+        if !self.intro {
+            launch.env("PLUMB_GAME_SKIP_INTRO", "1");
+        }
+        launch.spawn().with_context(|| format!("starting {LAUNCHER}"))?;
+        eprintln!("started the game on {}", root.display());
+
+        let timeout = Duration::from_secs(self.timeout);
+        let mut client = Client::connect(timeout)?;
+        wait_for(&mut client, timeout, "the neighbourhood", |s| {
+            state_id(s) == Some(STATE_NEIGHBORHOOD)
+        })?;
+        eprintln!("neighbourhood loaded");
+        let Some(lot) = self.lot else { return Ok(()) };
+        client.request(json!({ "cmd": "cheat", "line": format!("loadLot \"{lot}\"") }))?;
+        wait_for(&mut client, timeout, "the lot", |s| {
+            state_id(s) == Some(STATE_LOT)
+                && lot_mode(s).is_some_and(|mode| mode != MODE_NONE && mode != MODE_NEIGHBORHOOD)
+        })?;
+        eprintln!("lot loaded");
+        if let Some(mode) = self.mode {
+            switch_mode(&mut client, mode, timeout)?;
+        }
+        if let Some(speed) = self.speed {
+            set_speed(&mut client, speed, timeout)?;
+        }
+        println!("{}", client.request(json!({ "cmd": "state" }))?);
+        Ok(())
+    }
+}
+
+/// How long to wait for a posted message to take effect before posting it again: the lot's UI
+/// ignores mode messages until it has finished setting up, a few seconds after the lot loads.
+const REPOST_INTERVAL: Duration = Duration::from_secs(5);
+
+fn switch_mode(client: &mut Client, mode: Mode, timeout: Duration) -> Result<()> {
+    let deadline = Instant::now() + timeout;
+    let in_mode = |s: &Value| lot_mode(s) == Some(mode.lot_mode());
+    loop {
+        client.request(json!({ "cmd": "post", "type": MESSAGE_MODE, "data1": mode.message_data() }))?;
+        let wait = REPOST_INTERVAL.min(deadline.saturating_duration_since(Instant::now()));
+        if wait_for(client, wait, "the mode switch", in_mode).is_ok() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            bail!("timed out waiting for the mode switch");
+        }
+    }
+    eprintln!(
+        "in {} mode",
+        mode.to_possible_value()
+            .map(|v| v.get_name().to_owned())
+            .unwrap_or_default()
+    );
+    Ok(())
+}
+
+/// Posts the speed or pause messages. The pause state isn't confirmed: while a dialog holds the
+/// game paused, the game ignores both (`docs/research/game-automation.md#open-questions`).
+fn set_speed(client: &mut Client, speed: Speed, _timeout: Duration) -> Result<()> {
+    let paused = client.request(json!({ "cmd": "state" }))?["paused"].as_bool() == Some(true);
+    let data = match speed {
+        Speed::Pause => {
+            if !paused {
+                client.request(json!({ "cmd": "post", "type": MESSAGE_PAUSE }))?;
+            }
+            return Ok(());
+        }
+        Speed::Normal => 0,
+        Speed::Fast => 1,
+        Speed::Ultra => 2,
+    };
+    if paused {
+        client.request(json!({ "cmd": "post", "type": MESSAGE_PAUSE }))?;
+    }
+    client.request(json!({ "cmd": "post", "type": MESSAGE_SPEED, "data1": data }))?;
+    Ok(())
+}
+
+fn stop(mut client: Client) -> Result<()> {
+    let process = client.request(json!({ "cmd": "ping" }))?["process"]
+        .as_u64()
+        .context("no process ID")?;
+    let _ = client.request(json!({ "cmd": "cheat", "line": "quit" }));
+    drop(client);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < deadline {
+        if running_pipes()?.is_empty() {
+            eprintln!("the game quit");
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    Process::new("taskkill")
+        .args(["/PID", &process.to_string(), "/F"])
+        .status()?;
+    eprintln!("the game didn't quit; ended process {process}");
+    Ok(())
+}
+
+fn state_id(state: &Value) -> Option<u32> {
+    state["state"].as_u64().map(|v| v as u32)
+}
+
+fn lot_mode(state: &Value) -> Option<u32> {
+    state["lot_mode"].as_u64().map(|v| v as u32)
+}
+
+fn wait_for(client: &mut Client, timeout: Duration, what: &str, done: impl Fn(&Value) -> bool) -> Result<()> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        let state = client.request(json!({ "cmd": "state" }))?;
+        if done(&state) {
+            return Ok(());
+        }
+        if Instant::now() > deadline {
+            bail!("timed out waiting for {what}; last state {state}");
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// The newest pack's `TSBin`, where Sims2RPC and its `mods` folder live.
+fn launcher_dir(game_dir: &Path) -> Result<PathBuf> {
+    find_uc_packs(game_dir)
+        .into_iter()
+        .rev()
+        .filter_map(|pack| pack.data_dir.parent().map(|p| p.join("TSBin")))
+        .find(|bin| bin.join(LAUNCHER).is_file())
+        .with_context(|| format!("no TSBin with {LAUNCHER} under {}", game_dir.display()))
+}
+
+/// The scratch user data root: the neighbourhood, the neighbourhood manager, the user's settings
+/// and the accessory cache, copied from the documents folder, which is only read.
+fn prepare_user_data(documents: &Path, root: &Path, hood: &str, fresh: bool) -> Result<()> {
+    let target = root.join("Neighborhoods").join(hood);
+    if target.is_dir() && !fresh {
+        return Ok(());
+    }
+    let source = documents.join("Neighborhoods").join(hood);
+    ensure!(source.is_dir(), "no neighbourhood {}", source.display());
+    if root.exists() {
+        std::fs::remove_dir_all(root).with_context(|| format!("clearing {}", root.display()))?;
+    }
+    copy_tree(&source, &target)?;
+    copy_file(
+        &documents.join("Neighborhoods/NeighborhoodManager.package"),
+        &root.join("Neighborhoods"),
+    )?;
+    copy_file(&documents.join("Config/userProps.xml"), &root.join("Config"))?;
+    let accessory = documents.join("Accessory.cache");
+    if accessory.is_file() {
+        copy_file(&accessory, root)?;
+    }
+    Ok(())
+}
+
+fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    for entry in walkdir::WalkDir::new(from) {
+        let entry = entry?;
+        let target = to.join(entry.path().strip_prefix(from)?);
+        if entry.file_type().is_dir() {
+            std::fs::create_dir_all(&target)?;
+        } else {
+            std::fs::copy(entry.path(), &target).with_context(|| format!("copying {}", entry.path().display()))?;
+        }
+    }
+    Ok(())
+}
+
+fn copy_file(file: &Path, folder: &Path) -> Result<()> {
+    std::fs::create_dir_all(folder)?;
+    let name = file.file_name().context("no file name")?;
+    std::fs::copy(file, folder.join(name)).with_context(|| format!("copying {}", file.display()))?;
+    Ok(())
+}
+
+/// `Config/userStartup.cheat` under the scratch root, which the game runs at startup.
+fn write_startup_cheats(root: &Path, cheats: &[String]) -> Result<()> {
+    let config = root.join("Config");
+    std::fs::create_dir_all(&config)?;
+    let mut text = cheats.join("\r\n");
+    text.push_str("\r\n");
+    std::fs::write(config.join("userStartup.cheat"), text)?;
+    Ok(())
+}
+
+/// The i686 plugin build in the target folder this executable was built into.
+fn default_plugin() -> Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    let profile_dir = exe.parent().context("no executable folder")?;
+    let target = profile_dir.parent().context("no target folder")?;
+    ["release", "debug"]
+        .iter()
+        .map(|profile| {
+            target
+                .join("i686-pc-windows-msvc")
+                .join(profile)
+                .join("plumb_debugger.dll")
+        })
+        .find(|path| path.is_file())
+        .context("no plugin build; run `cargo build -p plumb-debugger --target i686-pc-windows-msvc --release`")
+}
+
+/// Copies the plugin into the loader's folder, replacing earlier builds of it.
+fn deploy_plugin(plugin: &Path, mods: &Path) -> Result<()> {
+    ensure!(mods.is_dir(), "no loader folder {}", mods.display());
+    for old in OLD_PLUGIN_FILES {
+        let path = mods.join(old);
+        if path.is_file() {
+            std::fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))?;
+        }
+    }
+    let target = mods.join(PLUGIN_FILE);
+    std::fs::copy(plugin, &target).with_context(|| format!("copying the plugin to {}", target.display()))?;
+    Ok(())
+}
+
+/// The control pipes of running games.
+fn running_pipes() -> Result<Vec<String>> {
+    Ok(std::fs::read_dir(PIPE_DIR)?
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.starts_with(PIPE_PREFIX))
+        .collect())
+}
+
+/// A connection to the plugin's control channel.
+struct Client {
+    reader: BufReader<File>,
+    writer: File,
+}
+
+impl Client {
+    /// Waits for a game's control pipe to appear and connects to it.
+    fn connect(timeout: Duration) -> Result<Self> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if let Some(name) = running_pipes()?.into_iter().next()
+                && let Ok(client) = Self::open(&name)
+            {
+                return Ok(client);
+            }
+            if Instant::now() > deadline {
+                bail!("the game's plugin didn't open its control channel; see mods/plumb-debugger.log");
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+
+    fn connect_running() -> Result<Self> {
+        let name = running_pipes()?
+            .into_iter()
+            .next()
+            .context("the game isn't running with the plugin")?;
+        Self::open(&name)
+    }
+
+    fn open(name: &str) -> Result<Self> {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(format!("{PIPE_DIR}{name}"))?;
+        Ok(Self {
+            reader: BufReader::new(file.try_clone()?),
+            writer: file,
+        })
+    }
+
+    /// Sends one request and returns the reply, or the plugin's error.
+    fn request(&mut self, request: Value) -> Result<Value> {
+        let mut line = request.to_string();
+        line.push('\n');
+        self.writer.write_all(line.as_bytes())?;
+        let mut reply = String::new();
+        ensure!(
+            self.reader.read_line(&mut reply)? > 0,
+            "the game closed the control channel"
+        );
+        let reply: Value = serde_json::from_str(&reply)?;
+        if reply["ok"] != Value::Bool(true) {
+            bail!("the game refused {request}: {}", reply["error"]);
+        }
+        Ok(reply)
+    }
+}

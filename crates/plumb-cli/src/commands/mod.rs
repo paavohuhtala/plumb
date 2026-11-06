@@ -3,6 +3,7 @@
 
 pub mod browse;
 pub mod daemon;
+pub mod game;
 pub mod index;
 pub mod lua;
 pub mod package;
