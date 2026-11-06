@@ -7,7 +7,9 @@ import type { Annotate } from "../api/Annotate";
 import type { Annotated } from "../api/Annotated";
 import type { Source } from "../api/Source";
 import type { VariableAnnotation } from "../api/VariableAnnotation";
+import { create } from "zustand";
 import { post } from "../client";
+import { useLayout } from "./layout";
 
 /** A tree key in its entity form, `plumb:tree/<group>/<instance>`, upper case, without an owner. */
 export function treeAddress(key: string): string {
@@ -29,6 +31,14 @@ export const isVariable = (target: string) => /#(local|temp)\[\d+\]@(n\d+|entry)
 
 /** A variable's slot as the code shows it before it has a name, such as `local[0]`. */
 export const slotOf = (address: string) => /#((local|temp)\[\d+\])@/.exec(address)?.[1] ?? address;
+
+/** A request to edit a node's comment in the inspector, from a view without an inline editor, such as the graph. */
+export const useCommentRequest = create<{ node: number | null; at: number }>(() => ({ node: null, at: 0 }));
+
+export function requestComment(node: number) {
+  useLayout.getState().setOpen("right", true);
+  useCommentRequest.setState({ node, at: Date.now() });
+}
 
 export function annotate(edit: Annotate): Promise<Annotated> {
   return post<Annotated>("annotate", { ...edit, value: edit.value?.trim() ? edit.value.trim() : null });

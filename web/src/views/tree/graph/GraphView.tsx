@@ -4,6 +4,7 @@
 import { useEffect, useId, useMemo, type MouseEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Source } from "../../../api/Source";
+import { requestComment } from "../../../lib/annotations";
 import { useGraph, useSource } from "../../../lib/queries";
 import { fit, useCamera, type Size } from "./camera";
 import { layoutFlow, type FlowLayout } from "./layout";
@@ -54,7 +55,7 @@ export function GraphView({
   const sasm = useSource(treeKey, "sasm", owner);
   const ready = graph.data && (sasm.data || sasm.error);
   const layout = useQuery({
-    queryKey: ["flow", treeKey, owner, sasm.data?.version ?? null, graph.dataUpdatedAt],
+    queryKey: ["flow", treeKey, owner, sasm.data?.version ?? null, sasm.dataUpdatedAt, graph.dataUpdatedAt],
     queryFn: async () => {
       const a = sasm.data?.annotations;
       const comments = new Map(a && !a.stale ? a.comments.map((c) => [c.node, c.text]) : []);
@@ -97,13 +98,20 @@ export function GraphView({
   const error = graph.error ?? layout.error;
   const marker = (kind: string) => `${ids}-${kind}`;
   return (
-    // The graph takes focus, so keys such as Space reach the view around it.
+    // The graph takes focus, so keys such as ; and Space reach it and the view around it.
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <section
       {...camera.viewProps}
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
       className={styles.view}
       aria-label="Graph"
+      onKeyDown={(e) => {
+        // ; comments on the selected node, in the inspector: a block's size is fixed by its layout.
+        if (e.key !== ";" || !selected.length || e.ctrlKey || e.metaKey || e.altKey) return;
+        e.preventDefault();
+        requestComment(Math.min(...selected));
+      }}
     >
       {error && <div className={styles.wait}>{error.message}</div>}
       {!error && !L && <div className={styles.wait}>Laying out</div>}
