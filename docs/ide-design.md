@@ -173,7 +173,7 @@ Views, in the order they are built:
 
 ### VS Code extension
 
-The split with PlumbEd, decompiled documents, the LSP and debugging are proposed in [vscode-design.md](vscode-design.md).
+The split with PlumbEd, decompiled documents, the LSP and debugging are in [vscode-design.md](vscode-design.md).
 
 - **Languages**: `.sasm` now, `.sima` later: TextMate grammars plus the LSP from the daemon. Diagnostics from the assembler, hover (primitive documentation, decoded operands, constant values, string text), completion (primitives, fields, tree and constant names), go to definition and find references across project and game, rename (labels; locals and params through TPRP), document symbols, code lenses ("12 callers · overrides Maxis 0x2042").
 - **Game documents**: a read-only `FileSystemProvider` serves `plumb-game:` paths from the daemon, so following a call from a mod into Maxis code works like opening any file, and nothing is written to disk.

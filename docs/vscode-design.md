@@ -1,6 +1,6 @@
-# VS Code, the language server and PlumbEd — proposal
+# VS Code, the language server and PlumbEd
 
-**Proposal, not yet approved.** This doc covers how work splits between PlumbEd and VS Code, how decompiled game code shows in VS Code, how both apps debug the interpreter and the live game, and the language server for mod sources. It fills in the VS Code and LSP parts of [ide-design.md](ide-design.md#vs-code-extension). It builds on [tree-source-design.md](tree-source-design.md) (the `source` operation, tokens, node maps, annotations), [debugger.md](debugger.md) (plumb-debugger) and [sima-design.md](sima-design.md#interpreter) (the interpreter).
+This doc covers how work splits between PlumbEd and VS Code, how decompiled game code shows in VS Code, how both apps debug the interpreter and the live game, and the language server for mod sources. It fills in the VS Code and LSP parts of [ide-design.md](ide-design.md#vs-code-extension). It builds on [tree-source-design.md](tree-source-design.md) (the `source` operation, tokens, node maps, annotations), [debugger.md](debugger.md) (plumb-debugger) and [sima-design.md](sima-design.md#interpreter) (the interpreter).
 
 ## The split
 
@@ -287,13 +287,13 @@ About 1,500 lines in total. Every feature that has a language meaning is in the 
 
 Phases 1 and 2 can start now: they need only the game index and `source`, which exist.
 
-## Open questions
+## Decisions
 
-- **Annotation editing in VS Code.** Recommended: keyboard commands with input boxes in phase 6, and comment threads only if people annotate during debugging often. PlumbEd stays the main place to annotate.
-- **Breakpoint ownership.** One shared set in the daemon, mirrored into VS Code, or VS Code's own set sent only during sessions? Recommended: the shared set. PlumbEd needs breakpoints without VS Code, and a stop must look the same in both apps. The mirroring is about 100 lines.
-- **Frames in game code: Sima or assembly by default?** Recommended: Sima, with `gameSyntax` to switch. Stepping by statement is what a modder expects, and node granularity remains a step away.
-- **Auto-attaching VS Code to sessions started elsewhere.** Recommended: no, only through *Attach VS Code*, since VS Code raises its window on every break.
-- **One daemon per workspace.** PlumbEd on *your game* and VS Code on a project are then two daemons, which share no session. Recommended: VS Code's daemon is the one that counts. *Open PlumbEd* in VS Code opens that daemon's UI, and switching workspace in PlumbEd's title bar switches daemon.
-- **Multi-root VS Code workspaces.** Recommended: one project per window. The extension uses the first folder with a `mod.toml` or `package.toml` and says so.
-- **Where the extension lives and ships.** Recommended: in this repository under `editors/vscode/`, built as a VSIX in CI and installed by hand until there are users, then on Open VSX and the Marketplace. The publisher ID is to choose.
-- **A graph in VS Code.** Recommended: not planned. Follow mode puts PlumbEd's graph beside VS Code during debugging. Revisit only if people work in VS Code alone.
+- **Annotation editing in VS Code:** keyboard commands with input boxes in phase 6, and comment threads only if people annotate during debugging often. PlumbEd stays the main place to annotate.
+- **Breakpoints:** one shared set in the daemon, mirrored into VS Code. PlumbEd needs breakpoints without VS Code, and a stop looks the same in both apps.
+- **Frames in game code:** Sima by default, with `gameSyntax` to switch. Stepping by statement is what a modder expects, and node granularity remains a step away.
+- **Sessions started elsewhere:** VS Code attaches only through *Attach VS Code*, since it raises its window on every break.
+- **One daemon per workspace:** VS Code's daemon is the one that counts. *Open PlumbEd* in VS Code opens that daemon's UI, and switching workspace in PlumbEd's title bar switches daemon.
+- **Multi-root workspaces:** one project per window. The extension uses the first folder with a `mod.toml` or `package.toml` and says so.
+- **Where the extension lives:** in this repository under `editors/vscode/`, built as a VSIX in CI and installed by hand until there are users, then on Open VSX and the Marketplace. The publisher ID is still to choose.
+- **No graph in VS Code.** Follow mode puts PlumbEd's graph beside VS Code during debugging.
