@@ -7,6 +7,7 @@ import type { Category } from "../src/api/Category";
 import type { ColourOptions } from "../src/api/ColourOptions";
 import type { Conflicts } from "../src/api/Conflicts";
 import type { Entry } from "../src/api/Entry";
+import type { GameMods } from "../src/api/GameMods";
 import type { Graph } from "../src/api/Graph";
 import type { Languages } from "../src/api/Languages";
 import type { LibraryEntity } from "../src/api/LibraryEntity";
@@ -755,12 +756,52 @@ export function modDetail(path: string): ModDetail {
   };
 }
 
-/** Any resource's bytes: a float 1.0, then "Tuning" and padding, 40 bytes in all. */
-/** The game's objects package and the fix mod. */
+const gamePackage = (
+  pack: string,
+  rel: string,
+  provenance: Package["provenance"],
+  confidence: Package["confidence"],
+  evidence: string[],
+): Package => ({
+  path: `G:/TS2/${pack}/TSData/${rel}`,
+  layer: "game",
+  pack,
+  rel,
+  role: "live",
+  position: null,
+  size: 2000,
+  entries: 4,
+  error: null,
+  provenance,
+  confidence,
+  evidence,
+});
+
+/** A Color Enable Package file, sure; a replaced Maxis file, probably. */
+export const CEP = gamePackage("Base", "Res/Sims3D/_EnableColorOptionsMMAT.package", "added", "high", [
+  "known_mod:cep",
+  "date_outlier",
+]);
+export const CAS = gamePackage("EP6", "Res/GlobalLots/CAS!.package", "maxis_replaced", "medium", ["sibling_mismatch"]);
+const hood = (pack: string, n: string) =>
+  gamePackage(pack, `Res/NeighborhoodTemplate/${n}/${n}.package`, "unknown", "low", ["date_outlier"]);
+
+/** The game folder's mods: CEP, the replaced lot, and three premade neighbourhoods in two packs. */
+const gameMods: GameMods = {
+  groups: [
+    { kind: "known", name: "Color Enable Package", packages: [CEP] },
+    { kind: "replaced", name: null, packages: [CAS] },
+    { kind: "neighbourhoods", name: null, packages: [hood("Base", "N001"), hood("Base", "N002"), hood("EP1", "E001")] },
+  ],
+};
+
+/** The game's objects package, the game folder's mods and the fix mod. */
 const packageList: ApiPage<Package> = {
-  total: 2,
+  total: 4,
   offset: 0,
   items: [
+    CEP,
+    CAS,
     {
       path: PACKAGE,
       layer: "game",
@@ -993,6 +1034,7 @@ export async function mockDaemon(page: Page) {
       material,
       colours: colourOptions(key),
       mods,
+      "game-mods": gameMods,
       conflicts,
       "mods/package": modDetail(url.searchParams.get("path") ?? ""),
       objects: objectsIn(url.searchParams.get("category") ?? "", lang),

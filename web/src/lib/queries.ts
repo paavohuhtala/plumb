@@ -133,6 +133,9 @@ export function useCalls(direction: "callers" | "callees", key: string, owner: s
  *  update scans every package, so it takes a few seconds. */
 export const useMods = () => useQuery({ queryKey: ["mods"], queryFn: () => getJson("mods") });
 
+/** The game packages that aren't Maxis's, grouped by known mod and by what they are. */
+export const useGameMods = () => useQuery({ queryKey: ["game-mods"], queryFn: () => getJson("game-mods") });
+
 /** The keys two or more mods carry, those whose copies differ first. */
 export const useConflicts = (enabled = true) =>
   useQuery({ queryKey: ["conflicts"], queryFn: () => getJson("conflicts", { limit: 2000 }), enabled });

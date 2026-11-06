@@ -1,6 +1,6 @@
 // The first tab: the install at a glance. Where the game and the user folder are, what is indexed, how many mods
 // there are and how many keys they differ on, where to start, and a way into the documentation.
-import { useMods, usePacks, useStatus } from "../../lib/queries";
+import { useGameMods, useMods, usePacks, useStatus } from "../../lib/queries";
 import { Label } from "../../ui/Label";
 import { Places, type Place } from "../../ui/Places";
 import { DOCS } from "../docs/docs";
@@ -21,6 +21,11 @@ export function HomePage() {
   const status = useStatus();
   const packs = usePacks();
   const mods = useMods();
+  // Premade neighbourhoods with other dates aren't mods.
+  const inGame = useGameMods().data?.groups.reduce(
+    (n, g) => (g.kind === "neighbourhoods" ? n : n + g.packages.length),
+    0,
+  );
   const s = status.data;
   const game = packs.data?.filter((p) => p.layer === "game") ?? [];
   const differ = status.data?.differing_keys ?? null;
@@ -35,7 +40,9 @@ export function HomePage() {
       route: { view: "mods" },
       icon: "box",
       name: "Mods",
-      summary: mods.data ? `${num(mods.data.packages.length)} installed` : "Installed mods",
+      summary: mods.data
+        ? `${num(mods.data.packages.length)} installed${inGame ? `, ${num(inGame)} in the game folder` : ""}`
+        : "Installed mods",
     },
     {
       route: { view: "mods", show: "conflicts" },

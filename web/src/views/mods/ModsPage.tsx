@@ -1,7 +1,7 @@
-// The installed mods, toward the compatibility goal: every user package in load order with what it adds, what it
-// overrides in the game and what it shares with other mods, and for one package each of those keys, which copy the
-// game uses and a comparison with the copy beneath.
-import { useMods } from "../../lib/queries";
+// The installed mods, toward the compatibility goal: the game folder's mods, then every user package in load order
+// with what it adds, what it overrides in the game and what it shares with other mods, and for one package each of
+// those keys, which copy the game uses and a comparison with the copy beneath.
+import { useGameMods, useMods } from "../../lib/queries";
 import { navigate } from "../../route";
 import { LocationBar } from "../../ui/LocationBar";
 import { Segmented } from "../../ui/Segmented";
@@ -11,6 +11,7 @@ import styles from "./ModsPage.module.css";
 import { Note, QueryState } from "../../ui/Note";
 import { ModDetailView } from "./ModDetail";
 import { ModList } from "./ModList";
+import { GameModList } from "./GameModList";
 
 const SHOW = [
   ["packages", "Packages"],
@@ -23,6 +24,8 @@ export function ModsPage({ path, show }: { path?: string; show?: "conflicts" }) 
   const byPath = new Map(packages.map((p) => [p.path, p]));
   const nameOf = (p: string) => modName(byPath.get(p)?.rel ?? p);
   const mod = path ? byPath.get(path) : undefined;
+  const game = useGameMods().data?.groups ?? [];
+  const list = !path && !show;
   return (
     <div className={styles.view}>
       <LocationBar
@@ -42,8 +45,17 @@ export function ModsPage({ path, show }: { path?: string; show?: "conflicts" }) 
       </LocationBar>
       <div className={styles.scroller}>
         <QueryState query={mods} loading="Reading every mod" className={styles.note} />
-        {mods.data && !packages.length && <Note className={styles.note}>No mods installed.</Note>}
-        {mods.data && !path && !show && packages.length > 0 && <ModList packages={packages} />}
+        {list && game.length > 0 && <GameModList groups={game} />}
+        {mods.data && !packages.length && (
+          <Note className={styles.note}>{game.length ? "No mods in Downloads." : "No mods installed."}</Note>
+        )}
+        {mods.data && list && packages.length > 0 && game.length > 0 && (
+          <section aria-label="In Downloads">
+            <h2 className={styles.partHead}>In Downloads</h2>
+            <ModList packages={packages} />
+          </section>
+        )}
+        {mods.data && list && packages.length > 0 && !game.length && <ModList packages={packages} />}
         {mods.data && !path && show === "conflicts" && <ConflictList nameOf={nameOf} />}
         {path && mods.data && !mod && <Note className={styles.note}>No mod at {path}</Note>}
         {mod && <ModDetailView mod={mod} nameOf={nameOf} />}
