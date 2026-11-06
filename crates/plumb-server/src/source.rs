@@ -720,7 +720,7 @@ const SUMMARY_TREES: usize = 2000;
 /// What a call does when it may reach either tree: anything either does, and only the writes
 /// both make.
 fn union(a: Summary, b: Summary) -> Summary {
-    let mut engine = a.engine.clone();
+    let mut engine = a.engine;
     for kind in b.engine.iter() {
         engine.insert(kind);
     }
