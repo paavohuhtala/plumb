@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
-use crate::commands::{browse, daemon, fmt, game, index, lua, package, project, resource, survey, workshop};
+use crate::commands::{browse, daemon, fmt, game, index, lsp, lua, package, project, resource, survey, workshop};
 use crate::context::Context;
 
 #[derive(Parser)]
@@ -52,6 +52,9 @@ enum Command {
     Ide(daemon::Ide),
     /// An MCP server on stdio for agents: forwards to the daemon, starting it if none is running.
     Mcp,
+    /// The language server for mod sources on stdio: forwards to the daemon, starting it if none
+    /// is running.
+    Lsp,
     Survey(survey::Survey),
     /// The game's Lua: stubs for the engine API.
     #[command(subcommand)]
@@ -87,6 +90,7 @@ fn main() -> Result<()> {
         Command::Daemon(c) => c.run(&cx),
         Command::Ide(c) => c.run(&cx),
         Command::Mcp => daemon::mcp(&cx),
+        Command::Lsp => lsp::run(&cx),
         Command::Survey(c) => c.run(&cx),
         Command::Lua(c) => c.run(),
         Command::Game(c) => c.run(&cx),

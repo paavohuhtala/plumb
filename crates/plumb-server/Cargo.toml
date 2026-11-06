@@ -9,6 +9,7 @@ license.workspace = true
 plumb-api.workspace = true
 plumb-core.workspace = true
 plumb-db.workspace = true
+plumb-lsp.workspace = true
 plumb-resources.workspace = true
 plumb-source.workspace = true
 sima.workspace = true
@@ -31,3 +32,5 @@ ureq.workspace = true
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
+tokio-tungstenite = "0.29"
+futures-util = "0.3"

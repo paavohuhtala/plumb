@@ -1,0 +1,20 @@
+[package]
+name = "plumb-lsp"
+description = "The language server for mod sources: diagnostics, formatting, hover and go to definition"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+plumb-core.workspace = true
+plumb-source.workspace = true
+sima.workspace = true
+sima-source.workspace = true
+simantics-asm.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+tower-lsp-server = "0.23"
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio = { workspace = true, features = ["io-util"] }

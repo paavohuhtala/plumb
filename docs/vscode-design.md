@@ -181,6 +181,8 @@ PlumbEd starts the same sessions from a tree page or an interaction (*Debug in i
 | Rename | labels; locals and params through TPRP | — | locals, params, functions within the project; a Maxis tree's name or parameter goes to its library declaration |
 | Other | document symbols, CodeLens (*12 callers*, *Overrides Maxis 0x2042*) | — | formatting (`plumb fmt`), inlay hints (`await`, parameter names), CodeLens on `test` blocks, code actions (*Wrap this tree*) |
 
+`plumb lsp` serves a source tree's problems as `plumb check` reports them, in every file, as they are typed; formatting of `.sima` files as `plumb fmt` does; and hover and go to definition for the names in `.sima` files: trees in the project or the game, with their library declarations, wrappers, interface methods, BCON entries and typed attributes. A definition goes to the tree's or BCON's file in the project, or else to its library declaration.
+
 The plumb LSP attaches to TOML files only inside source trees, alongside whatever TOML extension the person uses. VS Code merges both servers' results.
 
 Lua stays with LuaLS. The extension points LuaLS's library setting at the stubs `plumb lua stubs` writes.

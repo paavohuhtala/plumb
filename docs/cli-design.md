@@ -52,8 +52,8 @@ plumb [--config <file>] [--db <file>] <command>
     status                           port, pid, log file
 
   ide                                open the web UI (--dev, --no-open)
-  mcp                                stdio proxies to the daemon
-  lsp, dap                           to come
+  mcp, lsp                           stdio proxies to the daemon
+  dap                                to come
 
   mods                               to come: user content
     conflicts, merge

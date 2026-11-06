@@ -88,7 +88,7 @@ pub fn mcp(cx: &Context) -> Result<()> {
 
 /// Starts `plumb daemon run` for the same config and index in the background, its output going
 /// to the daemon's log file.
-fn start_daemon(cx: &Context) -> Result<()> {
+pub(crate) fn start_daemon(cx: &Context) -> Result<()> {
     use std::process::{Command, Stdio};
     let daemon = cx.daemon_file()?;
     let log = std::fs::File::create(plumb_server::log_path(&daemon))?;

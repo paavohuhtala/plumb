@@ -6,6 +6,7 @@ pub mod daemon;
 pub mod fmt;
 pub mod game;
 pub mod index;
+pub mod lsp;
 pub mod lua;
 pub mod package;
 pub mod project;

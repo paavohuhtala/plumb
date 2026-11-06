@@ -15,6 +15,7 @@ plumb-core = { path = "crates/plumb-core" }
 plumb-db = { path = "crates/plumb-db" }
 plumb-resources = { path = "crates/plumb-resources" }
 plumb-server = { path = "crates/plumb-server" }
+plumb-lsp = { path = "crates/plumb-lsp" }
 plumb-source = { path = "crates/plumb-source" }
 sima = { path = "crates/sima" }
 sima-compile = { path = "crates/sima-compile" }

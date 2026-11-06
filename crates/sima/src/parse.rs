@@ -44,6 +44,33 @@ struct P<'a> {
     /// How deep the condition being read is, and where its top-level `&&` pieces end.
     cond_depth: usize,
     and_ends: Vec<usize>,
+    /// What the names read refer to.
+    named: Vec<Named>,
+}
+
+/// A name in the source and what the parser read it as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    pub start: usize,
+    pub end: usize,
+    pub name: Name,
+}
+
+/// What a name refers to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Name {
+    /// A call's callee by name: a tree or a wrapper.
+    Call(String),
+    /// `bhav(0x…)`.
+    Tree(u16),
+    /// An interface's method.
+    Method(String),
+    /// A primitive by its name.
+    Primitive(u8),
+    /// A place other than a literal or a variable: a constant, an attribute, a temp, ….
+    Place(DataRef),
+    /// A typed object's attribute by its field's name.
+    Field { ty: Type, name: String, attribute: DataRef },
 }
 
 /// A comment as written, or a blank line (empty text).
@@ -72,7 +99,12 @@ impl<'a> P<'a> {
             pieces: vec![None],
             cond_depth: 0,
             and_ends: Vec::new(),
+            named: Vec::new(),
         }
+    }
+
+    fn name(&mut self, start: usize, end: usize, name: Name) {
+        self.named.push(Named { start, end, name });
     }
 
     /// Starts reading a statement or function.
@@ -169,6 +201,21 @@ fn ty(c: &mut P) -> Result<Type, AsmError> {
 /// A place: a variable in scope, or a data owner.
 fn place(c: &mut P) -> Result<Place, AsmError> {
     c.skip_ws();
+    let at = c.pos();
+    let fields = c.named.len();
+    let p = place_here(c)?;
+    let field = c.named[fields..].iter().any(|n| matches!(n.name, Name::Field { .. }));
+    if let Place::Ref(r) = p
+        && r.owner != LITERAL
+        && !field
+    {
+        let end = c.end();
+        c.name(at, end, Name::Place(r));
+    }
+    Ok(p)
+}
+
+fn place_here(c: &mut P) -> Result<Place, AsmError> {
     let at = c.pos();
     if let Some(name) = c.ident()
         && let Some(v) = c
@@ -303,6 +350,7 @@ fn truth(c: &P, p: Place, op: CmpOp, start: usize) -> NodeExpr {
 /// `me.power` or `channel.fun_inc_mod`: an attribute of a typed object by its field.
 fn field(c: &mut P) -> Option<DataRef> {
     use crate::types::Attrs;
+    let at = c.pos();
     let object = c.ident()?;
     let ty = if object == "me" {
         c.me_type.clone()?
@@ -324,7 +372,10 @@ fn field(c: &mut P) -> Option<DataRef> {
         (false, Attrs::Own) => 0x01,
         (false, Attrs::Semi) => 0x05,
     };
-    Some(DataRef::new(owner, index))
+    let attribute = DataRef::new(owner, index);
+    let (end, name) = (c.end(), name.to_owned());
+    c.name(at, end, Name::Field { ty, name, attribute });
+    Some(attribute)
 }
 
 /// Parses a file, with `symbols` naming data, constants and trees.
@@ -338,6 +389,15 @@ pub fn parse_with(
     symbols: Symbols,
     types: Option<std::sync::Arc<crate::types::Types>>,
 ) -> Result<File, AsmError> {
+    parse_names(src, symbols, types).map(|(f, _)| f)
+}
+
+/// [`parse_with`], and what the file's names refer to, in order, each once.
+pub fn parse_names(
+    src: &str,
+    symbols: Symbols,
+    types: Option<std::sync::Arc<crate::types::Types>>,
+) -> Result<(File, Vec<Named>), AsmError> {
     let (src, written) = scan(src);
     let mut c = P::new(&src, written, false);
     c.types = types;
@@ -352,10 +412,15 @@ pub fn parse_with(
         (f.comments.before, f.comments.after) = (before, after);
         functions.push(f);
     }
-    Ok(File {
+    let file = File {
         functions,
         comments: Meta(c.take_before(usize::MAX)),
-    })
+    };
+    // Read ahead and read again, a name is recorded each time.
+    let mut named = std::mem::take(&mut c.named);
+    named.sort_by_key(|n| (n.start, n.end));
+    named.dedup_by(|a, b| (a.start, a.end) == (b.start, b.end));
+    Ok((file, named))
 }
 
 /// An `#[inline]` wrapper's function, from `fn` to its closing `}`, and whether it returns
@@ -1629,6 +1694,8 @@ fn method_call(c: &mut P, marks: Marks, name: String) -> Result<NodeExpr, AsmErr
     c.eat_here(".");
     let at = c.pos();
     c.ident();
+    let end = c.end();
+    c.name(at, end, Name::Method(name.clone()));
     c.eat_here("(");
     let types = c.types.clone().expect("a method has types");
     let m = types.method_named(&name).expect("a declared method");
@@ -1696,10 +1763,13 @@ fn node_call(c: &mut P) -> Result<NodeExpr, AsmError> {
     }
     let at = c.pos();
     let name = c.ident().ok_or_else(|| c.error("expected a call"))?;
+    let end = c.end();
     if name == "bhav" {
         c.expect("(")?;
         let id = c.u16()?;
         c.expect(")")?;
+        let close = c.end();
+        c.name(at, close, Name::Tree(id));
         return Ok(NodeExpr::Call(Call {
             marks,
             callee: Callee::Id(id),
@@ -1729,6 +1799,7 @@ fn node_call(c: &mut P) -> Result<NodeExpr, AsmError> {
         ));
     }
     if let Some(op) = mnemonic::opcode(name) {
+        c.name(at, end, Name::Primitive(op));
         let Some(spec) = prims::spec(op) else {
             return Err(c.error_at(
                 at,
@@ -1740,6 +1811,7 @@ fn node_call(c: &mut P) -> Result<NodeExpr, AsmError> {
         let fields = spec.fields(version);
         return Ok(intrinsic(marks, name, prim_args(c, fields)?));
     }
+    c.name(at, end, Name::Call(name.to_owned()));
     Ok(NodeExpr::Call(Call {
         marks,
         callee: Callee::Name(name.to_owned()),

@@ -225,7 +225,7 @@ fn decompile<'w>(
 }
 
 /// The instance of a file's first tree, whose names its trees resolve with.
-fn first_tree(f: &SimaFile) -> Option<u32> {
+pub fn first_tree(f: &SimaFile) -> Option<u32> {
     let (id, name) = sima::parse::declared(f.text).ok()?.into_iter().next()?;
     id.or_else(|| f.allocated.get(&name).copied())
 }

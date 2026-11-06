@@ -15,6 +15,7 @@ mod http;
 pub mod image;
 pub mod language;
 pub mod library;
+mod lsp;
 pub mod lua;
 mod mcp;
 pub mod mods;
