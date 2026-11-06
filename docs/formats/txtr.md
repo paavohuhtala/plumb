@@ -91,3 +91,5 @@ Block version 9 (UC: all 13,111 LIFOs in the base game's `Sims3D`).
 | data | `size` bytes | the level, in the referencing TXTR's format |
 
 A LIFO has no format of its own: it is decoded with the format of the TXTR that names it.
+
+A TXTR names its LIFOs by their cSGResource name. In the install (**UC**), a LIFO's instance is the CRC-24 of the lower-cased name ([group hash](resource-types.md#group-hash)), with or without the high byte `0xFF` (both occur), in group `0x1C0532FA`; its resource word is not the CRC-32 of the name. Plumb finds a LIFO by that instance and matches the name stored in the block. How the game resolves the name was not traced.

@@ -8,6 +8,7 @@ pub mod daemon;
 pub mod entity;
 pub mod graph;
 mod http;
+pub mod image;
 pub mod language;
 pub mod lua;
 mod mcp;

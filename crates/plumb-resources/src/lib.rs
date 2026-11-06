@@ -17,6 +17,7 @@ pub mod str;
 pub mod tprp;
 pub mod trcn;
 pub mod ttab;
+pub mod txtr;
 
 pub use bcon::Bcon;
 pub use bhav::Bhav;

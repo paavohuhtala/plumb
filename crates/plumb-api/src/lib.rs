@@ -486,6 +486,29 @@ pub struct Position {
     pub column: u32,
 }
 
+/// A texture: its size, pixel format and mip levels.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Texture {
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    /// `ARGB8`, `RGB8`, `A8` (alpha only), `DXT1`, `DXT3`, `DXT5`, `L8` or `L16` (height maps).
+    pub format: String,
+    pub alpha: bool,
+    /// 1, or 6 for a cube map; previews show the first.
+    pub images: u32,
+    /// The mip levels, the full size first.
+    pub mips: Vec<Size>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Size {
+    pub width: u32,
+    pub height: u32,
+}
+
 /// The installed mods: every user-content package, in load order.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]

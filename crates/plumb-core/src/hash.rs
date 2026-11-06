@@ -29,6 +29,18 @@ pub fn instance_hash(name: &[u8]) -> u32 {
     crc24(&normalize(name)) | 0xFF00_0000
 }
 
+/// The resource word of a named resource: the standard CRC-32 of the lower-cased name.
+pub fn subtype_hash(name: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in &normalize(name) {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 { crc >> 1 ^ 0xEDB8_8320 } else { crc >> 1 };
+        }
+    }
+    !crc
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -38,5 +50,6 @@ mod tests {
         assert_eq!(group_hash(b"Global"), 0x7FD4_6CD0);
         assert_eq!(group_hash(b"Behavior"), 0x7FE5_9FD0);
         assert_eq!(group_hash(b" behavior "), 0x7FE5_9FD0);
+        assert_eq!(subtype_hash(b"123456789"), 0xCBF4_3926);
     }
 }

@@ -8,6 +8,7 @@ edition = "2024"
 license = "GPL-2.0-or-later"
 
 [workspace.dependencies]
+png = "0.17"
 plumb-api = { path = "crates/plumb-api" }
 plumb-core = { path = "crates/plumb-core" }
 plumb-db = { path = "crates/plumb-db" }

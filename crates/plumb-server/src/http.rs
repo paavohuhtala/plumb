@@ -38,6 +38,8 @@ pub fn router(state: Shared) -> Router {
         .route("/api/references", get(references))
         .route("/api/read", get(read))
         .route("/api/bytes", get(bytes))
+        .route("/api/texture", get(texture))
+        .route("/api/image", get(image))
         .route("/api/source", get(source))
         .route("/api/graph", get(graph))
         .route("/api/lua", get(lua_api))
@@ -271,6 +273,29 @@ struct ReadQuery {
     key: String,
     /// A copy's content hash, to read it instead of the winning copy.
     copy: Option<String>,
+}
+
+async fn texture(State(state): State<Shared>, Query(q): Query<ReadQuery>) -> Result<Json<api::Texture>, Failure> {
+    let meta = blocking(&state, move |ws| {
+        ws.with_index(|index| crate::image::meta(index, &q.key, q.copy.as_deref()))
+    })
+    .await?;
+    Ok(Json(meta))
+}
+
+#[derive(Deserialize)]
+struct ImageQuery {
+    key: String,
+    copy: Option<String>,
+    mip: Option<usize>,
+}
+
+async fn image(State(state): State<Shared>, Query(q): Query<ImageQuery>) -> Result<Response, Failure> {
+    let png = blocking(&state, move |ws| {
+        ws.with_index(|index| crate::image::png(index, &q.key, q.copy.as_deref(), q.mip.unwrap_or(0)))
+    })
+    .await?;
+    Ok(([(header::CONTENT_TYPE, "image/png")], png).into_response())
 }
 
 /// The decompressed contents of the winning copy of `key`, or of the copy `copy`.
