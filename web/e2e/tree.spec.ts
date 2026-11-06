@@ -132,10 +132,16 @@ test("X lists a name's references, and a call opens its tree at the calling node
   );
 });
 
-test("; in the graph comments on the selected node in the inspector", async ({ page }) => {
+test("the arrow keys step through the graph, and ; comments on the selected node in the inspector", async ({
+  page,
+}) => {
   await page.goto(`/resource?key=${encodeURIComponent(tree.key)}&part=graph#token=test`);
   const graph = page.getByRole("region", { name: "Graph" });
   await graph.getByText('call private "Find Channel"').click();
+  await page.keyboard.press("ArrowDown");
+  await expect(graph.locator("[data-node][data-selected]")).toContainText('call global "Idle"');
+  await page.keyboard.press("ArrowUp");
+  await expect(graph.locator("[data-node][data-selected]")).toContainText('call private "Find Channel"');
   await page.keyboard.press(";");
   const comment = page
     .getByRole("complementary", { name: "Inspector" })
