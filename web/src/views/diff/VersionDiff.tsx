@@ -1,6 +1,7 @@
 // Two versions of a resource side by side, picked from its pack history and its copies; by default the copy in use
 // against the one beneath it. A tree compares as .sasm with only what the game reads, so a diff shows what changed
-// in behaviour, with every byte or Sima a click away; any other resource compares as its text form.
+// in behaviour, with every byte or Sima a click away, and the older version opens as code of its own; any other
+// resource compares as its text form.
 import { useMemo, useState } from "react";
 import { entityKind } from "../../lib/keys";
 import type { Syntax } from "../../api/Syntax";
@@ -12,6 +13,8 @@ import styles from "./Diff.module.css";
 import { useHistory, useOverrides } from "../../lib/queries";
 import { Note } from "../../ui/Note";
 import { Select } from "../../ui/Select";
+import { LinkButton } from "../../ui/LinkButton";
+import { navigate } from "../../route";
 
 export const SYNTAXES = [
   ["sasm", "Assembly"],
@@ -67,6 +70,14 @@ export function VersionDiff({ resourceKey, owner = null }: { resourceKey: string
     <section className={styles.diff} aria-label="Compare versions">
       <div className={styles.controls}>
         <VersionPicker label="Older version" versions={versions} value={left} onChange={(h) => setPicked([h, right])} />
+        {tree && left && !versions.find((v) => v.hash === left)?.inUse && (
+          <LinkButton
+            aria-label="Open the older version"
+            onClick={() => navigate({ view: "resource", key: resourceKey, copy: left })}
+          >
+            Open
+          </LinkButton>
+        )}
         <span className={styles.dim}>against</span>
         <VersionPicker label="Newer version" versions={versions} value={right} onChange={(h) => setPicked([left, h])} />
         <span className={styles.grow} />

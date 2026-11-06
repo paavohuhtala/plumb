@@ -184,6 +184,33 @@ test("a copy beneath the one in use opens with its own code and graph", async ({
   await expect(graph.getByText("false", { exact: true })).toHaveCount(1);
 });
 
+test("a version from the pack history opens as code of its own", async ({ page, visit }) => {
+  const EARLIER = "9".repeat(32);
+  await page.route("**/api/history?*", (route) =>
+    route.fulfill({
+      json: {
+        key: tree.key,
+        files: [
+          {
+            rel: "Res/Objects/objects.package",
+            resource: 0,
+            versions: [
+              { packs: ["Base", "EP1"], hash: EARLIER, changes: null },
+              { packs: ["EP2", "SP9"], hash: "0".repeat(32), changes: null },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  await visit({ view: "resource", key: tree.key, part: "overrides" });
+  const editors = page.getByRole("region", { name: "Editors" });
+  await editors.getByRole("combobox", { name: "Older version" }).selectOption({ label: "Base to EP1" });
+  await editors.getByRole("button", { name: "Open the older version" }).click();
+  await expect(page).toHaveURL(new RegExp(`copy=${EARLIER}`));
+  await expect(editors).toContainText("An earlier copy, not the one the game uses.");
+});
+
 test("comments and variable names are written as annotations, from the code and the inspector", async ({
   page,
   visit,
