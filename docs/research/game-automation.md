@@ -58,7 +58,15 @@ Mode, speed and lot changes are framework messages; a plugin can post them on th
 
 The accelerator tables (type `0xA2E3D533` in `Res/UI/ui.package`) list every key binding with its message and data for the main window, neighbourhood mode, lot mode and the object tools.
 
-Posting the mode message switches Live, Buy and Build (**Confirmed**). Its handler acts only on the lot or neighbourhood screen and only once the lot's UI exists, which is a few seconds after the lot first reports Live mode; earlier messages are dropped (**Confirmed**), so a client reposts until the mode changes. Pause and speed messages are accepted, but in tests neither changed the sim clock's paused flag nor the rate of SimAntics nodes (about 400 per second), so their effect is unconfirmed.
+Posting the mode message switches Live, Buy and Build (**Confirmed**). Its handler acts only on the lot or neighbourhood screen and only once the lot's UI exists, which is a few seconds after the lot first reports Live mode; earlier messages are dropped (**Confirmed**), so a client reposts until the mode changes.
+
+### Pause and speed
+
+The lot mode manager owns pause and speed for the UI (**RE**). The pause message toggles: it asks the manager to pause if the sim clock runs and to unpause if it doesn't. The speed message sets speed 2, 3 or 4 (data + 2; normal, fast, ultra) and unpauses. The manager passes the change to the sim clock as message `0xCBCCDECE` (data 1 pause, 0 run), and the clock keeps the speed and the paused flag that the state report reads.
+
+The manager also counts *pause holds*. While any is held, it refuses to unpause, so pause and speed messages leave the game paused. Modal dialogs take one for as long as they are open (**RE**), and Buy and Build mode keep the game paused (**Confirmed**). In Live mode with no dialog open, pause, speed 1 and speed 2–3 change the clock and its time advances or stops accordingly (**Confirmed**).
+
+When a neighbourhood view loads, the game checks the installed packs that have sub-neighbourhoods (pack IDs 1, 2, 3 and 10). If the neighbourhood has none for one of them, it opens a notice ("It looks like some of your expansion packs have no associated neighborhoods…", `STR#` `0xCD` string 23) as a modal dialog (**RE**). Its hold outlasts the neighbourhood view: a lot loaded from behind the open notice stays paused (**Confirmed** with Testilaakso, which has no sub-neighbourhoods). The notice only informs and has a single OK button, so the plugin skips opening it, which has the same effect as closing it.
 
 ### Game states
 
@@ -87,7 +95,7 @@ Each run uses its own user data folder, so tests never touch the user's saves or
 2. Add whatever the test needs: packages under its own `Downloads/`, and `Config/userStartup.cheat`.
 3. Launch with `-activeUserDataDir:<folder>\ -propsNoSave -load:<neighbourhood>`.
 
-Packages under the scratch `Downloads/` are the test's own and never reach the user's Downloads. Only the neighbourhoods copied in are visible; the game shows a one-time notice about expansion areas without a neighbourhood; runs work with it open.
+Packages under the scratch `Downloads/` are the test's own and never reach the user's Downloads. Only the neighbourhoods copied in are visible.
 
 ### `plumb game`
 
@@ -97,9 +105,9 @@ plumb game state | cheat "<line>" | mode <mode> | speed <speed>    # against the
 plumb game stop
 ```
 
-`run` builds the scratch folder under the user cache directory (`--fresh` rebuilds it), writes `userStartup.cheat`, copies the plugin into the loader's `mods\` folder as `plumb-debugger.asi`, launches Sims2RPC from the newest pack's `TSBin` with the switches above, and connects to the plugin's control channel ([debugger.md](../debugger.md#control-channel)). Each step waits on the reported state: the neighbourhood state, then `loadLot`, then the lot state with a lot mode, then the mode message until the mode matches. The intro is skipped unless `--intro` is given. `stop` runs `quit` and kills the process if the game hasn't exited after 30 seconds; with scratch user data nothing is lost either way.
+`run` builds the scratch folder under the user cache directory (`--fresh` rebuilds it), writes `userStartup.cheat`, copies the plugin into the loader's `mods\` folder as `plumb-debugger.asi`, launches Sims2RPC from the newest pack's `TSBin` with the switches above, and connects to the plugin's control channel ([debugger.md](../debugger.md#control-channel)). Each step waits on the reported state: the neighbourhood state, then `loadLot`, then the lot state with a lot mode, then the mode message until the mode matches. The intro and the pack notice are skipped unless `--intro` or `--notice` is given. `--speed` needs Live mode, and `plumb game speed` switches the lot to Live first; both wait until the clock reports the speed or the pause. `stop` runs `quit` and kills the process if the game hasn't exited after 30 seconds; with scratch user data nothing is lost either way.
 
-**Confirmed**: `plumb game run --hood N004 --lot "Alue 52" --mode buy` reaches Buy mode in Testilaakso unattended, about 40 seconds from launch. Documents is untouched.
+**Confirmed**: `plumb game run --hood N004 --lot "Alue 52" --mode buy` reaches Buy mode in Testilaakso unattended, about 40 seconds from launch, and `--mode live --speed 3` leaves the game running at ultra speed. Documents is untouched.
 
 ### The plugin
 
@@ -107,8 +115,8 @@ Automation lives in the debugger plugin, on the game's main thread:
 
 - **Run a cheat line** through the cheat service. This covers `loadLot`, `quit`, property cheats and everything else in the console.
 - **Post a message**: create a standard message, set its type and data, and post it on the message server, as the UI's accelerators do.
-- **Report state**: the game state ID, the lot mode and the last requested speed, so clients wait on facts rather than timers.
-- **Skip the intro** when the launcher sets `PLUMB_GAME_SKIP_INTRO=1`.
+- **Report state**: the game state ID, the lot mode, and the clock's paused flag and speed, so clients wait on facts rather than timers.
+- **Skip the intro** when the launcher sets `PLUMB_GAME_SKIP_INTRO=1`, and **the pack notice** when it sets `PLUMB_GAME_SKIP_NOTICE=1`.
 
 Requests reach the main thread through a hook on its message pump. Each engine function is checked against its expected first bytes at startup; automation stays off on a mismatch. Addresses and call details are in the local notes.
 
@@ -116,4 +124,4 @@ Requests reach the main thread through a hook on its message pump. Each engine f
 
 - The format `-load` expects for a lot (`<a>;<b>`). `loadLot` covers lot loads, so this matters only for starting without testing cheats.
 - Which developer switches are gated, and on what.
-- What the pause and speed messages change, and whether a dialog holds the game paused. The expansion-area notice stays open during runs; closing the front dialog is not implemented yet.
+- Closing a modal dialog in general, for dialogs other than the pack notice that hold the game paused.

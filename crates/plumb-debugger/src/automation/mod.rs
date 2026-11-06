@@ -1,5 +1,5 @@
 //! Driving the game for tests and research: cheats, framework messages, a state report and
-//! skipping the intro, requested over the control channel ([`crate::control`]).
+//! skipping the intro and the pack notice, requested over the control channel ([`crate::control`]).
 //! Design: `docs/research/game-automation.md`.
 
 mod engine;
@@ -16,18 +16,22 @@ use crate::log;
 
 /// Set by the launcher (`plumb game run`): `1` skips the intro movies.
 const SKIP_INTRO_VARIABLE: &str = "PLUMB_GAME_SKIP_INTRO";
+/// Set by the launcher: `1` skips the notice about packs without a sub-neighbourhood, a modal
+/// dialog that keeps the game paused until it is closed.
+const SKIP_NOTICE_VARIABLE: &str = "PLUMB_GAME_SKIP_NOTICE";
 const MAIN_THREAD_TIMEOUT: Duration = Duration::from_secs(10);
 
 static SKIP_INTRO: AtomicBool = AtomicBool::new(false);
+static SKIP_NOTICE: AtomicBool = AtomicBool::new(false);
+static ORIGINAL_PACK_NOTICE: AtomicUsize = AtomicUsize::new(0);
 static ORIGINAL_MOVIE_START: AtomicUsize = AtomicUsize::new(0);
 static ORIGINAL_MODE_SET: AtomicUsize = AtomicUsize::new(0);
 static MODE_HOOKED: AtomicBool = AtomicBool::new(false);
 /// The last lot mode the game set, plus one (0: none seen).
 static LOT_MODE: AtomicU32 = AtomicU32::new(0);
-/// The last speed requested through automation (1 normal, 2 fast, 3 ultra), plus one (0: none).
-static REQUESTED_SPEED: AtomicU32 = AtomicU32::new(0);
 
 type MovieStartFn = unsafe extern "thiscall" fn(usize, usize, u32) -> u8;
+type PackNoticeFn = unsafe extern "thiscall" fn(usize) -> u8;
 type ModeSetFn = unsafe extern "thiscall" fn(usize, u32, u32) -> usize;
 
 /// Verifies the engine addresses and installs the hooks automation needs from the start.
@@ -37,21 +41,35 @@ pub fn install() -> Result<(), String> {
         std::env::var(SKIP_INTRO_VARIABLE).is_ok_and(|v| v == "1"),
         Ordering::Relaxed,
     );
+    SKIP_NOTICE.store(
+        std::env::var(SKIP_NOTICE_VARIABLE).is_ok_and(|v| v == "1"),
+        Ordering::Relaxed,
+    );
     unsafe {
         let target = engine::MOVIE_START as *mut c_void;
         let original = MinHook::create_hook(target, movie_start_hook as MovieStartFn as *mut c_void)
             .map_err(|status| format!("create movie hook: {status:?}"))?;
         ORIGINAL_MOVIE_START.store(original as usize, Ordering::Relaxed);
         MinHook::enable_hook(target).map_err(|status| format!("enable movie hook: {status:?}"))?;
+        let target = engine::PACK_NOTICE as *mut c_void;
+        let original = MinHook::create_hook(target, pack_notice_hook as PackNoticeFn as *mut c_void)
+            .map_err(|status| format!("create notice hook: {status:?}"))?;
+        ORIGINAL_PACK_NOTICE.store(original as usize, Ordering::Relaxed);
+        MinHook::enable_hook(target).map_err(|status| format!("enable notice hook: {status:?}"))?;
     }
     main_thread::install()?;
     log::line(format_args!(
-        "automation ready; intro {}",
+        "automation ready; intro {}, pack notice {}",
         if SKIP_INTRO.load(Ordering::Relaxed) {
             "skipped"
         } else {
             "plays"
-        }
+        },
+        if SKIP_NOTICE.load(Ordering::Relaxed) {
+            "skipped"
+        } else {
+            "shown"
+        },
     ));
     Ok(())
 }
@@ -62,6 +80,14 @@ unsafe extern "thiscall" fn movie_start_hook(state: usize, name: usize, flag: u3
     }
     let original: MovieStartFn = unsafe { std::mem::transmute(ORIGINAL_MOVIE_START.load(Ordering::Relaxed)) };
     unsafe { original(state, name, flag) }
+}
+
+unsafe extern "thiscall" fn pack_notice_hook(view: usize) -> u8 {
+    if SKIP_NOTICE.load(Ordering::Relaxed) {
+        return 0;
+    }
+    let original: PackNoticeFn = unsafe { std::mem::transmute(ORIGINAL_PACK_NOTICE.load(Ordering::Relaxed)) };
+    unsafe { original(view) }
 }
 
 unsafe extern "thiscall" fn mode_set_hook(manager: usize, mode: u32, flag: u32) -> usize {
@@ -99,9 +125,10 @@ pub struct State {
     /// The last lot mode the game set since the plugin started watching.
     pub lot_mode: Option<u32>,
     pub paused: Option<bool>,
-    /// The last speed requested through automation (0 normal, 1 fast, 2 ultra).
+    /// The clock's speed: 1 normal, 2 fast, 3 ultra.
     pub speed: Option<u32>,
     pub intro_skipped: bool,
+    pub notice_skipped: bool,
 }
 
 pub fn state() -> Result<State, String> {
@@ -111,8 +138,9 @@ pub fn state() -> Result<State, String> {
             state: engine::game_state().unwrap_or(0),
             lot_mode: LOT_MODE.load(Ordering::Relaxed).checked_sub(1),
             paused: engine::paused(),
-            speed: REQUESTED_SPEED.load(Ordering::Relaxed).checked_sub(1),
+            speed: engine::speed(),
             intro_skipped: SKIP_INTRO.load(Ordering::Relaxed),
+            notice_skipped: SKIP_NOTICE.load(Ordering::Relaxed),
         }
     })
 }
@@ -125,16 +153,9 @@ pub fn cheat(line: &str) -> Result<(), String> {
     })?
 }
 
-/// The speed message, whose data the state report remembers.
-const SPEED_MESSAGE: u32 = 0x6ca2_9b2d;
-
 pub fn post(kind: u32, data1: u32, data2: u32) -> Result<(), String> {
     main_thread::run(MAIN_THREAD_TIMEOUT, move || {
         hook_mode_manager();
-        engine::post_message(kind, data1, data2)?;
-        if kind == SPEED_MESSAGE {
-            REQUESTED_SPEED.store(data1 + 2, Ordering::Relaxed);
-        }
-        Ok(())
+        engine::post_message(kind, data1, data2)
     })?
 }
