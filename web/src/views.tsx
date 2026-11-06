@@ -1,14 +1,10 @@
-// The views that predate the Pearl pages: a package's entries, the resource view and its inspector.
+// The views that predate the Pearl pages: a package's entries and the inspector for one of them.
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { get } from "./client";
 import { navigate } from "./route";
 import type { Entry } from "./api/Entry";
-import type { History } from "./api/History";
 import type { Page } from "./api/Page";
-import { VersionDiff } from "./views/diff/VersionDiff";
-import { Contents } from "./views/resource/Contents";
-import { ChangeList } from "./views/overrides/ChangeList";
 import { Overrides } from "./views/overrides/Overrides";
 
 export { Overrides };
@@ -81,49 +77,6 @@ export function PackageView({ path, onSelect }: { path: string; onSelect: (e: En
           ))}
         </tbody>
       </table>
-    </section>
-  );
-}
-
-function PackHistory({ resourceKey }: { resourceKey: string }) {
-  const history = useQuery({
-    queryKey: ["history", resourceKey],
-    queryFn: () => get<History>("history", { key: resourceKey, fields: true }),
-  });
-  if (history.error) return <Failed error={history.error} />;
-  if (!history.data?.files.length) return null;
-  return (
-    <>
-      <h2>History</h2>
-      {history.data.files.map((f) => (
-        <div key={f.rel + f.resource}>
-          <p>{f.rel}</p>
-          <ol className="stack">
-            {f.versions.map((v) => (
-              <li key={v.packs[0]}>
-                {v.packs.length > 1 ? `${v.packs[0]}–${v.packs[v.packs.length - 1]}` : v.packs[0]}
-                {!v.hash && <span className="muted"> absent</span>}
-                <ChangeList changes={v.changes} />
-              </li>
-            ))}
-          </ol>
-        </div>
-      ))}
-    </>
-  );
-}
-
-export function ResourceView({ resourceKey }: { resourceKey: string }) {
-  return (
-    <section>
-      <h1 className="mono">{resourceKey}</h1>
-      <h2>Contents</h2>
-      <Contents resourceKey={resourceKey} />
-      <h2>Overrides</h2>
-      <Overrides resourceKey={resourceKey} fields />
-      <PackHistory resourceKey={resourceKey} />
-      <h2>Compare</h2>
-      <VersionDiff resourceKey={resourceKey} />
     </section>
   );
 }
