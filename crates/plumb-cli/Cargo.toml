@@ -22,6 +22,7 @@ sima-decompile.workspace = true
 sima-source.workspace = true
 simantics-asm.workspace = true
 simantics-ir.workspace = true
+simantics-vm.workspace = true
 anyhow.workspace = true
 dirs.workspace = true
 clap.workspace = true

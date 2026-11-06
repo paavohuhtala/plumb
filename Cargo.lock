@@ -842,6 +842,7 @@ dependencies = [
  "sima-source",
  "simantics-asm",
  "simantics-ir",
+ "simantics-vm",
  "toml",
  "walkdir",
  "windows-sys 0.61.2",
