@@ -4,6 +4,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { get } from "../client";
 import type { Category } from "../api/Category";
+import type { Graph } from "../api/Graph";
 import type { LibraryEntity } from "../api/LibraryEntity";
 import type { Object as GameObject } from "../api/Object";
 import type { ObjectSummary } from "../api/ObjectSummary";
@@ -27,13 +28,13 @@ export function useObject(uri: string, enabled = true) {
   });
 }
 
-/** A tree, by its key or URI; an owner in the URI doesn't change it. */
+/** A tree, by its key or URI. An owner in the URI resolves the calls that depend on the running object. */
 export function useTree(uri: string, enabled = true) {
   const lang = useLang();
-  const { key } = treeRef(uri);
+  const { key, owner } = treeRef(uri);
   return useQuery({
-    queryKey: ["tree", key, lang],
-    queryFn: () => get<Tree>("tree", { key, lang }),
+    queryKey: ["tree", key, owner, lang],
+    queryFn: () => get<Tree>("tree", { key, owner: owner ?? undefined, lang }),
     enabled: enabled && !!lang,
   });
 }
@@ -50,6 +51,10 @@ export function useSource(key: string, syntax: Syntax, owner: string | null, ena
     enabled,
   });
 }
+
+/** A tree's control flow as basic blocks. It is the same under every owner. */
+export const useGraph = (key: string) =>
+  useQuery({ queryKey: ["graph", key], queryFn: () => get<Graph>("graph", { key }) });
 
 /** A semi-global library and its trees, by its group. */
 export function useLibrary(group: string, enabled = true) {

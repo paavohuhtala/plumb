@@ -2,6 +2,7 @@
 import type { Page } from "@playwright/test";
 import type { CallTree } from "../src/api/CallTree";
 import type { Category } from "../src/api/Category";
+import type { Graph } from "../src/api/Graph";
 import type { Languages } from "../src/api/Languages";
 import type { LibraryEntity } from "../src/api/LibraryEntity";
 import type { Object as GameObject } from "../src/api/Object";
@@ -227,10 +228,46 @@ const ownSource: Source = {
 };
 
 /** The tree's source in `syntax` for `owner`: Sima for all users or for the television, or its .sasm. */
+/** The tree's .sasm: what the game reads, or every byte. One node a line, as the daemon maps it. */
+const SASM = [
+  'bhav 0x2010 "Interaction - Watch" {',
+  '    call private "Find Channel" ()      -> n1 else false',
+  "n1:",
+  '    call global "Idle" () -> true',
+  "}",
+];
+
+function sasmOf(exact: boolean): Pick<Source, "text" | "map"> {
+  const lines = exact ? SASM.with(1, `${SASM[1]}  unused(b2: 0x01)`) : SASM;
+  return {
+    text: `${lines.join("\n")}\n`,
+    map: [
+      { node: 0, ranges: [at(1, 4, lines[1].length)] },
+      { node: 1, ranges: [at(3, 4, lines[3].length)] },
+    ],
+  };
+}
+
+/** The tree's control flow: node 0 goes on to node 1 or leaves false; node 1 returns true. */
+export const graph: Graph = {
+  key: tree.key,
+  blocks: [
+    {
+      nodes: [0],
+      reachable: true,
+      exits: [
+        { kind: "true", block: 1, exit: null },
+        { kind: "false", block: null, exit: "false" },
+      ],
+    },
+    { nodes: [1], reachable: true, exits: [{ kind: "single", block: null, exit: "true" }] },
+  ],
+};
+
 function sourceOf(syntax: string, owner: string | null): Source {
   if (syntax === "sima") return owner === TV ? ownSource : { ...source, owner };
-  const partial = syntax === "sasm" ? "operand bits the game doesn't read are still shown" : null;
-  return { ...source, syntax, origin: "disassembled", owner, partial, text: text.text!, diagnostics: [] };
+  const sasm = sasmOf(syntax === "sasm_exact");
+  return { ...source, syntax, origin: "disassembled", owner, partial: null, diagnostics: [], ...sasm };
 }
 
 const stack = (key: string): OverrideStack => ({
@@ -396,6 +433,7 @@ export async function mockDaemon(page: Page) {
       tree,
       callers,
       callees,
+      graph,
       read: text,
       source: sourceOf(url.searchParams.get("syntax") ?? "sima", url.searchParams.get("owner")),
       overrides: stack(key),
