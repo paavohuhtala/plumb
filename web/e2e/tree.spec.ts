@@ -87,6 +87,25 @@ test("a shared tree opened from an object is read for it, and can be read for al
   await expect(editors.getByRole("tab")).toHaveCount(1);
 });
 
+test("a split shows two views that share the selection, and Space switches assembly and graph", async ({ page }) => {
+  await page.goto(open(tree.uri));
+  const editors = page.getByRole("region", { name: "Editors" });
+  await expect(editors.getByRole("region", { name: "Sima" })).toBeVisible();
+  await editors.getByRole("button", { name: "Split editor" }).click();
+  const assembly = editors.getByRole("region", { name: "Assembly" });
+  await assembly.getByText('call private "Find Channel"').click();
+  await page.keyboard.press(" ");
+  const graph = editors.getByRole("region", { name: "Graph" });
+  await expect(graph.locator("[data-selected]").last()).toContainText('call private "Find Channel"');
+  await expect(assembly).toHaveCount(0);
+  await graph.click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press(" ");
+  await expect(assembly.locator("[data-selected]")).toContainText('call private "Find Channel"');
+  await expect(editors.getByRole("region", { name: "Sima" })).toBeVisible();
+  await editors.getByRole("button", { name: "Close this view" }).click();
+  await expect(assembly).toHaveCount(0);
+});
+
 test("comments and variable names are written as annotations, from the code and the inspector", async ({ page }) => {
   await page.goto(open(`${tree.key}?owner=7F2785FB`));
   const sima = page.getByRole("region", { name: "Editors" }).getByRole("region", { name: "Sima" });

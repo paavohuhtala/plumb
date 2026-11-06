@@ -76,7 +76,7 @@ export function Annotations({
   const stored = v ? variablesOf(source).get(v) : undefined;
   return (
     <section className={styles.section} aria-label="Annotations">
-      <Label as="h3">Annotations</Label>
+      <Label as="h2">Annotations</Label>
       {a?.stale && <p className={styles.stale}>Written against another copy of this tree, so not applied.</p>}
       {node !== undefined && (
         <Field

@@ -52,9 +52,12 @@ export function useSource(key: string, syntax: Syntax, owner: string | null, ena
   });
 }
 
-/** A tree's control flow as basic blocks. It is the same under every owner. */
-export const useGraph = (key: string) =>
-  useQuery({ queryKey: ["graph", key], queryFn: () => get<Graph>("graph", { key }) });
+/** A tree's control flow as basic blocks. The owner decides which calls can return false. */
+export const useGraph = (key: string, owner: string | null) =>
+  useQuery({
+    queryKey: ["graph", key, owner],
+    queryFn: () => get<Graph>("graph", { key, owner: owner ?? undefined }),
+  });
 
 /** A semi-global library and its trees, by its group. */
 export function useLibrary(group: string, enabled = true) {
