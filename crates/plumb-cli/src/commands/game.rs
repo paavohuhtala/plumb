@@ -53,6 +53,8 @@ pub enum Command {
     Speed { speed: Speed },
     /// Save the running game's next frame as a PNG.
     Screenshot { out: PathBuf },
+    /// Run an in-game test suite on a fresh scratch copy of a neighbourhood, then quit and delete it.
+    Test(Test),
     /// Quit the running game without saving.
     Stop,
 }
@@ -152,6 +154,7 @@ impl Command {
                 set_speed(&mut client, speed, timeout)
             }
             Self::Screenshot { out } => screenshot(cx, &out),
+            Self::Test(test) => test.run(cx),
             Self::Stop => stop(Client::connect_running()?),
         }
     }
@@ -171,21 +174,25 @@ impl Run {
             "the game is already running; `plumb game stop` first"
         );
 
-        let root = dirs::cache_dir()
-            .context("no cache directory")?
-            .join("Plumb")
-            .join("game")
-            .join(&self.hood);
+        let root = scratch_root("game", &self.hood)?;
         ensure!(
             !root.starts_with(documents),
             "the scratch folder must not be inside the documents folder"
         );
         prepare_user_data(documents, &root, &self.hood, self.fresh)?;
+        let mut client = self.start(&root, &bin)?;
+        println!("{}", client.request(json!({ "cmd": "state" }))?);
+        Ok(())
+    }
+
+    /// Launches the game on a prepared scratch root and drives it to the requested lot, mode and
+    /// speed.
+    fn start(self, root: &Path, bin: &Path) -> Result<Client> {
         let mut startup_cheats = self.startup_cheats.clone();
         if self.lot.is_some() && !startup_cheats.iter().any(|c| c == TESTING_CHEATS) {
             startup_cheats.insert(0, TESTING_CHEATS.to_owned());
         }
-        write_startup_cheats(&root, &startup_cheats)?;
+        write_startup_cheats(root, &startup_cheats)?;
         let plugin = match self.plugin {
             Some(path) => path,
             None => default_plugin()?,
@@ -197,7 +204,7 @@ impl Run {
         // it gets null standard handles and inherits none of ours.
         keep_std_handles_private();
         launch.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        launch.current_dir(&bin).args([
+        launch.current_dir(bin).args([
             format!("-activeUserDataDir:{}\\", root.display()),
             "-propsNoSave".to_owned(),
             format!("-load:{}", self.hood),
@@ -217,7 +224,7 @@ impl Run {
             state_id(s) == Some(STATE_NEIGHBORHOOD)
         })?;
         eprintln!("neighbourhood loaded");
-        let Some(lot) = self.lot else { return Ok(()) };
+        let Some(lot) = self.lot else { return Ok(client) };
         client.request(json!({ "cmd": "cheat", "line": format!("loadLot \"{lot}\"") }))?;
         wait_for(&mut client, timeout, "the lot", |s| {
             state_id(s) == Some(STATE_LOT)
@@ -230,9 +237,232 @@ impl Run {
         if let Some(speed) = self.speed {
             set_speed(&mut client, speed, timeout)?;
         }
-        println!("{}", client.request(json!({ "cmd": "state" }))?);
+        Ok(client)
+    }
+}
+
+/// `Plumb/<kind>/<hood>` under the user cache directory.
+fn scratch_root(kind: &str, hood: &str) -> Result<PathBuf> {
+    Ok(dirs::cache_dir()
+        .context("no cache directory")?
+        .join("Plumb")
+        .join(kind)
+        .join(hood))
+}
+
+#[derive(Args)]
+pub struct Test {
+    /// The suite folder: `suite.toml` and the test package's source tree in `source/`.
+    suite: PathBuf,
+    /// The neighbourhood folder to copy and load, e.g. `N004`.
+    #[arg(long)]
+    hood: String,
+    /// The lot to run the tests on, by its name in the neighbourhood.
+    #[arg(long)]
+    lot: String,
+    /// Only tests whose name contains this text.
+    #[arg(long)]
+    filter: Option<String>,
+    /// Keep the scratch folder and leave the game running.
+    #[arg(long)]
+    keep: bool,
+    /// The plugin to deploy (default: the i686 build next to this executable's target folder).
+    #[arg(long)]
+    plugin: Option<PathBuf>,
+    /// Seconds to wait for each step of the launch.
+    #[arg(long, default_value_t = 300)]
+    timeout: u64,
+}
+
+/// `suite.toml`.
+#[derive(serde::Deserialize)]
+struct Suite {
+    name: String,
+    #[serde(rename = "test")]
+    tests: Vec<SuiteTest>,
+}
+
+#[derive(serde::Deserialize)]
+struct SuiteTest {
+    tree: u16,
+    name: String,
+    #[serde(default)]
+    expect: Expect,
+    /// Run on the first object with this definition GUID instead of the lot's first object.
+    guid: Option<u32>,
+    #[serde(default)]
+    args: Vec<u16>,
+}
+
+/// What a test's tree must do: exit true or false, or raise a VM error.
+#[derive(serde::Deserialize, Default)]
+#[serde(untagged)]
+enum Expect {
+    #[default]
+    #[serde(skip)]
+    True,
+    Exit(String),
+    Error {
+        error: i64,
+    },
+}
+
+impl Expect {
+    fn matches(&self, outcome: &Value) -> bool {
+        match self {
+            Self::True => outcome["result"] == "true",
+            Self::Exit(exit) => outcome["result"] == exit.as_str(),
+            Self::Error { error } => outcome["result"] == "error" && outcome["error"]["code"] == *error,
+        }
+    }
+}
+
+type Snapshot = std::collections::BTreeMap<PathBuf, (u64, std::time::SystemTime)>;
+
+impl Test {
+    fn run(self, cx: &Context) -> Result<()> {
+        let suite: Suite =
+            toml::from_str(&std::fs::read_to_string(self.suite.join("suite.toml"))?).context("reading suite.toml")?;
+        for test in &suite.tests {
+            if let Expect::Exit(exit) = &test.expect {
+                ensure!(
+                    exit == "true" || exit == "false",
+                    "{}: expect is true, false or {{ error = <code> }}",
+                    test.name
+                );
+            }
+        }
+        let config = cx.config()?;
+        let documents = config.user_dir.as_deref().context("user_dir isn't set in the config")?;
+        let bin = launcher_dir(&config.game_dir)?;
+        ensure!(
+            running_pipes()?.is_empty(),
+            "the game is already running; `plumb game stop` first"
+        );
+
+        let tree = plumb_source::SourceTree::read(&self.suite.join("source"))?;
+        let manifest = plumb_source::Manifest::of(&tree)?;
+        ensure!(
+            manifest.names == plumb_source::Names::Package && !manifest.omit_unchanged,
+            "a test package's source tree must use names = \"package\""
+        );
+        let (writer, _) = plumb_source::build(&tree, None)?;
+        let package = writer.write()?;
+
+        let root = scratch_root("game-test", &self.hood)?;
+        ensure!(
+            !root.starts_with(documents),
+            "the scratch folder must not be inside the documents folder"
+        );
+        let before = snapshot(documents)?;
+        prepare_user_data(documents, &root, &self.hood, true)?;
+        let downloads = root.join("Downloads");
+        std::fs::create_dir_all(&downloads)?;
+        std::fs::write(downloads.join(format!("ts2test-{}.package", suite.name)), package)?;
+
+        let run = Run {
+            hood: self.hood.clone(),
+            lot: Some(self.lot.clone()),
+            mode: Some(Mode::Live),
+            speed: None,
+            startup_cheats: Vec::new(),
+            fresh: false,
+            intro: false,
+            notice: false,
+            plugin: self.plugin.clone(),
+            timeout: self.timeout,
+        };
+        let result = run.start(&root, &bin).and_then(|mut client| {
+            let failures = run_suite(&mut client, &suite, self.filter.as_deref());
+            if !self.keep {
+                stop(client)?;
+            }
+            failures
+        });
+        if !self.keep {
+            std::fs::remove_dir_all(&root).with_context(|| format!("deleting {}", root.display()))?;
+        }
+        let changed = changes(&before, &snapshot(documents)?);
+        ensure!(
+            changed.is_empty(),
+            "the documents folder changed: {}",
+            changed.join(", ")
+        );
+        let failures = result?;
+        ensure!(failures == 0, "{failures} of the suite's tests failed");
         Ok(())
     }
+}
+
+/// Runs each test and prints a line for it. Returns the number that failed.
+fn run_suite(client: &mut Client, suite: &Suite, filter: Option<&str>) -> Result<usize> {
+    let mut failures = 0;
+    for test in &suite.tests {
+        if filter.is_some_and(|f| !test.name.contains(f)) {
+            continue;
+        }
+        let mut request = json!({ "cmd": "run_test", "tree": test.tree, "args": test.args });
+        if let Some(guid) = test.guid {
+            request["guid"] = json!(guid);
+        }
+        let outcome = client.request(request)?;
+        let bad_checks: Vec<String> = outcome["reports"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| r["actual"] != r["expected"])
+            .map(|r| format!("check {}: {} (expected {})", r["check"], r["actual"], r["expected"]))
+            .collect();
+        let passed = test.expect.matches(&outcome) && bad_checks.is_empty();
+        let got = match outcome["result"].as_str() {
+            Some("error") => format!(
+                "error {} at tree 0x{:04X} node {}",
+                outcome["error"]["code"],
+                outcome["error"]["tree"].as_u64().unwrap_or(0),
+                outcome["error"]["node"]
+            ),
+            other => other.unwrap_or("?").to_owned(),
+        };
+        let checks = outcome["reports"].as_array().map_or(0, Vec::len);
+        println!(
+            "{} 0x{:04X} {} ({got}, {checks} checks{}{})",
+            if passed { "pass" } else { "FAIL" },
+            test.tree,
+            test.name,
+            if bad_checks.is_empty() { "" } else { "; " },
+            bad_checks.join("; ")
+        );
+        failures += usize::from(!passed);
+    }
+    Ok(failures)
+}
+
+/// Every file under the documents folder with its size and modification time.
+fn snapshot(documents: &Path) -> Result<Snapshot> {
+    let mut files = Snapshot::new();
+    for entry in walkdir::WalkDir::new(documents) {
+        let entry = entry?;
+        if entry.file_type().is_file() {
+            let metadata = entry.metadata()?;
+            files.insert(entry.path().to_owned(), (metadata.len(), metadata.modified()?));
+        }
+    }
+    Ok(files)
+}
+
+fn changes(before: &Snapshot, after: &Snapshot) -> Vec<String> {
+    let mut changed: Vec<String> = after
+        .iter()
+        .filter(|(path, stamp)| before.get(*path) != Some(stamp))
+        .map(|(path, _)| path.display().to_string())
+        .collect();
+    changed.extend(
+        before
+            .keys()
+            .filter(|path| !after.contains_key(*path))
+            .map(|path| format!("{} (removed)", path.display())),
+    );
+    changed
 }
 
 /// How long to wait for a posted message to take effect before posting it again: the lot's UI
@@ -297,8 +527,6 @@ fn set_speed(client: &mut Client, speed: Speed, timeout: Duration) -> Result<()>
     Ok(())
 }
 
-/// Stops child processes from inheriting this process's standard handles, which a spawned
-/// process otherwise gets along with every other inheritable handle.
 fn screenshot(cx: &Context, out: &Path) -> Result<()> {
     // The plugin writes the file, from the game's working folder.
     let out = std::path::absolute(out)?;
@@ -313,6 +541,8 @@ fn screenshot(cx: &Context, out: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Stops child processes from inheriting this process's standard handles, which a spawned
+/// process otherwise gets along with every other inheritable handle.
 fn keep_std_handles_private() {
     #[cfg(windows)]
     {
@@ -358,7 +588,16 @@ fn lot_mode(state: &Value) -> Option<u32> {
 fn wait_for(client: &mut Client, timeout: Duration, what: &str, done: impl Fn(&Value) -> bool) -> Result<()> {
     let deadline = Instant::now() + timeout;
     loop {
-        let state = client.request(json!({ "cmd": "state" }))?;
+        // While the game loads, its main thread can be busy for longer than a request waits.
+        let state = match client.request(json!({ "cmd": "state" })) {
+            Ok(state) => state,
+            Err(error) if Instant::now() <= deadline => {
+                eprintln!("waiting for {what}: {error}");
+                std::thread::sleep(Duration::from_millis(500));
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
         if done(&state) {
             return Ok(());
         }
@@ -530,5 +769,50 @@ impl Client {
             bail!("the game refused {request}: {}", reply["error"]);
         }
         Ok(reply)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use plumb_core::{Package, ResourceKey, TypeId};
+
+    use super::*;
+
+    const GLOBAL_GROUP: u32 = 0x7FD4_6CD0;
+
+    /// Every in-repo suite parses, builds without the game, and holds each test's tree and the
+    /// report tree in the unused global range.
+    #[test]
+    fn in_repo_suites_build() {
+        let suites = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/in-game");
+        let mut count = 0;
+        for entry in std::fs::read_dir(&suites).unwrap() {
+            let dir = entry.unwrap().path();
+            let suite: Suite = toml::from_str(&std::fs::read_to_string(dir.join("suite.toml")).unwrap()).unwrap();
+            let tree = plumb_source::SourceTree::read(&dir.join("source")).unwrap();
+            let (writer, _) = plumb_source::build(&tree, None).unwrap();
+            let package = Package::parse(writer.write().unwrap()).unwrap();
+            for instance in suite.tests.iter().map(|t| t.tree).chain([0x0FFF]) {
+                assert!(
+                    (0x0F00..=0x0FFF).contains(&instance),
+                    "{}: tree {instance:#x}",
+                    suite.name
+                );
+                let key = ResourceKey::new(TypeId::BHAV, GLOBAL_GROUP, instance as u32, 0);
+                assert!(package.find(&key).is_some(), "{}: no tree {instance:#x}", suite.name);
+            }
+            count += 1;
+        }
+        assert!(count > 0);
+    }
+
+    #[test]
+    fn expectations_match_outcomes() {
+        let error = json!({ "result": "error", "error": { "code": 38, "tree": 0x0F05, "node": 1 } });
+        assert!(Expect::Error { error: 38 }.matches(&error));
+        assert!(!Expect::True.matches(&error));
+        assert!(Expect::Exit("false".into()).matches(&json!({ "result": "false" })));
+        let suite: Suite = toml::from_str("name = \"x\"\n[[test]]\ntree = 0x0F00\nname = \"t\"\n").unwrap();
+        assert!(matches!(suite.tests[0].expect, Expect::True));
     }
 }

@@ -1,58 +1,80 @@
 # In-game tests
 
-A proposal for running scripted checks inside the real game with no one at the keyboard. `plumb game` already starts the game on scratch user data, loads Testilaakso, switches modes and speed, and talks to the debugger plugin over its control channel ([game-automation.md](research/game-automation.md), [debugger.md](debugger.md#control-channel)). This adds the missing pieces: deploying a test package, starting the checks, and reading their results back.
-
-Status: a proposal. Deploying packages needs the user's go-ahead, so nothing here is built yet.
+Scripted checks that run inside the real game with no one at the keyboard. `plumb game test` builds a test package, starts the game on scratch user data with the package in its Downloads, runs each test through the debugger plugin's control channel, and quits. It builds on `plumb game` ([game-automation.md](research/game-automation.md)) and the plugin ([debugger.md](debugger.md#control-channel)).
 
 ## What it is for
 
 - **Settling semantics** that the code and the interpreter can't, such as TTAB flag behaviour, primitive edge cases, string encodings and load order. These are the "needs an in-game test" items across `docs/research/`.
-- **Regression tests for mods.** A Sima `test` block that the [interpreter](sima-design.md#interpreter) can't run, because it needs real engine primitives (routing, animation, the real lot), runs here instead.
+- **Regression tests for mods.** A Sima `test` block that the [interpreter](sima-design.md#interpreter) can't run, because it needs real engine primitives, runs here instead.
 - **Differential checks for the interpreter.** The same tree runs in the interpreter and in the game, and the results are compared.
 
-UI interaction (catalogue tiles, prices, dialogs) is out of scope, since posted input doesn't reach the game's UI ([game-automation.md](research/game-automation.md#input)). A test can still save what the game shows with the `screenshot` request ([debugger.md](debugger.md#control-channel)), for visual comparisons.
+UI interaction (catalogue tiles, prices, dialogs) is out of scope, since posted input doesn't reach the game's UI ([game-automation.md](research/game-automation.md#input)). A run can still save what the game shows with the `screenshot` request, for visual comparisons.
+
+## A suite
+
+A suite is a folder with `suite.toml` and the test package's [source tree](formats/source-tree.md) in `source/`. The first suite, `tests/in-game/vm-basics`, checks known Expression, call and error semantics.
+
+```toml
+name = "vm-basics"            # the package is ts2test-vm-basics.package
+
+[[test]]
+tree = 0x0F05
+name = "Division by zero raises 38"
+expect = { error = 38 }       # "true" (the default), "false", or { error = <code> }
+# guid = 0x…                  # run on the first object with this definition GUID
+# args = [1, 2]               # the tree's parameters, at most 8
+```
+
+- **Tests are global trees** at instances `0x0F00`–`0x0FFF`. No tree in the install or the user's Downloads uses them (the highest global is `0x067B`), so the package only adds resources. A global runs against any object's tree table, so a test needs no object of its own.
+- **Checks** call the reserved report tree `0x0FFF`, "Plumb Test - Report", with `(check, actual, expected)`. The tree itself only returns true. The plugin's step hook sees its frame start and records the three parameters. A test passes when its exit or error matches `expect` and every check has `actual == expected`.
+- The source tree uses `names = "package"`, so it builds without the game's `objects.package`; a unit test builds the in-repo suites in the default gates.
 
 ## A run
 
 ```
-plumb game test [--filter <name>] [--keep]
+plumb game test <suite> --hood N004 --lot "Alue 52" [--filter <text>] [--keep]
 ```
 
-1. **Build** the test package from the project's test trees: `ts2test-<project>.package`. It holds the test trees plus one small test-controller object, and it only adds resources: it never overrides a Maxis resource.
-2. **Prepare** a fresh scratch user-data folder (Isolation in [game-automation.md](research/game-automation.md#isolation)) and copy the package into its `Downloads/`. The user's Documents folder is never written, as now. The game reads packages only at startup, so one launch runs a whole batch.
-3. **Launch** with the plugin into Testilaakso's lot in Live mode, paused (`plumb game run --hood N004 --lot "Alue 52" --mode live`). This takes about 40 seconds.
-4. **Run** the tests: one `run_test` request per test (below). The plugin runs each test on the main thread and reports its result.
-5. **Finish**: quit without saving and delete the scratch folder unless `--keep` is given. Compare a listing of Documents before and after the run, as the automation runs did, and fail the run if anything changed.
+1. Build the package from `source/` in memory.
+2. List every file under the documents folder (size and modification time).
+3. Prepare a fresh scratch user-data folder under the user cache directory (`Plumb/game-test/<hood>`; [Isolation](research/game-automation.md#isolation)) and write `Downloads/ts2test-<suite>.package` into it.
+4. Launch into the lot in Live mode, as `plumb game run` does. The lot stays paused; tests don't need the clock.
+5. Send one `run_test` request per test and print a line for each.
+6. Quit the game and delete the scratch folder, unless `--keep` is given.
+7. List the documents folder again and fail if any file was added, changed or removed.
 
-## How a test runs in the game
+The command exits non-zero when a test fails or the documents folder changed. **Confirmed** in Testilaakso: the vm-basics suite passes unattended, 8 tests in about 40 seconds from launch to exit, and the documents folder is unchanged.
 
-A test is a tree (BHAV) in the package's group, with a name the harness knows.
+## How a test runs
 
-- **Synchronous tests** cover pure logic and anything that finishes in one go. The plugin runs the tree to completion on a chosen object (Me), using the same engine entry Run Tree by Name modes 0 and 1 use (`thread_RunTreeNow`, [r3-vm-runtime.md](research/r3-vm-runtime.md#run-tree-by-name)). The tree's true or false exit is the result. A tree that yields fails with error 1105, which is the right behaviour for a test that was meant to be synchronous.
-- **Timed tests** need routing, animation or the clock. The plugin pushes the tree onto the controller object's thread and unpauses the game at the requested speed. The test ends at its exit, or fails at a timeout given in game minutes.
-- **Me.** Me is the test-controller object when a test needs its own object; the plugin creates it when the lot loads. Otherwise Me is a Sim of the household, or an object found by GUID on the lot. Creating an object from the plugin still needs RE; until that is done, a synchronous bootstrap tree run on a Sim can create the controller with Create New Object Instance.
-- **Asserts** are calls to a reserved report tree in the test package, `Plumb Test - Report(check, actual, expected)`. The report tree does nothing in the game. The plugin's step hook recognises its frame by group and instance and forwards the parameters, so one test can report many values, not just pass or fail.
-- **Errors.** A VM error during a test is caught first-chance by the plugin's exception handler ([debugger.md](debugger.md#what-the-executable-offers)). The test fails with the error code, tree and node, and the plugin resets the thread the way the game's own error dialog does. No error dialog opens, so the run never waits for a click.
+**Confirmed** in the game unless marked:
 
-## Control channel additions
+- The plugin runs the test from the main-thread message pump, between frames, so it works while the game is paused. It calls `thread_RunTreeNow`, the entry Run Tree by Name's immediate modes use ([r3-vm-runtime.md](research/r3-vm-runtime.md#run-tree-by-name)). The arguments are the object's thread, its own tree table, stack object 0, the tree, Me's ID, and an 8-word argument block. The tree's exit is the result, and a tree that yields raises 1105.
+- Me is the lot's lowest-numbered object, or the first one whose definition has `guid`. The object table comes from any object the step hook has seen run: object + `0x1B8` points to it, and its vector of objects by ID − 1 is at `+0x1060`. An object's definition GUID is its tree table's owner GUID.
+- An object's thread is at object + 4. Every object class has its own thread vtable, so the plugin recognises a thread by its vtable's step slot (`0x34`), which is the step function for all of them.
+- The test shares the object's thread, so the plugin saves the 8 temps before the run and restores them after.
+- **VM errors** don't reach the game's error handler.
+  - The error the tests raise (38, 2) is caught inside the synchronous run itself: the run returns false and leaves the code in the thread's pending-error word (thread + `0x34`).
+  - An error that unwinds out of the run is caught by a C++ shim around the call (`catch (int)`, the type the game throws; **inferred**, since no test has raised one yet).
+  - The plugin's first-chance exception handler records the code, tree and node either way.
+  - After an error the plugin pops the frames the run left, restores the run's bookkeeping (iteration counter, synchronous-run depth and flag, clock lock), and clears the pending error. The object then carries on as if nothing happened: no dialog, no reset, no `ObjectError` log, and the lot runs normally at ultra speed afterwards.
+
+## Control channel
 
 | Request | Reply | Notes |
 |---|---|---|
-| `{"cmd":"run_test","group":N,"tree":N,"me":"controller"\|"sim"\|GUID,"mode":"sync"\|"timed","timeout":N}` | `result` (`true`, `false`, `error`, `timeout`), `reports`, `error` with `code`, `tree`, `node` | Runs one test; the reply comes when the test ends |
-| `{"cmd":"objects","guid":N}` | object IDs | Finds objects for `me` |
-
-`plumb game test` prints one line per test and exits non-zero when any test fails. The same results go to the daemon, for the IDE's test view.
+| `{"cmd":"objects"}` | `objects`: `[{id, guid}]` | The lot's objects |
+| `{"cmd":"run_test","tree":N,"me":N,"guid":N,"args":[…]}` | `result` (`true`, `false`, `error`), `me`, `reports` (`[{check, actual, expected}]`), `error` (`{code, tree, node}`) | `me`, `guid` and `args` are optional |
 
 ## Safety
 
 - Packages go only into the scratch user data's `Downloads/`, are always named `ts2test-…`, and are deleted with the scratch folder.
 - The game never saves: `-propsNoSave`, and the harness never sends a save.
-- Only Testilaakso is copied into the scratch folder, so no other neighbourhood can load.
-- Nothing is installed into the game folder except the plugin's own `mods\plumb-debugger.asi`, as now.
+- Only the named neighbourhood is copied into the scratch folder, so no other neighbourhood can load.
+- Nothing is installed into the game folder except the plugin's own `mods\plumb-debugger.asi`.
 
-## Still to RE
+## Not yet
 
-- Calling `thread_RunTreeNow` from the plugin: which thread and stack object to pass, and what it needs from the lot.
-- Creating an object from the plugin, or confirming that a bootstrap tree is enough.
-- Resetting a thread after an error without the dialog: which call the dialog's "reset" button makes.
-- Running the clock for timed tests without the UI pause holds getting in the way ([game-automation.md](research/game-automation.md#pause-and-speed)).
+- **Timed tests** for routing, animation and the clock: push the tree onto a thread, run the clock, and end at the exit or a timeout in game minutes. It needs the clock running without the UI's pause holds getting in the way ([game-automation.md](research/game-automation.md#pause-and-speed)).
+- **A test-controller object** for tests that need their own object: a bootstrap tree that creates it with Create New Object Instance, or object creation from the plugin.
+- **Results in the daemon**, for the IDE's test view.

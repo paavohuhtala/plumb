@@ -145,6 +145,11 @@ pub fn state() -> Result<State, String> {
     })
 }
 
+/// Runs `job` on the game's main thread, between frames.
+pub fn on_main_thread<T: Send + 'static>(job: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    main_thread::run(MAIN_THREAD_TIMEOUT, job)
+}
+
 pub fn cheat(line: &str) -> Result<(), String> {
     let line = engine::c_line(line)?;
     main_thread::run(MAIN_THREAD_TIMEOUT, move || {

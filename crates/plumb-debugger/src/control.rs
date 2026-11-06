@@ -14,7 +14,7 @@ use windows_sys::Win32::System::Pipes::{
 };
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 
-use crate::{automation, capture, log};
+use crate::{automation, capture, log, testing};
 
 const BUFFER: u32 = 64 * 1024;
 
@@ -104,6 +104,19 @@ enum Request {
     },
     /// Writes the next frame to `path` as a PNG.
     Screenshot { path: String },
+    /// The lot's objects, with the GUID of each object's definition.
+    Objects,
+    /// Runs a tree to completion on an object and reports its exit, checks and any VM error.
+    RunTest {
+        tree: u16,
+        /// The object to run on; without it, the first object with `guid`, or the first object.
+        #[serde(default)]
+        me: Option<u16>,
+        #[serde(default)]
+        guid: Option<u32>,
+        #[serde(default)]
+        args: Vec<u16>,
+    },
 }
 
 fn handle(line: &str) -> Value {
@@ -121,6 +134,18 @@ fn handle(line: &str) -> Value {
         Request::Post { kind, data1, data2 } => automation::post(kind, data1, data2).map(|()| Value::Null),
         Request::Screenshot { path } => capture::screenshot(std::path::Path::new(&path))
             .map(|(width, height)| json!({ "width": width, "height": height })),
+        Request::Objects => automation::on_main_thread(testing::objects)
+            .and_then(|found| found)
+            .map(|objects| json!({ "objects": objects })),
+        Request::RunTest { tree, me, guid, args } => {
+            let mut words = [0u16; 8];
+            for (word, value) in words.iter_mut().zip(&args) {
+                *word = *value;
+            }
+            automation::on_main_thread(move || testing::run(tree, me, guid, words))
+                .and_then(|outcome| outcome)
+                .map(|outcome| serde_json::to_value(outcome).unwrap_or(Value::Null))
+        }
     };
     match result {
         Ok(Value::Object(mut fields)) => {

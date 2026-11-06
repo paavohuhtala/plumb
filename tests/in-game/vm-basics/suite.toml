@@ -1,0 +1,39 @@
+# Known SimAntics semantics, checked in the running game by `plumb game test`.
+# Each test is a global tree in source/. `expect` is "true" (the default), "false" or
+# { error = <code> }; every check a tree reports must have actual == expected.
+name = "vm-basics"
+
+[[test]]
+tree = 0x0F00
+name = "Expression results wrap to 16 bits"
+
+[[test]]
+tree = 0x0F01
+name = "%= is |a| mod |b|"
+
+[[test]]
+tree = 0x0F02
+name = "Flag numbers are 1-based"
+
+[[test]]
+tree = 0x0F03
+name = "A callee shares the caller's temps"
+
+[[test]]
+tree = 0x0F04
+name = "Parameters are copied in"
+
+[[test]]
+tree = 0x0F05
+name = "Division by zero raises 38"
+expect = { error = 38 }
+
+[[test]]
+tree = 0x0F06
+name = "A temp index outside 0-7 raises 2"
+expect = { error = 2 }
+
+[[test]]
+tree = 0x0F07
+name = "The false exit returns false"
+expect = "false"
