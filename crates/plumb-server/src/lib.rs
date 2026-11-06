@@ -9,6 +9,7 @@ pub mod entity;
 pub mod graph;
 mod http;
 pub mod language;
+pub mod lua;
 mod mcp;
 pub mod source;
 pub mod text;

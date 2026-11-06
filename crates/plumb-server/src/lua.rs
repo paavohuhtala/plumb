@@ -1,0 +1,216 @@
+//! The game's Lua engine API: every function and constant the executable registers, read by
+//! static analysis (`docs/research/r3-lua-api.md`, `docs/research/data/lua-api.json`).
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::sync::OnceLock;
+
+use plumb_api as api;
+use serde::Deserialize;
+
+const DATA: &str = include_str!("../../../docs/research/data/lua-api.json");
+
+#[derive(Deserialize)]
+struct Data {
+    lua: String,
+    states: BTreeMap<String, String>,
+    effects: BTreeMap<String, String>,
+    functions: Vec<Function>,
+    constants: Vec<Constant>,
+}
+
+#[derive(Deserialize)]
+struct Function {
+    name: String,
+    call: String,
+    #[serde(default)]
+    class: Option<String>,
+    #[serde(default)]
+    table: Option<String>,
+    states: Vec<String>,
+    params: Vec<Param>,
+    variadic: bool,
+    results: u32,
+    #[serde(default)]
+    result_types: Vec<String>,
+    effect: String,
+    #[serde(default)]
+    errors: Vec<String>,
+    exe_address: String,
+}
+
+#[derive(Deserialize)]
+struct Param {
+    index: u32,
+    types: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Constant {
+    name: String,
+    #[serde(default)]
+    class: Option<String>,
+    value: serde_json::Value,
+}
+
+/// The whole API, grouped by global, namespace table and class.
+pub fn api() -> &'static api::LuaApi {
+    static API: OnceLock<api::LuaApi> = OnceLock::new();
+    API.get_or_init(|| build(serde_json::from_str(DATA).expect("lua-api.json parses")))
+}
+
+fn build(d: Data) -> api::LuaApi {
+    let mut owners: BTreeMap<String, api::LuaOwner> = BTreeMap::new();
+    let owner = |owners: &mut BTreeMap<String, api::LuaOwner>, name: &str, kind: &str| {
+        owners
+            .entry(name.to_owned())
+            .or_insert_with(|| api::LuaOwner {
+                name: name.to_owned(),
+                kind: kind.to_owned(),
+                functions: Vec::new(),
+                constants: Vec::new(),
+            })
+            .functions
+            .len()
+    };
+    for f in d.functions {
+        let (owner_name, kind, id) = match (&f.class, &f.table) {
+            (Some(c), _) => (c.clone(), "class", format!("plumb:lua/{c}:{}", f.name)),
+            (None, Some(t)) => (t.clone(), "namespace", format!("plumb:lua/{t}.{}", f.name)),
+            (None, None) => (String::new(), "global", format!("plumb:lua/{}", f.name)),
+        };
+        owner(&mut owners, &owner_name, kind);
+        let mut params: Vec<api::LuaParam> = f
+            .params
+            .iter()
+            .map(|p| api::LuaParam {
+                index: p.index,
+                types: p.types.clone(),
+            })
+            .collect();
+        params.sort_by_key(|p| p.index);
+        owners
+            .get_mut(&owner_name)
+            .expect("inserted")
+            .functions
+            .push(api::LuaFunction {
+                id,
+                name: f.name,
+                call: f.call,
+                states: f.states,
+                params,
+                variadic: f.variadic,
+                results: f.results,
+                result_types: f.result_types,
+                effect: f.effect,
+                errors: f.errors,
+                address: f.exe_address,
+            });
+    }
+    for c in d.constants {
+        let name = c.class.unwrap_or_default();
+        let kind = if name.is_empty() { "global" } else { "class" };
+        owner(&mut owners, &name, kind);
+        owners
+            .get_mut(&name)
+            .expect("inserted")
+            .constants
+            .push(api::LuaConstant {
+                name: c.name,
+                value: c.value.to_string(),
+            });
+    }
+    api::LuaApi {
+        lua: d.lua,
+        states: d
+            .states
+            .into_iter()
+            .map(|(name, description)| api::LuaTerm { name, description })
+            .collect(),
+        effects: d
+            .effects
+            .into_iter()
+            .map(|(name, description)| api::LuaTerm { name, description })
+            .collect(),
+        owners: owners.into_values().collect(),
+    }
+}
+
+/// A function's call form: `nBusiness.LotHasBusiness(p1: integer) -> boolean`.
+pub fn signature(owner: &api::LuaOwner, f: &api::LuaFunction) -> String {
+    let mut params: Vec<String> = f
+        .params
+        .iter()
+        .map(|p| format!("p{}: {}", p.index, types(&p.types)))
+        .collect();
+    if f.variadic || f.params.is_empty() {
+        params.push("...".to_owned());
+    }
+    let head = match (owner.kind.as_str(), f.call.as_str()) {
+        ("global", _) => f.name.clone(),
+        (_, "method") => format!("{}:{}", owner.name, f.name),
+        _ => format!("{}.{}", owner.name, f.name),
+    };
+    let results: Vec<&str> = (0..f.results as usize)
+        .map(|i| f.result_types.get(i).map_or("any", String::as_str))
+        .collect();
+    match results.len() {
+        0 => format!("{head}({})", params.join(", ")),
+        _ => format!("{head}({}) -> {}", params.join(", "), results.join(", ")),
+    }
+}
+
+fn types(t: &[String]) -> String {
+    if t.is_empty() { "any".to_owned() } else { t.join("|") }
+}
+
+/// The functions whose name or owner contains `query`, ignoring case, as text for agents.
+pub fn search(query: &str, limit: usize) -> String {
+    let q = query.to_lowercase();
+    let api = api();
+    let mut out = String::new();
+    let mut n = 0;
+    for owner in &api.owners {
+        for f in &owner.functions {
+            if !f.name.to_lowercase().contains(&q) && !owner.name.to_lowercase().contains(&q) {
+                continue;
+            }
+            n += 1;
+            if n > limit {
+                continue;
+            }
+            let _ = writeln!(out, "{}  [{}; {}]", signature(owner, f), f.effect, f.states.join(", "));
+            for e in &f.errors {
+                let _ = writeln!(out, "    raises \"{e}\"");
+            }
+        }
+    }
+    if n > limit {
+        let _ = writeln!(out, "… and {} more", n - limit);
+    }
+    if n == 0 {
+        out.push_str("no matching functions\n");
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn groups_the_api_by_owner() {
+        let api = api();
+        let business = api.owners.iter().find(|o| o.name == "nBusiness").unwrap();
+        assert_eq!(business.kind, "namespace");
+        let f = business.functions.iter().find(|f| f.name == "LotHasBusiness").unwrap();
+        assert_eq!(f.id, "plumb:lua/nBusiness.LotHasBusiness");
+        assert_eq!(
+            signature(business, f),
+            "nBusiness.LotHasBusiness(p1: integer) -> boolean"
+        );
+        let inventory = api.owners.iter().find(|o| o.name == "Inventory").unwrap();
+        assert!(inventory.constants.iter().any(|c| c.name == "kTypeGlobal"));
+        assert!(search("GetString", 5).contains("GetString(p1: integer, p2: integer, p3: integer) -> string"));
+    }
+}

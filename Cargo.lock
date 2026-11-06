@@ -796,6 +796,7 @@ dependencies = [
  "anyhow",
  "clap",
  "dirs",
+ "plumb-api",
  "plumb-core",
  "plumb-db",
  "plumb-resources",

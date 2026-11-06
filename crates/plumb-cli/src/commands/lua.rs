@@ -1,16 +1,12 @@
-//! The game's Lua: LuaLS stubs for the engine API, generated from the functions and constants
-//! the executable registers (`docs/research/r3-lua-api.md`, `docs/research/data/lua-api.json`).
+//! The game's Lua: LuaLS stubs for the engine API (`plumb_server::lua`).
 
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
 use clap::Subcommand;
-use serde::Deserialize;
-
-/// The registered API, read from the game's executable by static analysis.
-const API: &str = include_str!("../../../../docs/research/data/lua-api.json");
+use plumb_api as api;
+use plumb_server::lua;
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -29,7 +25,7 @@ impl Command {
     pub fn run(self) -> Result<()> {
         match self {
             Self::Stubs { state, out } => {
-                let text = stubs(&serde_json::from_str(API)?, &state)?;
+                let text = stubs(lua::api(), &state)?;
                 match out {
                     Some(path) => std::fs::write(&path, text).with_context(|| format!("writing {}", path.display())),
                     None => {
@@ -42,50 +38,8 @@ impl Command {
     }
 }
 
-#[derive(Deserialize)]
-struct Api {
-    lua: String,
-    effects: BTreeMap<String, String>,
-    functions: Vec<Function>,
-    constants: Vec<Constant>,
-}
-
-#[derive(Deserialize)]
-struct Function {
-    name: String,
-    /// `function` (a global), `field` (in a namespace table) or `method` (of a class).
-    call: String,
-    #[serde(default)]
-    class: Option<String>,
-    #[serde(default)]
-    table: Option<String>,
-    states: Vec<String>,
-    params: Vec<Param>,
-    variadic: bool,
-    results: u32,
-    #[serde(default)]
-    result_types: Vec<String>,
-    effect: String,
-    #[serde(default)]
-    errors: Vec<String>,
-}
-
-#[derive(Deserialize)]
-struct Param {
-    index: u32,
-    types: Vec<String>,
-}
-
-#[derive(Deserialize)]
-struct Constant {
-    name: String,
-    #[serde(default)]
-    class: Option<String>,
-    value: serde_json::Value,
-}
-
-fn stubs(api: &Api, state: &str) -> Result<String> {
-    if !["vm", "ui"].contains(&state) {
+fn stubs(api: &api::LuaApi, state: &str) -> Result<String> {
+    if !api.states.iter().any(|s| s.name == state) {
         bail!("unknown Lua state {state}: vm or ui");
     }
     let mut o = String::new();
@@ -98,73 +52,72 @@ fn stubs(api: &Api, state: &str) -> Result<String> {
         api.lua
     )
     .unwrap();
-    let in_state = |f: &&Function| f.states.iter().any(|s| s == state);
-    // Classes and namespace tables, each declared once before its members.
-    let mut owners: BTreeMap<&str, bool> = BTreeMap::new();
-    for f in api.functions.iter().filter(in_state) {
-        if let Some(c) = &f.class {
-            owners.insert(c, true);
-        } else if let Some(t) = &f.table {
-            owners.entry(t).or_insert(false);
+    let in_state = |f: &&api::LuaFunction| f.states.iter().any(|s| s == state);
+    for owner in &api.owners {
+        let functions: Vec<&api::LuaFunction> = owner.functions.iter().filter(in_state).collect();
+        if owner.kind == "global" {
+            for c in &owner.constants {
+                writeln!(o, "{} = {}", c.name, c.value).unwrap();
+            }
+            if !owner.constants.is_empty() {
+                o.push('\n');
+            }
+        } else if !functions.is_empty() {
+            writeln!(o, "---@class {}", owner.name).unwrap();
+            writeln!(o, "{} = {{}}\n", owner.name).unwrap();
+            if owner.kind == "class" {
+                writeln!(o, "---Makes an instance; methods are called on it with `:`.").unwrap();
+                writeln!(o, "---@return {}", owner.name).unwrap();
+                writeln!(o, "function {}.new() end\n", owner.name).unwrap();
+            }
+            for c in &owner.constants {
+                writeln!(o, "{}.{} = {}", owner.name, c.name, c.value).unwrap();
+            }
+            if !owner.constants.is_empty() {
+                o.push('\n');
+            }
         }
-    }
-    for (name, is_class) in &owners {
-        writeln!(o, "---@class {name}").unwrap();
-        writeln!(o, "{name} = {{}}\n").unwrap();
-        if *is_class {
-            writeln!(o, "---Makes an instance; methods are called on it with `:`.").unwrap();
-            writeln!(o, "---@return {name}").unwrap();
-            writeln!(o, "function {name}.new() end\n").unwrap();
+        for f in functions {
+            function(&mut o, owner, f, api);
         }
-        for c in api.constants.iter().filter(|c| c.class.as_deref() == Some(*name)) {
-            writeln!(o, "{name}.{} = {}", c.name, c.value).unwrap();
-        }
-        if api.constants.iter().any(|c| c.class.as_deref() == Some(*name)) {
-            o.push('\n');
-        }
-    }
-    for c in api.constants.iter().filter(|c| c.class.is_none()) {
-        writeln!(o, "{} = {}", c.name, c.value).unwrap();
-    }
-    for f in api.functions.iter().filter(in_state) {
-        function(&mut o, f, api);
     }
     Ok(o)
 }
 
-fn function(o: &mut String, f: &Function, api: &Api) {
-    let effect = api.effects.get(&f.effect).map_or(f.effect.as_str(), String::as_str);
+fn function(o: &mut String, owner: &api::LuaOwner, f: &api::LuaFunction, api: &api::LuaApi) {
+    let effect = api
+        .effects
+        .iter()
+        .find(|e| e.name == f.effect)
+        .map_or(f.effect.as_str(), |e| e.description.as_str());
     writeln!(o, "---Effect: {} ({effect}).", f.effect).unwrap();
     for e in &f.errors {
         writeln!(o, "---Raises \"{}\".", e.replace('"', "'")).unwrap();
     }
-    let mut params: Vec<&Param> = f.params.iter().collect();
-    params.sort_by_key(|p| p.index);
     let mut names = Vec::new();
-    for p in &params {
+    for p in &f.params {
         let name = format!("p{}", p.index);
-        writeln!(o, "---@param {name} {}", types(&p.types)).unwrap();
+        let types = if p.types.is_empty() {
+            "any".to_owned()
+        } else {
+            p.types.join("|")
+        };
+        writeln!(o, "---@param {name} {types}").unwrap();
         names.push(name);
     }
-    if f.variadic || params.is_empty() {
+    if f.variadic || f.params.is_empty() {
         writeln!(o, "---@param ... any").unwrap();
         names.push("...".to_owned());
     }
     for i in 0..f.results as usize {
-        let t = f.result_types.get(i).map_or("any", String::as_str);
-        writeln!(o, "---@return {t}").unwrap();
+        writeln!(o, "---@return {}", f.result_types.get(i).map_or("any", String::as_str)).unwrap();
     }
-    let owner = f.class.as_deref().or(f.table.as_deref());
-    let head = match (f.call.as_str(), owner) {
-        ("method", Some(c)) => format!("{c}:{}", f.name),
-        (_, Some(t)) => format!("{t}.{}", f.name),
-        _ => f.name.clone(),
+    let head = match (owner.kind.as_str(), f.call.as_str()) {
+        ("global", _) => f.name.clone(),
+        (_, "method") => format!("{}:{}", owner.name, f.name),
+        _ => format!("{}.{}", owner.name, f.name),
     };
     writeln!(o, "function {head}({}) end\n", names.join(", ")).unwrap();
-}
-
-fn types(t: &[String]) -> String {
-    if t.is_empty() { "any".to_owned() } else { t.join("|") }
 }
 
 #[cfg(test)]
@@ -173,14 +126,13 @@ mod tests {
 
     #[test]
     fn writes_stubs_for_both_states() {
-        let api: Api = serde_json::from_str(API).unwrap();
-        let vm = stubs(&api, "vm").unwrap();
+        let vm = stubs(lua::api(), "vm").unwrap();
         assert!(vm.starts_with("---@meta"));
         assert!(vm.contains("function GetString(p1, p2, p3) end"));
         assert!(vm.contains("function nBusiness.LotHasBusiness(p1) end"));
         assert!(vm.contains("function Inventory.new() end"));
-        let ui = stubs(&api, "ui").unwrap();
+        let ui = stubs(lua::api(), "ui").unwrap();
         assert!(ui.contains("---@class Window"));
-        assert!(stubs(&api, "x").is_err());
+        assert!(stubs(lua::api(), "x").is_err());
     }
 }

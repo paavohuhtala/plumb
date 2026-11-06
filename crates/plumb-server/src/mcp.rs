@@ -141,6 +141,18 @@ fn tools() -> Value {
             }
         },
         {
+            "name": "lua",
+            "description": "The game's Lua engine API: functions whose name, namespace or class contains the query, with signature, effect (pure, frame_read, frame_write, error, runs_tree, world_read, world_write, ui), the Lua states that have it, and the errors it raises. Scripts run synchronously in primitive 0x7E and nothing yields. Same as `plumb resource lua`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Part of a function, namespace or class name, e.g. Lot, nBusiness, Inventory"},
+                    "limit": {"type": "integer", "description": "Most functions to list (default 50)"}
+                },
+                "required": ["query"]
+            }
+        },
+        {
             "name": "annotate",
             "description": "Annotates decompiled code: a comment on a node, or a name or type for a variable, written to the tree's annotation file. Comments print above their nodes in Sima. An empty value removes the annotation. Same as `plumb resource annotate`.",
             "inputSchema": {
@@ -202,6 +214,11 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
     let fields = args.get("fields").and_then(Value::as_bool).unwrap_or(false);
     let answer = match name {
         "overrides" => ws.with_index(|index| Ok(text::overrides(&workspace::overrides(index, key, fields)?))),
+        "lua" => {
+            let query = args.get("query").and_then(Value::as_str).unwrap_or_default();
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
+            Ok(crate::lua::search(query, limit))
+        }
         "annotate" => {
             let address = args.get("address").and_then(Value::as_str).unwrap_or_default();
             let field = args.get("field").and_then(Value::as_str).unwrap_or_default();

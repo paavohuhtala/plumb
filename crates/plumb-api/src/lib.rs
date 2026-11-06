@@ -475,6 +475,80 @@ pub struct Position {
     pub column: u32,
 }
 
+/// The game's Lua engine API, as the executable registers it.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LuaApi {
+    /// The Lua version, `5.0`.
+    pub lua: String,
+    /// The Lua states and what runs in each.
+    pub states: Vec<LuaTerm>,
+    /// The effect classes functions are sorted into.
+    pub effects: Vec<LuaTerm>,
+    /// Globals (`name` empty), namespace tables and classes, by name.
+    pub owners: Vec<LuaOwner>,
+}
+
+/// A name and what it means.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LuaTerm {
+    pub name: String,
+    pub description: String,
+}
+
+/// The globals, a namespace table or a class, with its functions and constants.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LuaOwner {
+    pub name: String,
+    /// `global`, `namespace` or `class`. Classes have `new()` and methods called with `:`.
+    pub kind: String,
+    pub functions: Vec<LuaFunction>,
+    pub constants: Vec<LuaConstant>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LuaFunction {
+    /// `plumb:lua/GetString`, `plumb:lua/nBusiness.LotHasBusiness`, `plumb:lua/Inventory:Method`.
+    pub id: String,
+    pub name: String,
+    /// `function` (a global), `field` (in a namespace table) or `method`.
+    pub call: String,
+    /// The states that have it: `vm`, `ui`.
+    pub states: Vec<String>,
+    /// The parameters the analysis recovered; empty where the handler reads them through a helper.
+    pub params: Vec<LuaParam>,
+    pub variadic: bool,
+    /// The number of results.
+    pub results: u32,
+    /// Their types, where known.
+    pub result_types: Vec<String>,
+    /// One of the API's effect classes.
+    pub effect: String,
+    /// The error messages it can raise.
+    pub errors: Vec<String>,
+    /// Its handler in the executable.
+    pub address: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LuaParam {
+    /// 1-based.
+    pub index: u32,
+    pub types: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LuaConstant {
+    pub name: String,
+    /// As Lua source.
+    pub value: String,
+}
+
 /// A tree's control flow as basic blocks, in node order.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]

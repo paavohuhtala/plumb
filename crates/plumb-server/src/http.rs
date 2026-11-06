@@ -39,6 +39,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/read", get(read))
         .route("/api/source", get(source))
         .route("/api/graph", get(graph))
+        .route("/api/lua", get(lua_api))
         .route("/api/annotate", post(annotate))
         .route("/api/search", get(search))
         .route("/api/catalog", get(catalog_tree))
@@ -266,6 +267,10 @@ async fn read(
 ) -> Result<Json<api::ResourceText>, Failure> {
     let text = blocking(&state, move |ws| ws.with_index(|index| workspace::read(index, &q.key))).await?;
     Ok(Json(text))
+}
+
+async fn lua_api() -> Json<&'static api::LuaApi> {
+    Json(crate::lua::api())
 }
 
 #[derive(Deserialize)]
@@ -680,6 +685,7 @@ mod tests {
                 "callees",
                 "catalog",
                 "objects",
+                "lua",
                 "annotate",
                 "history"
             ]

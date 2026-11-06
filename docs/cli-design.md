@@ -26,6 +26,7 @@ plumb [--config <file>] [--db <file>] <command>
     catalog                          Buy and Build mode categories with object counts
     objects [category]               a category's objects (--sort, --desc, --offset, --limit)
     annotate <address> <field> [v]   a comment on a node or a variable's name or type
+    lua <query>                      the game's Lua engine API by function, namespace or class
     diff                             to come
 
   package (pkg)                      package files on disk, no install needed

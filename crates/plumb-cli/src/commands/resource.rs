@@ -113,6 +113,13 @@ pub enum Command {
         #[arg(long, default_value_t = 100)]
         limit: usize,
     },
+    /// The game's Lua engine API: functions whose name, namespace or class contains `query`.
+    Lua {
+        query: String,
+        /// Most functions to list.
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+    },
     /// Annotate decompiled code: a comment on a node, or a name or type for a variable.
     Annotate {
         /// `plumb:tree/<GROUP>/<INSTANCE>#n15` for a node, `#local[0]@n4` for a variable.
@@ -141,12 +148,16 @@ impl Command {
         {
             return read_package(package, key);
         }
+        if let Self::Lua { query, limit } = &self {
+            print!("{}", plumb_server::lua::search(query, *limit));
+            return Ok(());
+        }
         if let Self::Decompile { key, package } = &self {
             return decompile(cx, key, package.as_deref());
         }
         let index = cx.setup()?.paths.open()?;
         let out = match self {
-            Self::Decompile { .. } => unreachable!(),
+            Self::Decompile { .. } | Self::Lua { .. } => unreachable!(),
             Self::Read { key, syntax: None, .. } => text::resource_text(&workspace::read(&index, &key)?),
             Self::Read {
                 key,

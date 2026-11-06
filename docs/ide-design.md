@@ -183,7 +183,7 @@ Views, in the order they are built:
 
 ### MCP and CLI
 
-- **Read tools**: search (key URIs, GUIDs, names by substring, US English strings by words), read (a key URI → its text form, written with names from its group, its semi-global library and the global group), references (both directions), override stack, pack history, resolve (an object, tree, library or other resource → its summary), callers and callees as a tree to a depth, and the catalog (categories with counts) and a category's objects now; diff and lint over the corpus to come.
+- **Read tools**: search (key URIs, GUIDs, names by substring, US English strings by words), read (a key URI → its text form, written with names from its group, its semi-global library and the global group), references (both directions), override stack, pack history, resolve (an object, tree, library or other resource → its summary), callers and callees as a tree to a depth, the catalog (categories with counts) and a category's objects, and the game's Lua engine API now; diff and lint over the corpus to come.
 - **Write tools** for operations, not files: extract, clone, allocate IDs, annotate, build, deploy. Agents edit project files with their own file tools; the daemon picks the changes up like any other edit.
 - **Shared session**: `reveal` opens a view in the person's web UI; `selection` returns what the person is looking at. An agent can say "look at this tree" and show it.
 - Results are text forms and key URIs, paged, with size limits per call.
