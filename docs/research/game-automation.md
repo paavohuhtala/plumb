@@ -83,7 +83,7 @@ On a lot, the lot mode manager's mode is 2 for Live, 3 Buy and 4 Build; it reads
 
 ### Input
 
-Keystrokes posted to the game window (`WM_KEYDOWN`, `WM_CHAR`) don't reach the game's UI (**Confirmed**: Enter doesn't close a dialog). Input simulation would need the window focused and real input events, which takes over the user's desktop, so it is not an option for unattended runs. Screenshots can't stand in for a person watching either: `PrintWindow` returns a blank white frame for the game's Direct3D window (**Confirmed**), so capturing the screen would need a back-buffer copy from inside the plugin.
+Keystrokes posted to the game window (`WM_KEYDOWN`, `WM_CHAR`) don't reach the game's UI (**Confirmed**: Enter doesn't close a dialog). Input simulation would need the window focused and real input events, which takes over the user's desktop, so it is not an option for unattended runs. `PrintWindow` returns a blank white frame for the game's Direct3D window (**Confirmed**); `plumb game screenshot` takes the frame from inside the plugin instead.
 
 ## Design
 
@@ -102,12 +102,13 @@ Packages under the scratch `Downloads/` are the test's own and never reach the u
 ```
 plumb game run --hood N004 [--lot "Alue 52"] [--mode live|buy|build] [--speed 1|2|3|pause] [--startup-cheat "<line>"]…
 plumb game state | cheat "<line>" | mode <mode> | speed <speed>    # against the running game
+plumb game screenshot <out.png>                                    # the next frame, as the game shows it
 plumb game stop
 ```
 
 `run` builds the scratch folder under the user cache directory (`--fresh` rebuilds it), writes `userStartup.cheat`, copies the plugin into the loader's `mods\` folder as `plumb-debugger.asi`, launches Sims2RPC from the newest pack's `TSBin` with the switches above, and connects to the plugin's control channel ([debugger.md](../debugger.md#control-channel)). Each step waits on the reported state: the neighbourhood state, then `loadLot`, then the lot state with a lot mode, then the mode message until the mode matches. The intro and the pack notice are skipped unless `--intro` or `--notice` is given. `--speed` needs Live mode, and `plumb game speed` switches the lot to Live first; both wait until the clock reports the speed or the pause. `stop` runs `quit` and kills the process if the game hasn't exited after 30 seconds; with scratch user data nothing is lost either way.
 
-**Confirmed**: `plumb game run --hood N004 --lot "Alue 52" --mode buy` reaches Buy mode in Testilaakso unattended, about 40 seconds from launch, and `--mode live --speed 3` leaves the game running at ultra speed. Documents is untouched.
+**Confirmed**: `plumb game run --hood N004 --lot "Alue 52" --mode buy` reaches Buy mode in Testilaakso unattended, about 40 seconds from launch, and `--mode live --speed 3` leaves the game running at ultra speed. `plumb game screenshot` then saves the Buy-mode frame at the window's 1920×1200, with the UI. Documents is untouched.
 
 ### The plugin
 

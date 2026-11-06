@@ -14,7 +14,7 @@ use windows_sys::Win32::System::Pipes::{
 };
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 
-use crate::{automation, log};
+use crate::{automation, capture, log};
 
 const BUFFER: u32 = 64 * 1024;
 
@@ -102,6 +102,8 @@ enum Request {
         #[serde(default)]
         data2: u32,
     },
+    /// Writes the next frame to `path` as a PNG.
+    Screenshot { path: String },
 }
 
 fn handle(line: &str) -> Value {
@@ -117,6 +119,8 @@ fn handle(line: &str) -> Value {
         Request::State => automation::state().map(|state| serde_json::to_value(state).unwrap_or(Value::Null)),
         Request::Cheat { line } => automation::cheat(&line).map(|()| Value::Null),
         Request::Post { kind, data1, data2 } => automation::post(kind, data1, data2).map(|()| Value::Null),
+        Request::Screenshot { path } => capture::screenshot(std::path::Path::new(&path))
+            .map(|(width, height)| json!({ "width": width, "height": height })),
     };
     match result {
         Ok(Value::Object(mut fields)) => {

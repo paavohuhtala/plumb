@@ -51,6 +51,8 @@ pub enum Command {
     Mode { mode: Mode },
     /// Set the game speed in the running game, switching the lot to Live mode first.
     Speed { speed: Speed },
+    /// Save the running game's next frame as a PNG.
+    Screenshot { out: PathBuf },
     /// Quit the running game without saving.
     Stop,
 }
@@ -149,6 +151,7 @@ impl Command {
                 }
                 set_speed(&mut client, speed, timeout)
             }
+            Self::Screenshot { out } => screenshot(cx, &out),
             Self::Stop => stop(Client::connect_running()?),
         }
     }
@@ -296,6 +299,20 @@ fn set_speed(client: &mut Client, speed: Speed, timeout: Duration) -> Result<()>
 
 /// Stops child processes from inheriting this process's standard handles, which a spawned
 /// process otherwise gets along with every other inheritable handle.
+fn screenshot(cx: &Context, out: &Path) -> Result<()> {
+    // The plugin writes the file, from the game's working folder.
+    let out = std::path::absolute(out)?;
+    if let Some(documents) = cx.config()?.user_dir.as_deref() {
+        ensure!(
+            !out.starts_with(documents),
+            "screenshots must not go into the documents folder"
+        );
+    }
+    let reply = Client::connect_running()?.request(json!({ "cmd": "screenshot", "path": out }))?;
+    println!("{}x{} {}", reply["width"], reply["height"], out.display());
+    Ok(())
+}
+
 fn keep_std_handles_private() {
     #[cfg(windows)]
     {
