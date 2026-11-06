@@ -4,7 +4,7 @@
 use anyhow::{Context as _, Result, bail};
 use plumb_api as api;
 use plumb_core::TypeId;
-use plumb_core::hash::{crc24, crc32_mpeg2};
+use plumb_core::hash::NameGroup;
 use plumb_db::{GroupQuery, Index, KeyQuery};
 use plumb_resources::txmt::Txmt;
 use plumb_resources::txtr::{self, Level, Lifo, Txtr};
@@ -13,7 +13,6 @@ use crate::workspace::{BadRequest, NotFound, bytes, parse_key};
 
 const LIFO: TypeId = TypeId::LIFO;
 const TXTR: TypeId = TypeId::TXTR;
-const SCENEGRAPH: u32 = plumb_core::SCENEGRAPH_GROUP;
 
 fn texture(index: &Index, key: &str, copy: Option<&str>) -> Result<(KeyQuery, Txtr)> {
     let query = parse_key(key)?;
@@ -73,10 +72,9 @@ fn lifo(index: &Index, texture: &KeyQuery, name: &str) -> Result<Lifo> {
     }
 }
 
-/// The winning scenegraph resource of type `type_id` named `name`, with its contents. Its
-/// instance is the CRC-24 of the lower-cased name, with or without the high byte `0xFF`, and its
-/// resource word the name's CRC-32/MPEG-2; the copies there are matched by the name `name_of`
-/// finds in them, in `near` and then in the shared scenegraph group.
+/// The winning scenegraph resource of type `type_id` named `name`, with its contents, at the key
+/// the game gives the name ([`plumb_core::hash::scenegraph_key`]); `near` is the group a `*!`
+/// name means. Copies there are matched by the name `name_of` finds in them.
 pub(crate) fn find_named(
     index: &Index,
     type_id: TypeId,
@@ -84,21 +82,17 @@ pub(crate) fn find_named(
     name: &str,
     name_of: impl Fn(&[u8]) -> Option<String>,
 ) -> Result<Option<(KeyQuery, Vec<u8>)>> {
-    let lower = name.trim().to_ascii_lowercase().into_bytes();
-    let (hash, resource) = (crc24(&lower), crc32_mpeg2(&lower));
-    let mut groups = vec![near.clone()];
-    if *near != GroupQuery::Group(SCENEGRAPH) {
-        groups.push(GroupQuery::Group(SCENEGRAPH));
-    }
-    for (group, instance) in groups
-        .into_iter()
-        .flat_map(|g| [(g.clone(), hash | 0xFF00_0000), (g, hash)])
-    {
+    let named = plumb_core::hash::scenegraph_key(name);
+    let groups = match named.group {
+        NameGroup::Context => vec![near.clone()],
+        NameGroup::Group(g) => vec![GroupQuery::Group(g)],
+    };
+    for group in groups {
         let key = KeyQuery {
             type_id,
             group,
-            instance,
-            resource: Some(resource),
+            instance: named.instance,
+            resource: Some(named.resource),
         };
         // The copy loaded last wins: user content over the game, then the latest position.
         let mut copies: Vec<_> = index
@@ -113,7 +107,8 @@ pub(crate) fn find_named(
                 continue;
             };
             let data = package.read(entry)?.into_owned();
-            if name_of(&data).is_some_and(|n| n.eq_ignore_ascii_case(name)) {
+            let bare = name.rsplit_once('!').map_or(name, |(_, rest)| rest);
+            if name_of(&data).is_some_and(|n| n.eq_ignore_ascii_case(name) || n.eq_ignore_ascii_case(bare)) {
                 let found = KeyQuery {
                     resource: Some(copy.resource),
                     ..key
