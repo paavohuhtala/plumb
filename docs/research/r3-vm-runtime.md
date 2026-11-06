@@ -156,6 +156,8 @@ A callee with more than 4 arguments reads past the block into the primitive's st
 - An object also has a sleep counter in the simulator. Notify Stack Object out of Idle (`0x31`) sets it to 0 when the stack object's current node is a Sleep or Idle, and a Sleep that reads 0 there zeroes its parameter and ends at once; this is how a notify wakes a sleeper (RE). Sleep writes the counter itself only for objects for which a virtual check, not identified, is true (RE).
 - A tree pushed onto an object in the middle of a sleep shares that counter: its first Sleep can end at once, and a Sleep of 0 ticks clears the counter first. After a pushed tree is abandoned mid-sleep, the interrupted Sleep clears the counter when it resumes.
 - While a simulation flag (bits `0x06` of a simulator state word) is clear, Sleep yields without counting (RE; presumably while the clock is paused).
+- A parameter index past the frame's parameters raises error 8. While the flag is clear, a parameter of 0 still exits true. A negative count reads as 0. Notify Stack Object out of Idle raises error 21 without a stack object; on a stack object at an Idle for Input it wakes the idle through the thread, without the counter (RE).
+- `simantics-vm` runs Sleep and Notify Stack Object out of Idle natively, as above, counting for every object; waking an Idle for Input is unmodelled.
 
 ## Data owners
 

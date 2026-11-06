@@ -30,6 +30,10 @@ pub struct Object {
     pub arrays: Vec<Vec<i16>>,
     pub person: Option<Person>,
     pub thread: Thread,
+    /// The simulator's sleep counter for the object: Notify Stack Object out of Idle sets it
+    /// to 0, which ends the Sleep it reads. -1 holds nothing (**inferred**: what the game
+    /// starts an object with isn't known).
+    pub sleep_counter: i16,
 }
 
 #[derive(Debug, Clone)]
@@ -38,6 +42,9 @@ pub struct World {
     pub globals: Vec<i16>,
     /// The current household's funds.
     pub funds: i32,
+    /// The simulation flag clear, as while the clock is paused (**inferred**): Sleep yields
+    /// without counting.
+    pub paused: bool,
 }
 
 /// Default sizes; the game's are not known, so indices past them are unmodelled.
@@ -52,6 +59,7 @@ impl Default for World {
             objects: BTreeMap::new(),
             globals: vec![0; GLOBALS],
             funds: 0,
+            paused: false,
         }
     }
 }
@@ -75,6 +83,7 @@ impl World {
                 arrays: Vec::new(),
                 person: None,
                 thread: Thread::default(),
+                sleep_counter: -1,
             },
         );
         id

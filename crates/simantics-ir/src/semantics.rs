@@ -416,7 +416,8 @@ fn field_access(p: &Prim, name: &str) -> Access {
     };
     let flag = |n: &str| matches!(p.value(n), Some(Value::Flag(true)));
     match (p.opcode, name) {
-        // The tick count counts down (inferred from Sims 1 and FreeSO).
+        // The tick count counts down in place, one per tick, and is 0 when the node ends:
+        // confirmed in game for Sleep, RE for Idle for Input.
         (0x00 | 0x11, "ticks") => Access::Update(Always),
         (0x08 | 0x0B | 0x0C, "into") => Access::Write(Always),
         (0x0D, "id_into") => Access::Write(OnTrue),

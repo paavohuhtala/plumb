@@ -368,7 +368,7 @@ fn stubs_yield_and_record() {
         r#"
 bhav 0x1000 "t" {
     temp[0] = 4
-    sleep [00 00]
+    idle_for_input [00 00]
     temp[1] = 1                  -> true
 }
 bhav 0x1001 "random" {
@@ -378,7 +378,7 @@ bhav 0x1001 "random" {
         false,
     );
     vm.engine = Stubs::new()
-        .stub(0x00, Rule::Wait { ticks: 2, then: true })
+        .stub(0x11, Rule::Wait { ticks: 2, then: true })
         .stub(0x08, Rule::Exit(false));
     vm.push(me, 0x1000, &[], 0).unwrap();
     assert_eq!(vm.run_tick(me).unwrap(), Tick::Yielded);
@@ -402,12 +402,12 @@ bhav 0x1000 "check" {
     temp[0] = stack.id           -> true
 }
 bhav 0x1001 "yields" {
-    sleep [00 00]                -> true
+    idle_for_input [00 00]       -> true
 }
 "#,
         false,
     );
-    vm.engine = Stubs::new().stub(0x00, Rule::Wait { ticks: 1, then: true });
+    vm.engine = Stubs::new().stub(0x11, Rule::Wait { ticks: 1, then: true });
     let target = vm.world.add_object(0, 0);
     assert_eq!(vm.run_sync(me, 0, 0x1000, &[], target), Ok(true));
     assert_eq!(temps(&vm, me)[0], target, "temps are shared with the thread");
@@ -419,4 +419,61 @@ bhav 0x1001 "yields" {
 fn unconfirmed_owners_are_unmodelled() {
     let (mut vm, me) = setup("bhav 0x1000 \"t\" { temp[0] = me.semi_attr[0] -> true }", false);
     assert!(matches!(run(&mut vm, me).unwrap_err().error, Error::Unmodelled(_)));
+}
+
+#[test]
+fn sleep_counts_its_parameter_down() {
+    let (mut vm, me) = setup(
+        r#"
+bhav 0x1000 "t" {
+    args 1
+    sleep [00 00]
+    temp[0] = param[0]           -> true
+}
+bhav 0x1001 "no parameter" {
+    sleep [00 00]                -> true
+}
+"#,
+        false,
+    );
+    vm.push(me, 0x1000, &[2], 0).unwrap();
+    let param = |vm: &Vm<Stubs>| vm.world.object(me).thread.frames[0].params[0];
+    assert_eq!(vm.run_tick(me).unwrap(), Tick::Yielded);
+    assert_eq!(param(&vm), 1);
+    vm.world.paused = true;
+    assert_eq!(vm.run_tick(me).unwrap(), Tick::Yielded);
+    assert_eq!(param(&vm), 1, "paused, it doesn't count");
+    vm.world.paused = false;
+    assert_eq!(vm.run_tick(me).unwrap(), Tick::Yielded);
+    assert_eq!(vm.run_tick(me).unwrap(), Tick::Returned(true));
+    assert_eq!(temps(&vm, me)[0], 0, "the parameter is left at 0");
+    assert_eq!(vm_error(vm.run(me, 0x1001, &[], 0, 1).map(|r| r.unwrap())), 8);
+}
+
+#[test]
+fn a_notify_wakes_a_sleeper() {
+    let (mut vm, me) = setup(
+        r#"
+bhav 0x1000 "sleeps" {
+    args 1
+    sleep [00 00]                -> true
+}
+bhav 0x1001 "wakes" {
+    notify_out_of_idle [00]      -> true
+}
+"#,
+        false,
+    );
+    let sleeper = vm.world.add_object(0, 0);
+    vm.push(sleeper, 0x1000, &[100], 0).unwrap();
+    assert_eq!(vm.run_tick(sleeper).unwrap(), Tick::Yielded);
+    assert_eq!(vm.run(me, 0x1001, &[], sleeper, 1).unwrap(), Some(true));
+    assert_eq!(vm.world.object(sleeper).sleep_counter, 0);
+    assert_eq!(vm.run_tick(sleeper).unwrap(), Tick::Returned(true));
+    assert_eq!(
+        vm.world.object(sleeper).sleep_counter,
+        -1,
+        "the Sleep that reads it clears it"
+    );
+    assert_eq!(vm_error(vm.run(me, 0x1001, &[], 999, 1).map(|r| r.unwrap())), 21);
 }

@@ -14,14 +14,72 @@ use crate::world::{Object, ObjectId};
 pub(crate) fn run(cx: &mut Cx, node: &Node) -> Option<Result<Option<Outcome>, Error>> {
     let ops = &node.operands;
     Some(match node.opcode {
+        0x00 => sleep(cx, ops).map(Some),
         0x0F => break_point(cx, ops).map(|_| Some(Outcome::True)),
         0x14 => run_functional_tree(cx, ops),
         0x19 => alter_budget(cx, ops, node.version).map(|b| Some(b.into())),
         0x1F => set_to_next(cx, ops).map(|b| Some(b.into())),
         0x20 => test_object_type(cx, ops).map(|b| Some(b.into())),
+        0x31 => notify_out_of_idle(cx).map(|_| Some(Outcome::True)),
         0x76 => array_operation(cx, ops).map(|b| Some(b.into())),
         _ => return None,
     })
+}
+
+/// Sleep (`prim_00_Sleep`, [r3-vm-runtime.md](../../../docs/research/r3-vm-runtime.md#sleep)):
+/// counts its tick parameter down in place, one per tick, and exits true once it is 0. A
+/// sleep counter of 0, which Notify Stack Object out of Idle sets, zeroes the parameter first.
+/// While paused, it yields without counting. The game also skips the countdown for objects a
+/// virtual check, not identified, picks; the interpreter counts for every object.
+fn sleep(cx: &mut Cx, ops: &[u8; 16]) -> Result<Outcome, Error> {
+    let param = DataRef::new(PARAM, word(ops, 0));
+    let ticks = cx.read(param)?;
+    if cx.world.paused {
+        return Ok(if ticks == 0 { Outcome::True } else { Outcome::Yield });
+    }
+    let me = cx.me;
+    let object = cx.world.object_mut(me);
+    let mut ticks = ticks.max(0);
+    if object.sleep_counter == 0 {
+        object.sleep_counter = -1;
+        ticks = 0;
+    }
+    if ticks == 0 {
+        cx.write(param, 0)?;
+        return Ok(Outcome::True);
+    }
+    cx.write(param, ticks - 1)?;
+    Ok(Outcome::Yield)
+}
+
+/// Notify Stack Object out of Idle (`prim_31`): wakes the stack object's Sleep by setting its
+/// sleep counter to 0. Waking an Idle for Input goes through the input queue, which the
+/// interpreter doesn't model.
+fn notify_out_of_idle(cx: &mut Cx) -> Result<(), Error> {
+    let stack = cx.stack_object();
+    let thread = if stack == cx.me {
+        &*cx.thread
+    } else {
+        match cx.world.objects.get(&stack) {
+            Some(o) => &o.thread,
+            None => return Err(Error::Vm(21)),
+        }
+    };
+    let Some(frame) = thread.frames.last() else {
+        return Err(Error::unmodelled(
+            "Notify Stack Object out of Idle on an object without a tree",
+        ));
+    };
+    match frame.tree.nodes.get(frame.node as usize).map(|n| n.opcode) {
+        Some(0x00) => cx.world.object_mut(stack).sleep_counter = 0,
+        Some(0x11) => {
+            return Err(Error::unmodelled(
+                "Notify Stack Object out of Idle waking Idle for Input",
+            ));
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 fn word(ops: &[u8; 16], i: usize) -> u16 {
