@@ -2,16 +2,74 @@
 //! from node 0, both run the same nodes in the same order, edge for edge, over the edges the
 //! original can take. Nodes are compared as the game reads them: comparisons up to negation
 //! with swapped edges, primitives by the fields their handlers read and the bits `unknown`
-//! carries, calls by the arguments the callee can read.
+//! carries, calls by the arguments the callee can read. Locals compare up to renaming: each
+//! def–use web of a local in one tree corresponds to exactly one in the other.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use plumb_resources::bhav::{Bhav, Target};
 use simantics_asm::operands::CallArgs;
-use simantics_asm::owner::{DataRef, LITERAL};
+use simantics_asm::owner::{DataRef, LITERAL, LOCAL};
+use simantics_asm::prim::{Kind, Value};
 use simantics_ir::cfg::Exit;
+use simantics_ir::dataflow::{Flow, Webs, webs};
 use simantics_ir::semantics::FalseExit;
-use simantics_ir::{Node, Op, Tree, effects};
+use simantics_ir::{Node, Op, Slot, Tree, effects};
+
+/// The correspondence between the two trees' local webs.
+struct Rename {
+    a: Webs,
+    b: Webs,
+    there: HashMap<usize, usize>,
+    back: HashMap<usize, usize>,
+}
+
+impl Rename {
+    fn new(a: &Tree, b: &Tree, callee_args: &dyn Fn(u16) -> Option<u8>) -> Self {
+        let local_webs = |t: &Tree| {
+            let fx: Vec<_> = t
+                .nodes
+                .iter()
+                .map(|n| {
+                    let args = match n.op {
+                        Op::Call { tree, .. } => callee_args(tree),
+                        _ => None,
+                    };
+                    effects(n, args)
+                })
+                .collect();
+            // Calls can't reach the caller's locals.
+            let flow = Flow::new(t, &fx, |_| None);
+            webs(t, &flow, |s| matches!(s, Slot::Local(_)))
+        };
+        Self {
+            a: local_webs(a),
+            b: local_webs(b),
+            there: HashMap::new(),
+            back: HashMap::new(),
+        }
+    }
+
+    /// Whether `x` at node `i` of the original and `y` at node `j` of the compiled tree are the
+    /// same value: equal, or locals of corresponding webs.
+    fn same(&mut self, i: u16, x: DataRef, j: u16, y: DataRef) -> bool {
+        if x.owner != LOCAL || y.owner != LOCAL {
+            return x == y;
+        }
+        let wa = self.a.at.get(&(i as u32, Slot::Local(x.value))).copied();
+        let wb = self.b.at.get(&(j as u32, Slot::Local(y.value))).copied();
+        match (wa, wb) {
+            (Some(wa), Some(wb)) => {
+                self.a.entry[wa] == self.b.entry[wb]
+                    && *self.there.entry(wa).or_insert(wb) == wb
+                    && *self.back.entry(wb).or_insert(wa) == wa
+            }
+            // Slots no web covers (out of range) stay as they are.
+            (None, None) => x == y,
+            _ => false,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum To {
@@ -42,6 +100,7 @@ pub fn equivalent(original: &Bhav, compiled: &Bhav, callee_args: &dyn Fn(u16) ->
     if a.nodes.is_empty() {
         return Ok(());
     }
+    let mut rename = Rename::new(&a, &b, callee_args);
     let mut seen = HashSet::new();
     let mut work = vec![(To::Node(0), To::Node(0))];
     while let Some((x, y)) = work.pop() {
@@ -55,7 +114,7 @@ pub fn equivalent(original: &Bhav, compiled: &Bhav, callee_args: &dyn Fn(u16) ->
                     Op::Call { tree, .. } => callee_args(tree),
                     _ => None,
                 };
-                let swap = same(n, m, args).map_err(|e| format!("node {i}: {e}"))?;
+                let swap = same(n, m, args, (i, j), &mut rename).map_err(|e| format!("node {i}: {e}"))?;
                 let (mt, mf) = if swap {
                     (m.on_false, m.on_true)
                 } else {
@@ -77,12 +136,12 @@ pub fn equivalent(original: &Bhav, compiled: &Bhav, callee_args: &dyn Fn(u16) ->
 }
 
 /// Whether two nodes do the same, and whether the second's edges are swapped.
-fn same(n: &Node, m: &Node, callee_args: Option<u8>) -> Result<bool, String> {
+fn same(n: &Node, m: &Node, callee_args: Option<u8>, (i, j): (u16, u16), r: &mut Rename) -> Result<bool, String> {
     match (&n.op, &m.op) {
         (Op::Expr(x), Op::Expr(y)) => {
             let (x, sx) = canonical(*x);
             let (y, sy) = canonical(*y);
-            if x != y {
+            if x.op != y.op || !r.same(i, x.lhs, j, y.lhs) || !r.same(i, x.rhs, j, y.rhs) {
                 return Err(format!("`{x}` became `{y}`"));
             }
             Ok(sx != sy)
@@ -96,10 +155,11 @@ fn same(n: &Node, m: &Node, callee_args: Option<u8>) -> Result<bool, String> {
                 (Slots::Temps, Slots::Temps) | (Slots::Params, Slots::Params) => Ok(false),
                 (Slots::List(xs), Slots::List(ys)) => {
                     let read = callee_args.map_or(8, |c| c as usize);
-                    for i in 0..read.min(8) {
-                        match (xs[i], ys[i]) {
+                    for k in 0..read.min(8) {
+                        match (xs[k], ys[k]) {
+                            (Some(a), Some(b)) if r.same(i, a, j, b) => {}
                             (a, b) if a == b => {}
-                            (a, b) => return Err(format!("argument {i}: {a:?} became {b:?}")),
+                            (a, b) => return Err(format!("argument {k}: {a:?} became {b:?}")),
                         }
                     }
                     Ok(false)
@@ -115,7 +175,17 @@ fn same(n: &Node, m: &Node, callee_args: Option<u8>) -> Result<bool, String> {
                     .zip(&q.values)
                     .find(|(g, _)| g.name == f.name)
                     .map(|(_, w)| w);
-                if w != Some(v) && !(v.is_none() && w.is_none()) {
+                let same = match (v.as_ref(), w.and_then(|w| w.as_ref())) {
+                    (Some(Value::Ref(x)), Some(Value::Ref(y))) => r.same(i, *x, j, *y),
+                    (Some(Value::Refs(x)), Some(Value::Refs(y))) => {
+                        x.len() == y.len() && x.iter().zip(y).all(|(x, y)| r.same(i, *x, j, *y))
+                    }
+                    (Some(Value::Num(x)), Some(Value::Num(y))) if matches!(f.kind, Kind::Fixed(LOCAL, _)) => {
+                        r.same(i, DataRef::new(LOCAL, *x as u16), j, DataRef::new(LOCAL, *y as u16))
+                    }
+                    (v, w) => v == w,
+                };
+                if !same {
                     return Err(format!("`{}`: {v:?} became {w:?}", f.name));
                 }
             }

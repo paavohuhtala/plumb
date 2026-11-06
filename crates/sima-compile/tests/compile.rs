@@ -172,3 +172,20 @@ fn variable_errors_name_the_problem() {
     assert!(f(&body("let x; x = 1;")).contains("needs `mut`"));
     assert!(f(&body("local[0] = 1; #[slot(0)] let x = 2; temp[0] = x;")).contains("pinned"));
 }
+
+/// Locals compare up to renaming, one web for one web.
+#[test]
+fn equivalence_renames_locals() {
+    let tree = |body: &str| {
+        let src = format!("bhav 0x1006 \"Rename\" {{\n    format 0x8009\n    args 0\n    locals 2\n\n{body}\n}}\n");
+        assemble(&src).unwrap_or_else(|e| panic!("{e}"))[0].bhav.clone()
+    };
+    let a =
+        tree("    local[0] = temp[0]\n    local[1] = temp[1]\n    temp[2] = local[0]\n    temp[3] = local[1] -> true");
+    let renamed =
+        tree("    local[1] = temp[0]\n    local[0] = temp[1]\n    temp[2] = local[1]\n    temp[3] = local[0] -> true");
+    let swapped =
+        tree("    local[0] = temp[0]\n    local[1] = temp[1]\n    temp[2] = local[1]\n    temp[3] = local[0] -> true");
+    assert_eq!(equivalent(&a, &renamed, &|_| None), Ok(()));
+    assert!(equivalent(&a, &swapped, &|_| None).is_err());
+}
