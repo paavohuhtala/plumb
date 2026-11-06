@@ -4,7 +4,7 @@
   gap: 8px;
 }
 
-.section > h3 {
+.section > h2 {
   padding-bottom: 5px;
   border-bottom: 1px solid var(--line-soft);
 }

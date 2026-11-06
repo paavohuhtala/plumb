@@ -4,6 +4,7 @@
   overflow: hidden;
   cursor: grab;
   touch-action: none;
+  outline: none;
   background-color: var(--bg);
   background-image: radial-gradient(var(--dot) 1.2px, transparent 1.3px);
   background-size: 18px 18px;

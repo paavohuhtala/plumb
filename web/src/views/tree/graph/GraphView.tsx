@@ -64,11 +64,11 @@ export function GraphView({
   selected: readonly number[];
   onSelect: (nodes: number[]) => void;
 }) {
-  const graph = useGraph(treeKey);
+  const graph = useGraph(treeKey, owner);
   const sasm = useSource(treeKey, "sasm", owner);
   const ready = graph.data && (sasm.data || sasm.error);
   const layout = useQuery({
-    queryKey: ["flow", treeKey, owner, sasm.data?.version ?? null],
+    queryKey: ["flow", treeKey, owner, sasm.data?.version ?? null, graph.dataUpdatedAt],
     queryFn: async () => layoutFlow(graph.data!, lineReader(sasm.data), { charWidth: await measureCharWidth() }),
     enabled: !!ready,
     staleTime: Infinity,
@@ -164,8 +164,11 @@ export function GraphView({
   const error = graph.error ?? layout.error;
   const marker = (kind: string) => `${ids}-${kind}`;
   return (
+    // The graph takes focus, so keys such as Space reach the view around it.
     <section
       ref={view}
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+      tabIndex={0}
       className={styles.view}
       aria-label="Graph"
       data-dragging={dragging || undefined}

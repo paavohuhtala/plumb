@@ -5,11 +5,39 @@
   min-height: 0;
 }
 
+/* The views side by side when split; one fills it otherwise. */
+.panes {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
 .scroller {
   position: relative;
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
+}
+
+.second {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  border-left: 1px solid var(--line);
+}
+
+.paneHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px 5px 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.grow {
+  flex: 1;
 }
 
 .page {

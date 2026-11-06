@@ -1,7 +1,7 @@
 // A tree's page, as in mockup 05: its code in Sima or assembly, its control flow, its calls and its copies. A shared tree reads
 // differently for each object that runs it, so the page shows who it is read for and offers the others. The view
 // and the owner are part of the route; the owner is part of the tab's key.
-import { useState, type ReactNode } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Tree } from "../../api/Tree";
 import { retarget } from "../../lib/editors";
 import { useLayout } from "../../lib/layout";
@@ -10,6 +10,7 @@ import { useSource, useTree, type Syntax } from "../../lib/queries";
 import { treeRef, treeUri } from "../../lib/tree";
 import { navigate, type TreePart } from "../../route";
 import { Icon } from "../../ui/Icon";
+import { IconButton } from "../../ui/IconButton";
 import { LocationBar, type Crumb } from "../../ui/LocationBar";
 import { Segmented } from "../../ui/Segmented";
 import { Overrides } from "../overrides/Overrides";
@@ -101,39 +102,97 @@ function Code({
   );
 }
 
+/** One view of the tree. Space switches between Assembly and Graph, the two forms of the same nodes. */
+function Pane({
+  tabId,
+  treeKey,
+  owner,
+  tree,
+  view,
+  onView,
+  label,
+}: {
+  tabId: string;
+  treeKey: string;
+  owner: string | null;
+  tree: Tree | undefined;
+  view: View;
+  onView: (view: View) => void;
+  label: string;
+}) {
+  const selected = useSelectedNodes(tabId, treeKey);
+  const [exact, setExact] = useState(false);
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== " " || (e.target as HTMLElement).closest("input, textarea")) return;
+    if (view !== "assembly" && view !== "graph") return;
+    e.preventDefault();
+    onView(view === "graph" ? "assembly" : "graph");
+  };
+  return (
+    // Space reaches the pane from the code or graph inside it, which take focus.
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions
+    <div className={styles.scroller} data-pane={label} onKeyDown={onKeyDown}>
+      {view === "sima" && <Code tabId={tabId} treeKey={treeKey} owner={owner} syntax="sima" />}
+      {view === "assembly" && (
+        <Code tabId={tabId} treeKey={treeKey} owner={owner} syntax={exact ? "sasm_exact" : "sasm"}>
+          <button type="button" className={styles.toggle} aria-pressed={exact} onClick={() => setExact(!exact)}>
+            Every byte
+          </button>
+        </Code>
+      )}
+      {view === "graph" && (
+        <GraphView
+          treeKey={treeKey}
+          owner={owner}
+          selected={selected}
+          onSelect={(nodes) => selectNodes(tabId, treeKey, nodes)}
+        />
+      )}
+      {view === "calls" && tree && <TreeCalls tree={tree} owner={owner} />}
+      {view === "overrides" && (
+        <div className={styles.page}>
+          <Overrides resourceKey={treeKey} fields={false} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function TreePage({ tabId, uri, part }: { tabId: string; uri: string; part?: TreePart }) {
   const { key, owner } = treeRef(uri);
   const tree = useTree(uri);
   const t = tree.data;
   const view: View = part ?? "sima";
-  const selected = useSelectedNodes(tabId, key);
-  const setSelected = (nodes: readonly number[]) => selectNodes(tabId, key, nodes);
-  const [exact, setExact] = useState(false);
+  // The second view of a split, beside the first; the first is the route's.
+  const [second, setSecond] = useState<View | null>(null);
   const show = (v: View) =>
     navigate(v === "sima" ? { view: "resource", key: uri } : { view: "resource", key: uri, part: v });
   const readFor = (o: string | null) =>
     retarget(tabId, { view: "resource", key: treeUri({ key, owner: o }), ...(part ? { part } : {}) });
+  const pane = { tabId, treeKey: key, owner, tree: t };
   return (
     <div className={styles.view}>
       <LocationBar crumbs={t ? crumbsOf(t) : []}>
         {t && t.scope !== "private" && <OwnerMenu tree={t} owner={owner} onChange={readFor} />}
         <Segmented label="View" options={VIEWS} value={view} onChange={show} />
+        <IconButton
+          icon="split"
+          label="Split editor"
+          aria-pressed={second !== null}
+          onClick={() => setSecond(second ? null : view === "sima" ? "assembly" : "sima")}
+        />
       </LocationBar>
-      <div className={styles.scroller}>
-        {tree.error && <p className={styles.error}>{tree.error.message}</p>}
-        {view === "sima" && <Code tabId={tabId} treeKey={key} owner={owner} syntax="sima" />}
-        {view === "assembly" && (
-          <Code tabId={tabId} treeKey={key} owner={owner} syntax={exact ? "sasm_exact" : "sasm"}>
-            <button type="button" className={styles.toggle} aria-pressed={exact} onClick={() => setExact(!exact)}>
-              Every byte
-            </button>
-          </Code>
-        )}
-        {view === "graph" && <GraphView treeKey={key} owner={owner} selected={selected} onSelect={setSelected} />}
-        {view === "calls" && t && <TreeCalls tree={t} owner={owner} />}
-        {view === "overrides" && (
-          <div className={styles.page}>
-            <Overrides resourceKey={key} fields={false} />
+      {tree.error && <p className={styles.error}>{tree.error.message}</p>}
+      <div className={styles.panes}>
+        <Pane {...pane} view={view} onView={show} label="First view" />
+        {second && (
+          <div className={styles.second}>
+            <div className={styles.paneHead}>
+              <Segmented label="Second view" options={VIEWS} value={second} onChange={setSecond} />
+              <span className={styles.grow} />
+              <IconButton icon="x" label="Close this view" onClick={() => setSecond(null)} />
+            </div>
+            <Pane {...pane} view={second} onView={setSecond} label="Second view" />
           </div>
         )}
       </div>
