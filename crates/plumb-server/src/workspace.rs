@@ -696,6 +696,19 @@ pub fn copy_contents(index: &Index, query: &KeyQuery, hash: &str) -> Result<(Str
     ))
 }
 
+/// The decompressed contents of the winning copy of `key`, or of the copy whose content hash is
+/// `copy`.
+pub fn bytes(index: &Index, key: &str, copy: Option<&str>) -> Result<Vec<u8>> {
+    let query = parse_key(key)?;
+    if let Some(hash) = copy {
+        return Ok(copy_contents(index, &query, hash)?.2);
+    }
+    let Some(winner) = index.winner_of(&query)? else {
+        bail!(BadRequest(format!("{query} is not loaded")));
+    };
+    index.contents(&winner)
+}
+
 /// A group view with one resource's contents replaced, to read a copy other than the winner.
 struct WithCopy<'a> {
     base: &'a plumb_db::GroupView,

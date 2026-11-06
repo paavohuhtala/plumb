@@ -37,6 +37,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/history", get(history))
         .route("/api/references", get(references))
         .route("/api/read", get(read))
+        .route("/api/bytes", get(bytes))
         .route("/api/source", get(source))
         .route("/api/graph", get(graph))
         .route("/api/lua", get(lua_api))
@@ -270,6 +271,15 @@ struct ReadQuery {
     key: String,
     /// A copy's content hash, to read it instead of the winning copy.
     copy: Option<String>,
+}
+
+/// The decompressed contents of the winning copy of `key`, or of the copy `copy`.
+async fn bytes(State(state): State<Shared>, Query(q): Query<ReadQuery>) -> Result<Response, Failure> {
+    let data = blocking(&state, move |ws| {
+        ws.with_index(|index| workspace::bytes(index, &q.key, q.copy.as_deref()))
+    })
+    .await?;
+    Ok(([(header::CONTENT_TYPE, "application/octet-stream")], data).into_response())
 }
 
 async fn read(State(state): State<Shared>, Query(q): Query<ReadQuery>) -> Result<Json<api::ResourceText>, Failure> {
