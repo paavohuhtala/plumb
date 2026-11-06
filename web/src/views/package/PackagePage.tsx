@@ -105,7 +105,7 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
         {pkg?.layer === "user" && <ModSummary path={path} />}
       </div>
       <div className={styles.toolbar}>
-        <SearchField label="Filter by name, type or key" value={text} onChange={setText} />
+        <SearchField className={styles.filter} label="Filter by name, type or key" value={text} onChange={setText} />
         <Select aria-label="Type" value={type} onChange={(e) => setType(e.target.value)}>
           <option value="">All types</option>
           {types.map(([t, count]) => (

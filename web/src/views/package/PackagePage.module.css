@@ -141,3 +141,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.filter {
+  width: 260px;
+  max-width: 100%;
+}
