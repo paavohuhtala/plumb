@@ -113,6 +113,8 @@ pub struct Stats {
     pub methods: usize,
     /// Calls whose results bind in `if let`.
     pub if_lets: usize,
+    /// Loops whose objects take their type from the methods called on them.
+    pub method_typed: usize,
     /// The trees with the most gotos.
     pub most_gotos: Vec<(usize, String)>,
     /// Gotos into irreducible regions, out of loops, and forward.
@@ -191,6 +193,7 @@ impl Stats {
         self.bcon_names += o.bcon_names;
         self.methods += o.methods;
         self.if_lets += o.if_lets;
+        self.method_typed += o.method_typed;
         for (h, t) in o.goto_trees {
             self.goto_trees.entry(h).or_insert(t);
         }
@@ -359,6 +362,7 @@ fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats
             .filter(|t| t.kind == ::sima::print::TokenKind::Call && text.text[..t.start as usize].ends_with('.'))
             .count();
         stats.if_lets += text.text.matches("if let Some(").count();
+        stats.method_typed += text.text.matches(": Dyn in objects(").count();
         stats.bcon_names += text
             .tokens
             .iter()
@@ -433,7 +437,8 @@ fn synthetic_object(symbols: &PackageSymbols, group: u32, instance: u32) -> Opti
 
 /// Types for the variables of a decompiled tree, made for the test: `L<slot>`, `bool` and `E`
 /// in turn for the locals of even slots and `T<temp>` for every temp web, each by its highest node rather than its
-/// lowest, so addresses resolve; and `object` for every loop's object.
+/// lowest, so addresses resolve; and `object` for the object of every loop whose web starts at
+/// an even node.
 fn synthetic_types(d: &sima_decompile::Decompiled, object: Option<String>) -> sima_decompile::Annotations {
     use ::sima::ast::{DefSite, Type};
     use ::sima::print::SlotKind;
@@ -458,8 +463,10 @@ fn synthetic_types(d: &sima_decompile::Decompiled, object: Option<String>) -> si
     }
     fn loops(b: &::sima::ast::Block, object: &str, a: &mut sima_decompile::Annotations) {
         for s in &b.stmts {
+            // Odd loops take their types from the methods they call.
             if let ::sima::ast::StmtKind::For(l) = &s.kind
                 && let Some(site) = l.web.0
+                && !matches!(site, DefSite::Node(n) if n % 2 == 1)
             {
                 a.types
                     .insert((SlotKind::Stack, 0, site), Type::Name(object.to_owned()));
@@ -690,7 +697,7 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     writeln!(w, "Every BHAV decompiled to Sima: structured code checked against the tree's live edges, then locals as variables, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 52] = [
+    let rows: [(&str, String, String); 53] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
         (
             "Declarations followed",
@@ -741,6 +748,11 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             "`if let` over calls",
             install.if_lets.to_string(),
             downloads.if_lets.to_string(),
+        ),
+        (
+            "Loop objects typed by their methods",
+            install.method_typed.to_string(),
+            downloads.method_typed.to_string(),
         ),
         ("Nodes", install.nodes.to_string(), downloads.nodes.to_string()),
         ("Panics", install.panics.to_string(), downloads.panics.to_string()),

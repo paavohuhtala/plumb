@@ -7,7 +7,7 @@
 //! has the attributes of its semi-global. A name that both an attribute and a semi-global
 //! attribute have names neither, and the attribute prints by index.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use simantics_asm::symbols::identifier;
 
@@ -325,6 +325,15 @@ impl Types {
             claims,
             methods,
         }
+    }
+
+    /// The interfaces with a method named `name`.
+    pub fn interfaces_with(&self, name: &str) -> BTreeSet<&str> {
+        self.methods
+            .iter()
+            .filter(|m| m.name == name)
+            .map(|m| m.interface.as_str())
+            .collect()
     }
 
     /// The method calls named `name` are of, where every method so named calls alike.

@@ -3,10 +3,14 @@
 //! result types); and what the decompiler infers itself (a copy of `stack.id` is an `Object`).
 //! A type spreads along copies inside the tree. Two types of the same standing that disagree
 //! leave the variable untyped, and the conflict is reported.
+//!
+//! A loop's object takes its annotated type, or else the interface whose methods the loop
+//! calls on it, where one interface has them all. A method of no interface the annotated type
+//! is, or methods no one interface has, is a conflict.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sima::ast::{Assign, Block, DefSite, Function, NodeExpr, Place, StmtKind, Type};
+use sima::ast::{Assign, Block, Callee, Cond, DefSite, Function, NodeExpr, Place, StmtKind, Type};
 use sima::print::SlotKind;
 use simantics_asm::owner::{PARAM, STACK_ID, TEMP};
 
@@ -70,24 +74,71 @@ pub fn introduce(f: &mut Function, annotations: &Annotations, webs: &Webs, env: 
             .find(|&(&(k, i, s), _)| resolve(webs, k, i, s) == Some(site))
             .map(|(_, t)| t.clone())
     };
-    fn loops(b: &mut Block, annotated: &dyn Fn(SlotKind, u16, DefSite) -> Option<Type>) {
+    fn loops(
+        b: &mut Block,
+        annotated: &dyn Fn(SlotKind, u16, DefSite) -> Option<Type>,
+        types: Option<&sima::types::Types>,
+        conflicts: &mut Vec<Conflict>,
+    ) {
         for s in &mut b.stmts {
             if let StmtKind::For(l) = &mut s.kind {
-                l.ty = l
-                    .web
-                    .0
-                    .and_then(|site| annotated(SlotKind::Stack, 0, site))
-                    .and_then(Type::stored);
+                let own = l.web.0.and_then(|site| annotated(SlotKind::Stack, 0, site));
+                let mut called = Vec::new();
+                methods(&l.body, &mut called);
+                let sets: Vec<BTreeSet<&str>> = match types {
+                    Some(ts) => called.iter().map(|m| ts.interfaces_with(m)).collect(),
+                    None => Vec::new(),
+                };
+                let mut clash: BTreeSet<Type> = BTreeSet::new();
+                l.ty = match own {
+                    Some(t) => {
+                        for set in sets
+                            .iter()
+                            .filter(|s| !matches!(&t, Type::Name(n) if s.contains(n.as_str())))
+                        {
+                            clash.insert(t.clone());
+                            clash.extend(set.iter().map(|&n| Type::Name(n.to_owned())));
+                        }
+                        Some(t)
+                    }
+                    None => {
+                        let mut common: Option<BTreeSet<&str>> = None;
+                        for set in &sets {
+                            common = Some(match common {
+                                None => set.clone(),
+                                Some(c) => c.intersection(set).copied().collect(),
+                            });
+                        }
+                        match common {
+                            Some(c) if c.len() == 1 => c.first().map(|&n| Type::Name(n.to_owned())),
+                            Some(c) if c.is_empty() => {
+                                clash.extend(sets.iter().flatten().map(|&n| Type::Name(n.to_owned())));
+                                None
+                            }
+                            _ => None,
+                        }
+                    }
+                }
+                .and_then(Type::stored);
+                if let (false, Some(def)) = (clash.is_empty(), l.web.0) {
+                    conflicts.push(Conflict {
+                        kind: SlotKind::Stack,
+                        index: 0,
+                        def,
+                        types: clash.into_iter().collect(),
+                    });
+                }
             }
             for inner in s.kind.blocks_mut() {
-                loops(inner, annotated);
+                loops(inner, annotated, types, conflicts);
             }
         }
     }
-    loops(&mut f.body, &annotated);
+    let mut conflicts = Vec::new();
+    loops(&mut f.body, &annotated, env.types(), &mut conflicts);
     let n = f.vars.len();
     if n == 0 {
-        return Vec::new();
+        return conflicts;
     }
     let mut state = vec![State::None; n];
     let mut fixed = vec![false; n];
@@ -139,7 +190,6 @@ pub fn introduce(f: &mut Function, annotations: &Annotations, webs: &Webs, env: 
             changed = true;
         }
     }
-    let mut conflicts = Vec::new();
     for (v, s) in state.into_iter().enumerate() {
         match s {
             State::Typed(_, t) if declared[v] => f.vars[v].ty = t.stored(),
@@ -159,6 +209,40 @@ pub fn introduce(f: &mut Function, annotations: &Annotations, webs: &Webs, env: 
     conflicts
 }
 
+/// The methods `b` calls on the stack object, outside the loops in it, which have their own.
+fn methods(b: &Block, out: &mut Vec<String>) {
+    fn expr(e: &NodeExpr, out: &mut Vec<String>) {
+        if let NodeExpr::Call(c) = e
+            && let Callee::Method { name, .. } = &c.callee
+        {
+            out.push(name.clone());
+        }
+    }
+    fn cond(c: &Cond, out: &mut Vec<String>) {
+        match c {
+            Cond::Node(e) => expr(e, out),
+            Cond::Not(c) => cond(c, out),
+            Cond::And(v) | Cond::Or(v) => v.iter().for_each(|c| cond(c, out)),
+            Cond::True | Cond::False | Cond::Values(_) | Cond::Chance(_) => {}
+        }
+    }
+    for s in &b.stmts {
+        match &s.kind {
+            StmtKind::For(_) => continue,
+            StmtKind::Eval(e, _) => expr(e, out),
+            StmtKind::LetCall(l) => expr(&l.call, out),
+            StmtKind::If(c, ..) | StmtKind::While(c, _) | StmtKind::Assert(c) | StmtKind::Return(c) => cond(c, out),
+            _ => {}
+        }
+        for inner in s.kind.blocks() {
+            methods(inner, out);
+        }
+    }
+    if let Some(c) = &b.tail {
+        cond(c, out);
+    }
+}
+
 struct Walk<'a> {
     f: &'a Function,
     env: &'a dyn Env,
@@ -168,7 +252,7 @@ struct Walk<'a> {
 
 impl Walk<'_> {
     /// `stack` is the type of the loop object the code is in.
-    fn block(&self, b: &Block, stack: Option<&Type>, edges: &mut Vec<(u16, Source)>, declared: &mut [bool]) {
+    fn block(&self, b: &Block, stack: Option<(u8, &Type)>, edges: &mut Vec<(u16, Source)>, declared: &mut [bool]) {
         for s in &b.stmts {
             match &s.kind {
                 StmtKind::Let(v, init) => {
@@ -204,8 +288,13 @@ impl Walk<'_> {
                     }
                 }
                 StmtKind::For(l) => {
-                    let own = l.web.0.and_then(|site| (self.annotated)(SlotKind::Stack, 0, site));
-                    self.block(&l.body, own.as_ref(), edges, declared);
+                    let annotated = l.web.0.and_then(|site| (self.annotated)(SlotKind::Stack, 0, site));
+                    let own = match (&annotated, &l.ty) {
+                        (Some(t), _) => Some((ANNOTATED, t)),
+                        (None, Some(t)) => Some((DECLARED, t)),
+                        (None, None) => None,
+                    };
+                    self.block(&l.body, own, edges, declared);
                     continue;
                 }
                 _ => {}
@@ -216,7 +305,7 @@ impl Walk<'_> {
         }
     }
 
-    fn assign(&self, a: &Assign, stack: Option<&Type>, edges: &mut Vec<(u16, Source)>) {
+    fn assign(&self, a: &Assign, stack: Option<(u8, &Type)>, edges: &mut Vec<(u16, Source)>) {
         let Place::Var(v) = a.lhs else { return };
         if a.op != 0x05 {
             return;
@@ -228,7 +317,7 @@ impl Walk<'_> {
                 _ => return,
             },
             Place::Ref(r) if r.owner == STACK_ID && r.value == 0 => match stack {
-                Some(t) => Source::Type(ANNOTATED, t.clone()),
+                Some((rank, t)) => Source::Type(rank, t.clone()),
                 None => Source::Type(INFERRED, Type::Name("Object".to_owned())),
             },
             Place::Ref(r) if r.owner == TEMP => {

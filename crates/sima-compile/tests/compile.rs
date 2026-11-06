@@ -928,6 +928,111 @@ n5:
     assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
 }
 
+/// A loop's object takes the interface of the methods called on it, and its fields with it;
+/// methods of two interfaces leave it untyped, as a conflict.
+#[test]
+fn loop_objects_take_the_type_of_their_methods() {
+    use std::sync::Arc;
+
+    use sima::library::{Library, LibraryFile};
+    use sima::types::Types;
+    use simantics_asm::symbols::{Frame, Layer, Symbols};
+    struct Typed(Symbols, Frame, Arc<Types>);
+    impl Env for Typed {
+        fn context(&self) -> Context<'_> {
+            Context {
+                symbols: &self.0,
+                frame: &self.1,
+            }
+        }
+        fn types(&self) -> Option<&Types> {
+            Some(&self.2)
+        }
+    }
+    const LOOPS: &str = r#"
+bhav 0x1008 "Typed" {
+    format 0x8009
+    args 0
+    locals 0
+
+    stack.id = 0
+n1:
+    set_to_next(search: object_of_type, guid: 0x00001234) else n4
+    run_tree_by_name(name: 1, strings: semiglobal, how: run, skip_global, skip_semiglobal) -> n3 else n1
+n3:
+    stack.semi_attr[0] == 0                      -> n1 else true
+n4:
+    me.attr[0] = 0                               -> false
+}
+
+bhav 0x1009 "Clash" {
+    format 0x8009
+    args 0
+    locals 0
+
+    stack.id = 0
+n1:
+    set_to_next(search: object_of_type, guid: 0x00001234) else n4
+    run_tree_by_name(name: 1, strings: semiglobal, how: run, skip_global, skip_semiglobal) -> n3 else n1
+n3:
+    run_tree_by_name(name: 0, strings: semiglobal, how: run) -> true else n1
+n4:
+    me.attr[0] = 0                               -> false
+}
+"#;
+    let library = r#"
+semiglobal Shared { on: bool }
+interface Channel: Shared {
+    #[tree_name("CT - Get Like Value", private)]
+    fn like_value(me: Person) -> i16;
+}
+interface Other {
+    #[tree_name("CT - Ping")]
+    fn ping() -> bool;
+}
+"#;
+    let file = LibraryFile::parse(std::path::Path::new("channel.sima"), 0, library);
+    assert!(file.problems.is_empty(), "{:?}", file.problems);
+    let decls = Library { files: vec![file] }.resolve(&|n| (n == "Shared").then_some(0x7F00_0002));
+    assert!(decls.problems.is_empty(), "{:?}", decls.problems);
+    let types = Arc::new(Types::build(&decls, &[], &|_| Vec::new()));
+    let mut layer = Layer::default();
+    layer.group = Some(0x7F00_0002);
+    layer.add_strings(0x12F, ["CT - Ping", "CT - Get Like Value"].map(str::to_owned).to_vec());
+    let symbols = Symbols {
+        layers: [None, Some(Arc::new(layer)), None],
+        objects: None,
+    };
+    let env = Typed(symbols.clone(), Frame::new(), types.clone());
+    let a = assemble(LOOPS).unwrap_or_else(|e| panic!("{e}"));
+    let extras = sima::print::Extras {
+        types: Some(types.clone()),
+        ..Default::default()
+    };
+    let d = sima_decompile::decompile(0x1008, &a[0].bhav, &env);
+    let text = sima::print::printed_with(&d.function, env.context(), &extras).text;
+    assert!(
+        text.contains("for o: Channel in objects(") && text.contains("o.like_value(me)") && text.contains("o.on"),
+        "{text}"
+    );
+    assert!(d.type_conflicts.is_empty(), "{:?}", d.type_conflicts);
+    let parsed =
+        sima::parse::parse_with(&text, symbols.clone(), Some(types.clone())).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(parsed.functions[0], d.function);
+    let c = compile(&parsed.functions[0], &|_: &str| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
+
+    let d = sima_decompile::decompile(0x1009, &a[1].bhav, &env);
+    let text = sima::print::printed_with(&d.function, env.context(), &extras).text;
+    assert!(
+        text.contains("for o in objects(") && text.contains("o.ping()"),
+        "{text}"
+    );
+    let types_of: Vec<String> = d.type_conflicts[0].types.iter().map(ToString::to_string).collect();
+    assert_eq!(types_of, ["Channel", "Other"]);
+    assert_eq!(d.type_conflicts[0].kind, sima::print::SlotKind::Stack);
+}
+
 /// A loop object with an object type prints its attributes by the type's fields, and the
 /// parser reads them back to the same attributes.
 #[test]
