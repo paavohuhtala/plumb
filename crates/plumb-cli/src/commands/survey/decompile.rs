@@ -45,6 +45,8 @@ pub struct Stats {
     pub results: usize,
     /// Calls whose results go to new variables.
     pub let_calls: usize,
+    /// Copies of the stack object or a parameter read as the original.
+    pub propagated: usize,
     /// Temps and locals that hold more than one variable in a tree.
     pub split_slots: usize,
     /// Temp and local tokens in node expressions without a variable: slots past the tree's count, or code after a
@@ -93,6 +95,7 @@ impl Stats {
         self.dead_stores += o.dead_stores;
         self.results += o.results;
         self.let_calls += o.let_calls;
+        self.propagated += o.propagated;
         self.split_slots += o.split_slots;
         self.unwebbed += o.unwebbed;
         self.round_trip_errors += o.round_trip_errors;
@@ -191,6 +194,7 @@ fn survey_package(file: &PackageFile) -> Stats {
         stats.dead_stores += d.stats.dead_stores;
         stats.results += usize::from(d.stats.results);
         stats.let_calls += d.stats.let_calls;
+        stats.propagated += d.stats.propagated;
         stats.split_slots += webs.len() - slots.len();
         stats.unwebbed += text
             .tokens
@@ -275,7 +279,7 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     writeln!(w, "Every BHAV decompiled to Sima: structured code checked against the tree's live edges, then locals as variables, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 29] = [
+    let rows: [(&str, String, String); 30] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
         ("Nodes", install.nodes.to_string(), downloads.nodes.to_string()),
         ("Panics", install.panics.to_string(), downloads.panics.to_string()),
@@ -381,6 +385,11 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             "Calls binding their results with `let`",
             install.let_calls.to_string(),
             downloads.let_calls.to_string(),
+        ),
+        (
+            "Copies of the stack object or a parameter propagated",
+            install.propagated.to_string(),
+            downloads.propagated.to_string(),
         ),
         (
             "Dead stores left out",

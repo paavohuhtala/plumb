@@ -9,6 +9,7 @@
 
 mod calls;
 mod check;
+mod copies;
 pub mod env;
 pub use env::{OwnerEnv, Results};
 mod fors;
@@ -86,6 +87,8 @@ pub struct Stats {
     pub results: bool,
     /// Calls whose results go to new variables.
     pub let_calls: usize,
+    /// Copies of the stack object or a parameter read as the original.
+    pub propagated: usize,
     /// Stores into locals nothing reads, left out.
     pub dead_stores: usize,
 }
@@ -310,6 +313,10 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
     if level >= 2 && check.is_ok() {
         dead = lets::drop_dead_stores(&mut function, tree, fx);
         stats.dead_stores = dead.len();
+        let copied = copies::propagate(&mut function, tree, fx);
+        stats.propagated = copied.len();
+        dead.extend(copied);
+        dead.sort_unstable();
         if let Some(temps) = env.result_temps(instance) {
             stats.results = results::introduce(&mut function, temps);
         }
