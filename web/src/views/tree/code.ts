@@ -47,12 +47,20 @@ export function lineNodes(map: NodeSpans[]): Map<number, number[]> {
   return out;
 }
 
-/** The key a token's target opens: a tree (with its owner, if any), or the constant table of a `BCON/…#entry`.
- *  Slots, labels and anchors name places in this tree, and fields and primitives have no page yet. */
+/** A target without its fragment, and the fragment. Only a `#` after the last `/` starts one: `STR#` is a type. */
+function splitFragment(target: string): [string, string | null] {
+  const hash = target.lastIndexOf("#");
+  return hash > target.lastIndexOf("/") ? [target.slice(0, hash), target.slice(hash + 1)] : [target, null];
+}
+
+/** The key a token's target opens: a tree (with its owner, if any), an object, or the table of a constant or
+ *  string (`BCON/…#entry`, `STR#/…#index`). Slots, labels and anchors name places in this tree, and fields and
+ *  primitives have no page yet. */
 export function opens(target: string): string | null {
-  if (/^plumb:tree\/[^#]+$/.test(target)) return target;
-  const bcon = /^(plumb:BCON\/[^#]+)#/.exec(target);
-  return bcon ? bcon[1] : null;
+  const [base, fragment] = splitFragment(target);
+  if (/^plumb:(field|primitive)\//.test(base)) return null;
+  if (base.startsWith("plumb:tree/")) return fragment === null ? base : null;
+  return base.startsWith("plumb:") ? base : null;
 }
 
 /** The node a label (`#'n13`) or anchor (`#n13`) target names. */

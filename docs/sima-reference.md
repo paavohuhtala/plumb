@@ -74,6 +74,27 @@ A value is a literal, a place, or a name that resolves to one. The **places** ar
 
 Every named form has its raw equivalent, and both lower to the same operand. `temp`, `param`, `local`, `stack`, `global`, `room`, `hood`, `neighbor`, `job`, `advert`, `owner` and `bcon` are prelude names, not keywords, so a later `let room = …` can shadow one (with a lint).
 
+## Variables
+
+A variable is an `i16` in a local slot the compiler picks.
+
+```sima
+let mut best = -5;
+while set_to_next(search: category_in_param0) {
+    let mut roll;
+    random(into: roll, below: 100);
+    if roll > best {
+        best = roll;
+    }
+}
+```
+
+- `let name = value;` declares a variable and assigns it. `let mut name = value;` allows later writes, and `let mut name;` declares one without assigning it. `: i16` may follow the name.
+- A variable is a place. It goes wherever `local[i]` can, including intrinsic arguments that write (`into: roll`). Writing it anywhere but its `let` needs `mut`.
+- Its scope runs from the `let` to the end of the block. A later `let` of the same name shadows it.
+- Reading a variable that some path reaches unwritten is an error.
+- `#[slot(n)] let …` pins the variable to slot *n*.
+
 ## Node expressions
 
 Each of these lowers to exactly one node, which exits true or false:
@@ -151,6 +172,8 @@ run_tree_by_name(name: 92, strings: global, how: push, skip_global, args: (local
 | Statement | Meaning |
 |---|---|
 | `a = b;` and the other assignments | One Expression node |
+| `let x = v;`, `let mut x = v;` | Declares a variable and assigns it: one Expression node |
+| `let mut x;` | Declares a variable: no node |
 | `f(…);` | Call or primitive; a false exit takes the Error exit, as in half of Maxis' calls |
 | `f(…)?;` | Call or primitive; a false exit returns false from this function |
 | `_ = e;` | Evaluates a node expression and continues on either exit |
@@ -187,8 +210,9 @@ param        = "me" [ ":" type ] | ( IDENT | "_" ) ":" type ;
 type         = IDENT ;
 
 block        = "{" { statement } [ condition ] "}" ;
-statement    = [ LABEL ":" ] stmt ;
+statement    = { attribute } [ LABEL ":" ] stmt ;
 stmt         = ";"
+             | "let" [ "mut" ] IDENT [ ":" type ] [ "=" value ] ";"
              | assignment ";"
              | node_call [ "?" ] ";"
              | "_" "=" node_expr ";"
@@ -264,9 +288,17 @@ An assignment can't exit false, so its false edge goes to Error, as Maxis writes
 - `break`, `continue` and `goto` are edges.
 - `error()` is an edge to the Error exit, `fall_off_end()` an edge to the index one past the last node.
 
-**Calls** use the encodings in [Calls](#calls), **primitives** the field descriptions plus `unknown` bits at the version chosen in [Primitives](#primitives). The header comes from `#[bhav]` and the signature: one parameter per declared slot, `locals` as given.
+**Calls** use the encodings in [Calls](#calls), **primitives** the field descriptions plus `unknown` bits at the version chosen in [Primitives](#primitives). The header comes from `#[bhav]` and the signature: one parameter per declared slot, and the local count below.
+
+**Variables** take local slots.
+- Two variables share a slot when neither is live where the other is written. Each takes the lowest slot free for its whole life, in order of declaration.
+- Raw `local[i]` slots below the header's `locals` never go to a variable. The local count is the highest slot used plus one, or `locals` if that is larger.
+- `let x = v` is the assignment `x = v`. A `let mut x = 0;` that runs before the function's first node emits none, since locals start at 0 ([r3-vm-runtime.md](research/r3-vm-runtime.md)).
+- A save holds a frame's locals by index ([r3-save-stacks.md](research/r3-save-stacks.md)), so in a tree that can yield, a variable live at a stop point keeps its slot from one version to the next: the decompiler pins those with `#[slot(n)]`.
 
 **Layout.** Anchored nodes sit at their indices and the entry is node 0. The compiler may order the rest freely, merge identical tails and thread jumps. It may not change the order of node executions along any path, drop a node, or duplicate an anchored one.
+
+The round trip compares locals up to renaming: each variable of the original tree (a def–use web of a local) has to correspond to one of the compiled tree's, node for node.
 
 Node counts change, and the iteration limit (100,000 nodes between yields) counts nodes, so a loop that runs into the limit may stop at a different point. The round trip accepts that.
 
@@ -299,7 +331,7 @@ fn wait_for_notify(me, _: i16, _: i16) -> bool {
         }
         @n2 await idle_for_input(ticks: param[0]);
     } else {
-        @n5 await idle_for_input(ticks: param[0], block_push: 1);
+        @n5 await idle_for_input(ticks: param[0], start_queued: 1);
     }
     if me.data.flags.has_flag(notified_by_idle_for_input) {
         me.data.flags.clear_flag(notified_by_idle_for_input);

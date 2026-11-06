@@ -32,5 +32,7 @@ export function describe(e: Event): string {
       return `${layer(e.layer)}: indexed, ${e.read} packages read, ${e.removed} removed`;
     case "index_failed":
       return `${layer(e.layer)}: indexing failed: ${e.message}`;
+    case "annotated":
+      return `Annotated ${e.tree}`;
   }
 }

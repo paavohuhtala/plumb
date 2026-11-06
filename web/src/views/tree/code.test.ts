@@ -57,6 +57,9 @@ test("trees and constant tables open; places in a tree, fields and primitives do
   expect(opens("plumb:tree/7FD46CD0/118")).toBe("plumb:tree/7FD46CD0/118");
   expect(opens("plumb:tree/7F61CD20/1004?owner=7F2785FB")).toBe("plumb:tree/7F61CD20/1004?owner=7F2785FB");
   expect(opens("plumb:BCON/7FD46CD0/13C#5")).toBe("plumb:BCON/7FD46CD0/13C");
+  expect(opens("plumb:STR#/7F61CD20/12D#3")).toBe("plumb:STR#/7F61CD20/12D");
+  expect(opens("plumb:STR#/7F61CD20/12D")).toBe("plumb:STR#/7F61CD20/12D");
+  expect(opens("plumb:object/3738A2E9")).toBe("plumb:object/3738A2E9");
   expect(opens("plumb:tree/7F61CD20/2005#local[0]")).toBeNull();
   expect(opens("plumb:tree/7F61CD20/2005#'n13")).toBeNull();
   expect(opens("plumb:field/12/21")).toBeNull();

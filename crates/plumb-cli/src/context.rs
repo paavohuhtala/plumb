@@ -54,6 +54,7 @@ impl Context {
             paths: IndexPaths::new(&config.game_dir, config.user_dir.as_deref(), self.db.as_deref())?,
             game_language,
             languages,
+            annotations: annotation_folders(config),
         };
         Ok(self.setup.get_or_init(|| setup))
     }
@@ -67,4 +68,26 @@ impl Context {
     pub fn daemon_file(&self) -> Result<PathBuf> {
         Ok(plumb_server::daemon_path(&self.setup()?.paths.game))
     }
+
+    /// The annotation folders of this setup.
+    pub fn annotations(&self) -> Result<plumb_server::annotations::Store> {
+        Ok(plumb_server::annotations::Store::new(self.setup()?.annotations.clone()))
+    }
+}
+
+/// Where annotations are read from, in order: the user's folder, which edits go to, then the
+/// shared set, which ships next to the executable and in a checkout is the repository's
+/// `annotations` folder beside the config file. A project's folder will come first once
+/// projects exist.
+fn annotation_folders(config: &Config) -> Vec<PathBuf> {
+    let user = config
+        .annotations_dir
+        .clone()
+        .or_else(|| dirs::data_dir().map(|d| d.join("Plumb").join("annotations")));
+    let beside_exe = std::env::current_exe()
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.join("annotations")))
+        .filter(|d| d.is_dir());
+    let shared = beside_exe.or_else(|| Some(config.path.parent()?.join("annotations")));
+    user.into_iter().chain(shared).collect()
 }

@@ -20,10 +20,22 @@ test("a tree page shows its Sima for all users, its assembly and its calls", asy
 
   await editors.getByRole("button", { name: "Assembly" }).click();
   await expect(page).toHaveURL(/part=assembly/);
-  await expect(editors.getByRole("region", { name: "Assembly" })).toContainText("call global 0x0118");
-  await expect(editors).toContainText("Operand bits the game doesn't read are still shown");
+  const assembly = editors.getByRole("region", { name: "Assembly" });
+  await expect(assembly).toContainText('call global "Idle" () -> true');
+  await expect(assembly).not.toContainText("unused(");
   await editors.getByRole("button", { name: "Every byte" }).click();
-  await expect(editors).not.toContainText("Operand bits the game doesn't read");
+  await expect(assembly).toContainText("unused(b2: 0x01)");
+  await assembly.getByText('call global "Idle"').click();
+
+  await editors.getByRole("button", { name: "Graph" }).click();
+  const graph = editors.getByRole("region", { name: "Graph" });
+  const picked = graph.locator("[data-selected]").last();
+  await expect(picked).toContainText('call global "Idle" ()');
+  await expect(picked).not.toContainText("->");
+  await expect(graph).toContainText("false");
+  await graph.getByText('call private "Find Channel"').click();
+  await editors.getByRole("button", { name: "Assembly" }).click();
+  await expect(assembly.locator("[data-selected]")).toContainText('call private "Find Channel"');
 
   await editors.getByRole("button", { name: "Calls" }).click();
   await expect(editors.getByRole("list", { name: "Callers" })).toContainText('"Watch" action');
@@ -90,6 +102,7 @@ test("a tree the decompiler can't structure shows as assembly, and says so", asy
       { severity: "error", code: "decompile_failed", message: "node 4 jumps out of its loop", range: null, nodes: [] },
     ],
     version: "0000000000000003",
+    annotations: null,
   };
   await page.route("**/api/source?*", (route) => route.fulfill({ json: failed }));
   await page.goto(open(tree.uri));

@@ -102,8 +102,8 @@ pub enum Push {
     Function,
     /// Run Tree by Name in a push mode: a tree found by name, with the table it was found in.
     Named,
-    /// Run Tree by Name in a run mode, which returns at once: presumably a synchronous run, so
-    /// the tree must not yield (inferred).
+    /// Run Tree by Name in a run mode: the found tree runs to completion at once, never
+    /// yields, and the node branches on its result.
     NamedSync,
     /// Gosub Action 0: the tree the last Find Best Action chose.
     FoundAction,
@@ -497,8 +497,10 @@ fn implicit(e: &mut Effects, p: &Prim) {
         // Version 0 picks the pair from Me and the stack object.
         0x1A if p.value("pair").is_some() => e.read_slot(stack),
         0x1C => {
+            // Modes 0–2 need a stack object (error 21 without one); mode 3 finds the
+            // definition by the GUID in temps 0 and 1.
             match num("how") {
-                Some(1) => e.read_slot(stack),
+                Some(0..=2) => e.read_slot(stack),
                 Some(3) => e.read_temps(&[0, 1]),
                 _ => {}
             }

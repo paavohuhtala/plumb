@@ -5,6 +5,7 @@
 //! (`docs/tree-source-design.md`, "Result"): the tokens, each with what it names, and the span
 //! of every node expression whose origin is a node.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use simantics_asm::operands::EXPRESSION;
@@ -84,9 +85,12 @@ pub enum Ref {
         instance: u16,
         entry: Option<u16>,
     },
+    /// A slot; for a temp or local in a node, also the variable it holds there, by where
+    /// that variable's web is first defined.
     Slot {
         kind: SlotKind,
         index: u16,
+        def: Option<DefSite>,
     },
     /// Any other place: an engine field, by data owner and value.
     Field {
@@ -110,7 +114,7 @@ pub enum Ref {
     Node(u16),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SlotKind {
     Temp,
     Param,
@@ -125,6 +129,24 @@ impl SlotKind {
             Self::Local => "local",
         }
     }
+}
+
+/// Where a variable's def–use web is first defined: on entry (the caller's value, or a
+/// local's zero), or at its lowest defining node. With the slot, it is the variable's address
+/// (`local[0]@n4`, `local[3]@entry`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DefSite {
+    Entry,
+    Node(u16),
+}
+
+/// What a printout adds to the function itself.
+#[derive(Debug, Clone, Default)]
+pub struct Extras {
+    /// Comments on nodes, printed as `//` lines above the statements that run them.
+    pub comments: BTreeMap<u16, String>,
+    /// The variable each temp and local holds at a node: (node, kind, index) → its web.
+    pub webs: BTreeMap<(u16, SlotKind, u16), DefSite>,
 }
 
 /// The text a node's expression occupies.
@@ -152,16 +174,19 @@ pub fn function(f: &Function, cx: Context) -> String {
 
 /// A function with its tokens and node spans.
 pub fn printed(f: &Function, cx: Context) -> Printed {
-    printed_with(f, cx, &BTreeMap::new())
+    printed_with(f, cx, &Extras::default())
 }
 
-/// [`printed`], with comments on nodes as `//` lines above the statements that run them; their
-/// tokens name the node.
-pub fn printed_with(f: &Function, cx: Context, comments: &BTreeMap<u16, String>) -> Printed {
+/// [`printed`], with comments (as tokens naming their node) and the variables slots hold.
+pub fn printed_with(f: &Function, cx: Context, extras: &Extras) -> Printed {
     let mut p = Printer {
-        e: Exprs { cx },
+        e: Exprs {
+            cx,
+            webs: &extras.webs,
+            node: Cell::new(None),
+        },
         out: Text::default(),
-        comments,
+        comments: &extras.comments,
     };
     p.e.header(&mut p.out, &f.header);
     let o = &mut p.out;
@@ -180,6 +205,7 @@ pub fn printed_with(f: &Function, cx: Context, comments: &BTreeMap<u16, String>)
                 Some(Ref::Slot {
                     kind: SlotKind::Param,
                     index: i as u16,
+                    def: None,
                 }),
             ),
             None => o.kw("_"),
@@ -309,6 +335,9 @@ struct Printer<'a> {
 /// Prints expressions; separate from [`Printer`] so it can write into the printer's text.
 struct Exprs<'a> {
     cx: Context<'a>,
+    webs: &'a BTreeMap<(u16, SlotKind, u16), DefSite>,
+    /// The node whose expression is being printed.
+    node: Cell<Option<u16>>,
 }
 
 /// A condition as printed pieces: the operator joining them at the top level, and each piece
@@ -644,7 +673,16 @@ impl Exprs<'_> {
     }
 
     fn value(&self, t: &mut Text, r: &DataRef) {
-        let slot = |kind| Some(Ref::Slot { kind, index: r.value });
+        let slot = |kind| {
+            Some(Ref::Slot {
+                kind,
+                index: r.value,
+                def: self
+                    .node
+                    .get()
+                    .and_then(|n| self.webs.get(&(n, kind, r.value)).copied()),
+            })
+        };
         let (kind, refers) = match r.owner {
             LITERAL => (TokenKind::Number, None),
             TEMP => (TokenKind::Name, slot(SlotKind::Temp)),
@@ -684,6 +722,7 @@ impl Exprs<'_> {
 
     fn assign(&self, t: &mut Text, a: &Assign) {
         let start = t.len();
+        let outer = self.node.replace(a.at.0.node);
         let infix = match a.op {
             0x05 => "=",
             0x03 => "+=",
@@ -730,10 +769,12 @@ impl Exprs<'_> {
             }
         }
         t.span(a.at.0, start);
+        self.node.set(outer);
     }
 
     fn node_expr(&self, t: &mut Text, e: &NodeExpr) {
         let start = t.len();
+        let outer = self.node.replace(e.origin().node);
         match e {
             NodeExpr::Compare(c) => {
                 self.value(t, &c.lhs);
@@ -796,6 +837,7 @@ impl Exprs<'_> {
             }
         }
         t.span(e.origin(), start);
+        self.node.set(outer);
     }
 
     /// An argument; `refs` says what the intrinsic's numbers name.

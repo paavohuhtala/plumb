@@ -2,6 +2,7 @@
 //! over HTTP and a websocket, agents over MCP, and the stdio proxies that start it. Design:
 //! `docs/ide-design.md#the-daemon`.
 
+pub mod annotations;
 pub mod catalog;
 pub mod daemon;
 pub mod entity;

@@ -15,7 +15,7 @@ export const OBJECT_PARTS = ["interactions", "code", "tuning", "strings", "files
 export type ObjectPart = (typeof OBJECT_PARTS)[number];
 
 /** The views of a tree page besides its Sima. */
-export const TREE_PARTS = ["assembly", "calls", "overrides"] as const;
+export const TREE_PARTS = ["assembly", "graph", "calls", "overrides"] as const;
 export type TreePart = (typeof TREE_PARTS)[number];
 
 export type Part = ObjectPart | TreePart;

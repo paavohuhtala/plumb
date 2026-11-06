@@ -141,6 +141,19 @@ fn tools() -> Value {
             }
         },
         {
+            "name": "annotate",
+            "description": "Annotates decompiled code: a comment on a node, or a name or type for a variable, written to the tree's annotation file. Comments print above their nodes in Sima. An empty value removes the annotation. Same as `plumb resource annotate`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "address": {"type": "string", "description": "plumb:tree/<GROUP>/<INSTANCE>#n<node> for a node, #local[0]@n4 or #temp[1]@entry for a variable, as Sima tokens' targets give them"},
+                    "field": {"type": "string", "enum": ["comment", "name", "type"]},
+                    "value": {"type": "string", "description": "The text; empty or absent removes the annotation"}
+                },
+                "required": ["address", "field"]
+            }
+        },
+        {
             "name": "history",
             "description": "A resource's versions across the expansion and stuff packs' copies of the files the game reads from the newest pack only (objects.package and others). Same as `plumb resource history`.",
             "inputSchema": {
@@ -189,12 +202,32 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
     let fields = args.get("fields").and_then(Value::as_bool).unwrap_or(false);
     let answer = match name {
         "overrides" => ws.with_index(|index| Ok(text::overrides(&workspace::overrides(index, key, fields)?))),
+        "annotate" => {
+            let address = args.get("address").and_then(Value::as_str).unwrap_or_default();
+            let field = args.get("field").and_then(Value::as_str).unwrap_or_default();
+            let value = args.get("value").and_then(Value::as_str);
+            ws.with_index(|index| {
+                let done = crate::annotations::annotate(index, &ws.annotations, address, field, value)?;
+                let _ = ws.events.send(plumb_api::Event::Annotated {
+                    tree: done.tree.clone(),
+                });
+                Ok(format!("{} annotated in {}\n", done.tree, done.path))
+            })
+        }
         "history" => ws.with_index(|index| Ok(text::history(&workspace::pack_history(index, key, fields)?))),
         "read" => match args.get("syntax").and_then(Value::as_str) {
             None => ws.with_index(|index| Ok(text::resource_text(&workspace::read(index, key)?))),
             Some(syntax) => {
                 let owner = args.get("owner").and_then(Value::as_str);
-                ws.with_index(|index| Ok(text::source(&source::source(index, key, syntax.parse()?, owner)?)))
+                ws.with_index(|index| {
+                    Ok(text::source(&source::source(
+                        index,
+                        &ws.annotations,
+                        key,
+                        syntax.parse()?,
+                        owner,
+                    )?))
+                })
             }
         },
         "references" => {

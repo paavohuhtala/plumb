@@ -27,6 +27,18 @@ const KIND: Record<string, string | undefined> = {
 
 const peek = PreviewCard.createHandle<string>();
 
+/** Scrolls the nearest scrolling ancestor so `el` is in view, up and down only: a line is wider than the view, so
+ *  scrolling it in sideways would hide the line numbers. */
+function revealVertically(el: HTMLElement) {
+  let box = el.parentElement;
+  while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY)))
+    box = box.parentElement;
+  if (!box) return;
+  const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top;
+  if (top < 0) box.scrollTop += top;
+  else if (top + el.offsetHeight > box.clientHeight) box.scrollTop += top + el.offsetHeight - box.clientHeight;
+}
+
 type Actions = { lit: string | null; light: (target: string) => void; goTo: (node: number) => void };
 
 function Run({ seg, actions }: { seg: Segment; actions: Actions }) {
@@ -100,7 +112,8 @@ export function CodeView({
 
   // Runs when the selection or the text changes, after the lines are marked; it reads them from the DOM.
   useEffect(() => {
-    linesRef.current?.querySelector("[data-selected]")?.scrollIntoView({ block: "nearest" });
+    const line = linesRef.current?.querySelector<HTMLElement>("[data-selected]");
+    if (line) revealVertically(line);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
   }, [selected, lines]);
 

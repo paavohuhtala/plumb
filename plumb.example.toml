@@ -11,3 +11,7 @@ user_dir = 'C:\Users\you\Documents\EA Games\The Sims 2 Ultimate Collection'
 # Languages to make strings searchable in, besides US English and the language the game
 # plays in (read from the registry). Codes as in string table sources: fi, de, fr, pt-br, ...
 # languages = ['de']
+
+# Where annotations on decompiled code are written without an active project (default:
+# Plumb/annotations in the user's data folder).
+# annotations_dir = 'D:/plumb/annotations'

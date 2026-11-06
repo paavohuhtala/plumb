@@ -55,7 +55,15 @@ impl std::str::FromStr for Syntax {
 /// The source of the tree `key` (a BHAV key or `plumb:tree/<group>/<instance>`) in `syntax`,
 /// run by the object in group `owner`. A private tree's owner is its own group; a shared tree
 /// without one is read for all its users.
-pub fn source(index: &Index, key: &str, syntax: Syntax, owner: Option<&str>) -> Result<api::Source> {
+/// Comments from the tree's annotations in `store` print above their nodes in Sima when the
+/// annotations were written against this copy of the tree.
+pub fn source(
+    index: &Index,
+    store: &crate::annotations::Store,
+    key: &str,
+    syntax: Syntax,
+    owner: Option<&str>,
+) -> Result<api::Source> {
     let key = key.replacen("plumb:tree/", "plumb:BHAV/", 1);
     let query = parse_key(&key)?;
     if query.type_id != TypeId::BHAV {
@@ -83,8 +91,52 @@ pub fn source(index: &Index, key: &str, syntax: Syntax, owner: Option<&str>) -> 
         }
     };
     let owner_hex = owner.map(|g| format!("{g:08X}"));
+    let tree_uri = format!(
+        "plumb:tree/{:X}/{instance:X}",
+        u32::try_from(tree_group).unwrap_or(u32::MAX)
+    );
+    let hash: String = winner.hash.iter().map(|b| format!("{b:02x}")).collect();
+    let annotations = store.get(&tree_uri);
+    let mut notes = Vec::new();
+    let comments = match &annotations {
+        Some(a) if a.hash.eq_ignore_ascii_case(&hash) => a.comments.clone(),
+        Some(a) => {
+            notes.push(diagnostic(
+                "warning",
+                "stale_annotations",
+                format!(
+                    "The annotations in {} were written against another copy of this tree and are not shown.",
+                    a.path.display()
+                ),
+            ));
+            Default::default()
+        }
+        None => Default::default(),
+    };
+    let applied = annotations.as_ref().map(|a| api::SourceAnnotations {
+        path: a.path.display().to_string(),
+        stale: !a.hash.eq_ignore_ascii_case(&hash),
+        variables: a
+            .variables
+            .iter()
+            .map(|(v, (name, type_name))| api::VariableAnnotation {
+                address: format!("{tree_uri}#{v}"),
+                name: name.clone(),
+                type_name: type_name.clone(),
+            })
+            .collect(),
+        comments: a
+            .comments
+            .iter()
+            .map(|(&node, text)| api::NodeComment {
+                node,
+                text: text.clone(),
+            })
+            .collect(),
+    });
     let mut version = std::collections::hash_map::DefaultHasher::new();
     (winner.hash, &owner_hex, syntax, env!("CARGO_PKG_VERSION")).hash(&mut version);
+    annotations.as_ref().map(|a| &a.text).hash(&mut version);
     let version = format!("{:016x}", version.finish());
 
     // The groups whose trees and names the code can reach.
@@ -170,10 +222,11 @@ pub fn source(index: &Index, key: &str, syntax: Syntax, owner: Option<&str>) -> 
             map,
             diagnostics,
             version: version.clone(),
+            annotations: applied.clone(),
         }
     };
     if syntax != Syntax::Sima {
-        return Ok(disassembled(syntax, Vec::new()));
+        return Ok(disassembled(syntax, notes));
     }
     let d = sima_decompile::decompile(instance as u16, &bhav, &env);
     if let Err(why) = &d.check {
@@ -182,9 +235,14 @@ pub fn source(index: &Index, key: &str, syntax: Syntax, owner: Option<&str>) -> 
             "decompile_failed",
             format!("The decompiler's structural check failed: {why}"),
         );
-        return Ok(disassembled(Syntax::SasmExact, vec![failed]));
+        notes.insert(0, failed);
+        return Ok(disassembled(Syntax::SasmExact, notes));
     }
-    let printed = sima::print::printed(&d.function, env.context());
+    let extras = sima::print::Extras {
+        webs: d.webs.clone(),
+        comments,
+    };
+    let printed = sima::print::printed_with(&d.function, env.context(), &extras);
     let lines = Lines::new(&printed.text);
     let targets = Targets {
         tree: format!("plumb:tree/{:X}/{instance:X}", group(tree_group)),
@@ -216,7 +274,8 @@ pub fn source(index: &Index, key: &str, syntax: Syntax, owner: Option<&str>) -> 
     }
     let text = printed.text;
     let s = &d.stats;
-    let mut diagnostics = env.call_diagnostics(&d.unresolved);
+    let mut diagnostics = notes;
+    diagnostics.extend(env.call_diagnostics(&d.unresolved));
     if !d.dropped.is_empty() {
         let n = d.dropped.len();
         let message = if n == 1 {
@@ -269,6 +328,7 @@ pub fn source(index: &Index, key: &str, syntax: Syntax, owner: Option<&str>) -> 
         map,
         diagnostics,
         version,
+        annotations: applied,
     })
 }
 
@@ -352,7 +412,11 @@ impl Targets {
                 format!("plumb:STR#/{group:X}/{table:X}#{index}")
             }
             Ref::Guid(guid) => format!("plumb:object/{guid:08X}"),
-            Ref::Slot { kind, index } => format!("{}#{}[{index}]", self.tree, kind.name()),
+            Ref::Slot { kind, index, def } => match def {
+                Some(sima::print::DefSite::Node(n)) => format!("{}#{}[{index}]@n{n}", self.tree, kind.name()),
+                Some(sima::print::DefSite::Entry) => format!("{}#{}[{index}]@entry", self.tree, kind.name()),
+                None => format!("{}#{}[{index}]", self.tree, kind.name()),
+            },
             Ref::Field { owner, value } => format!("plumb:field/{owner:X}/{value:X}"),
             Ref::Primitive { opcode } => format!("plumb:primitive/{opcode:X}"),
             Ref::Label(label) => format!("{}#'{label}", self.tree),

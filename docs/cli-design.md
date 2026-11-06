@@ -15,7 +15,7 @@ plumb [--config <file>] [--db <file>] <command>
   new, check, deploy, fmt, test      to come, with mod.toml and Sima
 
   resource (res)                     one resource in the effective view
-    read <key>                       its text form (--package <file>: from that file)
+    read <key>                       its text form (--package <file>: from that file; --syntax, --owner for trees)
     decompile <key>                  a BHAV as Sima (--package <file>)
     references (refs) <key>          what it refers to and what refers to it
     overrides <key>                  its live copies, the winner first (--fields)
@@ -25,7 +25,8 @@ plumb [--config <file>] [--db <file>] <command>
     callers <key>, callees <key>     a tree's call tree (--depth)
     catalog                          Buy and Build mode categories with object counts
     objects [category]               a category's objects (--sort, --desc, --offset, --limit)
-    diff, annotate                   to come
+    annotate <address> <field> [v]   a comment on a node or a variable's name or type
+    diff                             to come
 
   package (pkg)                      package files on disk, no install needed
     ls <file>                        header and entries

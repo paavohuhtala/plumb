@@ -15,6 +15,9 @@ pub struct Config {
     /// by code (`fi`, `de`, …).
     #[serde(default)]
     pub languages: Vec<String>,
+    /// Where annotations are written without an active project (default: `annotations` in
+    /// Plumb's data directory).
+    pub annotations_dir: Option<PathBuf>,
     /// The file this was read from.
     #[serde(skip)]
     pub path: PathBuf,

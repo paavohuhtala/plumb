@@ -17,13 +17,15 @@ const DIRECTIONS = [
 
 const DEPTHS = [1, 2, 3, 4, 5].map((d) => [String(d), String(d)] as const);
 
-export function TreeCalls({ tree }: { tree: Tree }) {
+/** `owner` resolves callees that depend on the running object; callers don't depend on it. */
+export function TreeCalls({ tree, owner }: { tree: Tree; owner: string | null }) {
   const [direction, setDirection] = useState<"callers" | "callees">("callers");
   const [depth, setDepth] = useState("2");
   const lang = useLang();
+  const by = direction === "callees" ? owner : null;
   const calls = useQuery({
-    queryKey: [direction, tree.key, Number(depth), lang],
-    queryFn: () => get<CallTree>(direction, { key: tree.key, depth, lang }),
+    queryKey: [direction, tree.key, by, Number(depth), lang],
+    queryFn: () => get<CallTree>(direction, { key: tree.key, owner: by ?? undefined, depth, lang }),
     enabled: !!lang,
   });
   const c = calls.data;
