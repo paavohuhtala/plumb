@@ -47,7 +47,8 @@ expect = { error = 38 }       # "true" (the default), "false", "timeout", or { e
 ## A run
 
 ```
-plumb game test <suite> --hood N004 --lot "Alue 52" [--filter <text>] [--keep] [--reuse] [--json]
+plumb game test <suite> --hood N004 --lot "Alue 52" [--filter <text>] [--keep] [--reuse] [--json] [--vm]
+plumb game test <suite> --vm-only [--filter <text>] [--json]
 ```
 
 1. Build the package from `source/` in memory.
@@ -73,6 +74,12 @@ The command exits non-zero when a test fails or the documents folder changed. Wi
   - An error that unwinds out of the run is caught by a C++ shim around the call (`catch (int)`, the type the game throws; **inferred**, since no test has raised one yet).
   - The plugin's first-chance exception handler records the code, tree and node either way.
   - After an error the plugin pops the frames the run left, restores the run's bookkeeping (iteration counter, synchronous-run depth and flag, clock lock), and clears the pending error. The object then carries on as if nothing happened: no dialog, no reset, no `ObjectError` log, and the lot runs normally at ultra speed afterwards.
+
+## The VM differential
+
+`--vm` also runs each test in the interpreter (`simantics-vm`) and prints the tests whose outcome differs from the game's: the exit, the error code with its tree and node, or a check's actual value. With `--json` each test carries the interpreter's outcome (`vm`) and the difference (`vm_difference`). Differences don't fail the run. `--vm-only` runs the interpreter alone, without the game, and a test passes when the interpreter meets the suite's expectation, so a suite with game-confirmed expectations is a regression suite for the interpreter; a unit test runs every in-repo suite this way in the default gates, without checking the outcomes.
+
+The interpreter loads the test package (`crates/plumb-cli/src/commands/game/differential.rs`) and runs each test as the plugin does: synchronously, on Me's thread with Me's tree table and stack object 0, temps cleared. Its world has two plain objects with 8 attributes, two Sims and the test controller, so a test that depends on the lot's objects (how many, their GUIDs, the Sims' motives) can differ for that reason alone. Its report tree replaces the package's with one whose node the engine records. Engine primitives other than that one are unmodelled, and timed tests are skipped, since the interpreter has no clock or Sleep.
 
 ## The test controller
 

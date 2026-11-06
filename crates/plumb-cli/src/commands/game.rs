@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 
 use crate::context::Context;
 
+mod differential;
 mod harness;
 
 /// The plugin's file in the loader's folder.
@@ -257,11 +258,11 @@ pub struct Test {
     /// The suite folder: `suite.toml` and the test package's source tree in `source/`.
     suite: PathBuf,
     /// The neighbourhood folder to copy and load, e.g. `N004`.
-    #[arg(long)]
-    hood: String,
+    #[arg(long, required_unless_present = "vm_only")]
+    hood: Option<String>,
     /// The lot to run the tests on, by its name in the neighbourhood.
-    #[arg(long)]
-    lot: String,
+    #[arg(long, required_unless_present = "vm_only")]
+    lot: Option<String>,
     /// Only tests whose name contains this text.
     #[arg(long)]
     filter: Option<String>,
@@ -280,6 +281,12 @@ pub struct Test {
     /// Print the results as one JSON document on stdout; the progress lines go to stderr.
     #[arg(long)]
     json: bool,
+    /// Also run each test in the interpreter and report where it differs from the game.
+    #[arg(long)]
+    vm: bool,
+    /// Run the tests in the interpreter only, against the suite's expectations, without the game.
+    #[arg(long, conflicts_with = "vm")]
+    vm_only: bool,
 }
 
 /// `suite.toml`.
@@ -346,14 +353,6 @@ impl Test {
                 );
             }
         }
-        let config = cx.config()?;
-        let documents = config.user_dir.as_deref().context("user_dir isn't set in the config")?;
-        let bin = launcher_dir(&config.game_dir)?;
-        ensure!(
-            running_pipes()?.is_empty(),
-            "the game is already running; `plumb game stop` first"
-        );
-
         let mut tree = plumb_source::SourceTree::read(&self.suite.join("source"))?;
         harness::add_to(&mut tree);
         let manifest = plumb_source::Manifest::of(&tree)?;
@@ -363,21 +362,42 @@ impl Test {
         );
         let (writer, _) = plumb_source::build(&tree, None)?;
         let package = writer.write()?;
+        if self.vm_only {
+            return self.run_vm_only(&suite, package);
+        }
+        let vm = if self.vm {
+            Some(differential::run_suite(
+                package.clone(),
+                &suite,
+                self.filter.as_deref(),
+            )?)
+        } else {
+            None
+        };
 
-        let root = scratch_root("game-test", &self.hood)?;
+        let hood = self.hood.clone().context("--hood is required")?;
+        let config = cx.config()?;
+        let documents = config.user_dir.as_deref().context("user_dir isn't set in the config")?;
+        let bin = launcher_dir(&config.game_dir)?;
+        ensure!(
+            running_pipes()?.is_empty(),
+            "the game is already running; `plumb game stop` first"
+        );
+
+        let root = scratch_root("game-test", &hood)?;
         ensure!(
             !root.starts_with(documents),
             "the scratch folder must not be inside the documents folder"
         );
         let before = snapshot(documents)?;
-        prepare_user_data(documents, &root, &self.hood, !self.reuse)?;
+        prepare_user_data(documents, &root, &hood, !self.reuse)?;
         let downloads = root.join("Downloads");
         std::fs::create_dir_all(&downloads)?;
         std::fs::write(downloads.join(format!("ts2test-{}.package", suite.name)), package)?;
 
         let run = Run {
-            hood: self.hood.clone(),
-            lot: Some(self.lot.clone()),
+            hood,
+            lot: self.lot.clone(),
             mode: Some(Mode::Live),
             speed: None,
             startup_cheats: Vec::new(),
@@ -403,6 +423,10 @@ impl Test {
             remove_scratch(&root)?;
         }
         let changed = changes(&before, &snapshot(documents)?);
+        let mut result = result;
+        if let (Some(vm), Ok(results)) = (vm, result.as_mut()) {
+            compare(results, vm, self.json);
+        }
         if self.json {
             let report = json!({
                 "suite": suite.name,
@@ -420,6 +444,65 @@ impl Test {
         let failures = result?.iter().filter(|r| !r.passed).count();
         ensure!(failures == 0, "{failures} of the suite's tests failed");
         Ok(())
+    }
+}
+
+impl Test {
+    /// Runs the suite in the interpreter alone; a test passes when the interpreter's outcome
+    /// meets the suite's expectation.
+    fn run_vm_only(&self, suite: &Suite, package: Vec<u8>) -> Result<()> {
+        let mut results = Vec::new();
+        for (i, outcome) in differential::run_suite(package, suite, self.filter.as_deref())? {
+            let result = result_of(&suite.tests[i], &outcome, None);
+            let line = describe(&result);
+            if self.json {
+                eprintln!("{line}");
+            } else {
+                println!("{line}");
+            }
+            results.push(result);
+        }
+        if self.json {
+            let report = json!({ "suite": suite.name, "tests": results, "error": null, "vm_only": true });
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        }
+        let failures = results.iter().filter(|r| !r.passed && r.result != "skipped").count();
+        ensure!(
+            failures == 0,
+            "{failures} of the suite's tests failed in the interpreter"
+        );
+        Ok(())
+    }
+}
+
+/// Attaches the interpreter's outcome to each game result and prints the tests where they differ.
+fn compare(results: &mut [TestResult], vm: Vec<(usize, Value)>, json: bool) {
+    let mut differ = 0;
+    for (result, (_, outcome)) in results.iter_mut().zip(vm) {
+        let game = json!({
+            "result": result.result,
+            "reports": result.reports,
+            "error": result.error,
+        });
+        if outcome["result"] != "skipped" {
+            result.vm_difference = differential::difference(&game, &outcome);
+        }
+        if let Some(d) = &result.vm_difference {
+            differ += 1;
+            let line = format!("VM differs 0x{:04X} {}: {d}", result.tree, result.name);
+            if json {
+                eprintln!("{line}");
+            } else {
+                println!("{line}");
+            }
+        }
+        result.vm = Some(outcome);
+    }
+    let line = format!("{differ} of {} tests differ in the interpreter", results.len());
+    if json {
+        eprintln!("{line}");
+    } else {
+        println!("{line}");
     }
 }
 
@@ -445,6 +528,11 @@ struct TestResult {
     minutes: Option<i64>,
     /// Why the harness couldn't run the test.
     message: Option<String>,
+    /// With `--vm`, the interpreter's outcome, and how it differs from the game's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vm: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vm_difference: Option<String>,
 }
 
 /// Runs each test and prints a line for it.
@@ -466,6 +554,8 @@ fn run_suite(client: &mut Client, suite: &Suite, options: &RunOptions) -> Result
             error: Value::Null,
             minutes: None,
             message: Some(format!("{error:#}")),
+            vm: None,
+            vm_difference: None,
         });
         let line = describe(&result);
         if options.json {
@@ -502,22 +592,29 @@ fn run_one(
     if outcome["result"] == "aborted" {
         outcome["result"] = json!("timeout");
     }
+    Ok(result_of(test, &outcome, minutes))
+}
+
+/// A test's result from the outcome the plugin (or the interpreter) gave.
+fn result_of(test: &SuiteTest, outcome: &Value, minutes: Option<i64>) -> TestResult {
     let checks_pass = outcome["reports"]
         .as_array()
         .into_iter()
         .flatten()
         .all(|r| r["actual"] == r["expected"]);
-    Ok(TestResult {
+    TestResult {
         tree: test.tree,
         name: test.name.clone(),
-        passed: test.expect.matches(&outcome) && checks_pass,
+        passed: test.expect.matches(outcome) && checks_pass,
         result: outcome["result"].as_str().unwrap_or("?").to_owned(),
         me: outcome["me"].as_u64(),
         reports: outcome["reports"].clone(),
         error: outcome["error"].clone(),
         minutes,
-        message: None,
-    })
+        message: outcome["message"].as_str().map(str::to_owned),
+        vm: None,
+        vm_difference: None,
+    }
 }
 
 /// A result's line: pass or FAIL, the tree, the name, what it did and the failed checks.
@@ -531,6 +628,8 @@ fn describe(result: &TestResult) -> String {
         ),
         "timeout" => format!("timed out after {} game minutes", result.minutes.unwrap_or(0)),
         "failed" => format!("couldn't run: {}", result.message.as_deref().unwrap_or("")),
+        "unmodelled" => format!("unmodelled: {}", result.message.as_deref().unwrap_or("")),
+        "skipped" => format!("skipped: {}", result.message.as_deref().unwrap_or("")),
         other => match result.minutes {
             Some(minutes) => format!("{other} after {minutes} game minutes"),
             None => other.to_owned(),
@@ -544,7 +643,11 @@ fn describe(result: &TestResult) -> String {
         .collect();
     format!(
         "{} 0x{:04X} {} ({got}, {} checks{}{})",
-        if result.passed { "pass" } else { "FAIL" },
+        match (result.passed, result.result.as_str()) {
+            (_, "skipped") => "skip",
+            (true, _) => "pass",
+            (false, _) => "FAIL",
+        },
         result.tree,
         result.name,
         reports.len(),
@@ -930,6 +1033,10 @@ mod tests {
                 );
                 let key = ResourceKey::new(TypeId::BHAV, GLOBAL_GROUP, instance as u32, 0);
                 assert!(package.find(&key).is_some(), "{}: no tree {instance:#x}", suite.name);
+            }
+            // Every test runs in the interpreter to an outcome, whatever it is.
+            for (_, outcome) in differential::run_suite(writer.write().unwrap(), &suite, None).unwrap() {
+                assert!(outcome["result"].is_string(), "{}: {outcome}", suite.name);
             }
             count += 1;
         }
