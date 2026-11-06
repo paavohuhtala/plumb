@@ -5,6 +5,8 @@ import { navigate, type Route } from "../../route";
 import { Icon } from "../../ui/Icon";
 import { keyStatus, modName } from "./mods";
 import styles from "../tree/Problems.module.css";
+import { bareKey } from "../../lib/keys";
+import { count } from "../../lib/format";
 
 type ModProblem = { key: string; label: string; detail: string; compare: Route | null };
 
@@ -29,7 +31,7 @@ export function useModProblems(route: Route | undefined): ModProblemState | unde
         .filter((k) => !k.same_as_beneath)
         .map((k) => ({
           key: k.key,
-          label: k.name ?? k.key.replace(/^plumb:/, ""),
+          label: k.name ?? bareKey(k.key),
           detail: keyStatus(k, nameOf),
           compare:
             k.beneath?.hash && k.hash
@@ -44,7 +46,7 @@ export function useModProblems(route: Route | undefined): ModProblemState | unde
         const [winner, ...hidden] = c.copies;
         return {
           key: c.key,
-          label: c.name ?? c.key.replace(/^plumb:/, ""),
+          label: c.name ?? bareKey(c.key),
           detail: `${nameOf(winner.package)} hides ${hidden.map((h) => nameOf(h.package)).join(", ")}`,
           compare:
             winner.hash && hidden[0]?.hash
@@ -56,9 +58,7 @@ export function useModProblems(route: Route | undefined): ModProblemState | unde
 }
 
 export const modProblemText = (items: ModProblem[]) =>
-  items.length
-    ? `${items.length.toLocaleString("en-US")} ${items.length === 1 ? "conflict" : "conflicts"}`
-    : "No conflicts";
+  items.length ? count(items.length, "conflict") : "No conflicts";
 
 export function ModProblems({ state }: { state: ModProblemState | undefined }) {
   const items = state?.items;

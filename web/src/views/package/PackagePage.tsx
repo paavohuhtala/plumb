@@ -14,10 +14,9 @@ import { LocationBar } from "../../ui/LocationBar";
 import { SearchField } from "../../ui/SearchField";
 import { sharedText } from "../mods/mods";
 import styles from "./PackagePage.module.css";
+import { hexDigits, num } from "../../lib/format";
 
 const ROW_HEIGHT = 30;
-const hex = (n: number) => n.toString(16).toUpperCase().padStart(8, "0");
-const n = (x: number) => x.toLocaleString("en-US");
 
 const open = (e: Entry | undefined) => e && navigate({ view: "resource", key: e.key });
 
@@ -57,8 +56,8 @@ function ModSummary({ path }: { path: string }) {
   if (!mod) return null;
   return (
     <p className={styles.mod}>
-      Mod, load order {mod.position + 1}: adds {n(mod.adds)}
-      {mod.overrides_game > 0 && `, over the game ${n(mod.overrides_game)}`}
+      Mod, load order {mod.position + 1}: adds {num(mod.adds)}
+      {mod.overrides_game > 0 && `, over the game ${num(mod.overrides_game)}`}
       {mod.conflicts > 0 && `, ${sharedText(mod)}`}.{" "}
       <button type="button" className={styles.link} onClick={() => navigate({ view: "mods", path })}>
         Open in Mods
@@ -152,13 +151,13 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
           <option value="">All types</option>
           {types.map(([t, count]) => (
             <option key={t} value={t}>
-              {t} ({n(count)})
+              {t} ({num(count)})
             </option>
           ))}
         </select>
         {entries.data && (
           <span className={styles.dim}>
-            {rows.length === all.length ? `${n(all.length)} resources` : `${n(rows.length)} of ${n(all.length)}`}
+            {rows.length === all.length ? `${num(all.length)} resources` : `${num(rows.length)} of ${num(all.length)}`}
           </span>
         )}
       </div>
@@ -205,10 +204,10 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
                         <span className={styles.name}>{e.name}</span>
                       </td>
                     )}
-                    <td className={styles.code}>{hex(e.group)}</td>
-                    <td className={styles.code}>{hex(e.instance)}</td>
-                    {resources && <td className={styles.code}>{e.resource ? hex(e.resource) : ""}</td>}
-                    <td className={styles.num}>{e.size === null ? "Unreadable" : n(e.size)}</td>
+                    <td className={styles.code}>{hexDigits(e.group)}</td>
+                    <td className={styles.code}>{hexDigits(e.instance)}</td>
+                    {resources && <td className={styles.code}>{e.resource ? hexDigits(e.resource) : ""}</td>}
+                    <td className={styles.num}>{e.size === null ? "Unreadable" : num(e.size)}</td>
                   </tr>
                 );
               })}

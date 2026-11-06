@@ -2,6 +2,7 @@
 // The call trees come flattened, each node after its parent at one depth less; a tree reached twice is one node.
 import type { CallTree } from "../../../api/CallTree";
 import { loadElk, roundedPath, type Box } from "./layout";
+import { bareKey, parseKey } from "../../../lib/keys";
 
 export type CallNode = {
   id: string;
@@ -17,13 +18,11 @@ export type CallEdge = { from: string; to: string; kind: "c" | "d" };
 
 export type CallGraph = { nodes: CallNode[]; edges: CallEdge[] };
 
-const short = (key: string) => key.replace(/^plumb:/, "");
-
 /** What a node says under its name: how it is reached, or its type and instance. */
 function subOf(n: CallTree["nodes"][number]): string {
   if (n.via !== "call") return n.label && n.via.startsWith("hook") ? `${n.label} ${n.via}` : n.via;
   if (!n.key) return "unresolved";
-  const [type, , instance] = short(n.key).split("/");
+  const { type, instance } = parseKey(n.key);
   return `${type} 0x${instance}`;
 }
 
@@ -31,7 +30,7 @@ function subOf(n: CallTree["nodes"][number]): string {
 export function callGraph(self: { key: string; name: string | null }, callers: CallTree, callees: CallTree): CallGraph {
   const nodes = new Map<string, CallNode>();
   const edges = new Map<string, CallEdge>();
-  const me: CallNode = { id: self.key, key: self.key, name: self.name ?? short(self.key), sub: "", side: "self" };
+  const me: CallNode = { id: self.key, key: self.key, name: self.name ?? bareKey(self.key), sub: "", side: "self" };
   const add = (tree: CallTree, side: "caller" | "callee") => {
     const stack: string[] = [me.id];
     const found: CallNode[] = [];
@@ -40,7 +39,7 @@ export function callGraph(self: { key: string; name: string | null }, callers: C
       stack[n.depth] = id;
       const parent = stack[n.depth - 1] ?? me.id;
       if (!nodes.has(id) && id !== me.id) {
-        const node: CallNode = { id, key: n.key, name: n.name ?? n.label ?? short(n.key ?? ""), sub: subOf(n), side };
+        const node: CallNode = { id, key: n.key, name: n.name ?? n.label ?? bareKey(n.key ?? ""), sub: subOf(n), side };
         nodes.set(id, node);
         found.push(node);
       }

@@ -13,15 +13,14 @@ import { navigate } from "../../route";
 import { Icon } from "../../ui/Icon";
 import { ModProblems, useModProblems } from "../mods/ModProblems";
 import styles from "./Problems.module.css";
-
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+import { count } from "../../lib/format";
 
 /** The diagnostics as the status bar counts them: errors and warnings are problems, the rest hints. */
 export function countText(diagnostics: SourceDiagnostic[]): string {
   const problems = diagnostics.filter((d) => d.severity !== "info").length;
   const hints = diagnostics.length - problems;
   if (!diagnostics.length) return "No problems";
-  return [problems && plural(problems, "problem"), hints && plural(hints, "hint")].filter(Boolean).join(", ");
+  return [problems && count(problems, "problem"), hints && count(hints, "hint")].filter(Boolean).join(", ");
 }
 
 /** The focused tree's Sima, or none while no tree is focused. */

@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { History } from "../../api/History";
 import type { OverrideStack } from "../../api/OverrideStack";
 import { get } from "../../client";
-import { entityKind } from "../../lib/entity";
+import { entityKind } from "../../lib/keys";
 import type { Syntax } from "../../lib/queries";
 import { Segmented } from "../../ui/Segmented";
 import { DiffTable } from "./DiffTable";

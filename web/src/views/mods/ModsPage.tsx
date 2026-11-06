@@ -13,6 +13,8 @@ import { Segmented } from "../../ui/Segmented";
 import { ConflictList } from "./ConflictList";
 import { differing, filterMods, keyStatus, modFolder, modName, sharedText, type ModFilter } from "./mods";
 import styles from "./ModsPage.module.css";
+import { bareKey } from "../../lib/keys";
+import { count, num } from "../../lib/format";
 
 const FILTERS = [
   ["all", "All"],
@@ -20,7 +22,6 @@ const FILTERS = [
   ["overrides", "Over the game"],
 ] as const;
 
-const n = (x: number) => x.toLocaleString("en-US");
 const openMod = (path: string) => navigate({ view: "mods", path });
 
 function ModList({ packages }: { packages: ModPackage[] }) {
@@ -34,8 +35,8 @@ function ModList({ packages }: { packages: ModPackage[] }) {
         <Segmented label="Show" options={FILTERS} value={filter} onChange={setFilter} />
         <span className={styles.dim}>
           {shown.length === packages.length
-            ? `${n(packages.length)} packages`
-            : `${n(shown.length)} of ${n(packages.length)}`}
+            ? `${num(packages.length)} packages`
+            : `${num(shown.length)} of ${num(packages.length)}`}
         </span>
       </div>
       <table className={styles.table} aria-label="Mods">
@@ -59,9 +60,9 @@ function ModList({ packages }: { packages: ModPackage[] }) {
                 </button>
                 <div className={styles.folder}>{modFolder(p.rel)}</div>
               </td>
-              <td className={styles.num}>{n(p.entries)}</td>
-              <td className={styles.num}>{n(p.adds)}</td>
-              <td className={styles.num}>{p.overrides_game ? n(p.overrides_game) : ""}</td>
+              <td className={styles.num}>{num(p.entries)}</td>
+              <td className={styles.num}>{num(p.adds)}</td>
+              <td className={styles.num}>{p.overrides_game ? num(p.overrides_game) : ""}</td>
               <td className={`${styles.num} ${differing(p) ? "" : styles.dim}`}>{p.conflicts ? sharedText(p) : ""}</td>
             </tr>
           ))}
@@ -94,7 +95,7 @@ function Keys({
         {identical > 0 && (
           <label className={styles.check}>
             <input type="checkbox" checked={!differsOnly} onChange={(e) => setDiffersOnly(!e.target.checked)} />
-            Show {n(identical)} identical to the copy beneath
+            Show {num(identical)} identical to the copy beneath
           </label>
         )}
       </div>
@@ -109,7 +110,7 @@ function Keys({
                   className={styles.name}
                   onClick={() => navigate({ view: "resource", key: k.key })}
                 >
-                  {k.name ?? k.key.replace(/^plumb:/, "")}
+                  {k.name ?? bareKey(k.key)}
                 </button>
               </td>
               <td className={styles.type}>{k.type_name}</td>
@@ -131,7 +132,7 @@ function Keys({
           ))}
         </tbody>
       </table>
-      {more > 0 && <p className={styles.dim}>And {n(more)} more</p>}
+      {more > 0 && <p className={styles.dim}>And {num(more)} more</p>}
     </section>
   );
 }
@@ -155,26 +156,26 @@ function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: string) =
       <dl className={styles.facts}>
         <div>
           <dt>Resources</dt>
-          <dd>{n(mod.entries)}</dd>
+          <dd>{num(mod.entries)}</dd>
         </div>
         <div>
           <dt>Adds</dt>
-          <dd>{n(mod.adds)}</dd>
+          <dd>{num(mod.adds)}</dd>
         </div>
         <div>
           <dt>Over the game</dt>
-          <dd>{n(mod.overrides_game)}</dd>
+          <dd>{num(mod.overrides_game)}</dd>
         </div>
         <div>
           <dt>Shared with mods</dt>
           <dd>
             {mod.conflicts ? sharedText(mod) : "None"}
-            {mod.conflicts > 0 && <span className={styles.dim}>, wins {n(mod.wins)}</span>}
+            {mod.conflicts > 0 && <span className={styles.dim}>, wins {num(mod.wins)}</span>}
           </dd>
         </div>
       </dl>
       {mod.types.length > 0 && (
-        <p className={styles.types}>{mod.types.map((t) => `${t.type_name} ${n(t.count)}`).join(", ")}</p>
+        <p className={styles.types}>{mod.types.map((t) => `${t.type_name} ${num(t.count)}`).join(", ")}</p>
       )}
       {mod.with.length > 0 && (
         <section className={styles.sect} aria-label="Shares keys with">
@@ -186,14 +187,14 @@ function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: string) =
                   {nameOf(w.path)}
                 </button>
                 <span className={styles.dim}>
-                  {n(w.keys)} {w.keys === 1 ? "key" : "keys"}, wins {n(w.wins)}
+                  {count(w.keys, "key")}, wins {num(w.wins)}
                 </span>
               </li>
             ))}
           </ul>
           {withShown.length < mod.with.length && (
             <button type="button" className={styles.more} onClick={() => setAllWith(true)}>
-              {n(mod.with.length - withShown.length)} more
+              {num(mod.with.length - withShown.length)} more
             </button>
           )}
         </section>

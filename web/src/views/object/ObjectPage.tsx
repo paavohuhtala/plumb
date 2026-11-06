@@ -19,8 +19,10 @@ import { modName } from "../mods/mods";
 import { Overrides } from "../overrides/Overrides";
 import { Colours } from "./Colours";
 import { advertShort, whoText } from "./interactions";
-import { KeyLink, TreeLinkView, hex, instanceOf } from "./links";
+import { KeyLink, TreeLinkView } from "./links";
 import styles from "./ObjectPage.module.css";
+import { bareKey, instanceHex, typeOf } from "../../lib/keys";
+import { count, hex } from "../../lib/format";
 
 type View = ObjectPart | "overview";
 
@@ -36,8 +38,6 @@ const VIEWS = [
 /** How many library trees the Code view lists before a button shows the rest. */
 const LIBRARY_PREVIEW = 12;
 
-const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
-
 /** The mod package a user object comes from, opening its page in the Mods tab. */
 export function ModLink({ path }: { path: string }) {
   return (
@@ -49,7 +49,6 @@ export function ModLink({ path }: { path: string }) {
 
 /** Names for tables the game leaves unnamed, by resource type. */
 const TABLE_KINDS: Record<string, string> = { CTSS: "Catalog", TTAs: "Pie menu", "STR#": "Strings", BCON: "Constants" };
-const typeOf = (key: string) => key.replace(/^plumb:/, "").split("/")[0];
 const tableName = (t: Table) => t.name ?? TABLE_KINDS[typeOf(t.key)] ?? typeOf(t.key);
 
 /** Names in a short list: the first two, then how many more. */
@@ -60,7 +59,7 @@ const firstNames = (names: string[]) =>
 const compare = (hidden: string, used: string) => navigate({ view: "diff", a: hidden, b: used });
 
 /** Another copy of the same GUID, by its key: it usually has the same name. */
-const copyName = (n: Named): Named => ({ key: n.key, name: n.key.replace(/^plumb:/, "") });
+const copyName = (n: Named): Named => ({ key: n.key, name: bareKey(n.key) });
 
 /** The index of the row a click landed in, or -1. */
 function rowOf(e: MouseEvent) {
@@ -154,7 +153,7 @@ function Overview({ o, show }: { o: GameObject; show: (view: View) => void }) {
             {o.group}
           </Fact>
           <Fact term="Definition" code>
-            {instanceOf(o.key)}
+            {instanceHex(o.key)}
           </Fact>
           <Fact term="Library">
             {o.library ? (
@@ -302,7 +301,7 @@ function TreeTable({ trees, owner }: { trees: Named[]; owner?: string }) {
       <tbody>
         {trees.map((t) => (
           <tr key={t.key}>
-            <td className={`${styles.code} ${styles.instance}`}>{instanceOf(t.key)}</td>
+            <td className={`${styles.code} ${styles.instance}`}>{instanceHex(t.key)}</td>
             <td>
               <KeyLink named={owner ? { ...t, key: treeFor(t.key, owner) } : t} />
             </td>
@@ -392,7 +391,7 @@ function Tables({ tables, unit, none }: { tables: Table[]; unit: string; none: s
               <td>
                 <KeyLink named={{ key: t.key, name: tableName(t) }} />
               </td>
-              <td className={styles.code}>{instanceOf(t.key)}</td>
+              <td className={styles.code}>{instanceHex(t.key)}</td>
               <td className={styles.num}>{t.count}</td>
             </tr>
           ))}
@@ -420,7 +419,7 @@ function Files({ files }: { files: Named[] }) {
               <td>
                 <KeyLink named={{ key: f.key, name: typeOf(f.key) }} />
               </td>
-              <td className={styles.code}>{instanceOf(f.key)}</td>
+              <td className={styles.code}>{instanceHex(f.key)}</td>
               <td>{f.name ?? <span className={styles.dim}>Unnamed</span>}</td>
             </tr>
           ))}

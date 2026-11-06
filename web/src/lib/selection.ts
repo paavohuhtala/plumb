@@ -4,7 +4,7 @@
 import { useCallback } from "react";
 import { create } from "zustand";
 import { useEditors } from "./editors";
-import { entityKind } from "./entity";
+import { bhavKey, entityKind } from "./keys";
 import { treeRef, type TreeRef } from "./tree";
 
 const NONE: readonly number[] = [];
@@ -45,19 +45,14 @@ export function selectTarget(tabId: string, key: string, target: string | null) 
 // Nodes to select in a tree when a tab shows it, such as the call site a reference points at; the page showing
 // the tree, already open or opened by it, takes them.
 const usePending = create<Record<string, readonly number[] | undefined>>(() => ({}));
-export const pendingKey = (key: string) =>
-  key
-    .replace(/^plumb:tree\//, "plumb:BHAV/")
-    .split("?")[0]
-    .toUpperCase();
 
 export function selectOnOpen(key: string, nodes: readonly number[]) {
-  usePending.setState({ [pendingKey(key)]: nodes });
+  usePending.setState({ [bhavKey(key)]: nodes });
 }
 
 /** The nodes waiting for `key`, and a function that marks them taken. */
 export function usePendingNodes(key: string): [readonly number[] | undefined, () => void] {
-  const at = pendingKey(key);
+  const at = bhavKey(key);
   const taken = useCallback(() => usePending.setState({ [at]: undefined }), [at]);
   return [usePending((s) => s[at]), taken];
 }

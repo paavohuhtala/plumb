@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { OverrideStack } from "../../api/OverrideStack";
 import { get } from "../../client";
-import { entityKind } from "../../lib/entity";
+import { entityKind } from "../../lib/keys";
 import { place } from "../../lib/place";
 import type { Syntax } from "../../lib/queries";
 import { navigate } from "../../route";
@@ -14,6 +14,7 @@ import { DiffTable } from "./DiffTable";
 import { parseSide, useSideText, type DiffSide } from "./side";
 import { SYNTAXES } from "./VersionDiff";
 import styles from "./Diff.module.css";
+import { bareKey } from "../../lib/keys";
 
 /** A side's key, and where its copy lives. */
 function SideName({ side }: { side: DiffSide }) {
@@ -25,7 +26,7 @@ function SideName({ side }: { side: DiffSide }) {
   return (
     <div className={styles.sideName}>
       <button type="button" className={styles.link} onClick={() => navigate({ view: "resource", key: side.key })}>
-        {side.key.replace(/^plumb:/, "")}
+        {bareKey(side.key)}
       </button>
       <span className={styles.dim}>
         {copy ? place(copy) : ""}

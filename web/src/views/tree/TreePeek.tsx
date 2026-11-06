@@ -1,6 +1,7 @@
 // A peek at a called tree, shown on hover over its name: what it is, its parameters and its size.
 import { useTree } from "../../lib/queries";
 import styles from "./CodeView.module.css";
+import { bareKey } from "../../lib/keys";
 
 const SCOPE: Record<string, string> = { private: "Private", semiglobal: "Semi-global", global: "Global" };
 
@@ -12,7 +13,7 @@ export function TreePeek({ target }: { target: string }) {
   const params = t.param_names.length ? t.param_names.join(", ") : String(t.args);
   return (
     <>
-      <div className={styles.peekName}>{t.name ?? t.key.replace(/^plumb:/, "")}</div>
+      <div className={styles.peekName}>{t.name ?? bareKey(t.key)}</div>
       <div className={styles.peekSub}>
         {SCOPE[t.scope] ?? "Tree"} {t.key.split("/").pop()}
         {t.library?.name ? `, ${t.library.name}` : ""}

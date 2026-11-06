@@ -20,7 +20,8 @@ import {
   useAnnotate,
   variablesOf,
 } from "../../lib/annotations";
-import { referenceKey, showReferences } from "../../lib/references";
+import { referenceKey } from "../../lib/keys";
+import { showReferences } from "../../lib/references";
 import { navigate } from "../../route";
 import { AnnotationEditor, type Edit } from "./AnnotationEditor";
 import { codeLines, highlightKey, isTree, lineNodes, nodeOf, opens, type Segment } from "./code";

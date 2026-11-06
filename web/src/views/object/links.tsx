@@ -4,16 +4,13 @@ import type { TreeLink } from "../../api/TreeLink";
 import { treeFor } from "../../lib/tree";
 import { navigate } from "../../route";
 import styles from "./links.module.css";
-
-export const hex = (n: number, width = 4) => `0x${n.toString(16).toUpperCase().padStart(width, "0")}`;
-
-/** The instance of a key URI, `plumb:TYPE/GROUP/INSTANCE`, as 0x hex. */
-export const instanceOf = (key: string) => `0x${key.split("/").pop()!.toUpperCase().padStart(4, "0")}`;
+import { hex } from "../../lib/format";
+import { bareKey } from "../../lib/keys";
 
 export function KeyLink({ named }: { named: Named }) {
   return (
     <button type="button" className={styles.link} onClick={() => navigate({ view: "resource", key: named.key })}>
-      {named.name ?? named.key.replace(/^plumb:/, "")}
+      {named.name ?? bareKey(named.key)}
     </button>
   );
 }

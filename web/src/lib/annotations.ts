@@ -9,18 +9,8 @@ import type { Source } from "../api/Source";
 import type { VariableAnnotation } from "../api/VariableAnnotation";
 import { create } from "zustand";
 import { post } from "../client";
+import { treeAddress } from "./keys";
 import { useLayout } from "./layout";
-
-/** A tree key in its entity form, `plumb:tree/<group>/<instance>`, upper case, without an owner. */
-export function treeAddress(key: string): string {
-  const [g, i] = key
-    .replace(/^plumb:/, "")
-    .split("?")[0]
-    .split("#")[0]
-    .split("/")
-    .slice(1);
-  return `plumb:tree/${g?.toUpperCase()}/${i?.toUpperCase()}`;
-}
 
 /** The address of a node, for its comment. */
 export const nodeAddress = (key: string, node: number) => `${treeAddress(key)}#n${node}`;

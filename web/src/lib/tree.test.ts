@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { groupOf, treeFor, treeRef, treeUri } from "./tree";
+import { groupOf } from "./keys";
+import { treeFor, treeRef, treeUri } from "./tree";
 
 test("a tree key carries its owner in the query", () => {
   expect(treeRef("plumb:tree/7F92832C/200A?owner=7f2785fb")).toEqual({

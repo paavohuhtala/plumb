@@ -20,6 +20,8 @@ import { GraphView } from "./graph/GraphView";
 import { OwnerMenu } from "./OwnerMenu";
 import { TreeCalls } from "./TreeCalls";
 import styles from "./TreePage.module.css";
+import { count } from "../../lib/format";
+import { bareKey } from "../../lib/keys";
 
 type View = TreePart | "sima";
 
@@ -42,7 +44,7 @@ function crumbsOf(t: Tree): Crumb[] {
     t.scope === "private" && owner
       ? { name: owner.name ?? "Object", onClick: () => navigate({ view: "resource", key: owner.key, part: "code" }) }
       : { name: t.scope === "global" ? "Globals" : (t.library?.name ?? "Library") };
-  return [scope, { name: t.name ?? t.key.replace(/^plumb:/, "") }];
+  return [scope, { name: t.name ?? bareKey(t.key) }];
 }
 
 /** The tree's code in `syntax`, under a strip saying where it came from and what it leaves out; `children` go in
@@ -79,7 +81,7 @@ function Code({
             className={styles.lensLink}
             onClick={() => useLayout.getState().setBottomTab("problems")}
           >
-            {hints === 1 ? "1 hint" : `${hints} hints`}
+            {count(hints, "hint")}
           </button>
         )}
         {children}

@@ -5,6 +5,7 @@ import { useMods } from "../lib/queries";
 import { navigate } from "../route";
 import { differing, modName, sharedText } from "../views/mods/mods";
 import styles from "../ui/Tree.module.css";
+import { num } from "../lib/format";
 
 /** How many of the mods whose keys differ the Browser lists. */
 const SHOWN = 8;
@@ -33,7 +34,7 @@ export function ModsRow() {
               onClick={() => navigate({ view: "mods" })}
             >
               <span className={styles.name}>All mods</span>
-              <span className={styles.count}>{mods.data.packages.length.toLocaleString("en-US")}</span>
+              <span className={styles.count}>{num(mods.data.packages.length)}</span>
             </button>
           </div>
         </li>

@@ -3,16 +3,6 @@
 import { create } from "zustand";
 import { useLayout } from "./layout";
 
-/** The resource key a token's target refers to, for its references. */
-export function referenceKey(target: string): string | null {
-  const hash = target.lastIndexOf("#");
-  const fragment = hash > target.lastIndexOf("/");
-  if (target.startsWith("plumb:tree/"))
-    return fragment ? null : target.replace("plumb:tree/", "plumb:BHAV/").split("?")[0];
-  if (/^plumb:(field|primitive|lua|object)\//.test(target)) return null;
-  return fragment ? target.slice(0, hash) : target;
-}
-
 export const useReferenceTarget = create<{ key: string | null }>(() => ({ key: null }));
 
 /** Shows the references of `key` in the bottom panel. */

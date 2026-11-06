@@ -8,9 +8,7 @@ import { Label } from "../../ui/Label";
 import { Places, type Place } from "../../ui/Places";
 import { DOCS } from "../docs/docs";
 import styles from "./HomePage.module.css";
-
-const n = (x: number) => x.toLocaleString("en-US");
-const count = (x: number, one: string) => `${n(x)} ${one}${x === 1 ? "" : "s"}`;
+import { count, num } from "../../lib/format";
 
 function Fact({ term, children }: { term: string; children: React.ReactNode }) {
   return (
@@ -40,7 +38,7 @@ export function HomePage() {
       route: { view: "mods" },
       icon: "box",
       name: "Mods",
-      summary: mods.data ? `${n(mods.data.packages.length)} installed` : "Installed mods",
+      summary: mods.data ? `${num(mods.data.packages.length)} installed` : "Installed mods",
     },
     {
       route: { view: "mods", show: "conflicts" },
@@ -50,7 +48,7 @@ export function HomePage() {
         differ === null
           ? "Keys mods differ on"
           : differ
-            ? `${n(differ)} ${differ === 1 ? "key differs" : "keys differ"} between mods`
+            ? `${count(differ, "key differs", "keys differ")} between mods`
             : "None",
     },
   ];
@@ -64,7 +62,7 @@ export function HomePage() {
         {(status.error ?? packs.error) && <p className={styles.error}>{(status.error ?? packs.error)!.message}</p>}
         {s && (
           <dl className={styles.facts}>
-            <Fact term="Packs">{n(game.length)}</Fact>
+            <Fact term="Packs">{num(game.length)}</Fact>
             <Fact term="Game">
               {count(s.game_index.packages, "package")}, {count(s.game_index.entries, "resource")}
             </Fact>
@@ -101,8 +99,8 @@ export function HomePage() {
                 {game.map((p) => (
                   <tr key={p.code}>
                     <td>{p.code}</td>
-                    <td className={styles.num}>{n(p.live)}</td>
-                    <td className={`${styles.num} ${styles.dim}`}>{p.history ? n(p.history) : ""}</td>
+                    <td className={styles.num}>{num(p.live)}</td>
+                    <td className={`${styles.num} ${styles.dim}`}>{p.history ? num(p.history) : ""}</td>
                   </tr>
                 ))}
               </tbody>

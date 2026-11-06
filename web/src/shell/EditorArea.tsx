@@ -1,7 +1,7 @@
 // The editor area: tabsets of routes. Drag a tab to an edge to split; double-click the preview tab to keep it.
 import { useCallback, useEffect, useRef } from "react";
 import { Separator, TabCloseButton, Workspace, type Orientation, type TabRenderProps } from "react-resizable-panels";
-import { entityKind } from "../lib/entity";
+import { entityKind, keyTitle } from "../lib/keys";
 import {
   attachWorkspace,
   closeTab,
@@ -32,12 +32,6 @@ import styles from "./EditorArea.module.css";
 
 const defaultModel = savedModel() ?? initialModel();
 
-/** A short name for a key URI: its type and instance, or the entity path after `plumb:`. */
-function shortKey(key: string): string {
-  const parts = key.replace(/^plumb:/, "").split("/");
-  return parts.length === 3 ? `${parts[0]} ${parts[2]}` : parts.join("/");
-}
-
 function useTitle(route: Route): { title: string; icon: IconName } {
   const kind = route.view === "resource" ? entityKind(route.key) : undefined;
   const key = route.view === "resource" ? route.key : "";
@@ -61,9 +55,9 @@ function useTitle(route: Route): { title: string; icon: IconName } {
       return { title: "Mods", icon: "box" };
     case "resource":
       if (kind === "object")
-        return { title: object.data?.name ?? object.data?.definition ?? shortKey(key), icon: "obj" };
-      if (kind === "tree") return { title: tree.data?.name ?? shortKey(key), icon: "code" };
-      return { title: shortKey(key), icon: "text" };
+        return { title: object.data?.name ?? object.data?.definition ?? keyTitle(key), icon: "obj" };
+      if (kind === "tree") return { title: tree.data?.name ?? keyTitle(key), icon: "code" };
+      return { title: keyTitle(key), icon: "text" };
   }
 }
 

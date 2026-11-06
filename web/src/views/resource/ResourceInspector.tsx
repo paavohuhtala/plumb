@@ -4,8 +4,9 @@ import type { OverrideStack } from "../../api/OverrideStack";
 import { get } from "../../client";
 import { place } from "../../lib/place";
 import { useRead } from "../../lib/queries";
-import { keyParts } from "./ResourcePage";
+import { parseKey } from "../../lib/keys";
 import styles from "../../ui/Inspector.module.css";
+import { num } from "../../lib/format";
 
 const FORMS: Record<string, string> = { sasm: ".sasm", toml: "TOML", group: "TOML (group)", raw: "None" };
 
@@ -15,7 +16,8 @@ export function ResourceInspector({ resourceKey }: { resourceKey: string }) {
     queryKey: ["overrides", resourceKey, false],
     queryFn: () => get<OverrideStack>("overrides", { key: resourceKey, fields: false }),
   });
-  const [type, id] = keyParts(resourceKey);
+  const { type, group, instance } = parseKey(resourceKey);
+  const id = `${group}/${instance}`;
   const used = stack.data?.copies[0];
   return (
     <div className={styles.inspector}>
@@ -27,7 +29,7 @@ export function ResourceInspector({ resourceKey }: { resourceKey: string }) {
         {read.data && (
           <>
             <dt>Size</dt>
-            <dd>{read.data.size.toLocaleString("en-US")} bytes</dd>
+            <dd>{num(read.data.size)} bytes</dd>
             <dt>Text form</dt>
             <dd>{FORMS[read.data.form] ?? read.data.form}</dd>
           </>

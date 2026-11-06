@@ -1,10 +1,8 @@
 import { expect, test } from "vitest";
 import type { Source } from "../api/Source";
-import { commentsOf, describeVariable, isVariable, nodeAddress, slotOf, treeAddress, variablesOf } from "./annotations";
+import { commentsOf, describeVariable, isVariable, nodeAddress, slotOf, variablesOf } from "./annotations";
 
 test("annotation addresses are on the tree's entity key, without its owner", () => {
-  expect(treeAddress("plumb:BHAV/7f61cd20/2005")).toBe("plumb:tree/7F61CD20/2005");
-  expect(treeAddress("plumb:tree/7F61CD20/2005?owner=7F2785FB")).toBe("plumb:tree/7F61CD20/2005");
   expect(nodeAddress("plumb:BHAV/7F61CD20/2005", 15)).toBe("plumb:tree/7F61CD20/2005#n15");
 });
 

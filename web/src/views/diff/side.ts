@@ -1,7 +1,7 @@
 // One side of a diff: a resource's text, of the copy in use or of one copy by content hash. A tree reads as code in
 // a syntax, with tokens and its node map; any other resource as its text form.
 import { useMemo } from "react";
-import { entityKind } from "../../lib/entity";
+import { entityKind } from "../../lib/keys";
 import { useRead, useSource, type Syntax } from "../../lib/queries";
 import { codeLines, lineNodes, type Segment } from "../tree/code";
 

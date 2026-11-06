@@ -1,6 +1,7 @@
 // How mods read: a package by its file name and folder, the filter over them, and what a shared key means.
 import type { ModKey } from "../../api/ModKey";
 import type { ModPackage } from "../../api/ModPackage";
+import { num } from "../../lib/format";
 
 /** A package's file name without `.package`, from its path under the user folder or on disk. */
 export const modName = (rel: string) => (rel.split("/").pop() ?? rel).replace(/\.package$/i, "");
@@ -8,15 +9,13 @@ export const modName = (rel: string) => (rel.split("/").pop() ?? rel).replace(/\
 /** The folder a package is in under the user folder, or nothing at its top. */
 export const modFolder = (rel: string) => rel.split("/").slice(0, -1).join("/");
 
-const n = (x: number) => x.toLocaleString("en-US");
-
 /** A package's shared keys whose copies differ between mods: the ones that can conflict. */
 export const differing = (p: ModPackage) => p.conflicts - p.identical;
 
 /** "N shared, M differ", or just "N shared" when every copy is identical. */
 export function sharedText(p: ModPackage): string {
   const d = differing(p);
-  return d ? `${n(p.conflicts)} shared, ${n(d)} differ` : `${n(p.conflicts)} shared`;
+  return d ? `${num(p.conflicts)} shared, ${num(d)} differ` : `${num(p.conflicts)} shared`;
 }
 
 export type ModFilter = "all" | "conflicts" | "overrides";

@@ -7,8 +7,7 @@ import { modProblemText, useModProblems } from "../views/mods/ModProblems";
 import { countText, useFocusedProblems } from "../views/tree/Problems";
 import { LanguageMenu } from "./LanguageMenu";
 import styles from "./StatusBar.module.css";
-
-const count = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
+import { count } from "../lib/format";
 
 export function StatusBar() {
   const connected = useDaemonEvents((s) => s.connected);

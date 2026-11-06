@@ -9,8 +9,7 @@ import type { LiveCopy } from "../../api/LiveCopy";
 import type { OverrideStack } from "../../api/OverrideStack";
 import { ChangeList } from "./ChangeList";
 import styles from "./Overrides.module.css";
-
-const hex = (n: number) => n.toString(16).toUpperCase().padStart(8, "0");
+import { hexDigits } from "../../lib/format";
 
 /** A copy, and the game's copy it sits over if it is user content, which a diff can compare it with. */
 function Copy({
@@ -35,7 +34,7 @@ function Copy({
         onClick={() => navigate({ view: "package", path: copy.package })}
       >
         {file}
-        {copy.resource !== 0 && <span className={styles.word}> {hex(copy.resource)}</span>}
+        {copy.resource !== 0 && <span className={styles.word}> {hexDigits(copy.resource)}</span>}
       </button>
       <span className={styles.place}>
         {place(copy)}

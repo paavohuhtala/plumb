@@ -1,4 +1,4 @@
-import { entityKind } from "../lib/entity";
+import { entityKind } from "../lib/keys";
 import { useEditors } from "../lib/editors";
 import { href, isObjectPart } from "../route";
 import { SidePanel } from "../ui/SidePanel";

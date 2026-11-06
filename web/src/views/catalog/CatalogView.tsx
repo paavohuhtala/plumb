@@ -12,10 +12,9 @@ import { SearchField } from "../../ui/SearchField";
 import { Thumbnail } from "../../ui/Thumbnail";
 import { NEEDS, firstDesc, matches, money, packOf, rating, sortObjects, type Sort, type SortKey } from "./objects";
 import styles from "./CatalogView.module.css";
+import { num } from "../../lib/format";
 
 const ROW_HEIGHT = 40;
-
-const thousands = (x: number) => x.toLocaleString("en-US");
 
 // Fixed column widths: sized to their content, columns would shift as the virtualized rows change. The name
 // column takes the rest of the width, and at least NAME_WIDTH.
@@ -128,8 +127,7 @@ export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
   const title = path ? (categories.get(path)?.name ?? path.split("/").pop()) : ALL_OBJECTS;
   const total = all.length;
   const noun = total === 1 ? "object" : "objects";
-  const count =
-    rows.length === total ? `${thousands(total)} ${noun}` : `${thousands(rows.length)} of ${thousands(total)} ${noun}`;
+  const count = rows.length === total ? `${num(total)} ${noun}` : `${num(rows.length)} of ${num(total)} ${noun}`;
 
   return (
     <div className={styles.view}>
