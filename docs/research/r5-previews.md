@@ -348,4 +348,3 @@ Each with what would settle it:
 5. Object front direction (±Y) and cull winding after the root rotation. Settle by rendering an object with text on it.
 6. The wall UV generator and diagonal walls; how drop-shadow quads are placed and what `tsNoShadow` does. Settle with a capture of a wall's vertex buffer.
 7. The resource word hashed into custom floor and wall thumbnail keys. Settle with a breakpoint on the hash call.
-8. What the TXTR header float (1 for objects, 2 for Sims, 3 for UI) controls. Its only reader is the material texture compositor, which reports the maximum over its layers, along with their smallest width and height, through an info method. Nothing that calls that method was found statically, and a breakpoint on the getter stays silent while browsing Buy and Build mode catalogues on a loaded lot, so it is probably read while textures load. Settle with a breakpoint set before a lot loads, or by editing the value on a test texture.

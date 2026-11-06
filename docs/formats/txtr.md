@@ -15,7 +15,7 @@ Block version 9 in all Maxis data except 68 `_cmpt_txtr` thumbnails in `objects.
 | height | u32 | |
 | format | u32 | [Formats](#formats) |
 | mip levels | u32 | levels in the chain, see [Mip chain](#mip-chain) |
-| header float | f32 | Stored by the game and returned by a getter; its consumer was not traced. UC: 1.0 for objects, floors and walls; 2.0 for Sim textures; 3.0 for some UI textures |
+| detail priority | f32 | How strongly the texture keeps its resolution when texture memory runs short, see [Detail priority](#detail-priority). UC: 1.0 for objects, floors and walls; 2.0 for Sim textures; 3.0 for some UI textures |
 | texture count | u32 | 1, or 6 for a cube map (`*-envcube_txtr`) |
 | unused | u32 | Read and written back unchanged. UC: always 0 |
 | file name | string | Versions > 6 only. UC: always empty |
@@ -76,6 +76,15 @@ The pixel format and the byte size of a `w × h` level (`txtr_GetPixelFormat`, `
 ### Load-time size reduction
 
 The Graphics Rules value `imageDataSizeReductionOnLoad` (default 0) makes the game drop that many of the largest levels while loading, halving the image each time. Textures of 1,024 pixels or fewer (`w·h ≤ 1024`) are never reduced, and the boolean `ignoreImageDataSizeReductionOnLoad` turns reduction off. This only changes what is uploaded; previews should use the full chain.
+
+### Detail priority
+
+When the game creates the Direct3D texture for a TXTR, it passes the detail priority along and keeps it with the texture. Its only reader is the texture memory manager. **Confirmed in game**: every TXTR texture created on the way to the neighbourhood view carries its file's value, and the manager is the only caller of the getter. What the manager does with it is **RE**:
+
+- While texture memory is over budget, it collects every managed 2D texture with weight `1 / priority`, orders them, and drops mip levels from them through `SetLOD` until usage is back under budget.
+- With the UI property `modulateClampedTextureDim` on, a texture stops being reduced once its next level's width or height times the weight would fall below the minimum texture dimension. So a texture's smallest allowed size scales with its priority: UI textures (3) keep the most detail, Sim textures (2) the next most, objects (1) the least. With the property off, every texture gets weight 1.
+
+Nothing else reads the value, so it doesn't affect what a texture looks like at full detail, and previews can ignore it. Compositor textures (a material's layered textures) report the highest priority among their layers.
 
 ## cLevelInfo (LIFO)
 
