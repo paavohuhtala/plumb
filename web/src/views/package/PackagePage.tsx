@@ -2,13 +2,10 @@
 // The resources list is virtualized, so a package of thousands scrolls as fast as one of ten; a click shows one in
 // the inspector, a double click or Enter opens it.
 import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { Entry } from "../../api/Entry";
-import type { Page } from "../../api/Page";
-import { get } from "../../client";
 import { useEditors } from "../../lib/editors";
-import { useMods, usePackages } from "../../lib/queries";
+import { useEntries, useMods, usePackages } from "../../lib/queries";
 import { href, navigate, type Route } from "../../route";
 import { LocationBar } from "../../ui/LocationBar";
 import { SearchField } from "../../ui/SearchField";
@@ -67,10 +64,7 @@ function ModSummary({ path }: { path: string }) {
 }
 
 export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
-  const entries = useQuery({
-    queryKey: ["entries", path],
-    queryFn: () => get<Page<Entry>>("entries", { package: path, limit: 100000 }),
-  });
+  const entries = useEntries(path);
   const packages = usePackages();
   const pkg = packages.data?.items.find((p) => p.path === path);
   const [text, setText] = useState("");

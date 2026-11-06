@@ -1,9 +1,6 @@
 // Two resources compared in a tab of their own, such as a mod's copy against the game's, or an object against
 // another with the same GUID. Each side is a key and, optionally, one copy of it by content hash.
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import type { OverrideStack } from "../../api/OverrideStack";
-import { get } from "../../client";
 import { entityKind } from "../../lib/keys";
 import { place } from "../../lib/place";
 import type { Syntax } from "../../lib/queries";
@@ -15,13 +12,11 @@ import { parseSide, useSideText, type DiffSide } from "./side";
 import { SYNTAXES } from "./VersionDiff";
 import styles from "./Diff.module.css";
 import { bareKey } from "../../lib/keys";
+import { useOverrides } from "../../lib/queries";
 
 /** A side's key, and where its copy lives. */
 function SideName({ side }: { side: DiffSide }) {
-  const stack = useQuery({
-    queryKey: ["overrides", side.key, false],
-    queryFn: () => get<OverrideStack>("overrides", { key: side.key, fields: false }),
-  });
+  const stack = useOverrides(side.key);
   const copy = side.copy ? stack.data?.copies.find((c) => c.hash === side.copy) : stack.data?.copies[0];
   return (
     <div className={styles.sideName}>

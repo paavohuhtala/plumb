@@ -1,9 +1,6 @@
 // The inspector beside a resource page: its key, its size and text form, and the copy the game uses.
-import { useQuery } from "@tanstack/react-query";
-import type { OverrideStack } from "../../api/OverrideStack";
-import { get } from "../../client";
 import { place } from "../../lib/place";
-import { useRead } from "../../lib/queries";
+import { useOverrides, useRead } from "../../lib/queries";
 import { parseKey } from "../../lib/keys";
 import styles from "../../ui/Inspector.module.css";
 import { num } from "../../lib/format";
@@ -12,10 +9,7 @@ const FORMS: Record<string, string> = { sasm: ".sasm", toml: "TOML", group: "TOM
 
 export function ResourceInspector({ resourceKey }: { resourceKey: string }) {
   const read = useRead(resourceKey);
-  const stack = useQuery({
-    queryKey: ["overrides", resourceKey, false],
-    queryFn: () => get<OverrideStack>("overrides", { key: resourceKey, fields: false }),
-  });
+  const stack = useOverrides(resourceKey);
   const { type, group, instance } = parseKey(resourceKey);
   const id = `${group}/${instance}`;
   const used = stack.data?.copies[0];

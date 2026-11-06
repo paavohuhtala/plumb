@@ -2,12 +2,11 @@
 // calls that differ between users, why it failed), or the conflicts of the focused Mods tab. A row with nodes
 // selects them in the tree's code.
 import { useState } from "react";
-import type { OpenFile } from "../../api/OpenFile";
 import type { Source } from "../../api/Source";
-import { errorMessage, post } from "../../client";
+import { errorMessage } from "../../client";
 import type { SourceDiagnostic } from "../../api/SourceDiagnostic";
 import { useEditors } from "../../lib/editors";
-import { useSource } from "../../lib/queries";
+import { useOpenFile, useSource } from "../../lib/queries";
 import { selectNodes, useFocusedTree } from "../../lib/selection";
 import { navigate } from "../../route";
 import { Icon } from "../../ui/Icon";
@@ -37,9 +36,10 @@ export const useFocusedProblems = (): SourceDiagnostic[] | undefined => useFocus
 function FilePath({ path }: { path: string }) {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const openFile = useOpenFile();
   const open = async () => {
     try {
-      await post<void>("open", { path, line: null } satisfies OpenFile);
+      await openFile.mutateAsync({ path, line: null });
       setError(null);
     } catch (failure) {
       setError(errorMessage(failure));

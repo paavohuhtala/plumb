@@ -1,20 +1,25 @@
-// Query hooks over the daemon's API. Keys start with what is asked for and then its key URI, so the same request
-// from two components is fetched once. Requests with game text carry the language it is shown in, and wait until
-// that is known.
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ApiFailure, get, getBytes } from "../client";
+// Hooks over the daemon's API: every request goes through one. Query keys start with what is asked for and then
+// its key URI, so the same request from two components is fetched once. Requests with game text carry the language
+// it is shown in, and wait until that is known. Annotation edits are in annotations.ts.
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { ApiFailure, get, getBytes, post } from "../client";
 import type { CallTree } from "../api/CallTree";
 import type { Category } from "../api/Category";
 import type { ColourOptions } from "../api/ColourOptions";
 import type { Conflicts } from "../api/Conflicts";
+import type { Entry } from "../api/Entry";
 import type { Graph } from "../api/Graph";
+import type { History } from "../api/History";
 import type { LibraryEntity } from "../api/LibraryEntity";
 import type { LuaApi } from "../api/LuaApi";
 import type { Material } from "../api/Material";
 import type { ModDetail } from "../api/ModDetail";
 import type { Mods } from "../api/Mods";
 import type { Object as GameObject } from "../api/Object";
+import type { OpenFile } from "../api/OpenFile";
 import type { ObjectSummary } from "../api/ObjectSummary";
+import type { OverrideStack } from "../api/OverrideStack";
+import type { Pack } from "../api/Pack";
 import type { Package } from "../api/Package";
 import type { Page } from "../api/Page";
 import type { References } from "../api/References";
@@ -211,5 +216,30 @@ export function useObjects(category: string) {
 }
 
 /** Every package of the install and the user folder. */
+/** The packs of the game, then user content, with how many packages each has. */
+export const usePacks = () => useQuery({ queryKey: ["packs"], queryFn: () => get<Pack[]>("packs") });
+
+/** Every resource in the package at `path`. */
+export const useEntries = (path: string) =>
+  useQuery({
+    queryKey: ["entries", path],
+    queryFn: () => get<Page<Entry>>("entries", { package: path, limit: 100000 }),
+  });
+
+/** Every loaded copy of a key, the one in use first; with `fields`, how each differs from the next by field. */
+export const useOverrides = (key: string, fields = false) =>
+  useQuery({
+    queryKey: ["overrides", key, fields],
+    queryFn: () => get<OverrideStack>("overrides", { key, fields }),
+  });
+
+/** The earlier copies of a key the packs keep, with how each differs by field. */
+export const useHistory = (key: string) =>
+  useQuery({ queryKey: ["history", key], queryFn: () => get<History>("history", { key, fields: true }) });
+
 export const usePackages = () =>
   useQuery({ queryKey: ["packages"], queryFn: () => get<Page<Package>>("packages", { limit: 10000 }) });
+
+/** Opens a file in the user's editor, at `line` if given. */
+export const useOpenFile = () =>
+  useMutation({ mutationFn: (file: OpenFile) => post<void>("open", file satisfies OpenFile) });

@@ -1,15 +1,13 @@
 // A key's override stack, as in mockup 02: the copy the game uses on top, solid with a check, and the copies it
 // hides beneath it, dashed.
-import { useQuery } from "@tanstack/react-query";
-import { get } from "../../client";
 import { place } from "../../lib/place";
 import { navigate } from "../../route";
 import { Icon } from "../../ui/Icon";
 import type { LiveCopy } from "../../api/LiveCopy";
-import type { OverrideStack } from "../../api/OverrideStack";
 import { ChangeList } from "./ChangeList";
 import styles from "./Overrides.module.css";
 import { hexDigits } from "../../lib/format";
+import { useOverrides } from "../../lib/queries";
 
 /** A copy, and the game's copy it sits over if it is user content, which a diff can compare it with. */
 function Copy({
@@ -59,10 +57,7 @@ function Copy({
 }
 
 export function Overrides({ resourceKey, fields }: { resourceKey: string; fields: boolean }) {
-  const stack = useQuery({
-    queryKey: ["overrides", resourceKey, fields],
-    queryFn: () => get<OverrideStack>("overrides", { key: resourceKey, fields }),
-  });
+  const stack = useOverrides(resourceKey, fields);
   if (stack.error) return <p className={styles.error}>{stack.error.message}</p>;
   if (stack.data?.copies.length === 0) return <p className={styles.muted}>No loaded copy</p>;
   return (

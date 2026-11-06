@@ -1,9 +1,6 @@
 // The first tab: the install at a glance. Where the game and the user folder are, what is indexed, how many mods
 // there are and how many keys they differ on, where to start, and a way into the documentation.
-import { useQuery } from "@tanstack/react-query";
-import type { Pack } from "../../api/Pack";
-import { get } from "../../client";
-import { useConflicts, useMods, useStatus } from "../../lib/queries";
+import { useConflicts, useMods, usePacks, useStatus } from "../../lib/queries";
 import { Label } from "../../ui/Label";
 import { Places, type Place } from "../../ui/Places";
 import { DOCS } from "../docs/docs";
@@ -21,7 +18,7 @@ function Fact({ term, children }: { term: string; children: React.ReactNode }) {
 
 export function HomePage() {
   const status = useStatus();
-  const packs = useQuery({ queryKey: ["packs"], queryFn: () => get<Pack[]>("packs") });
+  const packs = usePacks();
   const mods = useMods();
   const conflicts = useConflicts();
   const s = status.data;
