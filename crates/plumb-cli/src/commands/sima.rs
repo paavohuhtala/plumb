@@ -10,8 +10,12 @@ use sima::print::Printed;
 use sima_decompile::{Decompiled, Env, function_name};
 use simantics_asm::Context;
 use simantics_asm::symbols::{Frame, Scope, Symbols};
+use simantics_ir::dataflow::CallSummary;
 use simantics_ir::semantics::Push;
-use simantics_ir::{Tree, effects};
+use simantics_ir::{Effects, Tree, Unit, effects, summarize};
+
+/// Trees a summary may take in: a call graph larger than this leaves the call unknown.
+const SUMMARY_TREES: usize = 2000;
 
 /// The global group, whose trees every object's tree table holds.
 const GLOBAL_GROUP: u32 = 0x7FD46CD0;
@@ -27,6 +31,7 @@ pub struct ViewEnv<'a> {
     object: Option<u32>,
     semiglobal: Option<u32>,
     yields: RefCell<HashMap<u16, Option<bool>>>,
+    summaries: RefCell<HashMap<u16, Option<CallSummary>>>,
 }
 
 impl<'a> ViewEnv<'a> {
@@ -44,6 +49,7 @@ impl<'a> ViewEnv<'a> {
             object,
             semiglobal,
             yields: RefCell::new(HashMap::new()),
+            summaries: RefCell::new(HashMap::new()),
         }
     }
 
@@ -85,6 +91,76 @@ impl<'a> ViewEnv<'a> {
     }
 }
 
+impl ViewEnv<'_> {
+    /// The call summary of `root`, from the summaries of every tree it reaches; those are kept
+    /// too.
+    fn tree_summary(&self, root: u16) -> Option<CallSummary> {
+        if let Some(&known) = self.summaries.borrow().get(&root) {
+            return known;
+        }
+        // The trees `root` reaches, callees after their first caller.
+        let mut ids = vec![root];
+        let mut at: HashMap<u16, usize> = HashMap::from([(root, 0)]);
+        let mut trees: Vec<Option<(Tree, Vec<Effects>)>> = Vec::new();
+        while trees.len() < ids.len() {
+            if ids.len() > SUMMARY_TREES {
+                self.summaries.borrow_mut().insert(root, None);
+                return None;
+            }
+            let id = ids[trees.len()];
+            let unit = self.callee(id).map(|bhav| {
+                let tree = Tree::from_bhav(&bhav);
+                let fx: Vec<Effects> = tree
+                    .nodes
+                    .iter()
+                    .map(|n| {
+                        let args = match n.op {
+                            simantics_ir::Op::Call { tree, .. } => self.callee_args(tree),
+                            _ => None,
+                        };
+                        effects(n, args)
+                    })
+                    .collect();
+                for e in &fx {
+                    if let Push::Tree(c) = e.push
+                        && !at.contains_key(&c)
+                    {
+                        at.insert(c, ids.len());
+                        ids.push(c);
+                    }
+                }
+                (tree, fx)
+            });
+            trees.push(unit);
+        }
+        let callees: Vec<Vec<Option<usize>>> = trees
+            .iter()
+            .map(|t| match t {
+                Some((_, fx)) => fx
+                    .iter()
+                    .map(|e| match e.push {
+                        Push::Tree(c) => at.get(&c).copied().filter(|&i| trees[i].is_some()),
+                        _ => None,
+                    })
+                    .collect(),
+                None => Vec::new(),
+            })
+            .collect();
+        let units: Vec<Option<Unit>> = trees
+            .iter()
+            .zip(&callees)
+            .map(|(t, callees)| t.as_ref().map(|(tree, effects)| Unit { tree, effects, callees }))
+            .collect();
+        let summaries = summarize(&units);
+        let mut memo = self.summaries.borrow_mut();
+        for (i, &id) in ids.iter().enumerate() {
+            memo.entry(id)
+                .or_insert(trees[i].is_some().then(|| summaries[i].call()));
+        }
+        memo[&root]
+    }
+}
+
 impl Env for ViewEnv<'_> {
     fn context(&self) -> Context<'_> {
         Context {
@@ -105,6 +181,10 @@ impl Env for ViewEnv<'_> {
 
     fn callee_yields(&self, tree: u16) -> Option<bool> {
         self.tree_yields(tree)
+    }
+
+    fn callee_summary(&self, tree: u16) -> Option<CallSummary> {
+        self.tree_summary(tree)
     }
 }
 

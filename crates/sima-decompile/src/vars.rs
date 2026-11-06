@@ -7,7 +7,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use sima::print::{DefSite, SlotKind};
 use simantics_ir::dataflow::{Flow, Site, reaching};
-use simantics_ir::{Effects, Slot, Tree};
+use simantics_ir::{Effects, Push, Slot, Tree};
+
+use crate::Env;
 
 /// The web of each slot a node reads or writes: (node, slot kind, index) → where the web is
 /// first defined.
@@ -21,12 +23,14 @@ fn kind(slot: Slot) -> Option<(SlotKind, u16)> {
     }
 }
 
-pub fn webs(tree: &Tree, fx: &[Effects]) -> Webs {
+pub fn webs(tree: &Tree, fx: &[Effects], env: &dyn Env) -> Webs {
     if tree.nodes.is_empty() {
         return Webs::new();
     }
-    // Calls' summaries aren't known here, so a call reads and may write every temp.
-    let flow = Flow::new(tree, fx, |_| None);
+    let flow = Flow::new(tree, fx, |i| match fx[i].push {
+        Push::Tree(id) => env.callee_summary(id),
+        _ => None,
+    });
     let reach = reaching(tree, &flow);
     let reachable = flow.reachable();
     let index: HashMap<_, usize> = reach.defs.iter().enumerate().map(|(i, d)| (*d, i)).collect();

@@ -20,6 +20,7 @@ use sima::ast::{self, Block, Function, Header, Marks, NodeExpr, Stmt, StmtKind};
 use simantics_asm::Context;
 use simantics_asm::owner::DataRef;
 use simantics_asm::symbols::{Scope, identifier};
+use simantics_ir::dataflow::CallSummary;
 use simantics_ir::semantics::Push;
 use simantics_ir::{Effects, Op, Tree, effects};
 
@@ -41,6 +42,11 @@ pub trait Env {
     }
     /// Whether the tree a call reaches can yield, when known.
     fn callee_yields(&self, _tree: u16) -> Option<bool> {
+        None
+    }
+    /// What the tree a call reaches does to the caller's temps, when known; without it a call
+    /// reads and may write every temp.
+    fn callee_summary(&self, _tree: u16) -> Option<CallSummary> {
         None
     }
 }
@@ -285,7 +291,7 @@ pub fn decompile(instance: u16, bhav: &Bhav, env: &dyn Env) -> Decompiled {
             .map(|i| i as u16)
             .collect(),
         unresolved,
-        webs: vars::webs(tree, fx),
+        webs: vars::webs(tree, fx, env),
         check,
     }
 }

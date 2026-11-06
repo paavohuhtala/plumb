@@ -502,3 +502,48 @@ fn slots_are_split_into_webs() {
     ];
     assert_eq!(defs, want.map(|(s, d)| (s.to_owned(), d)), "{}", p.text);
 }
+
+/// A callee that writes temp 0 and reads nothing.
+struct Writes;
+
+impl Env for Writes {
+    fn context(&self) -> Context<'_> {
+        Context::empty()
+    }
+
+    fn callee_args(&self, _tree: u16) -> Option<u8> {
+        Some(0)
+    }
+
+    fn callee_summary(&self, _tree: u16) -> Option<simantics_ir::dataflow::CallSummary> {
+        use simantics_ir::dataflow::{CallSummary, SlotSet};
+        Some(CallSummary {
+            reads: SlotSet::EMPTY,
+            writes: SlotSet::temps(1),
+            writes_on_true: SlotSet::EMPTY,
+            may_write: SlotSet::EMPTY,
+        })
+    }
+}
+
+/// A call's summary decides whether the temps around it are one variable.
+#[test]
+fn callee_summaries_split_temps() {
+    use sima::print::{DefSite, SlotKind};
+    const SRC: &str = r#"
+bhav 0x1003 "Calls" {
+    format 0x8009
+    args 0
+    locals 0
+
+    temp[0] = 1
+    call global 0x0123 ()
+    temp[1] = temp[0]                            -> true
+}
+"#;
+    let web = |env: &dyn Env| run(SRC, env).1.webs.get(&(2, SlotKind::Temp, 0)).copied();
+    // Unknown, the callee may read temp 0 and leave it be: one variable.
+    assert_eq!(web(&Alone), Some(DefSite::Node(0)));
+    // It overwrites temp 0: the read after it is the call's result.
+    assert_eq!(web(&Writes), Some(DefSite::Node(1)));
+}
