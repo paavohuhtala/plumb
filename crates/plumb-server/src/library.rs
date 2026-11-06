@@ -89,7 +89,15 @@ impl Store {
         }
         let names = group_names(index)?;
         let declarations = s.library.resolve(&|name| names.get(name).copied());
-        let problems: Vec<Problem> = s.library.problems().chain(&declarations.problems).cloned().collect();
+        let mut problems: Vec<Problem> = s.library.problems().chain(&declarations.problems).cloned().collect();
+        // Enums and tables over a BCON the effective game doesn't have, or past its end.
+        let entries = |group: u32, instance: u16| -> Option<usize> {
+            let bcon = plumb_core::TypeId::BCON;
+            let winner = index.winner(bcon, i64::from(group), u32::from(instance), 0).ok()??;
+            let data = index.contents(&winner).ok()?;
+            Some(plumb_resources::bcon::Bcon::parse(&data).ok()?.values.len())
+        };
+        problems.extend(declarations.stale_bcons(&entries));
         let snapshot = Snapshot {
             declarations: Arc::new(declarations),
             stamp: s.stamp,

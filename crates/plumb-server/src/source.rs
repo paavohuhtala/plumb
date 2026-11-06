@@ -424,7 +424,10 @@ fn make(
             range: lines.range(t.start, t.end),
             kind: token_kind(t.kind),
             target: t.refers.as_ref().and_then(|r| targets.of(r)),
-            value: t.refers.as_ref().and_then(&mut constant),
+            value: t.refers.as_ref().and_then(|r| match r {
+                Ref::Variant { value, .. } => Some(value.to_string()),
+                r => constant(r),
+            }),
         })
         .collect();
     // Annotations whose variable or node the output no longer has, after the tree or the
