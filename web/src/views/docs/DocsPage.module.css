@@ -143,11 +143,17 @@
 
 .prose a {
   color: var(--link);
-  text-decoration: none;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--link) 35%, transparent);
+  text-underline-offset: 2px;
 }
 
 .prose a:hover {
-  text-decoration: underline;
+  text-decoration-color: currentColor;
+}
+
+.prose a:global(.anchor) {
+  text-decoration: none;
 }
 
 .prose code {

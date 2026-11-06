@@ -10,6 +10,8 @@ import { hexDigits } from "../../lib/format";
 import { useOverrides } from "../../lib/queries";
 import { compareRoute } from "../diff/side";
 import { Note } from "../../ui/Note";
+import { LinkButton } from "../../ui/LinkButton";
+import { entityKind } from "../../lib/keys";
 
 /** A copy, and the game's copy it sits over if it is user content, which a diff can compare it with. */
 function Copy({
@@ -41,6 +43,14 @@ function Copy({
         {place(copy)}
         {copy.same_as_beneath && ", same as the copy beneath"}
       </span>
+      {!used && copy.hash && entityKind(resourceKey) === "tree" && (
+        <LinkButton
+          className={styles.open}
+          onClick={() => navigate({ view: "resource", key: resourceKey, copy: copy.hash! })}
+        >
+          Open this copy
+        </LinkButton>
+      )}
       {compare && game?.hash !== copy.hash && (
         <button type="button" className={styles.compare} onClick={() => navigate(compare)}>
           Compare with the game's

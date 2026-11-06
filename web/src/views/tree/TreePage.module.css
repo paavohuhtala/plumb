@@ -192,3 +192,21 @@
   padding-bottom: 6px;
   border-bottom: 1px solid var(--line-soft);
 }
+
+/* Which copy the page shows, when it is not the one in use. */
+.copyNotice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 14px 0;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--panel);
+  font-size: var(--fs-md);
+}
+
+.copyNotice svg {
+  flex: none;
+  color: var(--muted);
+}

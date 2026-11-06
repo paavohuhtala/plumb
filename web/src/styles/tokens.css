@@ -29,7 +29,7 @@
   --sel: rgba(242, 100, 15, 0.1);
   --sel-strong: rgba(242, 100, 15, 0.18);
   --link: #4a3fc0;
-  --ok: #4c8a00;
+  --ok: #3b6d00;
   --err: #c8284a;
   --warn: #b26d00;
   --warn-bg: rgba(178, 109, 0, 0.07);
@@ -41,10 +41,10 @@
   /* Code */
   --s-kw: #6a3fd1;
   --s-fn: #0a7682;
-  --s-num: #c9520a;
-  --s-str: #4c8a00;
-  --s-cmt: #78728f;
-  --s-lbl: #f2640f;
+  --s-num: #a8460a;
+  --s-str: #3b6d00;
+  --s-cmt: #6a6482;
+  --s-lbl: #9c3f06;
   --s-ex: #bb2a77;
   --s-var: #3b4fb8;
 

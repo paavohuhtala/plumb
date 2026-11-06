@@ -1,5 +1,7 @@
 // Go to anything, as in mockup 02: one box for names, string text, GUIDs and keys, plus commands, with scopes to
 // narrow it. The daemon matches the text; each result says where it lives.
+import { typeOf } from "../lib/keys";
+import { ObjectMark } from "../ui/ObjectMark";
 import type { SearchKind } from "../api/SearchKind";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog } from "@base-ui/react/dialog";
@@ -135,7 +137,11 @@ function Results({ query, scope, pick }: { query: string; scope: Scope; pick: Pi
                 title={hit.key}
                 onSelect={() => pick((side) => navigate(routeOf(hit), { side }))}
               >
-                <Icon name={g.icon} />
+                {typeOf(hit.key) === "OBJD" ? (
+                  <ObjectMark objectKey={hit.key} size={16} fallback={<Icon name={g.icon} />} />
+                ) : (
+                  <Icon name={g.icon} />
+                )}
                 <span className={styles.text}>{highlight(hit.text || hit.key, text)}</span>
                 {hit.kind !== "lua" && <span className={styles.where}>{where(hit)}</span>}
               </Command.Item>

@@ -1,4 +1,5 @@
 // One mod: what it adds, what it overrides and what it shares, each key with the copy the game uses.
+import { ObjectMark } from "../../ui/ObjectMark";
 import { useState } from "react";
 import type { ModKey } from "../../api/ModKey";
 import type { ModPackage } from "../../api/ModPackage";
@@ -50,13 +51,16 @@ function Keys({
             return (
               <tr key={k.key} data-harmless={k.same_as_beneath || undefined}>
                 <td>
-                  <button
-                    type="button"
-                    className={styles.name}
-                    onClick={() => navigate({ view: "resource", key: k.key })}
-                  >
-                    {k.name ?? bareKey(k.key)}
-                  </button>
+                  <span className={styles.named}>
+                    {k.type_name === "OBJD" && <ObjectMark objectKey={k.key} size={20} />}
+                    <button
+                      type="button"
+                      className={styles.name}
+                      onClick={() => navigate({ view: "resource", key: k.key })}
+                    >
+                      {k.name ?? bareKey(k.key)}
+                    </button>
+                  </span>
                 </td>
                 <td className={styles.type}>{k.type_name}</td>
                 <td className={styles.dim}>{title === "Adds" ? "" : keyStatus(k, nameOf)}</td>

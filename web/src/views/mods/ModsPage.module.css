@@ -82,6 +82,12 @@
   text-align: left;
 }
 
+.named {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
 .name:hover {
   text-decoration: underline;
 }

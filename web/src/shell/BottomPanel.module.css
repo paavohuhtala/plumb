@@ -51,7 +51,3 @@
   white-space: pre;
   color: var(--muted);
 }
-
-.log time {
-  opacity: 0.7;
-}

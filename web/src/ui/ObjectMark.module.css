@@ -1,0 +1,16 @@
+.mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+}
+
+.mark img {
+  display: block;
+  object-fit: contain;
+}
+
+.mark svg {
+  color: var(--muted);
+}

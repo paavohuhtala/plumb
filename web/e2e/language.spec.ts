@@ -7,7 +7,7 @@ test("game text starts in the game's language, and the status bar switches it", 
   // The game is in Finnish, which the television has no name in.
   await expect(grid.getByRole("gridcell", { name: object.name! })).toBeVisible();
 
-  const picker = page.getByRole("button", { name: "Game language: Finnish" });
+  const picker = page.getByRole("button", { name: "Game language: Suomi" });
   await expect(picker).toHaveText("Suomi");
   await picker.click();
   const menu = page.getByRole("menu");
@@ -19,10 +19,10 @@ test("game text starts in the game's language, and the status bar switches it", 
 
   // The choice is kept across a reload, and the palette switches back.
   await page.reload();
-  await expect(page.getByRole("button", { name: "Game language: German" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Game language: Deutsch" })).toBeVisible();
   await page.keyboard.press("Control+p");
   await page.getByRole("option", { name: "Game language: Suomi" }).click();
-  await expect(page.getByRole("button", { name: "Game language: Finnish" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Game language: Suomi" })).toBeVisible();
   await expect(grid.getByText(GERMAN_NAME)).toHaveCount(0);
 });
 

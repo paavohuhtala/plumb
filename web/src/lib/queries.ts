@@ -75,9 +75,10 @@ export const useTexture = (key: string, copy: string | null = null, enabled = tr
 
 /** The game's own thumbnail of an object (OBJD key) as PNG bytes with its alpha, or null. Most objects have none, so the 404 is
  *  an answer to keep: as an error it would be fetched again on every mount. */
-export const useThumbnail = (key: string) =>
+export const useThumbnail = (key: string, enabled = true) =>
   useQuery({
     queryKey: ["thumbnail", key],
+    enabled,
     queryFn: () =>
       getBytes("thumbnail", { key }).catch((e: unknown) => {
         if (e instanceof ApiFailure && e.status === 404) return null;

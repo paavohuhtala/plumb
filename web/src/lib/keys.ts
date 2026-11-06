@@ -1,5 +1,5 @@
-// Key URIs. A resource is `plumb:TYPE/GROUP/INSTANCE` in hex; an entity such as a tree or an object is
-// `plumb:tree/GROUP/INSTANCE`, `plumb:object/GUID`. A tree's key can carry the object it runs for (`?owner=`), and a
+// Key URIs. A resource is `plumb:TYPE/GROUP/INSTANCE` in hex, the group being `local:<file stem>` for a package's
+// local resources; an entity such as a tree or an object is `plumb:tree/GROUP/INSTANCE`, `plumb:object/GUID`. A tree's key can carry the object it runs for (`?owner=`), and a
 // token's target a place inside the resource (`#n13`, `#local[0]@n17`).
 
 /** A key without its `plumb:` scheme, as the UI shows a resource that has no name. */
@@ -20,8 +20,12 @@ export function parseKey(key: string): { type: string; group: string; instance: 
 
 export const typeOf = (key: string) => parseKey(key).type;
 
-/** A key's group, in upper case hex. */
-export const groupOf = (key: string) => parseKey(key).group.toUpperCase();
+/** A group as keys compare it: hex in upper case, `local:<stem>` as written. */
+export const normalGroup = (group: string) =>
+  /^local:/i.test(group) ? `local:${group.slice(6)}` : group.toUpperCase();
+
+/** A key's group: hex in upper case, or `local:<stem>`. */
+export const groupOf = (key: string) => normalGroup(parseKey(key).group);
 
 /** A key's instance as 0x hex of at least four digits. */
 export const instanceHex = (key: string) => `0x${parseKey(key).instance.toUpperCase().padStart(4, "0")}`;
@@ -40,13 +44,13 @@ export function entityKind(key: string): "object" | "tree" | "resource" {
   return "resource";
 }
 
-/** A tree's key in its entity form, `plumb:tree/<group>/<instance>`, upper case, without an owner. */
+/** A tree's key in its entity form, `plumb:tree/<group>/<instance>`, hex in upper case, without an owner. */
 export function treeAddress(key: string): string {
   const { group, instance } = parseKey(key);
-  return `plumb:tree/${group.toUpperCase()}/${instance.toUpperCase()}`;
+  return `plumb:tree/${normalGroup(group)}/${instance.toUpperCase()}`;
 }
 
-/** A tree's key in its resource form, `plumb:BHAV/<group>/<instance>`, upper case, without an owner. */
+/** A tree's key in its resource form, `plumb:BHAV/<group>/<instance>`, hex in upper case, without an owner. */
 export const bhavKey = (key: string) => treeAddress(key).replace("plumb:tree/", "plumb:BHAV/");
 
 /** The resource key a token's target refers to, for its references; places in a tree, fields, primitives, Lua

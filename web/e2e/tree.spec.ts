@@ -163,6 +163,27 @@ test("Overrides compares the copy in use with the one beneath it", async ({ page
   await expect(editors.getByText("No differences in this syntax.")).toBeVisible();
 });
 
+test("a copy beneath the one in use opens with its own code and graph", async ({ page, visit }) => {
+  await visit({ view: "resource", key: tree.key, part: "overrides" });
+  const editors = page.getByRole("region", { name: "Editors" });
+  await editors.getByRole("button", { name: "Open this copy" }).click();
+  await expect(page).toHaveURL(new RegExp(`copy=${OLDER}`));
+  await expect(editors).toContainText("not the one the game uses");
+
+  const asked = page.waitForRequest((r) => r.url().includes("/api/graph") && r.url().includes(`copy=${OLDER}`));
+  await editors.getByRole("button", { name: "Graph", exact: true }).click();
+  await asked;
+  await expect(page).toHaveURL(new RegExp(`part=graph&copy=${OLDER}`));
+  // The older copy's call returns true where the one in use fails: no exit leaves false.
+  const graph = editors.getByRole("region", { name: "Graph" });
+  await expect(graph.getByText("true", { exact: true })).toHaveCount(2);
+  await expect(graph.getByText("false", { exact: true })).toHaveCount(0);
+
+  await editors.getByRole("button", { name: "Show the copy in use" }).click();
+  await expect(page).not.toHaveURL(/copy=/);
+  await expect(graph.getByText("false", { exact: true })).toHaveCount(1);
+});
+
 test("comments and variable names are written as annotations, from the code and the inspector", async ({
   page,
   visit,

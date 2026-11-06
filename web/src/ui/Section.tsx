@@ -15,13 +15,15 @@ export function Section({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <section className={styles.section} aria-label={title}>
+    // A group within the sidebar rather than a landmark; the tags the rule suggests are for forms and the like.
+    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
+    <div role="group" className={styles.section} aria-label={title}>
       <button type="button" className={styles.head} aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className={styles.twisty}>{open ? "▾" : "▸"}</span>
         {title}
         {count !== undefined && <span className={styles.count}>{count}</span>}
       </button>
       {open && children}
-    </section>
+    </div>
   );
 }

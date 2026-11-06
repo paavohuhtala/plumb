@@ -128,6 +128,7 @@ function TabContent({ tab }: { tab: EditorTab }) {
           tabId={tab.id}
           uri={route.key}
           part={isTreePart(route.part) ? route.part : undefined}
+          copy={route.copy}
         />
       )}
       {route.view === "docs" && <DocsPage route={route} />}
@@ -178,32 +179,35 @@ export function EditorArea() {
     };
   }, []);
   return (
-    <section ref={area} className={styles.area} aria-label="Editors">
-      <Workspace<TabData>
-        id="editors"
-        className={styles.workspace}
-        classNames={{
-          tabset: styles.tabset,
-          header: styles.header,
-          tabList: styles.tabList,
-          tabPanels: styles.panels,
-          tabContent: styles.tabContent,
-          dropIndicator: styles.drop,
-          dragPreview: styles.dragPreview,
-        }}
-        defaultModel={defaultModel}
-        workspaceRef={attachWorkspace}
-        onModelChanged={modelChanged}
-        renderTab={renderTab}
-        renderTabContent={renderTabContent}
-        renderDragPreview={renderDragPreview}
-        renderEmptyTabset={() => <Empty />}
-        renderSeparator={renderSeparator}
-        hiddenTabBehavior="activity"
-        tabRemovalSelectionBehavior="recent"
-        tabsetMinWidth="240px"
-        tabsetMinHeight="120px"
-      />
-    </section>
+    <main className={styles.main}>
+      <h1 className="visually-hidden">PlumbEd</h1>
+      <section ref={area} className={styles.area} aria-label="Editors">
+        <Workspace<TabData>
+          id="editors"
+          className={styles.workspace}
+          classNames={{
+            tabset: styles.tabset,
+            header: styles.header,
+            tabList: styles.tabList,
+            tabPanels: styles.panels,
+            tabContent: styles.tabContent,
+            dropIndicator: styles.drop,
+            dragPreview: styles.dragPreview,
+          }}
+          defaultModel={defaultModel}
+          workspaceRef={attachWorkspace}
+          onModelChanged={modelChanged}
+          renderTab={renderTab}
+          renderTabContent={renderTabContent}
+          renderDragPreview={renderDragPreview}
+          renderEmptyTabset={() => <Empty />}
+          renderSeparator={renderSeparator}
+          hiddenTabBehavior="activity"
+          tabRemovalSelectionBehavior="recent"
+          tabsetMinWidth="240px"
+          tabsetMinHeight="120px"
+        />
+      </section>
+    </main>
   );
 }

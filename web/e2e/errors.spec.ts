@@ -17,5 +17,5 @@ test("a failed request shows the daemon's message as an alert, not a page that l
 test("a failed list in the sidebar says why", async ({ page, visit }) => {
   await page.route("**/api/catalog*", (route) => route.fulfill({ status: 500, json: { message: "index is busy" } }));
   await visit({ view: "home" });
-  await expect(page.getByRole("region", { name: "Catalog" }).getByRole("alert")).toHaveText("index is busy");
+  await expect(page.getByRole("group", { name: "Catalog" }).getByRole("alert")).toHaveText("index is busy");
 });

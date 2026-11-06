@@ -94,3 +94,9 @@
 .compare:hover {
   text-decoration: underline;
 }
+
+.open {
+  grid-column: 2;
+  justify-self: start;
+  font-size: var(--fs-md);
+}
