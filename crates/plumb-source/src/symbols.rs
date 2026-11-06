@@ -68,6 +68,8 @@ pub struct PackageSymbols<'a> {
     /// Semi-global group → its name, from the GLOBs that link to it.
     semiglobal_names: HashMap<u32, String>,
     objects: Arc<BTreeMap<u32, String>>,
+    /// GUID → the key of the first OBJD defining it.
+    object_keys: Arc<BTreeMap<u32, ResourceKey>>,
     layers: Mutex<HashMap<u32, Arc<Layer>>>,
 }
 
@@ -86,6 +88,7 @@ impl<'a> PackageSymbols<'a> {
         let mut semiglobals = base.map(|b| b.semiglobals.clone()).unwrap_or_default();
         let mut semiglobal_names = base.map(|b| b.semiglobal_names.clone()).unwrap_or_default();
         let mut objects = BTreeMap::new();
+        let mut object_keys = BTreeMap::new();
         for k in &keys {
             match k.type_id {
                 TypeId::GLOB => {
@@ -102,6 +105,7 @@ impl<'a> PackageSymbols<'a> {
                         objects
                             .entry(objd.guid())
                             .or_insert_with(|| filename_text(&objd.filename));
+                        object_keys.entry(objd.guid()).or_insert(*k);
                     }
                 }
                 _ => {}
@@ -116,6 +120,15 @@ impl<'a> PackageSymbols<'a> {
             }
             None => Arc::new(objects),
         };
+        let object_keys = match base {
+            Some(b) if object_keys.is_empty() => b.object_keys.clone(),
+            Some(b) => {
+                let mut all = (*b.object_keys).clone();
+                all.extend(object_keys);
+                Arc::new(all)
+            }
+            None => Arc::new(object_keys),
+        };
         Self {
             resources,
             base,
@@ -124,6 +137,7 @@ impl<'a> PackageSymbols<'a> {
             semiglobals,
             semiglobal_names,
             objects,
+            object_keys,
             layers: Mutex::default(),
         }
     }
@@ -147,6 +161,12 @@ impl<'a> PackageSymbols<'a> {
         } else {
             self.base?.tree_name_of(key)
         }
+    }
+
+    /// The key of the OBJD defining `guid`: the top set's, else the base's. Of several in one
+    /// set, the first it lists.
+    pub fn object_key(&self, guid: u32) -> Option<ResourceKey> {
+        self.object_keys.get(&guid).copied()
     }
 
     /// Every key of a group, from both sets.

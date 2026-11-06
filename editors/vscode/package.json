@@ -1,0 +1,110 @@
+{
+  "name": "plumb",
+  "displayName": "Plumb",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sima and SimAntics assembly for The Sims 2 mod sources, served by the Plumb daemon.",
+  "categories": [
+    "Programming Languages"
+  ],
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/paavohuhtala/plumb.git"
+  },
+  "publisher": "plumb",
+  "main": "./dist/extension.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p .",
+    "lint": "oxlint",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
+    "test": "vitest run",
+    "check": "pnpm typecheck && pnpm lint && pnpm fmt:check && pnpm test",
+    "package": "node build.mjs --production && vsce package --no-dependencies --out plumb.vsix"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/vscode": "~1.100.0",
+    "@vscode/vsce": "^3.6.0",
+    "esbuild": "^0.25.0",
+    "oxfmt": "^0.76.0",
+    "oxlint": "^1.91.0",
+    "oxlint-tsgolint": "^7.0.2005",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.2.0"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "sima",
+        "aliases": [
+          "Sima"
+        ],
+        "extensions": [
+          ".sima"
+        ],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "sasm",
+        "aliases": [
+          "SimAntics assembly",
+          "sasm"
+        ],
+        "extensions": [
+          ".sasm"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "sima",
+        "scopeName": "source.sima",
+        "path": "./syntaxes/sima.tmLanguage.json"
+      },
+      {
+        "language": "sasm",
+        "scopeName": "source.sasm",
+        "path": "./syntaxes/sasm.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Plumb",
+      "properties": {
+        "plumb.path": {
+          "type": "string",
+          "default": "plumb",
+          "description": "The plumb executable."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "plumb.restartServer",
+        "title": "Restart the language server",
+        "category": "Plumb"
+      },
+      {
+        "command": "plumb.showOutput",
+        "title": "Show the output",
+        "category": "Plumb"
+      }
+    ]
+  },
+  "activationEvents": [
+    "workspaceContains:**/package.toml"
+  ],
+  "engines": {
+    "node": ">=24",
+    "vscode": "^1.100.0"
+  },
+  "packageManager": "pnpm@12.16.1"
+}

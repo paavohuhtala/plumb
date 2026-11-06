@@ -1,0 +1,112 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Sima",
+  "scopeName": "source.sima",
+  "patterns": [{ "include": "#code" }],
+  "repository": {
+    "code": {
+      "patterns": [
+        { "include": "#comments" },
+        { "include": "#attributes" },
+        { "include": "#strings" },
+        { "include": "#numbers" },
+        { "include": "#declarations" },
+        { "include": "#keywords" },
+        { "include": "#paths" },
+        { "include": "#types" },
+        { "include": "#calls" },
+        { "include": "#places" },
+        { "include": "#operators" }
+      ]
+    },
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.documentation.sima", "match": "//[/!].*$" },
+        { "name": "comment.line.double-slash.sima", "match": "//.*$" }
+      ]
+    },
+    "attributes": {
+      "name": "meta.attribute.sima",
+      "begin": "#!?\\[",
+      "beginCaptures": { "0": { "name": "punctuation.definition.attribute.sima" } },
+      "end": "\\]",
+      "endCaptures": { "0": { "name": "punctuation.definition.attribute.sima" } },
+      "patterns": [
+        { "match": "\\G([a-z_][a-z0-9_]*)", "captures": { "1": { "name": "entity.name.function.attribute.sima" } } },
+        { "include": "#strings" },
+        { "include": "#numbers" },
+        { "include": "#places" },
+        { "include": "#types" }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.sima",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [{ "name": "constant.character.escape.sima", "match": "\\\\(x[0-9A-Fa-f]{2}|.)" }]
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.hex.sima", "match": "\\b0x[0-9A-Fa-f_]+\\b" },
+        { "name": "constant.numeric.decimal.sima", "match": "\\b[0-9][0-9_]*%?" }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": { "1": { "name": "keyword.other.fn.sima" }, "2": { "name": "entity.name.function.sima" } }
+        },
+        {
+          "match": "\\b(enum|table|semiglobal|object|interface|impl)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": { "1": { "name": "keyword.declaration.sima" }, "2": { "name": "entity.name.type.sima" } }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.sima",
+          "match": "\\b(if|else|while|loop|for|in|match|return|break|continue|goto|assert|await)\\b"
+        },
+        { "name": "keyword.other.sima", "match": "\\b(fn|let|mut|extern|const|use|pub|type|where|as)\\b" },
+        { "name": "constant.language.sima", "match": "\\b(true|false|None)\\b" },
+        { "name": "support.function.option.sima", "match": "\\bSome\\b" },
+        { "name": "variable.language.self.sima", "match": "\\b(me|stack)\\b" }
+      ]
+    },
+    "paths": {
+      "match": "\\b([A-Z][A-Za-z0-9_]*)(::)([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "entity.name.type.sima" },
+        "2": { "name": "punctuation.separator.path.sima" },
+        "3": { "name": "constant.other.variant.sima" }
+      }
+    },
+    "types": {
+      "patterns": [
+        { "name": "storage.type.primitive.sima", "match": "\\b(i16|bool)\\b" },
+        { "name": "entity.name.type.sima", "match": "\\b[A-Z][A-Za-z0-9_]*\\b" }
+      ]
+    },
+    "calls": {
+      "match": "\\b([a-z_][A-Za-z0-9_]*)\\s*(?=\\()",
+      "captures": { "1": { "name": "entity.name.function.sima" } }
+    },
+    "places": {
+      "name": "variable.language.owner.sima",
+      "match": "\\b(temp|param|local|global|params|temps)\\b"
+    },
+    "operators": {
+      "patterns": [
+        { "name": "keyword.operator.arrow.sima", "match": "->|=>" },
+        { "name": "keyword.operator.comparison.sima", "match": "==|!=|<=|>=|<|>" },
+        { "name": "keyword.operator.assignment.sima", "match": "[-+*/%&|^]?=" },
+        { "name": "keyword.operator.logical.sima", "match": "&&|\\|\\||!" },
+        { "name": "keyword.operator.question.sima", "match": "\\?" },
+        { "name": "keyword.operator.range.sima", "match": "\\.\\." },
+        { "name": "keyword.operator.arithmetic.sima", "match": "[-+*/%&|^]" }
+      ]
+    }
+  }
+}

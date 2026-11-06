@@ -1233,10 +1233,14 @@ impl Exprs<'_> {
         }
     }
 
-    /// `p` where a place of type `ty` takes it: a literal as an enum's variant, or as `true`
-    /// or `false` for `bool` where `truth` allows.
+    /// `p` where a place of type `ty` takes it: a literal as an enum's variant, as `true` or
+    /// `false` for `bool` where `truth` allows, or 0 as `None` for an `Option`.
     fn typed(&self, t: &mut Text, p: &Place, ty: Option<&Type>, truth: bool) {
         if let (Some(ty), Some(r)) = (ty, p.data_ref().filter(|r| r.owner == LITERAL)) {
+            if matches!(ty, Type::Option(_)) && r.value == 0 {
+                t.kw("None");
+                return;
+            }
             if truth && ty.is_bool() && r.value <= 1 {
                 t.kw(if r.value == 1 { "true" } else { "false" });
                 return;

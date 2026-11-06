@@ -2,7 +2,7 @@
 
 Making a new object from an existing one. A clone gets its own identity (GUIDs, name, catalog entry) and inherits everything else from its **base** until the author forks a part to change it. The same model later covers CAS items.
 
-Companion documents: [formats/source-tree.md](formats/source-tree.md#extract-and-clone) (the layout clones build from), [ide-design.md](ide-design.md) (projects, entities, transactions), [sima-design.md](sima-design.md) (interactions, `wrap`, library declarations), [research/r5-previews.md](research/r5-previews.md) (the object → model → material chain).
+Companion documents: [formats/source-tree.md](formats/source-tree.md#inheritance) (the layout clones build from), [ide-design.md](ide-design.md) (projects, entities, transactions), [sima-design.md](sima-design.md) (interactions, `wrap`, library declarations), [research/r5-previews.md](research/r5-previews.md) (the object → model → material chain).
 
 Tags: **Confirmed** means established in RE or in game, with a link; **Inferred** means neither, and needs a test before the design leans on it.
 
@@ -46,7 +46,7 @@ The Workshop never changes GUIDs. The author sets them in the OBJD editor, whose
 | Two creators' objects collide | Random 32-bit GUIDs; with hundreds of thousands of custom objects some collisions are certain | The check covers what is installed; derivation from the name is deterministic, so a rebuild keeps its GUIDs |
 | Editing a clone breaks every lamp | The clone package carries an edited semi-global tree, which overrides the library for every object using it | Clones never include semi-global groups unless the author forks the library; a semi-global file in a project is a warning naming the objects it affects |
 | Clone has one colour option or none | Swatches name the original's GUID until *Update MMATs* runs; "Pull only default colour", on by default, drops the rest | The build re-keys every swatch of the base to the clone's GUIDs |
-| Other creators' recolours are missing | They name the original's GUID | Not inherited; see [open questions](#open-questions) |
+| Other creators' recolours are missing | They name the original's GUID | Not inherited ([decisions](#decisions)) |
 | Missing or wrong materials | Renamed scenegraph names not updated everywhere (SHPE parts, TXMT texture names, STR# `0x85`/`0x88`); borrowed parent materials missing on a non-standalone clone | Meshes and materials stay shared by name until forked; a reference that resolves to nothing is a build error |
 | Clone code still refers to the original | Private trees test or create objects by the original's GUID | Reported per site with a retarget fix ([below](#code-that-names-the-base)) |
 | Broken semi-global link | SimPE misreads the C-string GLOB layout (`CurtainGlobals`) and drops the padded layout's filler ([small-resources.md](formats/small-resources.md#glob)) | GLOBs are inherited as bytes |
@@ -109,7 +109,7 @@ For a group folder with `[inherit]`:
 1. **Materialize.** Every inherited resource is copied from the base's effective copy into the folder's group under the same type, instance and resource word, as decompressed bytes. Group resources hold no group IDs (BHAV scope is by instance range, GLOB names its library by name), so the copy needs no change. Copies are keyed by the base's content hash and cached.
 2. **Re-key colour options.** Every MMAT in the effective view whose `objectGUID` is a base tile's GUID is copied with the matching clone tile's GUID, into the folder's group under its own instance (the next free one on a clash). Its `family` UUID is derived from the clone's GUID and the old family, so each rebuild gives the same one. Either a fresh or the base's family works: the game keys colour options by `objectGUID` and model name first, so families never meet across objects. A clone whose re-keyed MMATs kept the base's families showed its own default in game, and the base kept its own (**Confirmed**, (research/r7-cloning.md#colour-options)). A fresh one matches what SimPE does. MMATs from a dependency recolour package come along, so a clone can inherit swatches the base gets from a declared mod.
 3. **Overlay.** A file in the folder replaces the inherited resource with the same type and instance. Files without an inherited counterpart add resources.
-4. **Check.** Errors: a tile whose OBJD is inherited (it would carry the base's GUID), a GUID taken in the game or user content, a base that doesn't resolve. Warnings: code naming a base GUID, a fork identical to its base (*Revert*), a fork whose base has changed since (below).
+4. **Check.** Errors: a tile whose OBJD is inherited (it would carry the base's GUID), a GUID the game uses, a base that doesn't resolve. `plumb clone` and `plumb fork` also check new GUIDs against user content. Warnings: code naming a base GUID, a fork identical to its base (*Revert*), a fork whose base has changed since (below).
 
 `omit_unchanged` doesn't apply: the clone's group is new, so nothing beneath it would supply the inherited resources.
 
@@ -129,6 +129,12 @@ Forking a part writes its text form into the clone's folder, from where it is ed
 **Own group** (the default): the clone's OBJDs and copies live in the package's local group. It is independent of the base: overrides of the base's group, by the author or another mod, don't reach it. The cost is a copy of every group resource and no inherited fix mods.
 
 **Base group** ("variant", later): the clone adds its OBJD, OBJf, NREF and CTSS under new instances in the base's own group, as Maxis does for multi-variant objects, and shares private trees, TTAB and strings at run time, including fix mods for them. The package is a few resources. Forking a group resource then needs a new instance that only the clone's OBJD names (TTAB through field `0x07`, CTSS through `0x29`, SLOT through `0x14`), and code can't be forked or wrapped without affecting the base. A Downloads OBJD in a Maxis group loads and can be created; it needs its own OBJf to be placed, and takes the colour options naming its own GUID (**Confirmed** in game, (research/r7-cloning.md#base-group-variants)). The model is entry *default graphic* (field `0x48`) of the group's STR# `0x85` (**Confirmed** by RE and corpus). So a variant with its own model overrides the Maxis STR# `0x85` with an extra entry: the variant then shows its model and the base keeps its own. Another mod overriding the same STR# replaces it whole, so the later-loaded package's entries win and the other mod's variant shows the wrong model (**Confirmed** in game, [r7](research/r7-cloning.md#base-group-variants)). A variant sharing the base's model needs nothing.
+
+### Overrides
+
+An override is the same mechanism without a new identity: a group folder in the base's own group, with `[inherit]` naming the base. Most fixes and behaviour mods are overrides, a BHAV under its own key in its own group. The game already holds every inherited resource under the same keys, so the build copies and re-keys nothing: the folder's files are the forks, under the original keys. Forks keep the base's GUIDs, so no tile has to fork its OBJD, and a resource a fork builds as the game has it, such as a BCON's unchanged TRCN labels, is left out of the package. `fork` writes the game's copy verbatim and `revert` deletes the file.
+
+`plumb extract` writes the deep form of an override: every resource of the group as a file, with `omit_unchanged = "game"` leaving the unchanged ones out at build time. A deep and a shallow override with the same forks build the same package, the parity clones have. Overrides of a semi-global or the global group, which no object names, take `[inherit] group = 0x…` in place of `object`.
 
 ### Meshes and textures
 
@@ -194,9 +200,9 @@ fork = ["TTAB/81"]
 | Needs project layer | No | Yes | No |
 | One home per fact | Yes | Yes | No (patches) |
 
-### Recommendation
+### All three on one model
 
-All three, on one model: B's inheritance and forking as the foundation; C's declarative state, kept to the `[inherit]` table in the clone's own `group.toml` where `plumb build` reads it, with no field patches, since a fork's file is the patch; A's wizard as the way in, whose presets are only an initial set of forks. Batches are a wizard option (*More variants*: several names, one base, one `[inherit]` each) and a loop over `plumb clone` for scripts.
+Plumb has all three, on one model: B's inheritance and forking as the foundation; C's declarative state, kept to the `[inherit]` table in the clone's own `group.toml` where `plumb build` reads it, with no field patches, since a fork's file is the patch; A's wizard as the way in, whose presets are only an initial set of forks. Batches are a wizard option (*More variants*: several names, one base, one `[inherit]` each) and a loop over `plumb clone` for scripts.
 
 ## New behaviour
 
@@ -262,11 +268,11 @@ plumb clone <object> --name <n> [-o <dir>]   an object as a new object that inhe
       --description <t>  --guid <hex>  --variants <inst,…>
       --recolors all|default|none  --deep
 plumb fork <folder> <resource>… [--private]  inherited parts into the clone's folder (--all)
-plumb revert <path|resource>…                drop the project's copy; the part comes from beneath again
+plumb revert <file|resource>… [--folder <d>] drop the project's copy; the part comes from beneath again
 plumb resource lineage <object>              what a clone inherits, forks and adds, and where its base moved
 ```
 
-- `<object>` is an object query as `plumb extract` takes it, a `plumb:object/<guid>` URI, or a source-tree path holding one object. With `-o` the clone is a new source tree; without it, a new group folder in the current project (`-C <project>`).
+- `<object>` is an object query as `plumb extract` takes it, a `plumb:object/<guid>` URI, or a source-tree path holding one object. With `-o` the clone is a new source tree; without it, once projects exist, a new group folder in the current project (`-C <project>`). A resource to revert is in the `--folder` given.
 - `<resource>` is `TYPE/INSTANCE` within the clone's group (`TTAB/81`) or a tree name. `--private` localizes a semi-global tree ([above](#semi-globals)).
 - `revert` works on any project file: for a fork it restores inheritance, for an extracted override it restores the game's copy.
 - `lineage` prints each part with its status, base key and hashes, drift, code naming base GUIDs, and the library. It also reads installed clones from other tools, judged by `original_guid` and content hashes matching another group's resources.
@@ -310,22 +316,22 @@ The model carries over: a base, inherited parts, forks per resource, re-keying o
 
 ### Phases
 
-1. **Shallow clones in the CLI.** `[inherit]` in `group.toml` (game bases only), build materialization and MMAT re-keying, `plumb clone` shallow with `--deep`, `plumb fork`, the parity unit tests and `survey clone`. Updates the clone section of [source-tree.md](formats/source-tree.md#extract-and-clone).
-2. **Lineage and the API.** `lineage` (CLI, MCP, HTTP), `revert`, fork sidecars and drift warnings, MCP `clone`, `fork` and `revert` with dry runs, the daemon routes.
+1. **Shallow clones in the CLI.** `[inherit]` in `group.toml` (game bases only), build materialization and MMAT re-keying, `plumb clone` shallow with `--deep`, `plumb fork` and `plumb revert`, overrides in the base's group, the parity unit tests and `survey clone`. Specified in [source-tree.md](formats/source-tree.md#inheritance).
+2. **Lineage and the API.** `lineage` (CLI, MCP, HTTP), fork sidecars and drift warnings, `[inherit] group` for library and global overrides, MCP `clone`, `fork` and `revert` with dry runs, the daemon routes.
 3. **PlumbEd.** The wizard, the clone's object page with fork on edit, after the project layer ([ide-design.md](ide-design.md#order-of-work), step 4).
 4. **Behaviour.** Sima interactions on clones, `wrap` in clone groups, *Localize*, *Retarget*.
 5. **Materials and bases.** New colour options from images, *Make standalone*, mod bases through dependencies, clone-of-clone, library forks.
 6. **Variants and CAS.** Base-group placement; CAS items.
 
-## Open questions
+## Decisions
 
-1. **Default placement**: own group or base group? *Recommended*: own group. It keeps the clone independent. Base group suits variants that share the base's model; a base-group variant with its own model works but overrides a Maxis STR# `0x85` that other mods may also override, so the wizard warns and the conflict view shows it.
-2. **Shallow or deep by default**? *Recommended*: shallow, with *Independent copy* as a preset and *Make independent* at any time; the package is the same either way.
-3. **Fork on edit without asking**? *Recommended*: yes for a single-resource form edit, with an undoable notice; a preview for anything touching more than one file or code.
-4. **Where the inheritance lives**: `group.toml`, a `[[clone]]` table in `mod.toml`, or a separate `clones.toml`? *Recommended*: `group.toml`. It is per group folder, which is what the build reads; `mod.toml` describes the mod, not how a package is built.
-5. **Colour options**: re-key at build time or copy at clone time? *Recommended*: build time. Nothing lands in the repository, and swatches from dependencies come along; forking one makes it a file.
-6. **Third-party recolours of the base**: they name the base's GUID and don't reach the clone, since the game's material store looks colour options up by `objectGUID` and model name (**Confirmed** by RE, (research/r7-cloning.md#colour-options)). Which GUID design mode passes for a multi-tile or original-GUID object is not traced. *Recommended*: accept it; a dependency recolour package is re-keyed at build time.
-7. **Proxy GUID**: a lot save records a missing definition with the GUID it saved from getter field `0xD0` ([r3-save-stacks.md](research/r3-save-stacks.md#load-time-checks), **Confirmed**), which is the proxy GUID by [objd.md](formats/objd.md#what-the-game-reads)'s mapping; whether the game then substitutes that object is not traced. *Recommended*: leave the proxy alone until an in-game test shows that pointing it at the base makes the base replace an uninstalled clone, then make it a wizard option.
-8. **Retargeting base GUIDs in code**: automatic or per site? *Recommended*: per site, since some references mean the base on purpose.
-9. **Mod objects as bases**: the built package redistributes the mod's group resources. *Recommended*: allow it through a declared dependency, with a notice in the wizard; phase 5.
-10. **Batches**: a manifest of clones, or the wizard and a script? *Recommended*: the wizard's *More variants* and a loop over `plumb clone`; revisit a manifest if multi-package projects ([ide-design.md](ide-design.md#multi-package-projects)) need one.
+1. **Placement**: a clone goes in its own group by default. A variant in the base's group is allowed, with a warning, since a variant with its own model overrides a Maxis STR# `0x85` that other mods may also override; the conflict view shows it.
+2. **Shallow by default.** *Independent copy* (a preset) and *Make independent* (at any time) give a deep clone; the package is the same either way.
+3. **Fork on edit**: a form edit of one inherited resource forks it silently, with an undoable notice. An edit that touches several files or code shows a preview first.
+4. **The base is named in `group.toml`**, in its `[inherit]` table: it is per group folder, which is what the build reads.
+5. **Colour options are copied at build time**, re-keyed to the clone. Nothing lands in the repository, and swatches from dependencies come along; forking one makes it a file.
+6. **Third-party recolours of the base are not inherited.** They name the base's GUID, and the game's material store looks colour options up by `objectGUID` and model name (**Confirmed** by RE, [r7](research/r7-cloning.md#colour-options)). A recolour package the project declares as a dependency is re-keyed with the rest.
+7. **The proxy GUID is left alone** until an in-game test shows that pointing it at the base makes the base replace an uninstalled clone ([r3-save-stacks.md](research/r3-save-stacks.md#load-time-checks)); then it becomes a wizard option.
+8. **GUID references in code are retargeted one site at a time**, since some mean the base on purpose.
+9. **Mod objects can be bases** through a declared dependency, with a notice in the wizard, since the built package redistributes the mod's group resources (phase 5).
+10. **Batches** use the wizard's *More variants* or a loop over `plumb clone`; a manifest of clones waits until multi-package projects ([ide-design.md](ide-design.md#multi-package-projects)) need one.

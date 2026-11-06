@@ -14,14 +14,72 @@ use crate::world::{Object, ObjectId};
 pub(crate) fn run(cx: &mut Cx, node: &Node) -> Option<Result<Option<Outcome>, Error>> {
     let ops = &node.operands;
     Some(match node.opcode {
+        0x00 => sleep(cx, ops).map(Some),
         0x0F => break_point(cx, ops).map(|_| Some(Outcome::True)),
         0x14 => run_functional_tree(cx, ops),
         0x19 => alter_budget(cx, ops, node.version).map(|b| Some(b.into())),
         0x1F => set_to_next(cx, ops).map(|b| Some(b.into())),
         0x20 => test_object_type(cx, ops).map(|b| Some(b.into())),
+        0x31 => notify_out_of_idle(cx).map(|_| Some(Outcome::True)),
         0x76 => array_operation(cx, ops).map(|b| Some(b.into())),
         _ => return None,
     })
+}
+
+/// Sleep (`prim_00_Sleep`, [r3-vm-runtime.md](../../../docs/research/r3-vm-runtime.md#sleep)):
+/// counts its tick parameter down in place, one per tick, and exits true once it is 0. A
+/// sleep counter of 0, which Notify Stack Object out of Idle sets, zeroes the parameter first.
+/// While paused, it yields without counting. The game also skips the countdown for objects a
+/// virtual check, not identified, picks; the interpreter counts for every object.
+fn sleep(cx: &mut Cx, ops: &[u8; 16]) -> Result<Outcome, Error> {
+    let param = DataRef::new(PARAM, word(ops, 0));
+    let ticks = cx.read(param)?;
+    if cx.world.paused {
+        return Ok(if ticks == 0 { Outcome::True } else { Outcome::Yield });
+    }
+    let me = cx.me;
+    let object = cx.world.object_mut(me);
+    let mut ticks = ticks.max(0);
+    if object.sleep_counter == 0 {
+        object.sleep_counter = -1;
+        ticks = 0;
+    }
+    if ticks == 0 {
+        cx.write(param, 0)?;
+        return Ok(Outcome::True);
+    }
+    cx.write(param, ticks - 1)?;
+    Ok(Outcome::Yield)
+}
+
+/// Notify Stack Object out of Idle (`prim_31`): wakes the stack object's Sleep by setting its
+/// sleep counter to 0. Waking an Idle for Input goes through the input queue, which the
+/// interpreter doesn't model.
+fn notify_out_of_idle(cx: &mut Cx) -> Result<(), Error> {
+    let stack = cx.stack_object();
+    let thread = if stack == cx.me {
+        &*cx.thread
+    } else {
+        match cx.world.objects.get(&stack) {
+            Some(o) => &o.thread,
+            None => return Err(Error::Vm(21)),
+        }
+    };
+    let Some(frame) = thread.frames.last() else {
+        return Err(Error::unmodelled(
+            "Notify Stack Object out of Idle on an object without a tree",
+        ));
+    };
+    match frame.tree.nodes.get(frame.node as usize).map(|n| n.opcode) {
+        Some(0x00) => cx.world.object_mut(stack).sleep_counter = 0,
+        Some(0x11) => {
+            return Err(Error::unmodelled(
+                "Notify Stack Object out of Idle waking Idle for Input",
+            ));
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 fn word(ops: &[u8; 16], i: usize) -> u16 {
@@ -65,9 +123,11 @@ const SPECIES_FIELD: usize = 0xBA;
 /// The object searches walk the lot's object list from the current object, starting over
 /// when it isn't in the list, and leave the destination alone when nothing is found. The
 /// person and GUID searches walk the Sims or the definition's instances, give up when the
-/// current object isn't among them, and write 0 when nothing is found. The game's list orders
-/// aren't known; here every list is in ID order. Objects the game flags with two state bits of
-/// unknown meaning are skipped there; nothing in this world has them.
+/// current object isn't among them, and write 0 when nothing is found. The person search visits
+/// Sims in ID order, as the game does. The object search follows the game's object list, whose
+/// order isn't IDs' (presumably the order objects joined it); here it is the ID order. Objects
+/// the game flags with two state bits of unknown meaning are skipped there; nothing in this
+/// world has them.
 fn set_to_next(cx: &mut Cx, ops: &[u8; 16]) -> Result<bool, Error> {
     let search = ops[4] & 0x7F;
     let dest = if ops[4] & 0x80 != 0 {
@@ -189,6 +249,7 @@ fn test_object_type(cx: &mut Cx, ops: &[u8; 16]) -> Result<bool, Error> {
     let guid = u32::from_le_bytes([ops[0], ops[1], ops[2], ops[3]]);
     let id = cx.read(owner(ops, 6, 4))?;
     let flags = ops[7];
+    // The game replaces this GUID by a value from Me that isn't Me's GUID.
     if guid == 0x4C7C_AB2B {
         return Err(Error::unmodelled("Test Object Type's special GUID 0x4C7CAB2B"));
     }
@@ -208,11 +269,17 @@ fn test_object_type(cx: &mut Cx, ops: &[u8; 16]) -> Result<bool, Error> {
     let Some(obj) = cx.world.objects.get(&id) else {
         return Ok(false);
     };
-    if flags & 0x01 != 0 {
-        return Err(Error::unmodelled("Test Object Type's original GUID"));
-    }
+    // Flag 0x01 compares the GUID of another definition first, presumably the one the original
+    // GUID names (**inferred**); the second definition decides when it differs or is missing.
     let def = cx.program.def(obj.def);
-    if def.guid == guid {
+    let first = if flags & 0x01 != 0 {
+        cx.program
+            .def_by_guid(def.original_guid)
+            .map(|d| cx.program.def(d).guid)
+    } else {
+        Some(def.guid)
+    };
+    if first == Some(guid) {
         return Ok(true);
     }
     let master = def.master.map_or(def, |m| cx.program.def(m));
@@ -256,7 +323,9 @@ fn array_operation(cx: &mut Cx, ops: &[u8; 16]) -> Result<bool, Error> {
         }
         2 => {
             if value < 0 {
-                return Err(Error::unmodelled("Array Operation setting a negative size"));
+                return Err(Error::unmodelled(
+                    "Array Operation setting a negative size, which ends the game at -1",
+                ));
             }
             a.resize(value as usize, 0);
         }
@@ -379,8 +448,9 @@ const FUNCTION_ENTRIES: [Option<u16>; 28] = [
 
 /// 0x14: pushes the stack object's OBJf tree for function `w0` (its check tree with `b2 & 0x04`),
 /// with the stack object's tree table and the stack object as the callee's, passing the
-/// caller's params with `b2 & 0x02`. No function or no tree takes the false branch; the caller
-/// takes the callee's exit when it returns.
+/// caller's params with `b2 & 0x02`, or the temps without it or when the caller has no params.
+/// No function or no tree, or one that doesn't exist, takes the false branch; the caller takes
+/// the callee's exit when it returns.
 fn run_functional_tree(cx: &mut Cx, ops: &[u8; 16]) -> Result<Option<Outcome>, Error> {
     let target = cx.stack_object();
     let Some(obj) = cx.world.objects.get(&target) else {
@@ -402,28 +472,29 @@ fn run_functional_tree(cx: &mut Cx, ops: &[u8; 16]) -> Result<Option<Outcome>, E
     if tree == 0 {
         return Ok(Some(Outcome::False));
     }
-    let callee = cx
-        .program
-        .resolve(table, tree)
-        .map_err(|_| Error::unmodelled("Run Functional Tree of a tree that doesn't resolve"))?;
+    let Ok(callee) = cx.program.resolve(table, tree) else {
+        return Ok(Some(Outcome::False));
+    };
     let argc = callee.args as usize;
-    let args = if ops[2] & 0x02 != 0 {
-        let params = &cx.frame().params;
+    let params = &cx.frame().params;
+    // Without params to pass, the callee's params are the thread's temps, as for a call in
+    // temps mode.
+    let source: &[i16] = if ops[2] & 0x02 != 0 && !params.is_empty() {
         if argc > params.len() {
             return Err(Error::unmodelled(
                 "Run Functional Tree passing more params than the caller has",
             ));
         }
-        params[..argc].to_vec()
-    } else if argc == 0 {
-        Vec::new()
+        params
     } else {
-        // The handler passes no parameter array; what the push then gives the callee isn't
-        // traced.
-        return Err(Error::unmodelled(
-            "Run Functional Tree of a tree with params, without passing params",
-        ));
+        &cx.thread.temps
     };
+    if argc > source.len() {
+        return Err(Error::unmodelled(
+            "Run Functional Tree of a tree with more than 8 parameters",
+        ));
+    }
+    let args = source[..argc].to_vec();
     crate::vm::push_frame(cx, table, tree, args, target)?;
     Ok(None)
 }

@@ -1,7 +1,7 @@
 //! The interpreter loop (`docs/research/r3-vm-runtime.md`, "Executing a thread", "Calls and
 //! arguments", "Synchronous runs").
 
-use plumb_resources::bhav::{Layout, Target};
+use plumb_resources::bhav::Target;
 use simantics_asm::operands::CallArgs;
 use simantics_asm::owner::DataRef;
 use simantics_ir::{Node, Op, effects};
@@ -188,11 +188,12 @@ pub(crate) fn push_frame(
         return Err(Error::Vm(1106));
     }
     args.resize(tree.args as usize, 0);
-    // A "Switch" tree starts at the node its first argument names, clamped to the last.
+    // A "Switch" tree starts at the node its first argument names, unsigned and clamped to the
+    // last.
     let node = if tree.tree_type == 4 {
         match args.first() {
-            Some(&a) if a >= 0 => (a as usize).min(tree.nodes.len() - 1) as u16,
-            _ => return Err(Error::unmodelled("switch tree without a non-negative first argument")),
+            Some(&a) => (a as u16 as usize).min(tree.nodes.len() - 1) as u16,
+            None => return Err(Error::unmodelled("switch tree without arguments")),
         }
     } else {
         0
@@ -291,7 +292,7 @@ impl<E: Engine> Exec<'_, E> {
                 .map(|i| i16::from_le_bytes([node.operands[2 * i], node.operands[2 * i + 1]]))
                 .collect(),
             CallArgs::Values(_) => {
-                // Only the values the callee takes are read (**inferred**).
+                // Only the values the callee takes are read.
                 let mut v = vec![0; 8];
                 for (i, slot) in v.iter_mut().enumerate().take(argc.min(4)) {
                     let ops = &node.operands[3 * i..3 * i + 3];
@@ -328,10 +329,12 @@ impl<E: Engine> Exec<'_, E> {
                 Target::False => false,
                 Target::Error => return Err(Error::Vm(1100)),
                 Target::Invalid(raw) if raw >= 0xFFFB => return Err(Error::Vm(1100)),
-                Target::Invalid(raw) if !Layout::for_format(frame.tree.format).wide_targets && raw >= 0xFB => {
-                    return Err(Error::unmodelled("an 8-bit special target other than the exits"));
+                // A node index past the end, 8-bit 0xFB and 0xFC included: the error is at
+                // that node.
+                Target::Invalid(raw) => {
+                    frame.node = raw;
+                    return Err(Error::Vm(1104));
                 }
-                Target::Invalid(_) => return Err(Error::Vm(1104)),
             };
             t.frames.pop();
             if t.frames.len() <= floor {

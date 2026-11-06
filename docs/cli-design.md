@@ -14,7 +14,9 @@ plumb [--config <file>] [--db <file>] <command>
   fmt <dir> [<path>…]                a tree's .sima files formatted, comments kept (--check)
   set <file> <key> [<value>]         one value in a tree's TOML file (--remove)
   extract <query> -o <dir>           a game object as an overriding source tree
-  clone <tree> -o <dir> --name <n>   a tree as a standalone object
+  clone <object> -o <dir> --name <n> a game object as a new object that inherits from it (--deep)
+  fork <folder> <resource>…          inherited parts into files of a clone or override (--all)
+  revert <file>…                     a fork's file deleted, so the part is inherited again (--folder)
   new, deploy, test                  to come, with mod.toml
 
   resource (res)                     one resource in the effective view
@@ -33,6 +35,13 @@ plumb [--config <file>] [--db <file>] <command>
     annotate <address> <field> [v]   a comment on a node or a variable's name or type
     lua <query>                      the game's Lua engine API by function, namespace or class
     image <key> -o <file.png>        a texture as PNG (--mip)
+    hoods                            the user's neighbourhoods and the templates (--no-templates)
+    hood <hood>                      families, lots, sub-hoods, counts
+    sims <hood>, sim <sim>           a neighbourhood's sims (--family, --lot); a sim sheet
+    relationships (rels) <sim>       both directions, with family ties
+    memories <sim>                   memories and gossip, then tokens and inventory
+    lots <hood>, lot <lot>
+    save-check <hood>                a neighbourhood's invariants, read-only
     diff                             to come
 
   package (pkg)                      package files on disk, no install needed
@@ -49,26 +58,29 @@ plumb [--config <file>] [--db <file>] <command>
   daemon
     run                              the daemon in the foreground (--port)
     stop
-    status                           port, pid, log file
+    status                           port, pid, log file; --json for clients
 
   ide                                open the web UI (--dev, --no-open)
-  mcp                                stdio proxies to the daemon
-  lsp, dap                           to come
+  mcp, lsp                           stdio proxies to the daemon
+  dap                                to come
 
   mods                               to come: user content
     conflicts, merge
+
+  save                               to come: working copies of neighbourhoods
+    copy, ls, set, diff, check, rebase, verify, apply, backups, restore, discard
 
   live                               to come: the in-game debugger plugin
     install, uninstall, status
 
   survey <kind>                      corpus-wide checks and statistics (--out)
-    bhav, resources, sasm, flow, packages, unpack, inventory, decompile
+    bhav, resources, sasm, flow, packages, unpack, clone, inventory, decompile, saves
 
   stdlib dump                        to come
   lua stubs                          LuaLS definitions for the engine API (--state vm|ui, -o)
 ```
 
-- **Project verbs stay at the top**, as in cargo: they are what a modder types most, and the IDE's commands and MCP write tools use the same names (extract, clone, build, deploy).
+- **Project verbs stay at the top**, as in cargo: they are what a modder types most, and the IDE's commands and MCP write tools use the same names (extract, clone, fork, revert, build, deploy).
 - **Groups are nouns, their commands verbs**: `resource`, `package`, `index`, `daemon`, `mods`, `live`, `survey`. Nesting stops at two levels.
 - **The stdio proxies stay at the top level** (`mcp`, `lsp`, `dap`). Editors and agents store these command lines in their own configuration, so they never move.
 - **`survey` is for toolchain developers.** It holds every corpus pass, `inventory` included. `browse` is hidden from help and retired once the IDE's object view replaces it.
@@ -82,6 +94,7 @@ plumb [--config <file>] [--db <file>] <command>
 - **Global options are declared once** (`--config`, `--db`, and `-C <project>` when projects arrive) with `global = true`, not per command.
 - **No paths relative to the working directory as defaults.** Report output (`survey`, `browse`) defaults to `docs/local/<name>` next to the config file (`Config::local_dir`), so it lands in the same place from any working directory.
 - **Machine-readable output** comes as `--json` on query commands, writing the `plumb-api` types the web UI reads, when scripts need it.
+- **Save entities have their own URIs** (`plumb:sim/N001/0x0012`, [save-editing.md](save-editing.md#addresses)). The save reads take them with or without `plumb:` and their kind (`plumb resource sim N001/0x12`), and print from `plumb_server::saves::text`. They read the user's neighbourhoods in place and never write them.
 
 ## Code layout
 
@@ -90,9 +103,11 @@ crates/plumb-cli/src/
   main.rs             Cli, the top-level Command enum, dispatch
   context.rs          Context: global options, Config and index Setup loaded on first use
   commands/
-    project.rs        unpack, build, set
-    workshop.rs       extract, clone
+    project.rs        unpack, build, check, convert, set
+    workshop.rs       extract
+    clone.rs          clone, fork, revert
     resource.rs       resource *
+    saves.rs          the save reads under resource (hoods, sim, …), flattened into its enum
     package.rs        package *, the .sasm commands
     index.rs          index *
     daemon.rs         daemon *, ide, mcp, start_daemon

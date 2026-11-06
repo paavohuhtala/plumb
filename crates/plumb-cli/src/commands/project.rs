@@ -9,6 +9,7 @@ use clap::Args;
 use plumb_core::Package;
 use plumb_source::{self as source, PackageSymbols};
 
+use crate::commands::clone;
 use crate::context::Context;
 
 /// Unpack a package into a source tree: a folder per group, BHAVs as `.sasm` (or `.sima`), other
@@ -75,14 +76,37 @@ pub struct Build {
     out: PathBuf,
 }
 
-/// The game's objects.package, if a tree's manifest needs it.
+/// The game's objects.package, if a tree's manifest or a folder that inherits needs it.
 fn game_for(tree: &source::SourceTree, cx: &Context) -> Result<Option<Package>> {
     let manifest = source::Manifest::of(tree)?;
-    Ok(if manifest.names == source::Names::Game || manifest.omit_unchanged {
-        Some(Package::open(cx.config()?.objects_package()?)?)
-    } else {
-        None
+    Ok(
+        if manifest.names == source::Names::Game || manifest.omit_unchanged || clone::inherits(tree) {
+            Some(Package::open(cx.config()?.objects_package()?)?)
+        } else {
+            None
+        },
+    )
+}
+
+/// The game's colour options, if a folder of the tree inherits.
+fn colours_for(tree: &source::SourceTree, cx: &Context) -> Result<Option<source::ColourOptions>> {
+    Ok(match clone::inherits(tree) {
+        true => Some(clone::colour_options(cx.config()?)?),
+        false => None,
     })
+}
+
+/// What a build copied in from bases, and its warnings.
+fn print_inherited(report: &source::BuildReport) {
+    if report.inherited > 0 {
+        println!(
+            "inherited {} resources, {} of them colour options",
+            report.inherited, report.recolored
+        );
+    }
+    for w in &report.warnings {
+        println!("warning: {w}");
+    }
 }
 
 impl Build {
@@ -91,8 +115,11 @@ impl Build {
         let tree = source::SourceTree::read(dir)?;
         let game = game_for(&tree, cx)?;
         let base = game.as_ref().map(|g| PackageSymbols::new(g));
-        let (writer, report) = source::build_with(&tree, base.as_ref(), Some(&sima_source::Compiler))?;
+        let colours = colours_for(&tree, cx)?;
+        let (writer, report) =
+            source::build_inheriting(&tree, base.as_ref(), Some(&sima_source::Compiler), colours.as_ref())?;
         std::fs::write(&self.out, writer.write()?)?;
+        print_inherited(&report);
         for (path, text) in &report.sidecars {
             let path = dir.join(path);
             match text {
@@ -128,7 +155,10 @@ impl Check {
         let tree = source::SourceTree::read(&self.source)?;
         let game = game_for(&tree, cx)?;
         let base = game.as_ref().map(|g| PackageSymbols::new(g));
-        let built = source::build_resources_with(&tree, base.as_ref(), Some(&sima_source::Compiler))?;
+        let colours = colours_for(&tree, cx)?;
+        let built =
+            source::build_resources_inheriting(&tree, base.as_ref(), Some(&sima_source::Compiler), colours.as_ref())?;
+        print_inherited(&built.report);
         let sima = built.origin.values().filter(|p| p.ends_with(".sima")).count();
         println!(
             "{} builds: {} resources, {sima} trees from .sima",

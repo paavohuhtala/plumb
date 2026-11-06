@@ -19,7 +19,7 @@ pub enum Command {
     /// Stop the running daemon.
     Stop,
     /// Whether a daemon is running, and its address, process and log file.
-    Status,
+    Status(Status),
 }
 
 impl Command {
@@ -27,7 +27,7 @@ impl Command {
         match self {
             Self::Run(run) => run.run(cx),
             Self::Stop => stop(cx),
-            Self::Status => status(cx),
+            Self::Status(s) => s.run(cx),
         }
     }
 }
@@ -52,16 +52,35 @@ pub fn stop(cx: &Context) -> Result<()> {
     Ok(())
 }
 
-fn status(cx: &Context) -> Result<()> {
-    let path = cx.daemon_file()?;
-    match DaemonFile::find(&path) {
+#[derive(Args)]
+pub struct Status {
+    /// Print the daemon file as JSON (port, token, pid, version, build), or `null` when no daemon
+    /// runs, for clients that connect to it.
+    #[arg(long)]
+    json: bool,
+}
+
+impl Status {
+    fn run(self, cx: &Context) -> Result<()> {
+        let path = cx.daemon_file()?;
+        let found = DaemonFile::find(&path);
+        if self.json {
+            println!("{}", serde_json::to_string(&found)?);
+            return Ok(());
+        }
+        print_status(&path, found);
+        Ok(())
+    }
+}
+
+fn print_status(path: &Path, found: Option<DaemonFile>) {
+    match found {
         Some(d) => {
             println!("{} (pid {}, plumb {})", d.url("/"), d.pid, d.version);
-            println!("log {}", plumb_server::log_path(&path).display());
+            println!("log {}", plumb_server::log_path(path).display());
         }
         None => println!("no daemon running ({})", path.display()),
     }
-    Ok(())
 }
 
 /// Open the web UI, starting the daemon if none is running.
@@ -88,7 +107,7 @@ pub fn mcp(cx: &Context) -> Result<()> {
 
 /// Starts `plumb daemon run` for the same config and index in the background, its output going
 /// to the daemon's log file.
-fn start_daemon(cx: &Context) -> Result<()> {
+pub(crate) fn start_daemon(cx: &Context) -> Result<()> {
     use std::process::{Command, Stdio};
     let daemon = cx.daemon_file()?;
     let log = std::fs::File::create(plumb_server::log_path(&daemon))?;

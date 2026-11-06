@@ -25,7 +25,7 @@ pub struct AppState {
     pub shutdown: Notify,
 }
 
-type Shared = Arc<AppState>;
+pub(crate) type Shared = Arc<AppState>;
 
 pub fn router(state: Shared) -> Router {
     Router::new()
@@ -68,7 +68,9 @@ pub fn router(state: Shared) -> Router {
         .route("/api/callees", get(callees))
         .route("/api/events", get(events))
         .route("/api/shutdown", post(shutdown))
+        .merge(crate::saves::http::routes())
         .route("/mcp", post(mcp_post).get(not_allowed).delete(mcp_delete))
+        .route("/lsp", get(crate::lsp::lsp))
         .fallback(frontend)
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
@@ -89,7 +91,7 @@ async fn guard(State(state): State<Shared>, request: Request, next: Next) -> Res
         return error(StatusCode::FORBIDDEN, "not a local request");
     }
     let path = request.uri().path();
-    if !(path.starts_with("/api/") || path == "/mcp") {
+    if !(path.starts_with("/api/") || path == "/mcp" || path == "/lsp") {
         return next.run(request).await;
     }
     let bearer = request
@@ -123,7 +125,7 @@ fn error(status: StatusCode, message: impl Into<String>) -> Response {
 }
 
 /// A failed query: a bad request if the caller got it wrong, a server error otherwise.
-struct Failure(anyhow::Error);
+pub(crate) struct Failure(pub(crate) anyhow::Error);
 
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
@@ -140,7 +142,7 @@ impl IntoResponse for Failure {
 }
 
 /// Runs a query off the async threads.
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     state: &Shared,
     f: impl FnOnce(&Workspace) -> anyhow::Result<T> + Send + 'static,
 ) -> Result<T, Failure> {
@@ -953,6 +955,64 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn serves_lsp_on_a_websocket() {
+        use futures_util::{SinkExt as _, StreamExt as _};
+        use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest as _};
+
+        let (status, _) = call(&app("lsp-token"), get("/lsp", "127.0.0.1:4000", None)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let dir = std::env::temp_dir().join(format!("plumb-server-lsp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let setup = Setup {
+            game_dir: dir.clone(),
+            user_dir: None,
+            paths: IndexPaths::new(&dir, None, Some(&dir.join("game.db"))).unwrap(),
+            game_language: None,
+            languages: Vec::new(),
+            annotations: vec![dir.join("annotations")],
+            library: vec![dir.join("library")],
+            editor: None,
+        };
+        let app = router(Arc::new(AppState {
+            ws: Arc::new(Workspace::new(setup).unwrap()),
+            token: "secret".into(),
+            port,
+            shutdown: Notify::new(),
+        }));
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let mut request = format!("ws://127.0.0.1:{port}/lsp").into_client_request().unwrap();
+        request
+            .headers_mut()
+            .insert("Authorization", "Bearer secret".parse().unwrap());
+        let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+        let body = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}"#;
+        let frame = format!(
+            "Content-Length: {}
+
+{body}",
+            body.len()
+        );
+        socket
+            .send(tungstenite::Message::Binary(frame.into_bytes().into()))
+            .await
+            .unwrap();
+        let mut got = Vec::new();
+        while !String::from_utf8_lossy(&got).contains("\"serverInfo\"") {
+            match socket.next().await.unwrap().unwrap() {
+                tungstenite::Message::Binary(b) => got.extend_from_slice(&b),
+                m => panic!("unexpected {m:?}"),
+            }
+        }
+        let text = String::from_utf8_lossy(&got);
+        assert!(text.starts_with("Content-Length: "), "{text}");
+        assert!(text.contains("\"hoverProvider\":true"), "{text}");
+    }
+
+    #[tokio::test]
     async fn serves_mcp() {
         let app = app("mcp");
         let post = |body: &str| {
@@ -994,7 +1054,16 @@ mod tests {
                 "lua",
                 "annotate",
                 "game_mods",
-                "history"
+                "history",
+                "hoods",
+                "hood",
+                "sims",
+                "sim",
+                "relationships",
+                "memories",
+                "lots",
+                "lot",
+                "save_check"
             ]
         );
         let call_tool = r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"overrides","arguments":{"key":"BHAV/7FD46CD0/2042"}}}"#;

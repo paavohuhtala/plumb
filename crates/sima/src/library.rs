@@ -386,13 +386,19 @@ impl Library {
     /// Reads every `.sima` file under each of `folders`, the first folder winning, and the
     /// files of one folder in path order. A folder that doesn't exist holds nothing.
     pub fn load(folders: &[PathBuf]) -> Self {
+        Self::load_with(folders, &|_| None)
+    }
+
+    /// [`Library::load`], with `text` giving a file's text where an editor holds a newer one
+    /// than the disk.
+    pub fn load_with(folders: &[PathBuf], text: &dyn Fn(&Path) -> Option<String>) -> Self {
         let mut files = Vec::new();
         for (root, folder) in folders.iter().enumerate() {
             let mut paths = Vec::new();
             collect(folder, &mut paths);
             paths.sort();
             for path in paths {
-                match std::fs::read_to_string(&path) {
+                match text(&path).map_or_else(|| std::fs::read_to_string(&path), Ok) {
                     Ok(text) => files.push(LibraryFile::parse(&path, root, &text)),
                     Err(e) => files.push(LibraryFile {
                         path: Arc::from(path.as_path()),

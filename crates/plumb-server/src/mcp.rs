@@ -36,7 +36,7 @@ fn tools() -> Value {
         "type": "string",
         "description": "A BHAV key or plumb:tree/<GROUP>/<INSTANCE>, e.g. plumb:BHAV/7FD46CD0/105"
     });
-    json!([
+    let tools = json!([
         {
             "name": "overrides",
             "description": "The copies of a resource the game loads, from the game and installed mods, the winning one first. Same as `plumb resource overrides`.",
@@ -191,7 +191,10 @@ fn tools() -> Value {
                 "required": ["key"]
             }
         }
-    ])
+    ]);
+    let mut tools = tools.as_array().cloned().unwrap_or_default();
+    tools.extend(crate::saves::mcp::tools());
+    Value::Array(tools)
 }
 
 /// The answer to one JSON-RPC message.
@@ -385,7 +388,10 @@ fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
                 })(),
             }
         }
-        _ => Err(anyhow::anyhow!("no tool {name}")),
+        _ => match crate::saves::mcp::call(ws, name, &args) {
+            Some(answer) => answer,
+            None => Err(anyhow::anyhow!("no tool {name}")),
+        },
     };
     match answer {
         Ok(text) => json!({"content": [{"type": "text", "text": text}], "isError": false}),

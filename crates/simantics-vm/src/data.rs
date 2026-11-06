@@ -4,9 +4,12 @@
 //! within the frame's counts (error 8), the missing-stack-object errors 10 and 21, constants
 //! (error 46), literals and constants read-only (error 19), every word wraps to 16 bits,
 //! motives are floats clamped to ±100 on Sims only (error 28) and read rounded half away from
-//! zero. Owners whose meaning isn't confirmed (semi-attributes, type attributes, another
-//! thread's temps, slots, rooms, neighbours, arrays, tokens, advertisements, definitions) and
-//! indices past the modelled arrays are unmodelled.
+//! zero, attributes past the object's count (error 6), object data 11 as a plain field, object
+//! arrays' iterators and elements (error 109), semi-attributes without a GLOB (error 6) and type
+//! attributes past the definition's count (error 64). Owners whose meaning isn't confirmed
+//! (other semi-attributes and type attributes, another thread's temps, slots, rooms,
+//! neighbours, tokens, advertisements, definitions) and indices past the modelled arrays are
+//! unmodelled.
 
 use simantics_asm::operands::Expr;
 use simantics_asm::owner::{CONST, CONST_TEMP, DataRef, LITERAL, LOCAL, PARAM, STACK_ID, TEMP};
@@ -14,12 +17,14 @@ use simantics_asm::owner::{CONST, CONST_TEMP, DataRef, LITERAL, LOCAL, PARAM, ST
 use crate::error::Error;
 use crate::program::Program;
 use crate::thread::{Frame, Thread};
-use crate::world::{ID_FIELD, ObjectId, World};
+use crate::world::{ObjectId, World};
 
 const MY_ATTR: u8 = 0x00;
 const STACK_ATTR: u8 = 0x01;
 const MY_DATA: u8 = 0x03;
 const STACK_DATA: u8 = 0x04;
+const MY_SEMI_ATTR: u8 = 0x02;
+const STACK_SEMI_ATTR: u8 = 0x05;
 const GLOBAL: u8 = 0x06;
 const TEMP_TEMP: u8 = 0x0B;
 const MY_MOTIVE: u8 = 0x0E;
@@ -30,6 +35,15 @@ const STACK_PERSON: u8 = 0x13;
 const STACK_ATTR_PARAM: u8 = 0x16;
 const MY_PERSON_TEMP: u8 = 0x1E;
 const STACK_PERSON_TEMP: u8 = 0x1F;
+const MY_TYPE_ATTR: u8 = 0x24;
+const STACK_TYPE_ATTR: u8 = 0x25;
+const MY_ARRAY_INDEX: u8 = 0x29;
+const STACK_ARRAY_INDEX: u8 = 0x2A;
+const MY_ARRAY_DATA: u8 = 0x2B;
+const STACK_ARRAY_DATA: u8 = 0x2C;
+const MY_ARRAY_ELEMENT: u8 = 0x2D;
+const STACK_ARRAY_ELEMENT: u8 = 0x2E;
+const STACK_SEMI_ATTR_PARAM: u8 = 0x32;
 
 /// What a thread's running primitive sees: the world, its object, its thread and top frame.
 pub struct Cx<'a> {
@@ -51,6 +65,10 @@ enum Place {
     Global(usize),
     PersonData(ObjectId, usize),
     Motive(ObjectId, usize),
+    /// An object array's iterator, by array.
+    ArrayIndex(ObjectId, usize),
+    /// An object array's element, by array and index.
+    Element(ObjectId, usize, usize),
     /// A literal or constant's value: readable, not writable.
     Value(i16),
 }
@@ -99,11 +117,50 @@ impl Cx<'_> {
             STACK_ID => Place::StackId,
             MY_ATTR => Place::Attr(self.me, v as usize),
             STACK_ATTR => Place::Attr(self.stack(10)?, v as usize),
-            // Error 10 without a stack object is **inferred** (owner 0x16 isn't in the
-            // confirmed list); the param index raises 8 like any param read.
+            // The param index raises 8 like any param read.
             STACK_ATTR_PARAM => {
-                let stack = self.stack(10)?;
+                let stack = self
+                    .stack(10)
+                    .map_err(|_| Error::unmodelled("stack.attr[param] without a stack object, which hangs the game"))?;
                 Place::Attr(stack, self.param(v as usize)? as u16 as usize)
+            }
+            // A definition without a GLOB has no semi-attributes; that the stack object's
+            // owners raise 6 like Me's is **inferred**.
+            MY_SEMI_ATTR | STACK_SEMI_ATTR | STACK_SEMI_ATTR_PARAM => {
+                let id = if r.owner == MY_SEMI_ATTR {
+                    self.me
+                } else {
+                    self.stack(10)?
+                };
+                if self.program.def(self.object(id).def).semi.is_some() {
+                    return Err(Error::unmodelled("semi-attributes"));
+                }
+                return Err(Error::Vm(6));
+            }
+            // Error 10 without a stack object is **inferred**.
+            MY_TYPE_ATTR | STACK_TYPE_ATTR => {
+                let id = if r.owner == MY_TYPE_ATTR {
+                    self.me
+                } else {
+                    self.stack(10)?
+                };
+                if v as usize >= self.program.def(self.object(id).def).type_attributes {
+                    return Err(Error::Vm(64));
+                }
+                return Err(Error::unmodelled("type attributes"));
+            }
+            MY_ARRAY_INDEX | STACK_ARRAY_INDEX => {
+                let id = self.array_owner(r.owner == MY_ARRAY_INDEX, v)?;
+                Place::ArrayIndex(id, v as usize)
+            }
+            MY_ARRAY_DATA | STACK_ARRAY_DATA => {
+                let id = self.array_owner(r.owner == MY_ARRAY_DATA, v)?;
+                let i = self.object(id).array_index[v as usize];
+                self.element(id, v as usize, i)?
+            }
+            MY_ARRAY_ELEMENT | STACK_ARRAY_ELEMENT => {
+                let id = self.array_owner(r.owner == MY_ARRAY_ELEMENT, v)?;
+                self.element(id, v as usize, self.thread.temps[0])?
             }
             MY_DATA => Place::Data(self.me, v as usize),
             STACK_DATA => Place::Data(self.stack(10)?, v as usize),
@@ -118,6 +175,29 @@ impl Cx<'_> {
             CONST | CONST_TEMP => Place::Value(self.constant(r)?),
             o => return Err(Error::unmodelled(format!("data owner {o:#04X}"))),
         })
+    }
+
+    /// The object whose array `a` an array owner names. Which errors a missing stack object or
+    /// array raise isn't known.
+    fn array_owner(&self, me: bool, a: u16) -> Result<ObjectId, Error> {
+        let id = if me {
+            self.me
+        } else {
+            self.stack(10)
+                .map_err(|_| Error::unmodelled("a stack object's array without a stack object"))?
+        };
+        if a as usize >= self.object(id).arrays.len() {
+            return Err(Error::unmodelled("an array owner past the object's arrays"));
+        }
+        Ok(id)
+    }
+
+    /// Element `i` of an object's array; outside it, the iterator's -1 included, raises 109.
+    fn element(&self, id: ObjectId, a: usize, i: i16) -> Result<Place, Error> {
+        if i < 0 || i as usize >= self.object(id).arrays[a].len() {
+            return Err(Error::Vm(109));
+        }
+        Ok(Place::Element(id, a, i as usize))
     }
 
     fn param(&self, i: usize) -> Result<i16, Error> {
@@ -173,10 +253,7 @@ impl Cx<'_> {
             Place::Param(i) => self.param(i)?,
             Place::Local(i) => self.frame().locals.get(i).copied().ok_or(Error::Vm(8))?,
             Place::StackId => self.stack_object(),
-            Place::Attr(id, i) => {
-                let a = self.object(id).attrs.get(i).copied();
-                a.ok_or_else(|| Self::out_of_range("attribute", i))?
-            }
+            Place::Attr(id, i) => self.object(id).attrs.get(i).copied().ok_or(Error::Vm(6))?,
             Place::Data(id, i) => {
                 let d = self.object(id).data.get(i).copied();
                 d.ok_or_else(|| Self::out_of_range("object data field", i))?
@@ -193,6 +270,8 @@ impl Cx<'_> {
                 let m = self.person(id)?.motives.get(i).copied();
                 m.ok_or_else(|| Self::out_of_range("motive", i))?.round() as i16
             }
+            Place::ArrayIndex(id, a) => self.object(id).array_index[a],
+            Place::Element(id, a, i) => self.object(id).arrays[a][i],
         })
     }
 
@@ -209,16 +288,12 @@ impl Cx<'_> {
                 self.frame_mut().stack_object = value;
                 return Ok(());
             }
-            Place::Data(_, i) if i == ID_FIELD as usize => {
-                return Err(Error::unmodelled("writing an object's ID field"));
-            }
             Place::Temp(i) => &mut self.thread.temps[i],
             Place::Param(i) => self.frame_mut().params.get_mut(i).ok_or(Error::Vm(8))?,
             Place::Local(i) => self.frame_mut().locals.get_mut(i).ok_or(Error::Vm(8))?,
-            Place::Attr(id, i) => {
-                let a = self.world.object_mut(id).attrs.get_mut(i);
-                a.ok_or_else(|| Self::out_of_range("attribute", i))?
-            }
+            Place::Attr(id, i) => self.world.object_mut(id).attrs.get_mut(i).ok_or(Error::Vm(6))?,
+            Place::ArrayIndex(id, a) => &mut self.world.object_mut(id).array_index[a],
+            Place::Element(id, a, i) => &mut self.world.object_mut(id).arrays[a][i],
             Place::Data(id, i) => {
                 let d = self.world.object_mut(id).data.get_mut(i);
                 d.ok_or_else(|| Self::out_of_range("object data field", i))?
@@ -238,14 +313,13 @@ impl Cx<'_> {
         Ok(())
     }
 
-    /// The reference one word past `r`, for Assign 32bit Value. The game raises 19 or 120 when
-    /// either side isn't two writable words; which one when is not known.
-    pub(crate) fn next_word(r: DataRef) -> Result<DataRef, Error> {
-        match r.owner {
-            LITERAL | CONST | CONST_TEMP | STACK_ID => Err(Error::unmodelled(
-                "a 32-bit copy with a side that isn't two writable words",
-            )),
-            _ => Ok(DataRef::new(r.owner, r.value.wrapping_add(1))),
+    /// The reference one word past `r`, for Assign 32bit Value; `None` when `r` doesn't start
+    /// two words: a literal, a constant, the stack object register or temp 7. That other owners
+    /// past their ends raise the owner's own error is **inferred**.
+    pub(crate) fn next_word(r: DataRef) -> Option<DataRef> {
+        match (r.owner, r.value) {
+            (LITERAL | CONST | CONST_TEMP | STACK_ID, _) | (TEMP, 7..) => None,
+            _ => Some(DataRef::new(r.owner, r.value.wrapping_add(1))),
         }
     }
 

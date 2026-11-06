@@ -45,7 +45,7 @@ names = "game"    # names in .sasm resolve against the tree and the game's objec
 
 ## Group folders
 
-Every group of the package is one folder holding a `group.toml` with its group ID and, if the group has one, its GLOB: the semi-global library its objects call ([small-resources.md](small-resources.md#glob)).
+Every group of the package is one folder holding a `group.toml` with its group ID and, if the group has one, its GLOB: the semi-global library its objects call ([small-resources.md](small-resources.md#glob)). A folder that clones or overrides a game object also names it there ([below](#inheritance)).
 
 ```toml
 group = 0x7F03B3AF  # Lamp - Table - Art Nouveau
@@ -323,17 +323,47 @@ A tree with problems builds nothing: `plumb build` lists every problem with its 
 
 `plumb set <file> <key> <value>` sets one value in a TOML file of a tree, and `--remove` removes the key. The key is a path into the file (`price`, `interaction[2].flags`, `labels.version`), the value is TOML (`120`, `'"Lamp"'`, `'["adults", "teens"]'`). Only the value's text changes: comments, layout and line endings stay, an integer written in hex stays hex, and a missing key is added at the end of its table. The edit is refused if the file would no longer read as its form; interaction and function tables, which can name trees, are checked by `plumb build`.
 
+## Inheritance
+
+A group folder can inherit from an object in the game: its `group.toml` names the base's lead GUID in an `[inherit]` table, and every resource of the base's group the folder has no file for comes from the base. The design is [object-cloning.md](../object-cloning.md).
+
+```toml
+group = 0xFFFFFFFF  # the package's own group
+semiglobal = "TelevisionGlobals"
+
+[inherit]
+object = 0x3738A2E9  # Television - Floor - Moderate
+recolors = "all"
+exclude = ["OBJD/41AB", "MMAT/2E1A4DE8"]
+```
+
+- `object` is the lead GUID of an object in the game's `objects.package`. The object is its lead OBJD and, for a multi-tile object, the OBJDs of its group with the same multi-tile master ID.
+- `recolors` picks which of the base's colour options a clone gets: `all` (the default), `default` (those with `defaultMaterial` set) or `none`.
+- `exclude` leaves inherited resources out, by `TYPE/INSTANCE`; an MMAT by its instance in the base's colour options.
+- Building such a tree needs the game, whatever the manifest's `names`.
+
+**Clones.** A folder in a group other than the base's is a clone. Its files are its own resources; the build copies each inherited resource into the folder's group under the same type, instance and resource word, byte for byte, before trees are allocated and assembled, so the folder's `.sasm` can name inherited trees and new trees get instances the inherited ones don't use. The inherited set is the base's group without the OBJDs, OBJfs and NREFs of the group's other objects. A file replaces the inherited resource with its key; a file with no inherited counterpart adds a resource. `omit_unchanged` doesn't apply to a clone's group, since nothing beneath it supplies the inherited resources.
+
+- **Colour options.** Every MMAT of the game's colour options (each pack's `Res/Catalog` and, with CEP installed, `Res/Sims3D/*MMAT*.package`, a later pack's copy of a key replacing an earlier one's) whose `objectGUID` is a base tile's GUID is copied into the folder's group with the GUID of the clone's tile at the same instance. It keeps its instance, or takes the next free one on a clash; its `family` becomes a UUID derived from the clone's GUID and the old family, so every build gives the same one. Nothing else in it changes. Downloads are not read, so other creators' recolours are not inherited.
+- **Checks.** A tile whose OBJD is inherited would carry the base's GUID, and a clone OBJD with a GUID the game uses would replace or hide that object: both fail the build, as does a base that isn't in the game.
+- **Warnings.** A fork that builds what it inherits (name tables compared by their US English strings), unless every part is forked, and a clone tree that names a base tile by GUID: such code still means the base, and is left for the author to retarget.
+
+**Overrides.** A folder in the base's own group is an override: it keeps the base's identity, and the game supplies every inherited resource under the same keys. The build copies and re-keys nothing and leaves out any resource a file builds as the game has it, so the package carries only what differs. An extracted tree with `omit_unchanged` is the same override written out in full.
+
 ## Extract and clone
 
 The object workshop, the SimPE features for modifying and cloning objects, works on source trees. Behaviour, strings and colour options are covered; meshes and textures stay in the game's packages and are found by name.
 
 `plumb extract <query> -o <dir>` finds an object in the game's `objects.package` by OBJD filename or catalog name (an exact match wins; several partial matches are listed, and `--group` picks one) and unpacks its group: OBJDs, private BHAVs, string tables, TTAB, BCONs, GLOB and the rest. `--semiglobal` also unpacks the semi-global group the GLOB names; building that overrides the semi-global for every object using it. The manifest gets `omit_unchanged = "game"`, so `plumb build` makes an override of only the edited resources, under the object's own keys.
 
-`plumb clone <tree> -o <dir> --name <name> [--description <text>] [--guid <hex>]` turns the tree's object into a standalone object:
+`plumb clone <object> -o <dir> --name <name> [--description <text>] [--guid <hex>] [--recolors all|default|none] [--deep]` makes a source tree whose one folder, `objects/<name>/` in the package's own group `0xFFFFFFFF`, [inherits](#inheritance) from a game object. `<object>` is a query as `plumb extract` takes it (`--group` narrows it), `plumb:object/<guid>`, or a source tree holding one game object, whose resources that differ from the game's are forked into the clone.
 
-- The object's group folder moves to `objects/<name>/` with group `0xFFFFFFFF`, the package's own group. The GLOB stays, so semi-global calls keep working; private trees, strings and constants keep their instances.
-- Every OBJD gets a new GUID, derived from the name and the tile's position (FNV-1a) and checked against every OBJD GUID in the game and in Downloads, so cloning again under the same name gives the same GUIDs. A GUID held in Downloads by an object with the tile's own new filename counts as an earlier build of the same clone and is reused, so rebuilding an installed clone keeps the objects placed in saved lots. `--guid` sets the first tile's. Selector, proxy and job-object GUIDs that name one of the object's own tiles follow; `original_guid`, when zero, becomes the source's GUID.
-- The lead OBJD's filename becomes the name; other tiles whose filename starts with the lead's old filename get the new name as prefix. The catalog strings (the CTSS named by `catalog_strings_id`) get the name as string 0 and the description as string 1 in every language. `name_reference` (the NREF) becomes the name with underscores.
-- The object's colour options come along: every game MMAT ([small-resources.md](small-resources.md#mmat)) naming one of the source tiles' GUIDs is copied into `mmat/` with the new GUID, in the package's own group so it doesn't replace the original's. The materials and textures they name stay in the game. Downloads are not searched, so other creators' recolours are not copied. `--no-recolors` skips this.
-- `omit_unchanged` is removed: a clone builds every resource.
-- `.sasm` code that names one of the original GUIDs is reported and left unchanged, so it keeps referring to the original object. Other group folders in the tree (an extracted semi-global) are kept and reported.
+- The clone forks its identity at creation: every tile's OBJD, the catalog strings they name, and the GLOB as `semiglobal` when `group.toml` can say it. Everything else is inherited. `--deep` forks every part, giving the same package with all of it in files.
+- Every tile gets a new GUID, derived from the name and the tile's position (FNV-1a) and checked against every OBJD GUID in the game and in Downloads, so cloning again under the same name gives the same GUIDs. A GUID held in Downloads by an object with the tile's own new filename counts as an earlier build of the same clone and is reused, so rebuilding an installed clone keeps the objects placed in saved lots. `--guid` sets the lead tile's.
+- An OBJD fork points the selector, proxy and job-object GUIDs that name one of the base's tiles at the clone's, and a zero `original_guid` becomes the base tile's GUID. The lead tile's filename becomes the name; other tiles whose filename starts with the lead's get the new name as prefix. `name_reference` (the NREF) is the name with underscores. A fork of the catalog strings gets the name as string 0 and the description, if given, as string 1 in every language. Other forks are verbatim.
+
+`plumb fork <folder> <resource>…` writes inherited resources of a folder into files of it, to edit them there: `TYPE/INSTANCE` (`TTAB/80`) or a tree's name; `--all` forks everything still inherited. A clone's OBJD and catalog string forks take its identity as above; in an override every fork is the game's copy. Resources folded into one file are forked together (a BCON with its TRCN, an OBJD with its NREF, a GLOB into `group.toml`).
+
+`plumb revert <file>…`, or `plumb revert --folder <folder> <resource>…`, deletes a fork's file and its sidecar, so the resource is inherited again; for a GLOB it removes `semiglobal` from `group.toml`. A clone's tile OBJD can't be reverted, nor a file that builds something not inherited. In a tree without `[inherit]` that overrides the game, such as an extracted one, it deletes files whose resources the game has, so the game's copies apply again.
+
+`plumb survey clone` clones every object of the game's `objects.package` in memory, shallow and deep, builds each and checks the clone against its base ([object-cloning.md](../object-cloning.md#tests)). All 5,168 objects of the UC's newest `objects.package` clone with no mismatch; 1,085 of their trees name the base by GUID.

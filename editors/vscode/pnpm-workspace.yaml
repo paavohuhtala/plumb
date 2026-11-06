@@ -1,0 +1,6 @@
+# Packaging needs neither vsce's signing tool nor keytar's native module, so their install
+# scripts don't run.
+allowBuilds:
+  esbuild: true
+  "@vscode/vsce-sign": false
+  keytar: false

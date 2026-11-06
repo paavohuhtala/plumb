@@ -1,7 +1,7 @@
 # The default gates every change passes before it merges: formatting, clippy and tests for the
-# Rust workspace, the generated API types matching the Rust ones, and the web checks. Corpus
-# surveys are heavier and run separately (`plumb survey`). `-NoWeb` skips the web checks,
-# `-E2e` adds the Playwright suite.
+# Rust workspace, the generated API types matching the Rust ones, and the web and VS Code
+# extension checks. Corpus surveys are heavier and run separately (`plumb survey`). `-NoWeb`
+# skips the web and extension checks, `-E2e` adds the Playwright suite.
 param(
     [switch]$NoWeb,
     [switch]$E2e
@@ -37,6 +37,13 @@ if (-not $NoWeb) {
         Step 'pnpm fmt:check' { pnpm fmt:check }
         Step 'pnpm test' { pnpm test }
         if ($E2e) { Step 'pnpm test:e2e' { pnpm test:e2e } }
+    } finally {
+        Pop-Location
+    }
+    Push-Location editors/vscode
+    try {
+        Step 'vscode pnpm install' { pnpm install --frozen-lockfile --silent }
+        Step 'vscode pnpm check' { pnpm check }
     } finally {
         Pop-Location
     }

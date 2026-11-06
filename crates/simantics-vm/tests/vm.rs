@@ -101,7 +101,11 @@ bhav 0x1000 "t" {
     temp[0].set_flag(16)
     temp[0].set_flag(1)
     temp[0].clear_flag(1)
-    temp[0].has_flag(16)         -> true else false
+    temp[0].has_flag(16)
+    temp[1] = -1
+    temp[1].set_flag(0)
+    temp[1].clear_flag(0)
+    temp[1].has_flag(0)          -> true else false
 }
 bhav 0x1001 "bad" {
     temp[0].set_flag(17)         -> true
@@ -110,7 +114,7 @@ bhav 0x1001 "bad" {
         false,
     );
     assert!(run(&mut vm, me).unwrap());
-    assert_eq!(temps(&vm, me)[0], i16::MIN);
+    assert_eq!(temps(&vm, me)[..2], [i16::MIN, -1]);
     assert_eq!(vm_error(vm.run(me, 0x1001, &[], 0, 1).map(|r| r.unwrap())), 13);
 }
 
@@ -326,7 +330,9 @@ fn switch_trees_start_at_their_first_argument() {
 bhav 0x1000 "t" {
     call private 0x1001 literals(1)
     temp[1] = temp[0]
-    call private 0x1001 literals(9) -> true
+    call private 0x1001 literals(9)
+    temp[2] = temp[0]
+    call private 0x1001 literals(-1) -> true
 }
 bhav 0x1001 "switch" {
     args 1
@@ -339,7 +345,7 @@ bhav 0x1001 "switch" {
         false,
     );
     assert!(run(&mut vm, me).unwrap());
-    assert_eq!(temps(&vm, me)[..2], [12, 11]);
+    assert_eq!(temps(&vm, me)[..3], [12, 11, 12]);
 }
 
 #[test]
@@ -368,7 +374,7 @@ fn stubs_yield_and_record() {
         r#"
 bhav 0x1000 "t" {
     temp[0] = 4
-    sleep [00 00]
+    idle_for_input [00 00]
     temp[1] = 1                  -> true
 }
 bhav 0x1001 "random" {
@@ -378,7 +384,7 @@ bhav 0x1001 "random" {
         false,
     );
     vm.engine = Stubs::new()
-        .stub(0x00, Rule::Wait { ticks: 2, then: true })
+        .stub(0x11, Rule::Wait { ticks: 2, then: true })
         .stub(0x08, Rule::Exit(false));
     vm.push(me, 0x1000, &[], 0).unwrap();
     assert_eq!(vm.run_tick(me).unwrap(), Tick::Yielded);
@@ -402,12 +408,12 @@ bhav 0x1000 "check" {
     temp[0] = stack.id           -> true
 }
 bhav 0x1001 "yields" {
-    sleep [00 00]                -> true
+    idle_for_input [00 00]       -> true
 }
 "#,
         false,
     );
-    vm.engine = Stubs::new().stub(0x00, Rule::Wait { ticks: 1, then: true });
+    vm.engine = Stubs::new().stub(0x11, Rule::Wait { ticks: 1, then: true });
     let target = vm.world.add_object(0, 0);
     assert_eq!(vm.run_sync(me, 0, 0x1000, &[], target), Ok(true));
     assert_eq!(temps(&vm, me)[0], target, "temps are shared with the thread");
@@ -417,6 +423,118 @@ bhav 0x1001 "yields" {
 
 #[test]
 fn unconfirmed_owners_are_unmodelled() {
-    let (mut vm, me) = setup("bhav 0x1000 \"t\" { temp[0] = me.semi_attr[0] -> true }", false);
+    let (mut vm, me) = setup("bhav 0x1000 \"t\" { temp[0] = me.token[0] -> true }", false);
     assert!(matches!(run(&mut vm, me).unwrap_err().error, Error::Unmodelled(_)));
+}
+
+#[test]
+fn sleep_counts_its_parameter_down() {
+    let (mut vm, me) = setup(
+        r#"
+bhav 0x1000 "t" {
+    args 1
+    sleep [00 00]
+    temp[0] = param[0]           -> true
+}
+bhav 0x1001 "no parameter" {
+    sleep [00 00]                -> true
+}
+"#,
+        false,
+    );
+    vm.push(me, 0x1000, &[2], 0).unwrap();
+    let param = |vm: &Vm<Stubs>| vm.world.object(me).thread.frames[0].params[0];
+    assert_eq!(vm.run_tick(me).unwrap(), Tick::Yielded);
+    assert_eq!(param(&vm), 1);
+    vm.world.paused = true;
+    assert_eq!(vm.run_tick(me).unwrap(), Tick::Yielded);
+    assert_eq!(param(&vm), 1, "paused, it doesn't count");
+    vm.world.paused = false;
+    assert_eq!(vm.run_tick(me).unwrap(), Tick::Yielded);
+    assert_eq!(vm.run_tick(me).unwrap(), Tick::Returned(true));
+    assert_eq!(temps(&vm, me)[0], 0, "the parameter is left at 0");
+    assert_eq!(vm_error(vm.run(me, 0x1001, &[], 0, 1).map(|r| r.unwrap())), 8);
+}
+
+#[test]
+fn a_notify_wakes_a_sleeper() {
+    let (mut vm, me) = setup(
+        r#"
+bhav 0x1000 "sleeps" {
+    args 1
+    sleep [00 00]                -> true
+}
+bhav 0x1001 "wakes" {
+    notify_out_of_idle [00]      -> true
+}
+"#,
+        false,
+    );
+    let sleeper = vm.world.add_object(0, 0);
+    vm.push(sleeper, 0x1000, &[100], 0).unwrap();
+    assert_eq!(vm.run_tick(sleeper).unwrap(), Tick::Yielded);
+    assert_eq!(vm.run(me, 0x1001, &[], sleeper, 1).unwrap(), Some(true));
+    assert_eq!(vm.world.object(sleeper).sleep_counter, 0);
+    assert_eq!(vm.run_tick(sleeper).unwrap(), Tick::Returned(true));
+    assert_eq!(
+        vm.world.object(sleeper).sleep_counter,
+        -1,
+        "the Sleep that reads it clears it"
+    );
+    assert_eq!(vm_error(vm.run(me, 0x1001, &[], 999, 1).map(|r| r.unwrap())), 21);
+}
+
+#[test]
+fn objects_have_at_least_8_attributes() {
+    let (mut vm, me) = setup(
+        r#"
+bhav 0x1000 "t" {
+    me.attr[7] = 5
+    temp[0] = me.attr[7]
+    temp[1] = me.attr[6]         -> true
+}
+bhav 0x1001 "past" {
+    temp[0] = me.attr[8]         -> true
+}
+"#,
+        false,
+    );
+    assert!(run(&mut vm, me).unwrap());
+    assert_eq!(temps(&vm, me)[..2], [5, 0]);
+    assert_eq!(vm_error(vm.run(me, 0x1001, &[], 0, 1).map(|r| r.unwrap())), 6);
+}
+
+#[test]
+fn array_iterators_name_elements() {
+    let mut program = Program::new();
+    let mut def = Def::new(1, GROUP, None);
+    def.arrays = 1;
+    let def = program.add_def(def);
+    program
+        .add_sasm(
+            GROUP,
+            r#"
+bhav 0x1000 "t" {
+    temp[0] = me.array[0].index
+    me.array[0].index = 1
+    me.array[0].data = 7
+    temp[0] = 0
+    temp[1] = me.array[0][temp[0]]
+    temp[2] = me.array[0].data   -> true
+}
+bhav 0x1001 "unset" {
+    me.array[0].index = -1
+    temp[0] = me.array[0].data   -> true
+}
+"#,
+        )
+        .unwrap();
+    let mut world = World::new();
+    let me = world.instantiate(&program, def);
+    world.object_mut(me).arrays[0] = vec![3, 4];
+    let mut vm = Vm::new(program, world, Stubs::new());
+    assert!(run(&mut vm, me).unwrap());
+    assert_eq!(temps(&vm, me)[..3], [0, 3, 7]);
+    assert_eq!(vm.world.object(me).arrays[0], [3, 7]);
+    assert_eq!(vm_error(vm.run(me, 0x1001, &[], 0, 1).map(|r| r.unwrap())), 109);
 }
