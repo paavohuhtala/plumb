@@ -115,3 +115,63 @@
 .fold:hover {
   color: var(--text);
 }
+
+/* The changed span of a changed line. */
+.changed {
+  border-radius: 2px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  outline: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+}
+
+/* The diff page. */
+.view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.scroller {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 22px 34px;
+}
+
+.sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding-left: 38px;
+}
+
+.sideName {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  font-size: 12.5px;
+}
+
+.link {
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font-family: var(--code);
+  font-size: 12px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link:hover {
+  text-decoration: underline;
+}

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
-import type { History } from "../../../api/History";
-import type { LiveCopy } from "../../../api/LiveCopy";
-import type { OverrideStack } from "../../../api/OverrideStack";
+import type { History } from "../../api/History";
+import type { LiveCopy } from "../../api/LiveCopy";
+import type { OverrideStack } from "../../api/OverrideStack";
 import { defaultPair, versionsOf } from "./versions";
 
 const copy = (hash: string, pack: string, layer: "game" | "user" = "game"): LiveCopy => ({

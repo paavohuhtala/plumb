@@ -8,6 +8,7 @@ import type { History } from "./api/History";
 import type { Pack } from "./api/Pack";
 import type { Page } from "./api/Page";
 import type { Status } from "./api/Status";
+import { VersionDiff } from "./views/diff/VersionDiff";
 import { ChangeList } from "./views/overrides/ChangeList";
 import { Overrides } from "./views/overrides/Overrides";
 
@@ -170,6 +171,8 @@ export function ResourceView({ resourceKey }: { resourceKey: string }) {
       <h2>Overrides</h2>
       <Overrides resourceKey={resourceKey} fields />
       <PackHistory resourceKey={resourceKey} />
+      <h2>Compare</h2>
+      <VersionDiff resourceKey={resourceKey} />
     </section>
   );
 }

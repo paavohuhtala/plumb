@@ -85,3 +85,17 @@
   margin: 0;
   color: var(--err);
 }
+
+.compare {
+  grid-column: 2;
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font-size: 12px;
+}
+
+.compare:hover {
+  text-decoration: underline;
+}

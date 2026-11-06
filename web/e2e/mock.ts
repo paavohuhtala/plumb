@@ -303,9 +303,41 @@ function applyEdit(file: SourceAnnotations, { address, field, value }: Annotate)
   file.variables = [...file.variables.filter((x) => x.address !== address), { ...v, [field]: value }];
 }
 
+/** A mod's copy of the television's strings, over the game's. */
+export const MOD = "c".repeat(32);
+
+/** A resource's text form: the television's tuning and strings differ between their copies. */
+function readOf(key: string, copy: string | null): ResourceText {
+  if (key.includes("BCON/"))
+    return { ...text, key, form: "toml", text: copy === OLDER ? "values = [1, 2]\n" : "values = [1, 3]\n" };
+  if (key.includes("STR#/"))
+    return {
+      ...text,
+      key,
+      form: "toml",
+      text: `[[strings]]\nvalue = "${copy === MOD ? "Watch Movie Now" : "Watch Movie"}"\n`,
+    };
+  return { ...text, key };
+}
+
 const stack = (key: string): OverrideStack => ({
   key,
   copies: [
+    // The television's strings are modded.
+    ...(key.includes("STR#/")
+      ? [
+          {
+            layer: "user" as const,
+            package: "C:/Mods/tv-strings.package",
+            pack: "",
+            rel: "Mods/tv-strings.package",
+            resource: 0,
+            hash: MOD,
+            same_as_beneath: false,
+            changes: null,
+          },
+        ]
+      : []),
     {
       layer: "game",
       package: PACKAGE,
@@ -316,8 +348,8 @@ const stack = (key: string): OverrideStack => ({
       same_as_beneath: false,
       changes: null,
     },
-    // A tree has a copy beneath it, in the base game.
-    ...(key.includes("BHAV/")
+    // A tree and a constant table have a copy beneath them, in the base game.
+    ...(key.includes("BHAV/") || key.includes("BCON/")
       ? [
           {
             layer: "game" as const,
@@ -621,7 +653,7 @@ export async function mockDaemon(page: Page) {
       callers,
       callees,
       graph,
-      read: text,
+      read: readOf(key, url.searchParams.get("copy")),
       source: sourceOf(
         url.searchParams.get("syntax") ?? "sima",
         url.searchParams.get("owner"),

@@ -13,6 +13,7 @@ import type { ObjectSummary } from "../api/ObjectSummary";
 import type { Package } from "../api/Package";
 import type { Page } from "../api/Page";
 import type { References } from "../api/References";
+import type { ResourceText } from "../api/ResourceText";
 import type { SearchHit } from "../api/SearchHit";
 import type { Source } from "../api/Source";
 import type { Status } from "../api/Status";
@@ -60,6 +61,14 @@ export function useSource(
     enabled,
   });
 }
+
+/** A resource's text form (TOML, .sasm), of the copy in use or of the copy with content hash `copy`. */
+export const useRead = (key: string, copy: string | null = null, enabled = true) =>
+  useQuery({
+    queryKey: ["read", key, copy],
+    queryFn: () => get<ResourceText>("read", { key, copy: copy ?? undefined }),
+    enabled,
+  });
 
 /** A tree's control flow as basic blocks. The owner decides which calls can return false. */
 export const useGraph = (key: string, owner: string | null) =>

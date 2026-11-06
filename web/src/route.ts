@@ -9,6 +9,8 @@ export type Route =
   | { view: "package"; path: string }
   /** The game's Lua API, at an owner (`globals` or a namespace or class name) or a function (its `plumb:lua/` id). */
   | { view: "lua"; at?: string }
+  /** Two resources compared side by side, each `key` or `key@hash` for one copy of it. */
+  | { view: "diff"; a: string; b: string }
   /** `part` picks a view of an object or tree page; without it, the first. A tree's key can carry the object it
    *  runs for, `?owner=<group>`. */
   | { view: "resource"; key: string; part?: Part };
@@ -34,6 +36,7 @@ export function parse(pathname: string, search: string): Route {
   const key = q.get("key");
   if (pathname === "/catalog") return { view: "catalog", path: path ?? "" };
   if (pathname === "/package" && path) return { view: "package", path };
+  if (pathname === "/diff" && q.get("a") && q.get("b")) return { view: "diff", a: q.get("a")!, b: q.get("b")! };
   if (pathname === "/lua") return q.get("at") ? { view: "lua", at: q.get("at")! } : { view: "lua" };
   if (pathname === "/resource" && key) {
     const part = q.get("part");
@@ -50,6 +53,8 @@ export function href(route: Route): string {
       return route.path ? `/catalog?${new URLSearchParams({ path: route.path })}` : "/catalog";
     case "package":
       return `/package?${new URLSearchParams({ path: route.path })}`;
+    case "diff":
+      return `/diff?${new URLSearchParams({ a: route.a, b: route.b })}`;
     case "lua":
       return route.at ? `/lua?${new URLSearchParams({ at: route.at })}` : "/lua";
     case "resource":

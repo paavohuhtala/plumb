@@ -1,8 +1,8 @@
 // The versions of a resource a diff can compare: each content hash once, named by the packs that ship it, then
 // the copies in mods and other packages, named by where they live.
-import type { History } from "../../../api/History";
-import type { OverrideStack } from "../../../api/OverrideStack";
-import { place } from "../../../lib/place";
+import type { History } from "../../api/History";
+import type { OverrideStack } from "../../api/OverrideStack";
+import { place } from "../../lib/place";
 
 export type Version = { hash: string; label: string; inUse: boolean };
 

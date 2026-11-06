@@ -16,11 +16,12 @@ import {
 } from "../lib/editors";
 import { categoryName } from "../lib/catalog";
 import { useCatalog, useObject, useTree } from "../lib/queries";
-import { isObjectPart, isTreePart, type Route } from "../route";
+import { href, isObjectPart, isTreePart, type Route } from "../route";
 import { Icon, type IconName } from "../ui/Icon";
 import { Home, PackageView, ResourceView } from "../views";
 import { TreePage } from "../views/tree/TreePage";
 import { CatalogView } from "../views/catalog/CatalogView";
+import { DiffPage } from "../views/diff/DiffPage";
 import { LuaPage } from "../views/lua/LuaPage";
 import { ObjectPage } from "../views/object/ObjectPage";
 import styles from "./EditorArea.module.css";
@@ -48,6 +49,8 @@ function useTitle(route: Route): { title: string; icon: IconName } {
       return { title: route.path.split("/").pop() ?? route.path, icon: "file" };
     case "lua":
       return { title: "Lua API", icon: "cmd" };
+    case "diff":
+      return { title: "Compare", icon: "diff" };
     case "resource":
       if (kind === "object")
         return { title: object.data?.name ?? object.data?.definition ?? shortKey(key), icon: "obj" };
@@ -125,7 +128,8 @@ function TabContent({ tab }: { tab: EditorTab }) {
         />
       )}
       {route.view === "lua" && <LuaPage tabId={tab.id} at={route.at} />}
-      {route.view !== "catalog" && route.view !== "lua" && !page && (
+      {route.view === "diff" && <DiffPage key={href(route)} a={route.a} b={route.b} />}
+      {route.view !== "catalog" && route.view !== "lua" && route.view !== "diff" && !page && (
         <div className="view">
           {route.view === "home" && <Home />}
           {route.view === "package" && (

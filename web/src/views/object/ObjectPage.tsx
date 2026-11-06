@@ -46,6 +46,9 @@ const tableName = (t: Table) => t.name ?? TABLE_KINDS[typeOf(t.key)] ?? typeOf(t
 const firstNames = (names: string[]) =>
   names.length > 2 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(" and ");
 
+/** Opens a diff of the object definition the game hides, `hidden`, against the one it uses, `used`. */
+const compare = (hidden: string, used: string) => navigate({ view: "diff", a: hidden, b: used });
+
 /** Another copy of the same GUID, by its key: it usually has the same name. */
 const copyName = (n: Named): Named => ({ key: n.key, name: n.key.replace(/^plumb:/, "") });
 
@@ -112,6 +115,9 @@ function Overview({ o, show }: { o: GameObject; show: (view: View) => void }) {
           <span>
             Not in use. The game loads <KeyLink named={copyName(o.shadowed_by)} /> with the same GUID later.
           </span>
+          <button type="button" className={styles.link} onClick={() => compare(o.key, o.shadowed_by!.key)}>
+            Compare
+          </button>
         </p>
       )}
       <Sect label="Catalog">
@@ -151,7 +157,10 @@ function Overview({ o, show }: { o: GameObject; show: (view: View) => void }) {
               {o.shadows.map((s, i) => (
                 <span key={s.key}>
                   {i > 0 && ", "}
-                  <KeyLink named={copyName(s)} />
+                  <KeyLink named={copyName(s)} />{" "}
+                  <button type="button" className={styles.link} onClick={() => compare(s.key, o.key)}>
+                    compare
+                  </button>
                 </span>
               ))}
             </Fact>

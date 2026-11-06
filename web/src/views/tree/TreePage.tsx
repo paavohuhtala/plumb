@@ -15,7 +15,7 @@ import { LocationBar, type Crumb } from "../../ui/LocationBar";
 import { Segmented } from "../../ui/Segmented";
 import { Overrides } from "../overrides/Overrides";
 import { CodeView } from "./CodeView";
-import { TreeDiff } from "./diff/TreeDiff";
+import { VersionDiff } from "../diff/VersionDiff";
 import { GraphView } from "./graph/GraphView";
 import { OwnerMenu } from "./OwnerMenu";
 import { TreeCalls } from "./TreeCalls";
@@ -153,7 +153,7 @@ function Pane({
       {view === "overrides" && (
         <div className={styles.page}>
           <Overrides resourceKey={treeKey} fields={false} />
-          <TreeDiff treeKey={treeKey} owner={owner} />
+          <VersionDiff resourceKey={treeKey} owner={owner} />
         </div>
       )}
     </div>
