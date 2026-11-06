@@ -13,7 +13,7 @@ use simantics_asm::operands::CallArgs;
 use simantics_asm::owner::{DataRef, LITERAL, LOCAL};
 use simantics_asm::prim::{Kind, Value};
 use simantics_ir::cfg::Exit;
-use simantics_ir::dataflow::Flow;
+use simantics_ir::dataflow::{Flow, dead_stores};
 use simantics_ir::semantics::FalseExit;
 use simantics_ir::{Node, Op, Slot, Tree, effects};
 
@@ -78,9 +78,35 @@ pub fn equivalent(original: &Bhav, compiled: &Bhav, callee_args: &dyn Fn(u16) ->
     // Per state, the states its true and false edges lead to.
     let mut edges: Vec<[Option<usize>; 2]> = Vec::new();
     let mut seen = HashSet::new();
+    // Stores nothing observes, which either tree may leave out.
+    let dead = |t: &Tree| {
+        let fx: Vec<_> = t
+            .nodes
+            .iter()
+            .map(|n| {
+                let args = match n.op {
+                    Op::Call { tree, .. } => callee_args(tree),
+                    _ => None,
+                };
+                effects(n, args)
+            })
+            .collect();
+        dead_stores(t, &Flow::new(t, &fx, |_| None))
+    };
+    let (dead_a, dead_b) = (dead(&a), dead(&b));
+    let past = |t: &Tree, dead: &[bool], mut at: To| {
+        let mut seen = HashSet::new();
+        while let To::Node(i) = at
+            && dead[i as usize]
+            && seen.insert(i)
+        {
+            at = to(t.nodes[i as usize].on_true);
+        }
+        at
+    };
     let start = (
-        leading_zeros(&a, original.local_count),
-        leading_zeros(&b, compiled.local_count),
+        past(&a, &dead_a, leading_zeros(&a, original.local_count)),
+        past(&b, &dead_b, leading_zeros(&b, compiled.local_count)),
     );
     let mut work: Vec<(Option<usize>, bool, To, To)> = vec![(None, true, start.0, start.1)];
     while let Some((from, on_true, x, y)) = work.pop() {
@@ -116,10 +142,20 @@ pub fn equivalent(original: &Bhav, compiled: &Bhav, callee_args: &dyn Fn(u16) ->
                 };
                 let live = effects(n, args).false_exit;
                 if live != FalseExit::Always {
-                    work.push((Some(p), true, to(n.on_true), to(mt)));
+                    work.push((
+                        Some(p),
+                        true,
+                        past(&a, &dead_a, to(n.on_true)),
+                        past(&b, &dead_b, to(mt)),
+                    ));
                 }
                 if live != FalseExit::Never {
-                    work.push((Some(p), false, to(n.on_false), to(mf)));
+                    work.push((
+                        Some(p),
+                        false,
+                        past(&a, &dead_a, to(n.on_false)),
+                        past(&b, &dead_b, to(mf)),
+                    ));
                 }
             }
             (To::Exit(e), To::Exit(f)) if e == f => {}

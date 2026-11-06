@@ -18,6 +18,40 @@ use simantics_ir::{Effects, Slot, Tree};
 /// last statement.
 type Path = Vec<usize>;
 
+/// Leaves out the statements that only store into a local nothing reads again
+/// ([`simantics_ir::dataflow::dead_stores`]), all their copies, unless labelled.
+/// Returns the nodes left out.
+pub fn drop_dead_stores(f: &mut Function, tree: &Tree, fx: &[Effects]) -> Vec<u16> {
+    if tree.nodes.is_empty() {
+        return Vec::new();
+    }
+    let flow = Flow::new(tree, fx, |_| None);
+    let dead = simantics_ir::dataflow::dead_stores(tree, &flow);
+    fn drop(b: &mut Block, dead: &[bool], out: &mut Vec<u16>) {
+        // Node 0 stays: the next node may be anchored elsewhere.
+        b.stmts.retain(|s| match &s.kind {
+            StmtKind::Assign(a) if s.label.is_none() => match a.at.0.node {
+                Some(n) if n != 0 && dead[n as usize] => {
+                    out.push(n);
+                    false
+                }
+                _ => true,
+            },
+            _ => true,
+        });
+        for s in &mut b.stmts {
+            for inner in s.kind.blocks_mut() {
+                drop(inner, dead, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    drop(&mut f.body, &dead, &mut out);
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 pub fn introduce(f: &mut Function, tree: &Tree, fx: &[Effects], yields: &[bool]) {
     // Locals picked at run time could be any variable's.
     let dynamic = fx

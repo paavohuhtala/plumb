@@ -304,7 +304,7 @@ An assignment can't exit false, so its false edge goes to Error, as Maxis writes
 
 **Layout.** Anchored nodes sit at their indices and the entry is node 0. The compiler may order the rest freely, merge identical tails and thread jumps. It may not change the order of node executions along any path, drop a node, or duplicate an anchored one.
 
-The round trip compares locals up to renaming: wherever the two trees read a local as the same operand, the same writes, or the zero a local starts at, have to reach both.
+The round trip compares locals up to renaming: wherever the two trees read a local as the same operand, the same writes, or the zero a local starts at, have to reach both. Either tree may leave out a store nothing reads again, `local[k] = v` with `v` a literal or an in-range temp, param or local, since locals belong to the frame; the decompiler leaves those out.
 
 Node counts change, and the iteration limit (100,000 nodes between yields) counts nodes, so a loop that runs into the limit may stop at a different point. The round trip accepts that.
 

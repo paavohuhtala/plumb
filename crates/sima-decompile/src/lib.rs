@@ -72,6 +72,8 @@ pub struct Stats {
     pub matches: usize,
     /// `for` loops over objects.
     pub fors: usize,
+    /// Stores into locals nothing reads, left out.
+    pub dead_stores: usize,
 }
 
 pub struct Decompiled {
@@ -79,6 +81,8 @@ pub struct Decompiled {
     pub stats: Stats,
     /// Nodes unreachable from node 0, which the function leaves out.
     pub dropped: Vec<u16>,
+    /// Stores into locals nothing reads, which the function leaves out.
+    pub dead: Vec<u16>,
     /// Nodes that keep their index (`@n`).
     pub anchors: Vec<u16>,
     /// Calls of trees the environment knows nothing of.
@@ -287,7 +291,10 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
     };
     let check = check_prepared(&function, &prepared, &nodes);
     let mut function = function;
+    let mut dead = Vec::new();
     if level >= 2 && check.is_ok() {
+        dead = lets::drop_dead_stores(&mut function, tree, fx);
+        stats.dead_stores = dead.len();
         lets::introduce(&mut function, tree, fx, &prepared.yields);
         stats.matches = matches::introduce(&mut function.body);
         stats.fors = fors::introduce(&mut function.body, tree, fx);
@@ -311,6 +318,7 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
         function,
         stats,
         dropped,
+        dead,
         anchors: (0..anchors.len())
             .filter(|&i| anchors[i] && live[i])
             .map(|i| i as u16)

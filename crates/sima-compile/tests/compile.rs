@@ -58,7 +58,8 @@ fn round_trip(src: &str) -> (Bhav, Bhav) {
 fn a_search_loop_round_trips() {
     let (original, compiled) = round_trip(SEARCH);
     assert_eq!(equivalent(&original, &compiled, &|_| None), Ok(()));
-    assert_eq!(compiled.nodes.len(), original.nodes.len());
+    // The store of 0 into the local before returning false is dead and left out.
+    assert_eq!(compiled.nodes.len(), original.nodes.len() - 1);
     assert_eq!((compiled.arg_count, compiled.local_count), (1, 1));
 }
 

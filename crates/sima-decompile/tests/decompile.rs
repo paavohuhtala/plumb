@@ -174,7 +174,6 @@ fn find() -> bool {
         let local0 = o.id;
         return true;
     }
-    let local0_2 = 0;
     false
 }
 "#

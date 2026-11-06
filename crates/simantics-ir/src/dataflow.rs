@@ -603,6 +603,55 @@ pub fn webs(tree: &Tree, flow: &Flow, keep: impl Fn(Slot) -> bool) -> Webs {
     w
 }
 
+/// Stores nothing can observe: `local[k] = v` nodes whose local nothing reads again, where `v`
+/// is a literal or an in-range temp, param or local, so reading it raises no error. Locals
+/// belong to the frame, so leaving such a node out changes nothing but the node count. Reads by
+/// dead stores don't count, so a chain of them is dead as a whole.
+pub fn dead_stores(tree: &Tree, flow: &Flow) -> Vec<bool> {
+    let mut dead = vec![false; tree.nodes.len()];
+    let mut flow = Flow {
+        nodes: flow.nodes.clone(),
+    };
+    loop {
+        let found = dead_once(tree, &flow);
+        if found == dead {
+            return dead;
+        }
+        for (i, &d) in found.iter().enumerate() {
+            if d {
+                flow.nodes[i].uses = SlotSet::EMPTY;
+            }
+        }
+        dead = found;
+    }
+}
+
+fn dead_once(tree: &Tree, flow: &Flow) -> Vec<bool> {
+    use simantics_asm::owner::{LITERAL, LOCAL, PARAM, TEMP};
+    let live = liveness(flow, SlotSet::EMPTY);
+    let reachable = flow.reachable();
+    tree.nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| {
+            let crate::ir::Op::Expr(e) = n.op else { return false };
+            let safe = match e.rhs.owner {
+                LITERAL => true,
+                TEMP => e.rhs.value < 8,
+                PARAM => e.rhs.value < u16::from(tree.args),
+                LOCAL => e.rhs.value < u16::from(tree.locals),
+                _ => false,
+            };
+            reachable[i]
+                && e.op == 0x05
+                && e.lhs.owner == LOCAL
+                && e.lhs.value < u16::from(tree.locals)
+                && safe
+                && !live.live_out(flow, i).contains(Slot::Local(e.lhs.value))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use simantics_asm::assemble;
