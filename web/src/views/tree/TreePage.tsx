@@ -1,4 +1,4 @@
-// A tree's page, as in mockup 05: its code in Sima or assembly, its calls and its copies. A shared tree reads
+// A tree's page, as in mockup 05: its code in Sima or assembly, its control flow, its calls and its copies. A shared tree reads
 // differently for each object that runs it, so the page shows who it is read for and offers the others. The view
 // and the owner are part of the route; the owner is part of the tab's key.
 import { useState, type ReactNode } from "react";
@@ -14,6 +14,7 @@ import { LocationBar, type Crumb } from "../../ui/LocationBar";
 import { Segmented } from "../../ui/Segmented";
 import { Overrides } from "../overrides/Overrides";
 import { CodeView } from "./CodeView";
+import { GraphView } from "./graph/GraphView";
 import { OwnerMenu } from "./OwnerMenu";
 import { TreeCalls } from "./TreeCalls";
 import styles from "./TreePage.module.css";
@@ -23,6 +24,7 @@ type View = TreePart | "sima";
 const VIEWS = [
   ["sima", "Sima"],
   ["assembly", "Assembly"],
+  ["graph", "Graph"],
   ["calls", "Calls"],
   ["overrides", "Overrides"],
 ] as const;
@@ -98,7 +100,7 @@ function Code({
 
 export function TreePage({ tabId, uri, part }: { tabId: string; uri: string; part?: TreePart }) {
   const { key, owner } = treeRef(uri);
-  const tree = useTree(key);
+  const tree = useTree(uri);
   const t = tree.data;
   const view: View = part ?? "sima";
   const selected = useSelectedNodes(tabId, key);
@@ -132,7 +134,8 @@ export function TreePage({ tabId, uri, part }: { tabId: string; uri: string; par
             </button>
           </Code>
         )}
-        {view === "calls" && t && <TreeCalls tree={t} />}
+        {view === "graph" && <GraphView treeKey={key} owner={owner} selected={selected} onSelect={setSelected} />}
+        {view === "calls" && t && <TreeCalls tree={t} owner={owner} />}
         {view === "overrides" && (
           <div className={styles.page}>
             <Overrides resourceKey={key} fields={false} />
