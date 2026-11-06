@@ -11,6 +11,7 @@ import { fit, useCamera, type Size } from "./camera";
 import { layoutFlow, type FlowLayout } from "./layout";
 import { step, type Step } from "./navigate";
 import styles from "./GraphView.module.css";
+import { ArrowMarkers, Legend } from "./parts";
 
 let charWidth: Promise<number> | undefined;
 
@@ -137,23 +138,7 @@ export function GraphView({
             height={L.h}
             aria-hidden="true"
           >
-            <defs>
-              {(["t", "f", "x"] as const).map((k) => (
-                <marker
-                  key={k}
-                  id={marker(k)}
-                  viewBox="0 0 8 8"
-                  refX="7.5"
-                  refY="4"
-                  markerWidth="7"
-                  markerHeight="7"
-                  markerUnits="userSpaceOnUse"
-                  orient="auto"
-                >
-                  <path className={styles[k]} d="M0,0.6 L8,4 L0,7.4 z" />
-                </marker>
-              ))}
-            </defs>
+            <ArrowMarkers ids={ids} kinds={["t", "f", "x"]} />
             {L.edges.map((e, i) => (
               <path
                 // Edges have no identity of their own; their order is the graph's.
@@ -196,20 +181,13 @@ export function GraphView({
         </div>
       )}
       {L && (
-        <div className={styles.legend} aria-hidden="true">
-          <span>
-            <i className={styles.lt} />
-            True
-          </span>
-          <span>
-            <i className={styles.lf} />
-            False
-          </span>
-          <span>
-            <i className={styles.lx} />
-            Single exit
-          </span>
-        </div>
+        <Legend
+          items={[
+            ["lt", "True"],
+            ["lf", "False"],
+            ["lx", "Single exit"],
+          ]}
+        />
       )}
       {camera.tools}
     </section>

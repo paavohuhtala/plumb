@@ -62,3 +62,19 @@ test("a middle click closes a tab", async ({ page }) => {
   await expect(tabs(page)).toHaveCount(1);
   await expect(page).toHaveURL(/object%2F3738A2E9/);
 });
+
+test("the bottom panel's tabs move with the arrow keys and name their panels", async ({ page }) => {
+  await page.goto("/#token=test");
+  const panel = page.getByRole("region", { name: "Bottom panel" });
+  const output = panel.getByRole("tab", { name: "Output" });
+  await expect(output).toHaveAttribute("aria-selected", "true");
+  await expect(panel.getByRole("tabpanel", { name: "Output" })).toHaveAttribute(
+    "id",
+    (await output.getAttribute("aria-controls"))!,
+  );
+  await output.focus();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Enter");
+  await expect(panel.getByRole("tab", { name: "References" })).toHaveAttribute("aria-selected", "true");
+  await expect(panel.getByRole("tabpanel", { name: "References" })).toContainText("Press X on a name");
+});
