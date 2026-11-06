@@ -74,8 +74,6 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
   const pick = useEditors((s) => s.pick);
   const selected = usePicked(tabId, route, "entry")?.entry.idx;
   const scroller = useRef<HTMLDivElement>(null);
-  // The rule is about the React Compiler, which this app doesn't use.
-  // oxlint-disable-next-line react/incompatible-library
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,

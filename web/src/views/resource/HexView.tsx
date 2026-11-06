@@ -19,8 +19,6 @@ export function HexView({ resourceKey, copy = null }: { resourceKey: string; cop
   const scroller = useRef<HTMLElement>(null);
   const [cursor, setCursor] = useState(0);
   const rows = bytes ? Math.ceil(bytes.length / ROW) : 0;
-  // The rule is about the React Compiler, which this app doesn't use.
-  // oxlint-disable-next-line react/incompatible-library
   const virtual = useVirtualizer({
     count: rows,
     getScrollElement: () => scroller.current,
