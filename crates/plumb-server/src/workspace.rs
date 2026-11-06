@@ -27,6 +27,8 @@ pub struct Setup {
     pub game_language: Option<u8>,
     /// The languages strings are searchable in besides US English.
     pub languages: Vec<u8>,
+    /// Annotation folders in reading order; edits go to the first.
+    pub annotations: Vec<PathBuf>,
 }
 
 /// Field changes listed per copy or version.
@@ -43,6 +45,7 @@ pub struct Workspace {
     info: RwLock<(Option<api::IndexInfo>, Option<api::IndexInfo>)>,
     indexing: Mutex<usize>,
     pub events: broadcast::Sender<api::Event>,
+    pub annotations: crate::annotations::Store,
 }
 
 impl Workspace {
@@ -53,6 +56,7 @@ impl Workspace {
         if let Some(user) = &setup.paths.user {
             Index::open(user)?;
         }
+        let annotations = crate::annotations::Store::new(setup.annotations.clone());
         let ws = Self {
             setup,
             pool: Mutex::new(Vec::new()),
@@ -62,6 +66,7 @@ impl Workspace {
             info: RwLock::new((None, None)),
             indexing: Mutex::new(0),
             events: broadcast::channel(64).0,
+            annotations,
         };
         ws.refresh_info()?;
         Ok(ws)

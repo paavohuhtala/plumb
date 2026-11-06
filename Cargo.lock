@@ -879,8 +879,11 @@ dependencies = [
  "simantics-asm",
  "simantics-ir",
  "tokio",
+ "toml",
+ "toml_edit",
  "tower",
  "ureq",
+ "walkdir",
 ]
 
 [[package]]

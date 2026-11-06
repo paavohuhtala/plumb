@@ -215,6 +215,31 @@ pub enum Event {
         layer: Layer,
         message: String,
     },
+    /// A tree's annotations changed: its sources may have changed.
+    Annotated {
+        tree: String,
+    },
+}
+
+/// The answer to an annotation edit.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Annotated {
+    /// `plumb:tree/<group>/<instance>`.
+    pub tree: String,
+    /// The annotation file written.
+    pub path: String,
+}
+
+/// An annotation edit: `field` at `address` set to `value`, or removed without one.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Annotate {
+    /// `plumb:tree/<group>/<instance>#n15` for a node, `#local[0]@n4` for a variable.
+    pub address: String,
+    /// `comment` for a node; `name` or `type` for a variable.
+    pub field: String,
+    pub value: Option<String>,
 }
 
 /// The body of every error response.

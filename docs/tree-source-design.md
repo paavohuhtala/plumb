@@ -103,7 +103,7 @@ The tree view edits annotations as the mockup shows, with the keys reverse-engin
 
 - A variable rename or retype writes the annotation file. A rename of a call, a parameter or a constant goes to the library declaration it belongs to, through the same key.
 - A comment on a Sima line goes to the line's first node in node order, or the selected node when the line has several. A line without nodes (`loop {`, `}`) passes it to the next line that has one.
-- Every edit is an operation, `annotate(address, field, value)`, with an empty value removing the entry. HTTP and the MCP `annotate` tool take the same operation. The daemon edits the file with `toml_edit`, so comments and layout survive, bumps the annotation generation, and open views refetch. Ctrl+Z in a view reverts the last annotation edit made there.
+- Every edit is an operation, `annotate(address, field, value)`, with an empty value removing the entry. `POST /api/annotate` (`{ address, field, value }`), the MCP `annotate` tool and `plumb resource annotate` take the same operation, and the daemon sends an `annotated` event with the tree. The daemon edits the file with `toml_edit`, so comments and layout survive, bumps the annotation generation, and open views refetch. Ctrl+Z in a view reverts the last annotation edit made there.
 - URLs and tab keys carry it: `plumb:tree/7F92832C/200A?owner=7F2785FB`. The same tree under two owners is two tabs.
 - The debugger asks with the owner of the frame it shows, so its source map matches the code that actually ran.
 

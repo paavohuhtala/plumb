@@ -113,6 +113,15 @@ pub enum Command {
         #[arg(long, default_value_t = 100)]
         limit: usize,
     },
+    /// Annotate decompiled code: a comment on a node, or a name or type for a variable.
+    Annotate {
+        /// `plumb:tree/<GROUP>/<INSTANCE>#n15` for a node, `#local[0]@n4` for a variable.
+        address: String,
+        /// `comment`, `name` or `type`.
+        field: String,
+        /// The text; without it the annotation is removed.
+        value: Option<String>,
+    },
     /// Find loaded resources by key, GUID, name or string text.
     Search {
         text: String,
@@ -144,7 +153,13 @@ impl Command {
                 syntax: Some(syntax),
                 owner,
                 ..
-            } => text::source(&source::source(&index, &key, syntax.parse()?, owner.as_deref())?),
+            } => text::source(&source::source(
+                &index,
+                &cx.annotations()?,
+                &key,
+                syntax.parse()?,
+                owner.as_deref(),
+            )?),
             Self::References { key, limit } => text::references(&workspace::references(&index, &key, limit)?),
             Self::Overrides { key, fields } => text::overrides(&workspace::overrides(&index, &key, fields)?),
             Self::History { key, fields } => text::history(&workspace::pack_history(&index, &key, fields)?),
@@ -154,6 +169,16 @@ impl Command {
             }
             Self::Callers { key, depth } => calls(&index, &key, Direction::Callers, depth)?,
             Self::Callees { key, depth } => calls(&index, &key, Direction::Callees, depth)?,
+            Self::Annotate { address, field, value } => {
+                let done = plumb_server::annotations::annotate(
+                    &index,
+                    &cx.annotations()?,
+                    &address,
+                    &field,
+                    value.as_deref(),
+                )?;
+                format!("{} annotated in {}\n", done.tree, done.path)
+            }
             Self::Catalog => text::catalog(&catalog::categories(&Catalog::read(&index)?)),
             Self::Objects {
                 category,

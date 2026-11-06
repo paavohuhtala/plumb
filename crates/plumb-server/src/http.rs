@@ -39,6 +39,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/read", get(read))
         .route("/api/source", get(source))
         .route("/api/graph", get(graph))
+        .route("/api/annotate", post(annotate))
         .route("/api/search", get(search))
         .route("/api/catalog", get(catalog_tree))
         .route("/api/languages", get(languages))
@@ -295,7 +296,7 @@ async fn source(State(state): State<Shared>, Query(q): Query<SourceQuery>) -> Re
         .parse()
         .map_err(|e: BadRequest| Failure(e.into()))?;
     let source = blocking(&state, move |ws| {
-        ws.with_index(|index| crate::source::source(index, &q.key, syntax, q.owner.as_deref()))
+        ws.with_index(|index| crate::source::source(index, &ws.annotations, &q.key, syntax, q.owner.as_deref()))
     })
     .await?;
     Ok(Json(source))
@@ -470,6 +471,29 @@ async fn send_events(mut socket: WebSocket, mut events: broadcast::Receiver<api:
     }
 }
 
+async fn annotate(
+    State(state): State<Shared>,
+    Json(edit): Json<api::Annotate>,
+) -> Result<Json<api::Annotated>, Failure> {
+    let done = blocking(&state, move |ws| {
+        let done = ws.with_index(|index| {
+            crate::annotations::annotate(
+                index,
+                &ws.annotations,
+                &edit.address,
+                &edit.field,
+                edit.value.as_deref(),
+            )
+        })?;
+        let _ = ws.events.send(api::Event::Annotated {
+            tree: done.tree.clone(),
+        });
+        Ok(done)
+    })
+    .await?;
+    Ok(Json(done))
+}
+
 async fn shutdown(State(state): State<Shared>) -> StatusCode {
     state.shutdown.notify_one();
     StatusCode::NO_CONTENT
@@ -553,6 +577,7 @@ mod tests {
             paths: IndexPaths::new(&dir, None, Some(&dir.join("game.db"))).unwrap(),
             game_language: None,
             languages: Vec::new(),
+            annotations: vec![dir.join("annotations")],
         };
         router(Arc::new(AppState {
             ws: Arc::new(Workspace::new(setup).unwrap()),
@@ -644,6 +669,7 @@ mod tests {
                 "callees",
                 "catalog",
                 "objects",
+                "annotate",
                 "history"
             ]
         );
