@@ -9,4 +9,8 @@ export type Token = { range: TextRange, kind: TokenKind,
 /**
  * A key URI or annotation address the token refers to.
  */
-target: string | null, };
+target: string | null, 
+/**
+ * For a constant, its value in the BCON the tree reaches.
+ */
+value: string | null, };

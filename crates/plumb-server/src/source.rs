@@ -294,6 +294,36 @@ fn make(
         semiglobal: semiglobal.map(|g| index.group_text(g)).transpose()?,
         owner: owner_hex.clone(),
     };
+    // A constant's value, from the BCON its scope reaches, as the view stores its group.
+    let mut tables: HashMap<(u32, u16), Option<plumb_resources::bcon::Bcon>> = HashMap::new();
+    let mut constant = |r: &Ref| -> Option<String> {
+        let Ref::Bcon {
+            scope: at,
+            instance: table,
+            entry: Some(entry),
+        } = r
+        else {
+            return None;
+        };
+        let g = match at {
+            Some(Scope::Global) => plumb_db::GLOBAL_GROUP,
+            Some(Scope::Semiglobal) => group(semiglobal?),
+            Some(Scope::Private) | None => match scope {
+                Some(Scope::Private) | None => group(tree_group),
+                _ => group(object?),
+            },
+        };
+        let bcon = tables.entry((g, *table)).or_insert_with(|| {
+            let key = ResourceKey {
+                type_id: TypeId::BCON,
+                group: g,
+                instance: u32::from(*table),
+                resource: 0,
+            };
+            plumb_resources::bcon::Bcon::parse(&view.get(&key)?).ok()
+        });
+        bcon.as_ref()?.values.get(usize::from(*entry)).map(i16::to_string)
+    };
     let tokens: Vec<api::Token> = printed
         .tokens
         .iter()
@@ -301,6 +331,7 @@ fn make(
             range: lines.range(t.start, t.end),
             kind: token_kind(t.kind),
             target: t.refers.as_ref().and_then(|r| targets.of(r)),
+            value: t.refers.as_ref().and_then(&mut constant),
         })
         .collect();
     // Annotations whose variable or node the output no longer has, after the tree or the

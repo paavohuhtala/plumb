@@ -11,6 +11,7 @@ const token = (r: ReturnType<typeof range>, kind: TokenKind, target: string | nu
   range: r,
   kind,
   target,
+  value: null,
 });
 
 test("text without tokens is one plain run a line, and the last newline ends the last line", () => {
