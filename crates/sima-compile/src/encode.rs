@@ -91,6 +91,44 @@ fn call_args(args: &CallArgs, slots: Slots) -> Result<Operands, String> {
 }
 
 fn intrinsic(i: &Intrinsic, slots: Slots) -> Result<Op, String> {
+    let Some(out) = i.out else {
+        return with_args(i, slots);
+    };
+    // The output goes to the field that is all the primitive changes, which the arguments leave
+    // out.
+    let name = &i.name;
+    let opcode = mnemonic::opcode(name).ok_or_else(|| format!("`{name}` has no output to assign"))?;
+    let spec = prims::spec(opcode).ok_or_else(|| format!("`{name}` has no description"))?;
+    let version = simantics_asm::upgrade::newest(opcode as u16).max(spec.variants.last().map_or(0, |v| v.0));
+    let named = |f: &str| {
+        i.args
+            .iter()
+            .any(|a| matches!(a, Arg::Named(n, _) | Arg::Flag(n) if n == f))
+    };
+    for f in spec.fields(version) {
+        if f.ignored
+            || named(f.name)
+            || !matches!(
+                f.kind,
+                Kind::Owner(..) | Kind::Choice(..) | Kind::Mode(..) | Kind::Fixed(..)
+            )
+        {
+            continue;
+        }
+        let mut with = i.clone();
+        with.out = None;
+        with.args.push(Arg::Named(f.name.to_owned(), ArgValue::Place(out)));
+        let Ok(op) = with_args(&with, slots) else { continue };
+        let p = Prim::decode(spec, version, &op.operands);
+        if simantics_ir::semantics::output_field(&p, &op.operands) == Some(f.name) {
+            return Ok(op);
+        }
+    }
+    Err(format!("`{name}` with these arguments changes more than one place"))
+}
+
+/// A primitive from its arguments alone.
+fn with_args(i: &Intrinsic, slots: Slots) -> Result<Op, String> {
     match i.name.as_str() {
         "tutorial" => {
             return Ok(Op {

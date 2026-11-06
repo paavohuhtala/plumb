@@ -168,6 +168,7 @@ fn lets(b: &Block, init: &mut [bool]) {
     for s in &b.stmts {
         match &s.kind {
             StmtKind::Let(v, a) => init[*v as usize] = a.is_some(),
+            StmtKind::LetPrim(v, _) => init[*v as usize] = true,
             StmtKind::LetCall(l) => {
                 for v in l.binds.iter().filter_map(|b| b.var) {
                     init[v as usize] = true;

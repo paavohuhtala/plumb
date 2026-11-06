@@ -8,6 +8,7 @@
 //! or `goto` ([`render`]); and rewrites to early exits and `while` ([`simplify`]).
 
 mod calls;
+mod chance;
 mod check;
 mod copies;
 pub mod env;
@@ -99,6 +100,10 @@ pub struct Stats {
     pub propagated: usize,
     /// Stores into locals nothing reads, left out.
     pub dead_stores: usize,
+    /// Primitives whose output is the left side of an assignment, `x = prim(…)`.
+    pub assigned_prims: usize,
+    /// `chance(p%)` tests.
+    pub chances: usize,
 }
 
 pub struct Decompiled {
@@ -342,10 +347,12 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
             stats.results = results::introduce(&mut function, temps);
         }
         lets::introduce(&mut function, tree, fx, &prepared.yields);
+        stats.chances = chance::introduce(&mut function, tree, fx, env);
         stats.let_calls = calls::introduce(&mut function, env);
         stats.matches = matches::introduce(&mut function.body);
         stats.fors = fors::introduce(&mut function.body, tree, fx);
     }
+    stats.assigned_prims = assigned_prims(&function.body);
     let mut live = vec![true; tree.nodes.len()];
     for &d in &dropped {
         live[d as usize] = false;
@@ -409,6 +416,21 @@ fn check_prepared(function: &Function, p: &Prepared, nodes: &Nodes) -> Result<()
 }
 
 /// Structured statements and the jumps they need.
+/// The statements `x = prim(…);` and `let x = prim(…);` in `b`.
+fn assigned_prims(b: &Block) -> usize {
+    b.stmts
+        .iter()
+        .map(|s| {
+            let own = match &s.kind {
+                StmtKind::LetPrim(..) => 1,
+                StmtKind::Eval(ast::NodeExpr::Intrinsic(i), _) => usize::from(i.out.is_some()),
+                _ => 0,
+            };
+            own + s.kind.blocks().into_iter().map(assigned_prims).sum::<usize>()
+        })
+        .sum()
+}
+
 struct Shape {
     stmts: Vec<Stmt>,
     gotos: usize,

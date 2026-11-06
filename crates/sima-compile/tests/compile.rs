@@ -400,3 +400,40 @@ n4:
     let c = compile(&parsed.functions[0], &Callees).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
 }
+
+/// A primitive whose only effect is one write prints as an assignment to it, a variable can be
+/// declared there, and a roll tested right away is `chance`; the round trip gives back the same
+/// nodes.
+#[test]
+fn primitive_outputs_and_chance_round_trip() {
+    const ROLL: &str = r#"
+bhav 0x100B "Roll" {
+    format 0x8009
+    args 0
+    locals 1
+
+    random(into: local[0], below: 6)
+    temp[1] = local[0]
+    random(into: temp[0], below: 100)
+    temp[0] < 30                                 -> true else false
+}
+"#;
+    let a = assemble(ROLL).unwrap_or_else(|e| panic!("{e}"));
+    let d = decompile(0x100B, &a[0].bhav, &Alone);
+    let text = sima::print::function(&d.function, Context::empty());
+    assert!(text.contains("let local0 = random(below: 6);"), "{text}");
+    assert!(text.contains("temp[1] = local0;"), "{text}");
+    assert!(text.contains("chance(30%)"), "{text}");
+    let parsed = sima::parse::parse(&text, Default::default()).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(parsed.functions[0], d.function);
+    let c = compile(&parsed.functions[0], &|_: &str| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(c.bhav.nodes.len(), a[0].bhav.nodes.len());
+    assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
+    // A primitive that writes more than its output keeps the call form.
+    let bad = text.replace(
+        "temp[1] = local0;",
+        "temp[1] = set_to_next(search: object_of_type, guid: 1);",
+    );
+    let parsed = sima::parse::parse(&bad, Default::default()).unwrap_or_else(|e| panic!("{e}\n{bad}"));
+    assert!(compile(&parsed.functions[0], &|_: &str| None).is_err());
+}

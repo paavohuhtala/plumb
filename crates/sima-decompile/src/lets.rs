@@ -8,7 +8,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use sima::ast::{Assign, Block, DataRef, DefSite, Function, Meta, Origin, Place, Stmt, StmtKind, Var};
+use sima::ast::{
+    Assign, Block, DataRef, DefSite, Function, Meta, NodeExpr, OnFalse, Origin, Place, Stmt, StmtKind, Var,
+};
 use simantics_asm::owner::{LITERAL, LOCAL};
 use simantics_ir::dataflow::{Flow, Site, SlotSet, liveness, reaching, webs};
 use simantics_ir::{Effects, Slot, Tree};
@@ -182,6 +184,9 @@ pub fn introduce(f: &mut Function, tree: &Tree, fx: &[Effects], yields: &[bool])
         if init && let StmtKind::Assign(a) = b.stmts[at].kind {
             b.stmts[at].kind = StmtKind::Let(k as u16, Some(a));
             init_of[k] = true;
+        } else if init && let StmtKind::Eval(NodeExpr::Intrinsic(i), OnFalse::Error) = &b.stmts[at].kind {
+            b.stmts[at].kind = StmtKind::LetPrim(k as u16, Box::new(i.clone()));
+            init_of[k] = true;
         } else {
             let value = w.entry[k].then(|| Assign {
                 lhs: Place::Var(k as u16),
@@ -320,6 +325,7 @@ fn stmt_origins(s: &Stmt, out: &mut Vec<Origin>) {
     match &s.kind {
         StmtKind::Assign(a) | StmtKind::Let(_, Some(a)) => out.push(a.at.0),
         StmtKind::Eval(e, _) => out.push(e.origin()),
+        StmtKind::LetPrim(_, i) => out.push(i.at.0),
         StmtKind::Assert(c) | StmtKind::Return(c) | StmtKind::If(c, ..) | StmtKind::While(c, _) => c.origins(out),
         _ => {}
     }
@@ -436,8 +442,17 @@ fn block_at_mut<'a>(body: &'a mut Block, path: &[usize]) -> &'a mut Block {
 /// block reading it before.
 fn first_assigns(body: &Block, path: &[usize], at: usize, k: usize) -> bool {
     let b = block_at(body, path);
+    let k = k as u16;
     match b.stmts.get(at).map(|s| &s.kind) {
-        Some(StmtKind::Assign(a)) => a.op == 0x05 && a.lhs == Place::Var(k as u16) && a.rhs != Place::Var(k as u16),
+        Some(StmtKind::Assign(a)) => a.op == 0x05 && a.lhs == Place::Var(k) && a.rhs != Place::Var(k),
+        // `k = prim(…)` whose arguments don't read `k`.
+        Some(StmtKind::Eval(NodeExpr::Intrinsic(i), OnFalse::Error)) if i.out == Some(Place::Var(k)) => {
+            let mut reads = false;
+            let mut args = i.clone();
+            args.out = None;
+            args.visit_places(&mut |_, p| reads |= *p == Place::Var(k));
+            !reads
+        }
         _ => false,
     }
 }
@@ -446,6 +461,7 @@ fn first_assigns(body: &Block, path: &[usize], at: usize, k: usize) -> bool {
 fn first_node(body: &Block, path: &[usize], at: usize) -> Option<u16> {
     match &block_at(body, path).stmts.get(at)?.kind {
         StmtKind::Assign(a) => a.at.0.node,
+        StmtKind::Eval(NodeExpr::Intrinsic(i), OnFalse::Error) => i.at.0.node,
         _ => None,
     }
 }
@@ -465,7 +481,7 @@ fn has_labels(b: &Block) -> bool {
 fn lets_in(b: &Block, out: &mut Vec<u16>) {
     for s in &b.stmts {
         match &s.kind {
-            StmtKind::Let(k, _) => out.push(*k),
+            StmtKind::Let(k, _) | StmtKind::LetPrim(k, _) => out.push(*k),
             StmtKind::If(_, a, b) => {
                 lets_in(a, out);
                 if let Some(b) = b {
@@ -490,7 +506,7 @@ fn renumber_vars(b: &mut Block, to: &[u16]) {
 fn renumber_lets(b: &mut Block, to: &[u16]) {
     for s in &mut b.stmts {
         match &mut s.kind {
-            StmtKind::Let(k, _) => *k = to[*k as usize],
+            StmtKind::Let(k, _) | StmtKind::LetPrim(k, _) => *k = to[*k as usize],
             StmtKind::If(_, a, b) => {
                 renumber_lets(a, to);
                 if let Some(b) = b {

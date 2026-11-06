@@ -60,6 +60,7 @@ impl Lower {
         let entry = match &s.kind {
             StmtKind::Assign(a) | StmtKind::Let(_, Some(a)) => self.add(L::Node(Form::Assign(*a), next, ERROR)),
             StmtKind::Let(_, None) => next,
+            StmtKind::LetPrim(_, i) => self.add(L::Node(Form::Expr(NodeExpr::Intrinsic((**i).clone())), next, ERROR)),
             StmtKind::LetCall(l) => {
                 let copies = l.binds.iter().rev().fold(next, |next, b| match b.var {
                     Some(v) => self.add(L::Node(
@@ -183,6 +184,10 @@ impl Lower {
                 .filter(|a| a.lhs != a.rhs)
                 .fold(t, |next, a| self.add(L::Node(Form::Assign(*a), next, ERROR))),
             Cond::Node(e) => self.add(L::Node(Form::Expr(e.clone()), t, f)),
+            Cond::Chance(ch) => {
+                let cmp = self.add(L::Node(Form::Expr(NodeExpr::Compare(ch.cmp)), t, f));
+                self.add(L::Node(Form::Expr(NodeExpr::Intrinsic(ch.random.clone())), cmp, ERROR))
+            }
             Cond::Not(c) => self.cond(c, f, t),
             Cond::And(items) => items.iter().rev().fold(t, |next, c| self.cond(c, next, f)),
             Cond::Or(items) => items.iter().rev().fold(f, |next, c| self.cond(c, t, next)),

@@ -91,8 +91,7 @@ A variable is an `i16` in a local slot the compiler picks.
 ```sima
 let mut best = -5;
 while set_to_next(search: category_in_param0) {
-    let mut roll;
-    random(into: roll, below: 100);
+    let roll = random(below: 100);
     if roll > best {
         best = roll;
     }
@@ -100,7 +99,8 @@ while set_to_next(search: category_in_param0) {
 ```
 
 - `let name = value;` declares a variable and assigns it. `let mut name = value;` allows later writes, and `let mut name;` declares one without assigning it. `: i16` may follow the name.
-- A variable is a place. It goes wherever `local[i]` can, including intrinsic arguments that write (`into: roll`). Writing it anywhere but its `let` needs `mut`.
+- A variable is a place. It goes wherever `local[i]` can, including intrinsic arguments that write, and the left side of a primitive's output (`roll = random(below: 100)`). Writing it anywhere but its `let` needs `mut`.
+- `let roll = random(below: 100);` declares a variable and puts a primitive's output in it ([Primitives](#primitives)).
 - Its scope runs from the `let` to the end of the block. A later `let` of the same name shadows it.
 - Reading a variable that some path reaches unwritten is an error.
 - `#[slot(n)] let …` pins the variable to slot *n*.
@@ -116,7 +116,7 @@ Each of these lowers to exactly one node, which exits true or false:
 | `a.inc_lt(b)` | Expression `++a < b`: reads `b`, increments `a`, then compares |
 | `a.dec_gt(b)` | Expression `--a > b` |
 | `f(…)`, `bhav(0x2016)(…)` | Tree call ([Calls](#calls)) |
-| `random(into: temp[0], below: 100)` | Primitive ([Primitives](#primitives)) |
+| `set_to_next(search: object_of_type, guid: 0x2CDBAC3A)` | Primitive ([Primitives](#primitives)) |
 
 Assignments are Expression nodes too, but they always exit true, so they are statements, not conditions:
 
@@ -128,6 +128,8 @@ Assignments are Expression nodes too, but they always exit true, so they are sta
 | `a.set_flag(n)`, `a.clear_flag(n)` | 0x09, 0x0A |
 | `expression(a, 0xNN, b)` | any operator code; codes above 0x15 raise error 1 |
 
+A primitive that always exits true and writes one place is a statement too: `temp[0] = random(below: 100)` ([Primitives](#primitives)).
+
 Arithmetic wraps at 16 bits, division by zero raises error 38, and `%=` is |a| mod |b| ([primitives.md](research/primitives.md#expression-operators-0x02-str-0x88)). `abs`, `wide` and `expression` exist only in these forms.
 
 `a.inc_lt(b)` is not `a += 1;` followed by `a < b`: it reads `b` before the increment, and on a motive it compares the truncated value where a plain read rounds half away from zero. Code that needs neither difference writes the two statements, and the compiler fuses them ([sima-design.md](sima-design.md#compiler)).
@@ -138,7 +140,7 @@ A **comparison never has side effects**, so `!(a > b)` and `a <= b` mean the sam
 
 A condition combines node expressions with `!`, `&&` and `||`, which short-circuit, and parentheses. `true` and `false` are conditions too. `!` binds to a call, a method form or a parenthesised condition, so a comparison under `!` takes parentheses: `!(a > b)`.
 
-Conditions lower onto node targets and add no nodes of their own ([Lowering](#lowering)).
+Conditions lower onto node targets and add no nodes of their own ([Lowering](#lowering)), except `chance(p%)`: `temp[0] = random(below: 100)`, then `temp[0] < p`, so true with probability *p* percent. *p* is any value, and the roll stays in temp 0.
 
 ## Calls
 
@@ -175,6 +177,7 @@ run_tree_by_name(name: 92, strings: global, how: push, skip_global, args: (local
   - Optional arguments are left out at their usual value, as in `.sasm`.
 - **`unknown(bN: 0xVV, …)`** carries operand bits that no field covers but the game's handler reads: a few flags of unknown meaning, and the high bytes of owners some handlers read as words. Every handler has been traced, and `EXTRA_READS` in `crates/simantics-asm/src/prims.rs` lists these bits; any other bit outside the fields is never read, so the decompiler drops it.
 - **Node versions** are not part of Sima. When a BHAV loads, the game converts older versions of the primitives with versioned layouts to the newest layout, and no handler reads the version ([primitives.md](research/primitives.md#node-version-dependent-primitives)). So the decompiler applies the same conversion before decoding, `unknown` bits are positions in the newest layout, and the compiler always emits the newest version. In BHAV formats 1 and 0x8000–0x8002 the game skips the conversions of 0x19 and 0x24, and the decompiler does too.
+- **Output as an assignment.** A primitive that always exits true, raises no error, doesn't yield and writes exactly one place whenever it runs is written as an assignment to that place, with the field left out of the arguments: `temp[0] = random(below: 100)`, `local[2] = direction(degrees)`. A variable can be declared there, `let roll = random(below: 100);`; temps stay temps, since they are the thread's. A primitive that writes several places or can exit false keeps the call form, `set_to_next(search: …)`.
 - **Without a description:** `tutorial()` is primitive 0x0A, which exits true. `prim(0xNN, [0x01, …])` emits any opcode with raw operand bytes; the obsolete primitives raise error 5.
 
 ## Statements
@@ -184,6 +187,7 @@ run_tree_by_name(name: 92, strings: global, how: push, skip_global, args: (local
 | `a = b;` and the other assignments | One Expression node |
 | `let x = v;`, `let mut x = v;` | Declares a variable and assigns it: one Expression node |
 | `let mut x;` | Declares a variable: no node |
+| `x = prim(…);`, `let x = prim(…);` | A primitive whose output goes to `x` (and declares it) |
 | `let (x, _) = f(…);` | Calls a function with results and declares a variable per result, `_` for one it doesn't keep; a false exit takes the Error exit |
 | `let x = f(…)?;` | The same; a false exit returns false (`None`) from this function |
 | `let Some(x) = f(…) else { … };` | The same; a false exit runs the block, which has to leave (`return`, `break`, `continue`, `goto`, `error()`) |
@@ -236,6 +240,7 @@ stmt         = ";"
              | "let" [ "mut" ] IDENT [ ":" type ] [ "=" value ] ";"
              | "let" ( binds "=" node_call [ "?" ] | "Some" "(" binds ")" "=" node_call "else" block ) ";"
              | assignment ";"
+             | place "=" node_call ";"
              | node_call [ "?" ] ";"
              | "_" "=" node_expr ";"
              | "assert" condition ";"
@@ -260,7 +265,8 @@ assign_op    = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" ;
 condition    = and_cond { "||" and_cond } ;
 and_cond     = unary { "&&" unary } ;
 unary        = "!" negatable | negatable | comparison | "true" | "false" ;
-negatable    = "(" condition ")" | node_call | method_test | "!" negatable ;
+negatable    = "(" condition ")" | chance | node_call | method_test | "!" negatable ;
+chance       = "chance" "(" value "%" ")" ;
 node_expr    = node_call | method_test | comparison ;
 comparison   = value cmp_op value ;
 cmp_op       = "==" | "!=" | "<" | "<=" | ">" | ">=" ;
@@ -314,6 +320,8 @@ An assignment can't exit false, so its false edge goes to Error, as Maxis writes
 - `loop { A }` continues at *A*.
 - `for o in objects(…) { A }` is `stack.id = 0`, then `set_to_next(…)` with its arguments, with (*A*, after the loop); *A* continues at the `set_to_next`. Inside *A*, `o` is `stack`, and nothing in *A* may move the stack object. The reset is left out where every write of the stack object that reaches the loop is `stack.id = 0`. The decompiler moves a reset down to its loop past assignments that commute with it, which the round trip allows; where anything else comes between, the reset stays where it runs and the `for` gets none of its own.
 - `let (x, y) = f(…)` is the call, with its true edge to `x = temp[i]`, then `y = temp[j]` for the callee's result temps *i*, *j*, in order (no node for `_`), and on to the next statement. Its false edge goes to Error, to the false exit with `?`, or to the `else` block. The compiler takes the result temps from the callee's signature.
+- `x = prim(…)` is the primitive with `x` in the field it writes, and `let x = prim(…)` the same for the new variable.
+- `chance(p%)` with (*T*, *F*) is `temp[0] = random(below: 100)`, its true edge to `temp[0] < p` with (*T*, *F*), its false edge to Error.
 - `assert c` is `c` with (next statement, Error).
 - `return c` is `c` with (true exit, false exit).
 - `return Some((a, b))` (or `(a, b)` without `Option`) is `temp[i] = a`, then `temp[j] = b` for the result temps *i*, *j*, in order, then the true exit. A value that is its own result temp writes no node. `return None` is the false exit.
@@ -407,7 +415,7 @@ fn channel_find_max_fun_channel(_: i16) -> bool {
             if local[0] != local[2] {
                 continue;
             }
-            random(into: temp[0], below: 100);
+            temp[0] = random(below: 100);
             if temp[0] < 40 {
                 continue;
             }
@@ -417,7 +425,7 @@ fn channel_find_max_fun_channel(_: i16) -> bool {
         if local[2] != tv_channel_like_values[4] {  // [4] = 3
             continue;
         }
-        random(into: temp[0], below: 100);
+        temp[0] = random(below: 100);
         if temp[0] < 50 {
             continue;
         }

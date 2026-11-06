@@ -169,10 +169,10 @@ fn channel_find_max_fun_channel(me, _param_0) -> Option<(i16, Object)> {     // 
         let Some(local_0) = obj.run_tree_by_name("CT - Get Like Value", private) else {    // result in temp 0
             continue;
         };
-        if local_0 > local_2 || local_0 == local_2 && random(100) >= 40 {
+        if local_0 > local_2 || local_0 == local_2 && !chance(40%) {
             local_2 = local_0;
             local_3 = obj;
-            if local_2 == tv_channel_like_values[4] && random(100) >= 50 {     // [4] = 3
+            if local_2 == tv_channel_like_values[4] && !chance(50%) {     // [4] = 3
                 return Some((local_2, local_3));
             }
         }
@@ -213,7 +213,7 @@ fn channel_get_fun(me, param_0: Object) -> (i16, i16) {
 - **Copy propagation.** `local[1]` only copies `stack.id` between `n11` and `n10`, with no write to the stack object in between, so `local_3 = obj`.
 - **Results in temps.** Every path to the true exit writes temps 0 and 1. Callers read temp 1 after the call. The false exit is reached only when nothing was found, so the result reads as `Option`: false is `None`, not an error. In `0x2016`, temps 1 and 2 are written on every true path while temp 0 still holds the callback's result. That gives the explicit `#[results(temp[1], temp[2])]`: the ABI is kept as found, not renumbered.
 - **Types from use.** The temp 1 result came from the stack object, so it is an `Object`. The temp 0 result is compared against `tv_channel_like_values`, so it is "a like value", but that's only an `i16` until a name for the table's type exists.
-- **`random(100) >= 40`.** This comes from `random(into: temp[0], below: 100); temp[0] < 40 → skip`. The expression hides that it uses temp 0, but the effect summary keeps "writes temp 0". On the false exit, temp 0 holds whatever the last iteration put there, and recompiling has to reproduce exactly that.
+- **`!chance(40%)`.** This comes from `temp[0] = random(below: 100); temp[0] < 40 → skip`, which are exactly the two nodes `chance(40%)` lowers to. The condition hides that it uses temp 0, but the effect summary keeps "writes temp 0". On the false exit, temp 0 holds whatever the last iteration put there, and recompiling reproduces exactly that. The decompiler writes `chance` only where nothing in the tree reads the roll afterwards, so it needs the database here: the next iteration's Run Tree by Name could otherwise read temp 0, and only the 17 "CT - Get Like Value" trees show it doesn't.
 - **Run Tree by Name.** The name comes from STR# `0x12F` entry 4, and the operand says it searches only the stack object's private trees, synchronously, in Me's thread. The result convention (temp 0, true exit) comes from a database query, not from this tree. All 17 BHAVs named "CT - Get Like Value" in UC's `objects.package` write temp 0 and never exit false, which is enough to propose an interface signature (below).
 - **Constant values.** BCON values are known per edition and can go in comments (`[4] = 3`). They are not inlined, because a tuning mod may override the table.
 
@@ -361,7 +361,7 @@ impl ChildrensChannel: Channel {
 - **`channel.like_value(me)` is a dynamic call.** A static call can't switch to another object's tree table. Calling a method of an object other than the code owner goes through Run Tree by Name or Run Functional Tree, which run the target's tree. Interfaces are how Sima spells those name-based protocols. An implementation returns `Like`; the dynamic call returns `Option<Like>`, because the tree may be missing or exit false, and `let Some(like) = … else { … };` handles that.
 - **`for channel in objects(category: Category::TvChannel)`** lowers to `stack.id = 0`, the category into a parameter slot the compiler reserves, and a `set_to_next` head. The loop variable's type comes from the `#[objects(Channel)]` annotation on the category. That is a claim the compiler can't check, since any mod can put an object in category 29. The dynamic call's `else` is where a wrong claim shows up.
 - **`Option<(Like, Channel)>` takes two locals.** No tag word is needed, because object ID 0 is never a valid object: `None` is a channel of 0, like Maxis' `local[3] > 0`. Returning it gives the true exit with temps 0 and 1, or the false exit, which is the original ABI.
-- **`chance(60%)`** lowers to `random(below: 100)` into a temp and a compare.
+- **`chance(60%)`** lowers to `temp[0] = random(below: 100)` and `temp[0] < 60`.
 - **`Like::Love` is a constant reference, not a literal.** It reads `bcon(semiglobal 0x2002, 4)`, so enum comparisons are as tunable as the Maxis code. The aliasing (Neutral and Enjoy share a value in UC) is why `match` tests arms in order.
 - **`ChannelTuning.fun_max[level]`, where `level` is bound by an or-pattern of variants,** expands the arm once per variant with a static entry index. That's what Maxis wrote by hand in `0x2016`, and the general answer to operands that only take constant entry numbers.
 

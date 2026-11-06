@@ -166,11 +166,12 @@ fn first_anchor(s: &Stmt) -> Option<u32> {
             Cond::Node(e) => Some(e),
             Cond::Not(c) => first(c),
             Cond::And(v) | Cond::Or(v) => first(v.first()?),
-            Cond::True | Cond::False | Cond::Values(_) => None,
+            Cond::True | Cond::False | Cond::Values(_) | Cond::Chance(_) => None,
         }
     }
     match &s.kind {
         StmtKind::Eval(e, _) => of(e),
+        StmtKind::LetPrim(_, i) => i.marks.anchor,
         StmtKind::LetCall(l) => of(&l.call),
         StmtKind::If(c, ..) | StmtKind::While(c, _) | StmtKind::Assert(c) | StmtKind::Return(c) => {
             first(c).and_then(of)
@@ -413,6 +414,7 @@ impl Lower<'_> {
                 };
                 self.node(e, next, f)?
             }
+            StmtKind::LetPrim(_, i) => self.node(&NodeExpr::Intrinsic((**i).clone()), next, ERROR)?,
             StmtKind::Assert(c) => self.cond(c, next, ERROR)?,
             StmtKind::If(c, a, b) => {
                 let a = self.block(a, next)?;
@@ -526,6 +528,10 @@ impl Lower<'_> {
                 next
             }
             Cond::Node(e) => self.node(e, t, f)?,
+            Cond::Chance(ch) => {
+                let cmp = self.node(&NodeExpr::Compare(ch.cmp), t, f)?;
+                self.node(&NodeExpr::Intrinsic(ch.random.clone()), cmp, ERROR)?
+            }
             Cond::Not(c) => self.cond(c, f, t)?,
             Cond::And(items) => {
                 let mut next = t;

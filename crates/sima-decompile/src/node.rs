@@ -58,6 +58,7 @@ impl Nodes<'_> {
             Op::Other(0x0A) => Form::Expr(NodeExpr::Intrinsic(Intrinsic {
                 marks,
                 name: "tutorial".to_owned(),
+                out: None,
                 args: Vec::new(),
                 note: Meta(None),
                 refs: Meta(Vec::new()),
@@ -70,6 +71,7 @@ impl Nodes<'_> {
                 Form::Expr(NodeExpr::Intrinsic(Intrinsic {
                     marks,
                     name: "prim".to_owned(),
+                    out: None,
                     args: vec![
                         Arg::Positional(ArgValue::Hex(*op as u32, 2)),
                         Arg::Bytes(ops[..used].to_vec()),
@@ -153,11 +155,22 @@ impl Nodes<'_> {
         if !bits.is_empty() {
             args.push(Arg::Unknown(bits));
         }
+        // The field that is all the primitive changes is the left side of an assignment.
+        let mut out = None;
+        if let Some(name) = simantics_ir::semantics::output_field(p, &node.operands)
+            && let Some(k) = args
+                .iter()
+                .position(|a| matches!(a, Arg::Named(n, ArgValue::Place(_)) if n == name))
+            && let Arg::Named(_, ArgValue::Place(place)) = args.remove(k)
+        {
+            out = Some(place);
+        }
         let symbols = self.env.context().symbols;
         let notes = prim_notes(p, symbols, self.own_scope);
         Intrinsic {
             marks,
             name: mnemonic::name(p.opcode).unwrap_or("prim").to_owned(),
+            out,
             args,
             note: Meta((!notes.is_empty()).then(|| notes.join("; "))),
             refs: Meta(prim_refs(p, symbols, self.own_scope)),

@@ -441,6 +441,7 @@ impl Printer<'_> {
             match &s.kind {
                 StmtKind::Assign(a) => nodes.push(a.at.0),
                 StmtKind::Eval(e, _) => nodes.push(e.origin()),
+                StmtKind::LetPrim(_, i) => nodes.push(i.at.0),
                 StmtKind::LetCall(l) => nodes.push(l.call.origin()),
                 StmtKind::Assert(c) | StmtKind::Return(c) | StmtKind::While(c, _) => c.origins(&mut nodes),
                 StmtKind::Match(_, arms, _) => nodes.extend(arms.iter().flat_map(|a| a.pats.iter().map(|p| p.at.0))),
@@ -457,7 +458,7 @@ impl Printer<'_> {
             }
             self.comment_lines(&indent, &nodes);
         }
-        if let StmtKind::Let(v, _) = s.kind
+        if let StmtKind::Let(v, _) | StmtKind::LetPrim(v, _) = s.kind
             && let Some(n) = self.e.vars[v as usize].slot
         {
             self.out
@@ -499,6 +500,16 @@ impl Printer<'_> {
                     }
                     None => self.e.value(&mut self.out, &Place::Var(*v)),
                 }
+                self.out.plain(";").notes(&notes).plain("\n");
+            }
+            StmtKind::LetPrim(v, i) => {
+                self.out.kw("let").plain(" ");
+                if self.e.vars[*v as usize].mutable {
+                    self.out.kw("mut").plain(" ");
+                }
+                let e = NodeExpr::Intrinsic((**i).clone());
+                self.e.node_expr(&mut self.out, &e);
+                let notes = self.e.notes(&e);
                 self.out.plain(";").notes(&notes).plain("\n");
             }
             StmtKind::Eval(e, on_false) => {
@@ -829,6 +840,7 @@ impl Exprs<'_> {
             Cond::Not(c) => self.collect_notes(c, out),
             Cond::And(v) | Cond::Or(v) => v.iter().for_each(|c| self.collect_notes(c, out)),
             Cond::Values(v) => out.extend(self.constant_notes(&v.iter().map(|a| a.rhs).collect::<Vec<_>>())),
+            Cond::Chance(ch) => out.extend(self.constant_notes(&[ch.cmp.rhs])),
             Cond::True | Cond::False => {}
         }
     }
@@ -893,10 +905,24 @@ impl Exprs<'_> {
                 }
             }
             Cond::Node(e) => self.node_expr(&mut t, e),
+            Cond::Chance(ch) => {
+                let outer = self.node.replace(ch.random.at.0.node);
+                let start = t.len();
+                t.tok(TokenKind::Primitive, "chance", Some(Ref::Primitive { opcode: 0x08 }));
+                t.span(ch.random.at.0, start);
+                self.node.set(ch.cmp.at.0.node);
+                t.plain("(");
+                let start = t.len();
+                self.value(&mut t, &ch.cmp.rhs);
+                t.op("%");
+                t.span(ch.cmp.at.0, start);
+                t.plain(")");
+                self.node.set(outer);
+            }
             Cond::Not(inner) => match &**inner {
                 // Canonical form: `!(a > b)` is `a <= b`.
                 Cond::Node(NodeExpr::Compare(c)) => self.node_expr(&mut t, &NodeExpr::Compare(c.negated())),
-                Cond::Node(_) | Cond::Not(_) => {
+                Cond::Node(_) | Cond::Not(_) | Cond::Chance(_) => {
                     t.op("!").append(&self.cond(inner, 3));
                 }
                 _ => {
@@ -1096,6 +1122,10 @@ impl Exprs<'_> {
                 t.plain(")");
             }
             NodeExpr::Intrinsic(i) => {
+                if let Some(out) = &i.out {
+                    self.value(t, out);
+                    t.plain(" ").op("=").plain(" ");
+                }
                 marks(t, i.marks);
                 let opcode = match (i.name.as_str(), i.args.first()) {
                     ("prim", Some(Arg::Positional(ArgValue::Hex(n, _)))) => Some(*n as u16),
@@ -1216,13 +1246,14 @@ fn places(e: &NodeExpr) -> Vec<Place> {
             _ => Vec::new(),
         },
         NodeExpr::Intrinsic(i) => i
-            .args
+            .out
             .iter()
-            .flat_map(|a| match a {
+            .copied()
+            .chain(i.args.iter().flat_map(|a| match a {
                 Arg::Named(_, ArgValue::Place(r)) | Arg::Positional(ArgValue::Place(r)) => vec![*r],
                 Arg::Named(_, ArgValue::List(v)) | Arg::Positional(ArgValue::List(v)) => v.clone(),
                 _ => Vec::new(),
-            })
+            }))
             .collect(),
     }
 }

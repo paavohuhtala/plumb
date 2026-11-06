@@ -301,7 +301,7 @@ fn item(c: &mut P) -> Result<Item, AsmError> {
         let Item::Stmt(s) = item(c)? else {
             return Err(c.error_at(at, "`#[slot(n)]` goes on a `let`"));
         };
-        let StmtKind::Let(v, _) = s.kind else {
+        let (StmtKind::Let(v, _) | StmtKind::LetPrim(v, _)) = s.kind else {
             return Err(c.error_at(at, "`#[slot(n)]` goes on a `let`"));
         };
         c.vars[v as usize].slot = Some(n);
@@ -381,6 +381,7 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
             let search = NodeExpr::Intrinsic(Intrinsic {
                 marks: Marks::default(),
                 name: "set_to_next".to_owned(),
+                out: None,
                 args,
                 note: Meta(None),
                 refs: Meta(Vec::new()),
@@ -567,13 +568,44 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
                 StmtKind::Eval(e, OnFalse::Error)
             }
         }
-        _ => StmtKind::Assign(assignment(c)?),
+        _ => match assigned_prim(c, start)? {
+            Some(e) if c.eat("?") => StmtKind::Eval(e, OnFalse::Return),
+            Some(e) => StmtKind::Eval(e, OnFalse::Error),
+            None => StmtKind::Assign(assignment(c)?),
+        },
     };
     if let StmtKind::Assign(a) = &mut kind {
         a.at = Origin::span(start, c.end());
     }
     c.expect(";")?;
     Ok(kind)
+}
+
+/// `place = prim(…)`: a primitive whose output goes to the place, or `None` with the cursor
+/// back at `start` for anything else.
+fn assigned_prim(c: &mut P, start: usize) -> Result<Option<NodeExpr>, AsmError> {
+    let Ok(out) = place(c) else {
+        c.set_pos(start);
+        return Ok(None);
+    };
+    c.skip_ws();
+    let assigns = c.peek() == Some('=') && !c.eat("==") && c.eat("=");
+    let prim = assigns
+        && starts_call(c)
+        && match c.peek_ident() {
+            Some(name) => mnemonic::opcode(name).is_some(),
+            None => true,
+        };
+    if !prim {
+        c.set_pos(start);
+        return Ok(None);
+    }
+    let NodeExpr::Intrinsic(mut i) = node_call(c)? else {
+        return Err(c.error_at(start, "only a primitive's output can be assigned"));
+    };
+    i.out = Some(out);
+    i.at = Origin::span(start, c.end());
+    Ok(Some(NodeExpr::Intrinsic(i)))
 }
 
 fn parenthesized(c: &mut P) -> Result<Place, AsmError> {
@@ -717,6 +749,24 @@ fn let_call(c: &mut P) -> Result<Option<StmtKind>, AsmError> {
         return Ok(None);
     }
     let call = node_expr(c)?;
+    if let NodeExpr::Intrinsic(mut i) = call {
+        let end = c.end();
+        let (false, false, [Some((mutable, name, start, _))]) = (some, tuple, &names[..]) else {
+            return Err(c.error("a primitive's output goes to one variable"));
+        };
+        c.expect(";")?;
+        let v = c.vars.len() as u16;
+        c.vars.push(Var {
+            name: name.clone(),
+            mutable: *mutable,
+            slot: None,
+            web: Meta(None),
+        });
+        c.scopes.last_mut().expect("a block").push((name.clone(), v));
+        i.out = Some(Place::Var(v));
+        i.at = Origin::span(*start, end);
+        return Ok(Some(StmtKind::LetPrim(v, Box::new(i))));
+    }
     if !matches!(call, NodeExpr::Call(_)) {
         return Err(c.error("results come from a call of a function"));
     }
@@ -834,6 +884,8 @@ fn unary(c: &mut P) -> Result<Cond, AsmError> {
         // `!` binds to a call, a method test, a parenthesised condition or another `!`.
         let inner = if c.peek() == Some('(') || c.peek() == Some('!') {
             unary(c)?
+        } else if let Some(ch) = chance(c)? {
+            ch
         } else {
             let e = node_expr(c)?;
             if matches!(e, NodeExpr::Compare(_)) {
@@ -854,7 +906,29 @@ fn unary(c: &mut P) -> Result<Cond, AsmError> {
     if c.eat_keyword("false") {
         return Ok(Cond::False);
     }
+    if let Some(ch) = chance(c)? {
+        return Ok(ch);
+    }
     Ok(Cond::Node(node_expr(c)?))
+}
+
+/// `chance(p%)`, if it starts here.
+fn chance(c: &mut P) -> Result<Option<Cond>, AsmError> {
+    c.skip_ws();
+    if c.peek_ident() != Some("chance") || !followed_by_call(c) {
+        return Ok(None);
+    }
+    let at = c.pos();
+    c.ident();
+    let random = Origin::span(at, c.end());
+    c.expect("(")?;
+    c.skip_ws();
+    let at = c.pos();
+    let p = place(c)?;
+    c.expect("%")?;
+    let cmp = Origin::span(at, c.end());
+    c.expect(")")?;
+    Ok(Some(Cond::Chance(Box::new(Chance::new(p, random, cmp)))))
 }
 
 /// Comparison operators by spelling, longest first.
@@ -1014,6 +1088,7 @@ fn intrinsic(marks: Marks, name: &str, args: Vec<Arg>) -> NodeExpr {
     NodeExpr::Intrinsic(Intrinsic {
         marks,
         name: name.to_owned(),
+        out: None,
         args,
         note: Meta(None),
         refs: Meta(Vec::new()),

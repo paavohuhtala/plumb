@@ -821,6 +821,37 @@ fn classify(e: &mut Effects, p: &Prim, ops: &[u8; 16]) {
     };
 }
 
+/// The field of a primitive that is all it changes: the node always takes the true exit, raises
+/// no error, doesn't yield or push, and writes exactly one place, the field's, whenever it runs.
+/// Sima prints such a node as an assignment, `place = prim(…)`.
+pub fn output_field(p: &Prim, ops: &[u8; 16]) -> Option<&'static str> {
+    let mut e = Effects::new();
+    primitive(&mut e, p, ops);
+    let quiet = e.false_exit == FalseExit::Never && e.error.is_none() && !e.yields && e.push == Push::None;
+    let writes: Vec<Write> = e
+        .writes
+        .iter()
+        .map(|w| w.1)
+        .chain(e.world_writes.iter().map(|w| w.1))
+        .collect();
+    if !quiet || writes != [Write::Always] {
+        return None;
+    }
+    let mut out = p.fields.iter().zip(&p.values).filter(|(f, v)| {
+        !f.ignored
+            && matches!(
+                (f.kind, v),
+                (Kind::Owner(..) | Kind::Choice(..) | Kind::Mode(..), Some(Value::Ref(_)))
+                    | (Kind::Fixed(..), Some(Value::Num(_)))
+            )
+            && field_access(p, f.name) == Access::Write(Write::Always)
+    });
+    match (out.next(), out.next()) {
+        (Some((f, _)), None) => Some(f.name),
+        _ => None,
+    }
+}
+
 /// The slots reading `r` reads, its address included.
 pub fn ref_reads(r: DataRef) -> Vec<Slot> {
     let mut e = Effects::new();

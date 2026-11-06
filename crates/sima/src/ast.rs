@@ -138,6 +138,7 @@ impl Block {
             match &s.kind {
                 StmtKind::Assign(a) | StmtKind::Let(_, Some(a)) => out.push(a.at.0),
                 StmtKind::Eval(e, _) => out.push(e.origin()),
+                StmtKind::LetPrim(_, i) => out.push(i.at.0),
                 StmtKind::Assert(c) | StmtKind::Return(c) => c.origins(out),
                 StmtKind::If(c, a, b) => {
                     c.origins(out);
@@ -188,6 +189,7 @@ impl Block {
             match &mut s.kind {
                 StmtKind::Assign(a) | StmtKind::Let(_, Some(a)) => a.visit_places(f),
                 StmtKind::Eval(e, _) => e.visit_places(f),
+                StmtKind::LetPrim(_, i) => i.visit_places(f),
                 StmtKind::Assert(c) | StmtKind::Return(c) => c.visit_places(f),
                 StmtKind::If(c, a, b) => {
                     c.visit_places(f);
@@ -269,17 +271,7 @@ impl NodeExpr {
                     v.iter_mut().for_each(|p| f(at, p));
                 }
             }
-            Self::Intrinsic(i) => {
-                for a in &mut i.args {
-                    match a {
-                        Arg::Named(_, ArgValue::Place(p)) | Arg::Positional(ArgValue::Place(p)) => f(at, p),
-                        Arg::Named(_, ArgValue::List(v)) | Arg::Positional(ArgValue::List(v)) => {
-                            v.iter_mut().for_each(|p| f(at, p))
-                        }
-                        _ => {}
-                    }
-                }
-            }
+            Self::Intrinsic(i) => i.visit_places(f),
         }
     }
 }
@@ -296,6 +288,11 @@ impl Cond {
                     f(a.at.0, &mut a.rhs);
                 }
             }
+            Self::Chance(c) => {
+                c.random.visit_places(f);
+                f(c.cmp.at.0, &mut c.cmp.lhs);
+                f(c.cmp.at.0, &mut c.cmp.rhs);
+            }
             Self::True | Self::False => {}
         }
     }
@@ -307,6 +304,7 @@ impl Cond {
             Self::Not(c) => c.origins(out),
             Self::And(v) | Self::Or(v) => v.iter().for_each(|c| c.origins(out)),
             Self::Values(v) => out.extend(v.iter().map(|a| a.at.0)),
+            Self::Chance(c) => out.extend([c.random.at.0, c.cmp.at.0]),
             Self::True | Self::False => {}
         }
     }
@@ -371,6 +369,8 @@ pub enum StmtKind {
     LetCall(Box<LetCall>),
     /// A call or primitive as a statement.
     Eval(NodeExpr, OnFalse),
+    /// `let x = prim(…);`: declares the variable a primitive's output goes to.
+    LetPrim(u16, Box<Intrinsic>),
     Assert(Cond),
     If(Cond, Block, Option<Block>),
     Loop(Block),
@@ -509,6 +509,45 @@ pub enum Cond {
     /// after assigning each value to its result temp. An assignment of a temp to itself is
     /// no node.
     Values(Vec<Assign>),
+    /// `chance(p%)`.
+    Chance(Box<Chance>),
+}
+
+/// `chance(p%)`: `temp[0] = random(below: 100)`, then `temp[0] < p`, so true with probability
+/// `p` percent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chance {
+    pub random: Intrinsic,
+    pub cmp: Compare,
+}
+
+impl Chance {
+    /// The roll's place, `temp[0]`.
+    pub const ROLL: Place = Place::Ref(DataRef::new(simantics_asm::owner::TEMP, 0));
+
+    /// `chance(p%)`, with the origins of its two nodes.
+    pub fn new(p: Place, random: Meta<Origin>, cmp: Meta<Origin>) -> Self {
+        Self {
+            random: Intrinsic {
+                marks: Marks::default(),
+                name: "random".to_owned(),
+                out: Some(Self::ROLL),
+                args: vec![Arg::Named(
+                    "below".to_owned(),
+                    ArgValue::Place(DataRef::new(simantics_asm::owner::LITERAL, 100).into()),
+                )],
+                note: Meta(None),
+                refs: Meta(Vec::new()),
+                at: random,
+            },
+            cmp: Compare {
+                lhs: Self::ROLL,
+                op: CmpOp::Lt,
+                rhs: p,
+                at: cmp,
+            },
+        }
+    }
 }
 
 impl Cond {
@@ -696,12 +735,34 @@ pub enum CallArgs {
 pub struct Intrinsic {
     pub marks: Marks,
     pub name: String,
+    /// `out = prim(…)`: the place written by the one field that is all the primitive changes
+    /// (`simantics_ir::semantics::output_field`), left out of `args`.
+    pub out: Option<Place>,
     pub args: Vec<Arg>,
     /// A trailing comment: what a number refers to.
     pub note: Meta<Option<String>>,
     /// The strings and objects arguments name, by field.
     pub refs: Meta<Vec<(&'static str, PrimRef)>>,
     pub at: Meta<Origin>,
+}
+
+impl Intrinsic {
+    /// Calls `f` on its output and every place among its arguments.
+    pub fn visit_places(&mut self, f: &mut dyn FnMut(Origin, &mut Place)) {
+        let at = self.at.0;
+        if let Some(p) = &mut self.out {
+            f(at, p);
+        }
+        for a in &mut self.args {
+            match a {
+                Arg::Named(_, ArgValue::Place(p)) | Arg::Positional(ArgValue::Place(p)) => f(at, p),
+                Arg::Named(_, ArgValue::List(v)) | Arg::Positional(ArgValue::List(v)) => {
+                    v.iter_mut().for_each(|p| f(at, p))
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
