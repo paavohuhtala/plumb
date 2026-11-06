@@ -173,7 +173,17 @@ Type `0xFC6EB1F7`. Versions 6 (102), 7 (136) and 8 (23,813) (UC).
 | part count | u32 | |
 | parts | | `part count` × part |
 
-An **item** is `i32 lod`, `u8 flag`, then in versions 6 and 7 `i32` and `u8`, and in version 8 `string gmnd` (the GMND name, with its `_gmnd` suffix). UC: `lod` is 0 or 90 and matches the LOD list; `flag` is 1. Objects with distance LODs also ship separate models named `…LOD90`. How the engine chooses an item is not traced; presumably `lod` 0 is full detail (Inferred).
+An **item** is `i32 lod`, `u8 flag`, then in versions 6 and 7 `i32` and `u8`, and in version 8 `string gmnd` (the GMND name, with its `_gmnd` suffix). UC: `lod` is 0 or 90 and matches the LOD list; `flag` is 1.
+
+**Choosing an item** (RE; LOD 0 confirmed in game):
+
+- The engine draws every shape at one global LOD level: the `systemSpecifiedPreferredLOD` property when it is set, otherwise the value of a graphics service (−1 counts as 0), otherwise 0. With default settings the level is 0.
+- A shape with one item always draws that item.
+- Otherwise the shape draws the item whose `lod` equals the level, or failing that the item with the largest `lod` below it. Level 0 therefore selects the `lod` 0 item, which is full detail.
+- When a shape's LOD list has more than one entry, loading drops every item except the one for the chosen level.
+- Buy mode, thumbnails and the lot all go through the same lookup; none of them chooses a LOD of its own.
+
+Distance LODs are separate models: the engine also preloads `<model>LOD90_cres` for each model it loads, when that CRES exists (RE). Which code draws them, and at what distance, has not been traced.
 
 A **part** is `string subset`, `string material`, `u8[9]`. The subset names a GMDC group; the material is a TXMT name without `_txmt`. The subsets are the GMDC's group names in 4,332 of 4,342 SHPEs in the object chain; the rest are LOD variants and one fountain (UC).
 
@@ -310,7 +320,7 @@ GMDC space is Z-up, one unit per tile, with the origin at the centre of the lead
 The chain from an object definition to its meshes (UC: newest `objects.package`, 4,819 OBJD groups):
 
 1. **Model name.** `STR#` instance `0x85` in the OBJD's group, English entry 1, e.g. `loveseatQuaint` ([objd.md](objd.md)). 2,878 groups have one.
-2. **CRES** = key of `<model>_cres` ([names to keys](resource-types.md#scenegraph-names-to-keys)). 2,844 of 2,878 found. The 34 misses: names with stray spaces (`' accessoryCoin'`, `'foodFruitBowl '`, which resolve once trimmed), placeholders (`noModel`, `null`) and `counterDiner`. Whether the engine trims was not traced; `sgres_NameToKey` itself does not.
+2. **CRES** = key of `<model>_cres` ([names to keys](resource-types.md#scenegraph-names-to-keys)). 2,844 of 2,878 found as stored. The engine trims blanks from both ends of the name before using it (confirmed in game), so `' accessoryCoin'` and `'foodFruitBowl '` resolve. It then appends `_cres` unless the name already ends with it. `noModel` means the object has no model (RE). `sgres_NameToKey` itself does not trim. The remaining misses are the placeholder `null` and `counterDiner`.
 3. **SHPEs** = the CRES header links, chosen per shape-ref node by its shape index. 1,963 models have one SHPE, 541 have two, the largest 38.
 4. **GMND** = key of each SHPE item's name: 4,342 of 4,342 found.
 5. **GMDC** = the GMND's header link: 4,342 of 4,342.
@@ -319,11 +329,10 @@ The chain from an object definition to its meshes (UC: newest `objects.package`,
 
 Material overrides (MMAT) and recolours change step 6; they are covered with the object preview design in [r5-previews.md](../research/r5-previews.md).
 
-For a static preview: take the full-detail SHPE items, compose each shape-ref node's transform chain, draw every group whose material is not a shadow, and ignore joints, morphs and hulls.
+For a static preview: take the `lod` 0 SHPE items, as the game does at default settings, compose each shape-ref node's transform chain, draw every group whose material is not a shadow, and ignore joints, morphs and hulls.
 
 ## Open questions
 
-- How the engine picks a SHPE item or LOD model.
+- Which code draws the `…LOD90` models, and at what distance.
 - What the opacity bits mean in the renderer.
 - The cShapeRefNode, cResourceNode and SHPE part fields marked unknown.
-- Whether the engine trims model names.
