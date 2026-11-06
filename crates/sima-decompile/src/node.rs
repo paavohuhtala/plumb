@@ -114,12 +114,17 @@ impl Nodes<'_> {
                 self.env.context().symbols.tree(tree).map(str::to_owned),
             ),
         };
+        let params = match self.env.declaration(tree) {
+            Some(Ok(d)) => d.params.iter().map(|p| p.ty.clone().stored()).collect(),
+            _ => Vec::new(),
+        };
         Call {
             marks,
             tree: Meta(matches!(callee, Callee::Name(_)).then_some(tree)),
             callee,
             args,
             note: Meta(note),
+            params: Meta(params),
             at: Meta::default(),
         }
     }

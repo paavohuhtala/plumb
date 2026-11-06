@@ -616,6 +616,96 @@ bhav 0x1002 "Typed" {
     assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
 }
 
+/// A `bool` place reads as a condition and takes `true` and `false`, and a literal where an
+/// enum's value goes reads as a variant; both parse back to the same nodes.
+#[test]
+fn bool_places_and_enum_variants() {
+    use std::sync::Arc;
+
+    use sima::library::{Declarations, Library, LibraryFile, TreeDecl};
+    use sima::types::Types;
+    struct Declared(Declarations);
+    impl Env for Declared {
+        fn context(&self) -> Context<'_> {
+            Context::empty()
+        }
+        fn declaration(&self, tree: u16) -> Option<Result<Arc<TreeDecl>, String>> {
+            self.0.tree(0x7F00_0001, tree).cloned().map(Ok)
+        }
+    }
+    const FLAGS: &str = r#"
+bhav 0x1003 "Flags" {
+    format 0x8009
+    args 2
+    locals 0
+
+    param[0] != 0                                -> n1 else n2
+n1:
+    param[1] = 2
+n2:
+    param[0] == 0                                -> n3 else n4
+n3:
+    param[0] = 1
+n4:
+    param[1] == 3                                -> n5 else n6
+n5:
+    call private 0x1001 (1, 7)                   -> true else false
+n6:
+    param[1] > 0                                 -> true else false
+}
+"#;
+    let library = "
+/// How a Sim feels.
+enum Mood { Sad = 3, Glum = 3, Happy = 2, Elated }
+#[group(0x7F000001)]
+impl Thing {
+    #[bhav(0x1003)] extern fn flags(on: bool, mood: Mood) -> bool;
+    #[bhav(0x1001)] extern fn g(x: bool, m: Mood) -> bool;
+}";
+    let file = LibraryFile::parse(std::path::Path::new("thing.sima"), 0, library);
+    assert!(file.problems.is_empty(), "{:?}", file.problems);
+    let decls = Library { files: vec![file] }.resolve(&|_| None);
+    let types = Arc::new(Types::build(&decls, &[], &|_| Vec::new()));
+    assert!(types.knows(&sima::ast::Type::Name("Mood".to_owned())));
+    let env = Declared(decls);
+    let a = assemble(FLAGS).unwrap_or_else(|e| panic!("{e}"));
+    let d = sima_decompile::decompile(0x1003, &a[0].bhav, &env);
+    let extras = sima::print::Extras {
+        types: Some(types.clone()),
+        ..Default::default()
+    };
+    let text = sima::print::printed_with(&d.function, Context::empty(), &extras).text;
+    for want in [
+        "if on {",
+        "mood = Mood::Happy;",
+        "!on",
+        "on = true;",
+        "mood == Mood::Sad",
+        "bhav(0x1001)(true, 7,",
+        "mood > 0",
+    ] {
+        assert!(text.contains(want), "{want}\n{text}");
+    }
+    let parsed =
+        sima::parse::parse_with(&text, Default::default(), Some(types)).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(parsed.functions[0], d.function);
+    let c = compile(&parsed.functions[0], &|_: &str| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
+    let bad = sima::parse::parse_with(
+        "#[bhav(0x1000)] fn f() -> bool { temp[0] = Mood::Cross; true }",
+        Default::default(),
+        Some(Arc::new(Types::build(&env.0, &[], &|_| Vec::new()))),
+    );
+    assert!(bad.unwrap_err().to_string().contains("`Mood` has no variant `Cross`"));
+    let ignored = sima::parse::parse(
+        "#[bhav(0x1000)] fn f(on: bool) -> bool { _ = !on; _ = on; true }",
+        Default::default(),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let c = compile(&ignored.functions[0], &|_: &str| None).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(c.bhav.nodes.len(), 2);
+}
+
 /// A loop object with an object type prints its attributes by the type's fields, and the
 /// parser reads them back to the same attributes.
 #[test]
@@ -653,7 +743,7 @@ object Thing: Shared { in_use: bool, power: i16 }
     };
     let text = sima::print::printed_with(&d.function, Context::empty(), &extras).text;
     assert!(
-        text.contains("for o: Thing in objects(") && text.contains("o.in_use == 0"),
+        text.contains("for o: Thing in objects(") && text.contains("!o.in_use"),
         "{text}"
     );
     let parsed =

@@ -45,6 +45,10 @@ impl Type {
         Self::Name("i16".to_owned())
     }
 
+    pub fn is_bool(&self) -> bool {
+        matches!(self, Self::Name(n) if n == "bool")
+    }
+
     /// The type as the syntax tree holds it: `None` for `i16`.
     pub fn stored(self) -> Option<Self> {
         (self != Self::i16()).then_some(self)
@@ -758,6 +762,8 @@ pub struct Call {
     pub note: Meta<Option<String>>,
     /// The tree a named callee stands for, when the producer knows it.
     pub tree: Meta<Option<u16>>,
+    /// The callee's declared parameter types, when the producer knows them; `None` is `i16`.
+    pub params: Meta<Vec<Option<Type>>>,
     pub at: Meta<Origin>,
 }
 
