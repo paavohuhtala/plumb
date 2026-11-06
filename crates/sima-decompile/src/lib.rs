@@ -8,6 +8,7 @@
 //! or `goto` ([`render`]); and rewrites to early exits and `while` ([`simplify`]).
 
 mod check;
+mod fors;
 mod graph;
 mod lets;
 mod matches;
@@ -69,6 +70,8 @@ pub struct Stats {
     pub empty: bool,
     /// `match` statements.
     pub matches: usize,
+    /// `for` loops over objects.
+    pub fors: usize,
 }
 
 pub struct Decompiled {
@@ -287,6 +290,7 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
     if level >= 2 && check.is_ok() {
         lets::introduce(&mut function, tree, fx, &prepared.yields);
         stats.matches = matches::introduce(&mut function.body);
+        stats.fors = fors::introduce(&mut function.body, tree, fx);
     }
     let mut live = vec![true; tree.nodes.len()];
     for &d in &dropped {

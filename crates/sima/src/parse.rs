@@ -274,6 +274,7 @@ fn item(c: &mut P) -> Result<Item, AsmError> {
                 | "expression"
                 | "let"
                 | "match"
+                | "for"
         )
     ) && let Ok(cond) = condition(c)
         && c.peek() == Some('}')
@@ -296,6 +297,43 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
     c.skip_ws();
     let start = c.pos();
     let mut kind = match c.peek_ident() {
+        Some("for") => {
+            c.ident();
+            c.skip_ws();
+            let at = c.pos();
+            let name = c.ident().ok_or_else(|| c.error("expected the loop's name"))?.to_owned();
+            let init = Assign {
+                lhs: Place::Ref(DataRef::new(simantics_asm::owner::STACK_ID, 0)),
+                op: 0x05,
+                rhs: Place::Ref(DataRef::new(LITERAL, 0)),
+                at: Origin::span(at, c.end()),
+            };
+            c.expect_keyword("in")?;
+            c.skip_ws();
+            let at = c.pos();
+            c.expect_keyword("objects")?;
+            let spec = prims::spec(0x1F).expect("Set to Next has a description");
+            let version = simantics_asm::upgrade::newest(0x1F).max(spec.variants.last().map_or(0, |v| v.0));
+            let args = prim_args(c, spec.fields(version))?;
+            let search = NodeExpr::Intrinsic(Intrinsic {
+                marks: Marks::default(),
+                name: "set_to_next".to_owned(),
+                args,
+                note: Meta(None),
+                refs: Meta(Vec::new()),
+                at: Origin::span(at, c.end()),
+            });
+            c.aliases.push(name.clone());
+            let body = block(c);
+            c.aliases.pop();
+            return Ok(StmtKind::For(Box::new(For {
+                name,
+                init,
+                search,
+                body: body?,
+                web: Meta(None),
+            })));
+        }
         Some("match") => {
             c.ident();
             let x = place(c)?;

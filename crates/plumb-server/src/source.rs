@@ -482,6 +482,15 @@ impl Targets {
                 format!("plumb:STR#/{group:X}/{table:X}#{index}")
             }
             Ref::Guid(guid) => format!("plumb:object/{guid:08X}"),
+            Ref::Slot {
+                kind: sima::print::SlotKind::Stack,
+                def,
+                ..
+            } => match def {
+                Some(sima::print::DefSite::Node(n)) => format!("{}#stack@n{n}", self.tree),
+                Some(sima::print::DefSite::Entry) => format!("{}#stack@entry", self.tree),
+                None => format!("{}#stack", self.tree),
+            },
             Ref::Slot { kind, index, def } => match def {
                 Some(sima::print::DefSite::Node(n)) => format!("{}#{}[{index}]@n{n}", self.tree, kind.name()),
                 Some(sima::print::DefSite::Entry) => format!("{}#{}[{index}]@entry", self.tree, kind.name()),
@@ -882,11 +891,15 @@ fn extras_nodes_missing(comments: &std::collections::BTreeMap<u16, String>, node
 /// The printer's key for a variable address: `local[0]@n4` → (local, 0, node 4).
 fn web_key(address: &str) -> Option<(sima::print::SlotKind, u16, sima::ast::DefSite)> {
     let (slot, def) = address.split_once('@')?;
-    let (kind, index) = slot.strip_suffix(']')?.split_once('[')?;
+    let (kind, index) = match slot {
+        "stack" => ("stack", "0"),
+        slot => slot.strip_suffix(']')?.split_once('[')?,
+    };
     let kind = match kind {
         "local" => sima::print::SlotKind::Local,
         "temp" => sima::print::SlotKind::Temp,
         "param" => sima::print::SlotKind::Param,
+        "stack" => sima::print::SlotKind::Stack,
         _ => return None,
     };
     let def = match def {

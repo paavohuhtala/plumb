@@ -115,7 +115,8 @@ impl Function {
 }
 
 impl Block {
-    fn origins(&self, out: &mut Vec<Origin>) {
+    /// The origins of its node expressions, in order.
+    pub fn origins(&self, out: &mut Vec<Origin>) {
         for s in &self.stmts {
             match &s.kind {
                 StmtKind::Assign(a) | StmtKind::Let(_, Some(a)) => out.push(a.at.0),
@@ -133,6 +134,11 @@ impl Block {
                     b.origins(out);
                 }
                 StmtKind::Loop(b) => b.origins(out),
+                StmtKind::For(f) => {
+                    out.push(f.init.at.0);
+                    out.push(f.search.origin());
+                    f.body.origins(out);
+                }
                 StmtKind::Match(_, arms, other) => {
                     for a in arms {
                         out.extend(a.pats.iter().map(|p| p.at.0));
@@ -171,6 +177,11 @@ impl Block {
                     b.visit_places(f);
                 }
                 StmtKind::Loop(b) => b.visit_places(f),
+                StmtKind::For(fr) => {
+                    fr.init.visit_places(f);
+                    fr.search.visit_places(f);
+                    fr.body.visit_places(f);
+                }
                 StmtKind::Match(x, arms, other) => {
                     let at = arms
                         .first()
@@ -317,6 +328,8 @@ pub enum StmtKind {
     Loop(Block),
     /// `match x { a | b => { … } _ => { … } }`: what it compares, the arms, and the `_` arm.
     Match(Place, Vec<Arm>, Option<Block>),
+    /// `for o in objects(…) { … }`.
+    For(Box<For>),
     While(Cond, Block),
     Break(Option<String>),
     Continue(Option<String>),
@@ -326,6 +339,20 @@ pub enum StmtKind {
     Error,
     /// `fall_off_end();`: a branch past the last node.
     FallOffEnd,
+}
+
+/// `for o in objects(search: …) { … }`: `stack.id = 0`, then the body for each object
+/// `set_to_next` moves the stack object to, with `o` standing for `stack`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct For {
+    pub name: String,
+    /// `stack.id = 0`.
+    pub init: Assign,
+    /// The `set_to_next` intrinsic.
+    pub search: NodeExpr,
+    pub body: Block,
+    /// The stack object's def–use web it decompiles, by where it is first defined.
+    pub web: Meta<Option<DefSite>>,
 }
 
 /// An arm of a `match`: per pattern, the comparison it lowers to (`x == a`, with `x` as its left
@@ -343,6 +370,7 @@ impl StmtKind {
             Self::If(_, a, b) => std::iter::once(a).chain(b).collect(),
             Self::Loop(b) | Self::While(_, b) => vec![b],
             Self::Match(_, arms, other) => arms.iter().map(|a| &a.body).chain(other).collect(),
+            Self::For(f) => vec![&f.body],
             _ => Vec::new(),
         }
     }
@@ -352,6 +380,7 @@ impl StmtKind {
             Self::If(_, a, b) => std::iter::once(a).chain(b).collect(),
             Self::Loop(b) | Self::While(_, b) => vec![b],
             Self::Match(_, arms, other) => arms.iter_mut().map(|a| &mut a.body).chain(other).collect(),
+            Self::For(f) => vec![&mut f.body],
             _ => Vec::new(),
         }
     }

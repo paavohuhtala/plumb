@@ -238,6 +238,11 @@ impl DataRef {
         let Some(head) = c.ident() else {
             return Err(c.error("expected a value"));
         };
+        let head = if c.aliases.iter().any(|a| a == head) {
+            "stack"
+        } else {
+            head
+        };
         match head {
             "bcon" => return parse_const(c),
             "owner" => {

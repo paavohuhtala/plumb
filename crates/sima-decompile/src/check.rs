@@ -103,6 +103,15 @@ impl Lower {
                 self.v[head] = L::Nop(Some(test));
                 head
             }
+            StmtKind::For(fr) => {
+                let head = self.add(L::Nop(None));
+                self.loops.push((s.label.clone(), head, next));
+                let body = self.block(&fr.body, head);
+                self.loops.pop();
+                let test = self.cond(&Cond::Node(fr.search.clone()), body, next);
+                self.v[head] = L::Nop(Some(test));
+                self.add(L::Node(Form::Assign(fr.init), head, ERROR))
+            }
             StmtKind::Break(l) => self.find_loop(l).map_or(END, |(_, after)| after),
             StmtKind::Continue(l) => self.find_loop(l).map_or(END, |(head, _)| head),
             StmtKind::Goto(l) => self.label(l),

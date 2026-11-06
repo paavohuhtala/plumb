@@ -14,6 +14,8 @@ pub struct Cursor<'a> {
     pub symbols: Symbols,
     /// Parameter and local names of the block being read.
     pub frame: Frame,
+    /// Names that stand for `stack` where they are in scope, such as a loop's object.
+    pub aliases: Vec<String>,
 }
 
 fn is_ident_char(c: char) -> bool {
@@ -28,6 +30,7 @@ impl<'a> Cursor<'a> {
             skipped: (0, 0),
             symbols: Symbols::new(),
             frame: Frame::new(),
+            aliases: Vec::new(),
         }
     }
 

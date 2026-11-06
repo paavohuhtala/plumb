@@ -120,6 +120,8 @@ pub enum SlotKind {
     Temp,
     Param,
     Local,
+    /// The stack object, as a `for` loop's object.
+    Stack,
 }
 
 impl SlotKind {
@@ -128,6 +130,7 @@ impl SlotKind {
             Self::Temp => "temp",
             Self::Param => "param",
             Self::Local => "local",
+            Self::Stack => "stack",
         }
     }
 }
@@ -176,6 +179,7 @@ pub fn printed_with(f: &Function, cx: Context, extras: &Extras) -> Printed {
     let mut p = Printer {
         e: Exprs {
             cx,
+            alias: Default::default(),
             vars: &f.vars,
             names: &extras.names,
             webs: &extras.webs,
@@ -331,6 +335,8 @@ struct Printer<'a> {
 /// Prints expressions; separate from [`Printer`] so it can write into the printer's text.
 struct Exprs<'a> {
     cx: Context<'a>,
+    /// The name of the `for` loop object being printed, which stands for `stack`.
+    alias: std::cell::RefCell<Option<String>>,
     vars: &'a [Var],
     names: &'a BTreeMap<(SlotKind, u16, DefSite), String>,
     webs: &'a BTreeMap<(u16, SlotKind, u16), DefSite>,
@@ -397,6 +403,7 @@ impl Printer<'_> {
                 StmtKind::Eval(e, _) => nodes.push(e.origin()),
                 StmtKind::Assert(c) | StmtKind::Return(c) | StmtKind::While(c, _) => c.origins(&mut nodes),
                 StmtKind::Match(_, arms, _) => nodes.extend(arms.iter().flat_map(|a| a.pats.iter().map(|p| p.at.0))),
+                StmtKind::For(f) => nodes.extend([f.init.at.0, f.search.origin()]),
                 StmtKind::If(c, _, otherwise) => {
                     c.origins(&mut nodes);
                     let mut otherwise = otherwise.as_ref();
@@ -490,6 +497,47 @@ impl Printer<'_> {
             StmtKind::Loop(b) => {
                 self.out.kw("loop").plain(" ");
                 self.block_body(b, depth, Vec::new());
+                self.out.plain("\n");
+            }
+            StmtKind::For(fr) => {
+                let def = fr.web.0;
+                let name = def
+                    .and_then(|d| self.e.names.get(&(SlotKind::Stack, 0, d)))
+                    .map_or(fr.name.as_str(), String::as_str)
+                    .to_owned();
+                self.out.kw("for").plain(" ");
+                let start = self.out.len();
+                self.out.tok(
+                    TokenKind::Name,
+                    &name,
+                    Some(Ref::Slot {
+                        kind: SlotKind::Stack,
+                        index: 0,
+                        def,
+                    }),
+                );
+                self.out.span(fr.init.at.0, start);
+                self.out.plain(" ").kw("in").plain(" ");
+                let start = self.out.len();
+                if let NodeExpr::Intrinsic(i) = &fr.search {
+                    let outer = self.e.node.replace(i.at.0.node);
+                    marks(&mut self.out, i.marks);
+                    self.out.primitive("objects", 0x1F).plain("(");
+                    for (k, a) in i.args.iter().enumerate() {
+                        if k > 0 {
+                            self.out.plain(", ");
+                        }
+                        self.e.arg(&mut self.out, a, &i.refs.0);
+                    }
+                    self.out.plain(")");
+                    self.e.node.set(outer);
+                }
+                self.out.span(fr.search.origin(), start);
+                self.out.plain(" ");
+                let notes: Vec<String> = fr.search.note().into_iter().map(str::to_owned).collect();
+                let outer = self.e.alias.replace(Some(name));
+                self.block_body(&fr.body, depth, notes);
+                *self.e.alias.borrow_mut() = outer;
                 self.out.plain("\n");
             }
             StmtKind::Match(x, arms, other) => {
@@ -782,7 +830,14 @@ impl Exprs<'_> {
             ),
             owner => (TokenKind::Name, Some(Ref::Field { owner, value: r.value })),
         };
-        t.tok(kind, &r.show(self.cx), refers);
+        let mut shown = r.show(self.cx);
+        if let Some(alias) = self.alias.borrow().as_deref()
+            && let Some(rest) = shown.strip_prefix("stack")
+            && (rest.is_empty() || rest.starts_with(['.', '[']))
+        {
+            shown = format!("{alias}{rest}");
+        }
+        t.tok(kind, &shown, refers);
     }
 
     /// A flag argument: its name when the place's flags have names.

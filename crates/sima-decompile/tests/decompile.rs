@@ -139,7 +139,7 @@ fn the_check_catches_wrong_control_flow() {
 }
 
 #[test]
-fn loops_become_while_with_guards_and_an_exit_tail() {
+fn object_searches_become_for_with_guards_and_an_exit_tail() {
     // A search loop: next object, skip some, stop at a match.
     let (text, d) = run(
         r#"
@@ -167,12 +167,11 @@ n5:
         text,
         r#"#[bhav(0x1001, name = "Find", locals = 1)]
 fn find() -> bool {
-    stack.id = 0;
-    while set_to_next(search: object_of_type, guid: 0x00001234) {
-        if stack.attr[0] == 0 || !bhav(0x0123)(stack.id) {
+    for o in objects(search: object_of_type, guid: 0x00001234) {
+        if o.attr[0] == 0 || !bhav(0x0123)(o.id) {
             continue;
         }
-        let local0 = stack.id;
+        let local0 = o.id;
         return true;
     }
     let local0_2 = 0;

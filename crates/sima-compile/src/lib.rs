@@ -308,6 +308,21 @@ impl Lower<'_> {
                 self.v[head] = V::Nop(Some(start));
                 head
             }
+            StmtKind::For(fr) => {
+                let head = self.add(V::Nop(None));
+                self.loops.push((s.label.clone(), head, next));
+                let body = self.block(&fr.body, head);
+                self.loops.pop();
+                let test = self.node(&fr.search, body?, next)?;
+                self.v[head] = V::Nop(Some(test));
+                self.add(V::Node {
+                    op: encode::assign(&fr.init, self.slots),
+                    anchor: None,
+                    t: head,
+                    f: ERROR,
+                    span: fr.init.at.0.span,
+                })
+            }
             StmtKind::Break(l) => self.find_loop(l)?.1,
             StmtKind::Continue(l) => self.find_loop(l)?.0,
             StmtKind::Goto(l) => self.label(l),
