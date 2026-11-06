@@ -292,13 +292,13 @@ An assignment can't exit false, so its false edge goes to Error, as Maxis writes
 
 **Variables** take local slots.
 - Two variables share a slot when neither is live where the other is written. Each takes the lowest slot free for its whole life, in order of declaration.
-- Raw `local[i]` slots below the header's `locals` never go to a variable. The local count is the highest slot used plus one, or `locals` if that is larger.
+- Raw `local[i]` slots the function uses never go to a variable. The local count is the highest slot a variable takes plus one, or `locals` if that is larger.
 - `let x = v` is the assignment `x = v`. A `let mut x = 0;` that runs before the function's first node emits none, since locals start at 0 ([r3-vm-runtime.md](research/r3-vm-runtime.md)).
 - A save holds a frame's locals by index ([r3-save-stacks.md](research/r3-save-stacks.md)), so in a tree that can yield, a variable live at a stop point keeps its slot from one version to the next: the decompiler pins those with `#[slot(n)]`.
 
 **Layout.** Anchored nodes sit at their indices and the entry is node 0. The compiler may order the rest freely, merge identical tails and thread jumps. It may not change the order of node executions along any path, drop a node, or duplicate an anchored one.
 
-The round trip compares locals up to renaming: each variable of the original tree (a def–use web of a local) has to correspond to one of the compiled tree's, node for node.
+The round trip compares locals up to renaming: wherever the two trees read a local as the same operand, the same writes, or the zero a local starts at, have to reach both.
 
 Node counts change, and the iteration limit (100,000 nodes between yields) counts nodes, so a loop that runs into the limit may stop at a different point. The round trip accepts that.
 

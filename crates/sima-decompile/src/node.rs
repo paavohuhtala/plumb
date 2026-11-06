@@ -31,16 +31,16 @@ impl Nodes<'_> {
         match &node.op {
             Op::Expr(e) => {
                 let a = Assign {
-                    lhs: e.lhs,
+                    lhs: e.lhs.into(),
                     op: e.op,
-                    rhs: e.rhs,
+                    rhs: e.rhs.into(),
                     at,
                 };
                 match e.op {
                     op if CmpOp::from_code(op).is_some() => Form::Expr(NodeExpr::Compare(Compare {
-                        lhs: e.lhs,
+                        lhs: e.lhs.into(),
                         op: CmpOp::from_code(op).unwrap(),
-                        rhs: e.rhs,
+                        rhs: e.rhs.into(),
                         at,
                     })),
                     0x08 | 0x0B | 0x11 => Form::Expr(NodeExpr::Method(a)),
@@ -101,9 +101,9 @@ impl Nodes<'_> {
                         break;
                     }
                 }
-                CallArgs::List(v)
+                CallArgs::List(v.into_iter().map(Place::Ref).collect())
             }
-            IrArgs::Literals(words) => CallArgs::List(words.iter().map(|&w| DataRef::new(LITERAL, w)).collect()),
+            IrArgs::Literals(words) => CallArgs::List(words.iter().map(|&w| DataRef::new(LITERAL, w).into()).collect()),
         };
         let (callee, note) = match self.env.callee_name(tree) {
             Some(name) => (Callee::Name(name), None),
@@ -177,8 +177,8 @@ fn is_zero(v: &Value) -> bool {
 
 fn arg_value(f: &Field, v: &Value) -> ArgValue {
     match (f.kind, v) {
-        (_, Value::Ref(r)) => ArgValue::Place(*r),
-        (_, Value::Refs(r)) => ArgValue::List(r.clone()),
+        (_, Value::Ref(r)) => ArgValue::Place((*r).into()),
+        (_, Value::Refs(r)) => ArgValue::List(r.iter().map(|&r| r.into()).collect()),
         (Kind::Signed(l), Value::Num(n)) => ArgValue::Int(signed(l.width(), *n)),
         (Kind::Scaled(l, den), Value::Num(n)) => ArgValue::Decimal(sima::ast::decimal(signed(l.width(), *n), den)),
         (Kind::Hex(l), Value::Num(n)) => ArgValue::Hex(*n, (l.width() as usize).div_ceil(4)),
@@ -186,7 +186,7 @@ fn arg_value(f: &Field, v: &Value) -> ArgValue {
             Some((_, name)) => ArgValue::Ident((*name).to_owned()),
             None => ArgValue::Int(*n as i64),
         },
-        (Kind::Fixed(owner, _), Value::Num(n)) => ArgValue::Place(DataRef::new(owner, *n as u16)),
+        (Kind::Fixed(owner, _), Value::Num(n)) => ArgValue::Place(DataRef::new(owner, *n as u16).into()),
         (Kind::Index1(_), Value::Num(0)) => ArgValue::Ident("none".to_owned()),
         (Kind::Index1(_), Value::Num(n)) => ArgValue::Int(*n as i64 - 1),
         (_, Value::Num(n)) => ArgValue::Int(*n as i64),

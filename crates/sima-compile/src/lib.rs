@@ -6,11 +6,12 @@
 
 mod encode;
 pub mod equiv;
+mod vars;
 
 use std::collections::HashMap;
 
 use plumb_resources::bhav::{Bhav, FILENAME_LEN, Node};
-use sima::ast::{Block, Cond, File, Function, NodeExpr, OnFalse, Stmt, StmtKind};
+use sima::ast::{Block, Cond, File, Function, NodeExpr, OnFalse, Place, Stmt, StmtKind};
 use sima::print::Span;
 use simantics_asm::operands::EXPRESSION;
 use simantics_asm::owner::{DataRef, LITERAL};
@@ -64,6 +65,98 @@ pub fn compile(f: &Function, tree: &dyn Fn(&str) -> Option<u16>) -> Result<Compi
         .header
         .id
         .ok_or_else(|| err("no tree ID: write `#[bhav(0x…)]`".to_owned()))?;
+    let skip = zero_lets(f);
+    let slots = if f.vars.is_empty() {
+        Vec::new()
+    } else {
+        vars::allocate(f, &skip, &|slots| lower(f, tree, slots, &skip)).map_err(err)?
+    };
+    let (nodes, spans) = lower(f, tree, &slots, &skip).map_err(err)?;
+    let name = f.header.name.clone().unwrap_or_else(|| f.name.as_bytes().to_vec());
+    let mut filename = [0u8; FILENAME_LEN];
+    let len = name.len().min(FILENAME_LEN - 1);
+    filename[..len].copy_from_slice(&name[..len]);
+    let local_count = slots
+        .iter()
+        .map(|&s| s + 1)
+        .max()
+        .unwrap_or(0)
+        .max(f.header.locals as u16);
+    Ok(Compiled {
+        id,
+        bhav: Bhav {
+            filename,
+            format: FORMAT,
+            tree_type: f.header.tree_type,
+            arg_count: f.params.len() as u8,
+            local_count: u8::try_from(local_count).map_err(|_| err("more than 255 locals".to_owned()))?,
+            header_flag: f.header.header_flag,
+            tree_version: f.header.tree_version,
+            cache_flags: Some(f.header.cache_flags),
+            nodes,
+            trailing: Vec::new(),
+        },
+        spans,
+    })
+}
+
+/// The variables of the function's leading `let mut x = 0;` statements, which emit no node:
+/// locals start at 0. They emit theirs when the first node after them is anchored past 0.
+fn zero_lets(f: &Function) -> Vec<bool> {
+    let mut skip = vec![false; f.vars.len()];
+    for s in &f.body.stmts {
+        if first_anchor(s).is_some_and(|a| a != 0) {
+            return vec![false; f.vars.len()];
+        }
+        match &s.kind {
+            StmtKind::Let(v, init) if s.label.is_none() => {
+                if let Some(a) = init {
+                    if a.rhs != Place::Ref(DataRef::new(LITERAL, 0)) {
+                        break;
+                    }
+                    skip[*v as usize] = true;
+                }
+            }
+            _ => break,
+        }
+    }
+    skip
+}
+
+/// The anchor of the first node a statement runs.
+fn first_anchor(s: &Stmt) -> Option<u32> {
+    fn of(e: &NodeExpr) -> Option<u32> {
+        match e {
+            NodeExpr::Call(c) => c.marks.anchor,
+            NodeExpr::Intrinsic(i) => i.marks.anchor,
+            _ => None,
+        }
+    }
+    fn first(c: &Cond) -> Option<&NodeExpr> {
+        match c {
+            Cond::Node(e) => Some(e),
+            Cond::Not(c) => first(c),
+            Cond::And(v) | Cond::Or(v) => first(v.first()?),
+            Cond::True | Cond::False => None,
+        }
+    }
+    match &s.kind {
+        StmtKind::Eval(e, _) => of(e),
+        StmtKind::If(c, ..) | StmtKind::While(c, _) | StmtKind::Assert(c) | StmtKind::Return(c) => {
+            first(c).and_then(of)
+        }
+        StmtKind::Loop(b) => b.stmts.first().and_then(first_anchor),
+        _ => None,
+    }
+}
+
+/// The function's nodes with variables in `slots`, and their source spans.
+fn lower(
+    f: &Function,
+    tree: &dyn Fn(&str) -> Option<u16>,
+    slots: &[u16],
+    skip: &[bool],
+) -> Result<(Vec<Node>, Vec<Span>), String> {
     let mut lw = Lower {
         v: vec![
             V::Exit(Exit::True),
@@ -75,29 +168,11 @@ pub fn compile(f: &Function, tree: &dyn Fn(&str) -> Option<u16>) -> Result<Compi
         labels: HashMap::new(),
         loops: Vec::new(),
         tree,
+        slots,
+        skip,
     };
-    let entry = lw.block(&f.body, END).map_err(err)?;
-    let (nodes, spans) = lw.finish(entry).map_err(err)?;
-    let name = f.header.name.clone().unwrap_or_else(|| f.name.as_bytes().to_vec());
-    let mut filename = [0u8; FILENAME_LEN];
-    let len = name.len().min(FILENAME_LEN - 1);
-    filename[..len].copy_from_slice(&name[..len]);
-    Ok(Compiled {
-        id,
-        bhav: Bhav {
-            filename,
-            format: FORMAT,
-            tree_type: f.header.tree_type,
-            arg_count: f.params.len() as u8,
-            local_count: f.header.locals,
-            header_flag: f.header.header_flag,
-            tree_version: f.header.tree_version,
-            cache_flags: Some(f.header.cache_flags),
-            nodes,
-            trailing: Vec::new(),
-        },
-        spans,
-    })
+    let entry = lw.block(&f.body, END)?;
+    lw.finish(entry)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -136,6 +211,9 @@ struct Lower<'a> {
     /// Enclosing loops: label, head, the vertex after the loop.
     loops: Vec<(Option<String>, usize, usize)>,
     tree: &'a dyn Fn(&str) -> Option<u16>,
+    slots: &'a [u16],
+    /// Variables whose `let` emits no node.
+    skip: &'a [bool],
 }
 
 impl Lower<'_> {
@@ -145,7 +223,7 @@ impl Lower<'_> {
     }
 
     fn node(&mut self, e: &NodeExpr, t: usize, f: usize) -> Result<usize, String> {
-        let op = encode::node(e, self.tree)?;
+        let op = encode::node(e, self.tree, self.slots)?;
         let anchor = match e {
             NodeExpr::Call(c) => c.marks.anchor,
             NodeExpr::Intrinsic(i) => i.marks.anchor,
@@ -174,12 +252,20 @@ impl Lower<'_> {
     fn stmt(&mut self, s: &Stmt, next: usize) -> Result<usize, String> {
         let entry = match &s.kind {
             StmtKind::Assign(a) => self.add(V::Node {
-                op: encode::assign(a),
+                op: encode::assign(a, self.slots),
                 anchor: None,
                 t: next,
                 f: ERROR,
                 span: a.at.0.span,
             }),
+            StmtKind::Let(v, Some(a)) if !self.skip[*v as usize] => self.add(V::Node {
+                op: encode::assign(a, self.slots),
+                anchor: None,
+                t: next,
+                f: ERROR,
+                span: a.at.0.span,
+            }),
+            StmtKind::Let(..) => next,
             StmtKind::Eval(e, on_false) => {
                 let f = match on_false {
                     OnFalse::Error => ERROR,
@@ -309,12 +395,15 @@ impl Lower<'_> {
         // A tree needs a node: a body that only returns runs a comparison that holds.
         if !matches!(self.v[entry], V::Node { .. }) {
             let zero = DataRef::new(LITERAL, 0);
-            let op = encode::assign(&sima::ast::Assign {
-                lhs: zero,
-                op: 0x02,
-                rhs: zero,
-                at: Default::default(),
-            });
+            let op = encode::assign(
+                &sima::ast::Assign {
+                    lhs: zero.into(),
+                    op: 0x02,
+                    rhs: zero.into(),
+                    at: Default::default(),
+                },
+                &[],
+            );
             entry = self.add(V::Node {
                 op,
                 anchor: None,

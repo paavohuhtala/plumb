@@ -31,6 +31,9 @@ pub struct Stats {
     pub parse_errors: usize,
     /// Variables: def–use webs of temps and locals.
     pub variables: usize,
+    /// Locals declared with `let`, and the trees with any.
+    pub lets: usize,
+    pub trees_with_lets: usize,
     /// Temps and locals that hold more than one variable in a tree.
     pub split_slots: usize,
     /// Temp and local tokens without a variable: slots past the tree's count, or code after a
@@ -71,6 +74,8 @@ impl Stats {
         self.parse_errors += o.parse_errors;
         self.map_errors += o.map_errors;
         self.variables += o.variables;
+        self.lets += o.lets;
+        self.trees_with_lets += o.trees_with_lets;
         self.split_slots += o.split_slots;
         self.unwebbed += o.unwebbed;
         self.round_trip_errors += o.round_trip_errors;
@@ -160,6 +165,8 @@ fn survey_package(file: &PackageFile) -> Stats {
         let webs: std::collections::BTreeSet<_> = d.webs.iter().map(|(&(_, k, i), &w)| (k, i, w)).collect();
         let slots: std::collections::BTreeSet<_> = webs.iter().map(|&(k, i, _)| (k, i)).collect();
         stats.variables += webs.len();
+        stats.lets += d.function.vars.len();
+        stats.trees_with_lets += usize::from(!d.function.vars.is_empty());
         stats.split_slots += webs.len() - slots.len();
         stats.unwebbed += text
             .tokens
@@ -241,10 +248,10 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     let mut md = String::new();
     let w = &mut md;
     writeln!(w, "# Decompile survey\n").unwrap();
-    writeln!(w, "Every BHAV decompiled to Sima (level 1), lowered again and checked against the tree's live edges, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
+    writeln!(w, "Every BHAV decompiled to Sima: structured code checked against the tree's live edges, then locals as variables, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 21] = [
+    let rows: [(&str, String, String); 23] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
         ("Nodes", install.nodes.to_string(), downloads.nodes.to_string()),
         ("Panics", install.panics.to_string(), downloads.panics.to_string()),
@@ -315,6 +322,16 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             "Variables (temp and local webs)",
             install.variables.to_string(),
             downloads.variables.to_string(),
+        ),
+        (
+            "Locals declared with `let`",
+            install.lets.to_string(),
+            downloads.lets.to_string(),
+        ),
+        (
+            "Trees with `let`",
+            share(install.trees_with_lets, install.trees),
+            share(downloads.trees_with_lets, downloads.trees),
         ),
         (
             "Extra variables from reused slots",

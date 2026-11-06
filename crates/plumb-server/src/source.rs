@@ -86,6 +86,15 @@ pub fn source(
     let hash: String = winner.hash.iter().map(|b| format!("{b:02x}")).collect();
     let annotations = store.get(&tree_uri);
     let mut notes = Vec::new();
+    let fresh = annotations.as_ref().filter(|a| a.hash.eq_ignore_ascii_case(&hash));
+    let variable_names: Vec<(String, String)> = fresh
+        .map(|a| {
+            a.variables
+                .iter()
+                .filter_map(|(v, (name, _))| Some((v.clone(), name.clone()?)))
+                .collect()
+        })
+        .unwrap_or_default();
     let comments = match &annotations {
         Some(a) if a.hash.eq_ignore_ascii_case(&hash) => a.comments.clone(),
         Some(a) => {
@@ -138,7 +147,17 @@ pub fn source(
     if let Some(hit) = cache.entries.lock().unwrap().get(&version) {
         return Ok(hit.clone());
     }
-    let made = make(index, &reach, syntax, &owner_hex, notes, comments, applied, &version)?;
+    let made = make(
+        index,
+        &reach,
+        syntax,
+        &owner_hex,
+        notes,
+        comments,
+        variable_names,
+        applied,
+        &version,
+    )?;
     let mut entries = cache.entries.lock().unwrap();
     if entries.len() >= SOURCE_CACHE {
         entries.clear();
@@ -156,6 +175,7 @@ fn make(
     owner_hex: &Option<String>,
     mut notes: Vec<api::SourceDiagnostic>,
     comments: std::collections::BTreeMap<u16, String>,
+    variable_names: Vec<(String, String)>,
     applied: Option<api::SourceAnnotations>,
     version: &str,
 ) -> Result<api::Source> {
@@ -228,9 +248,26 @@ fn make(
         notes.insert(0, failed);
         return Ok(disassembled(Syntax::SasmExact, notes));
     }
+    let mut names = std::collections::BTreeMap::new();
+    let mut taken = std::collections::HashSet::new();
+    for (address, name) in &variable_names {
+        let Some(key) = web_key(address) else { continue };
+        if !crate::annotations::is_variable_name(name) || !taken.insert(name.clone()) {
+            notes.push(diagnostic(
+                "warning",
+                "ignored_annotation",
+                format!(
+                    "The name {name} for {address} is not used: it is not a variable name, or another variable has it."
+                ),
+            ));
+            continue;
+        }
+        names.insert(key, name.clone());
+    }
     let extras = sima::print::Extras {
         webs: d.webs.clone(),
         comments,
+        names,
     };
     let printed = sima::print::printed_with(&d.function, env.context(), &extras);
     let lines = Lines::new(&printed.text);
@@ -782,6 +819,23 @@ fn union(a: Summary, b: Summary) -> Summary {
         dynamic_yield: a.dynamic_yield || b.dynamic_yield,
         unresolved: a.unresolved || b.unresolved,
     }
+}
+
+/// The printer's key for a variable address: `local[0]@n4` → (local, 0, node 4).
+fn web_key(address: &str) -> Option<(sima::print::SlotKind, u16, sima::ast::DefSite)> {
+    let (slot, def) = address.split_once('@')?;
+    let (kind, index) = slot.strip_suffix(']')?.split_once('[')?;
+    let kind = match kind {
+        "local" => sima::print::SlotKind::Local,
+        "temp" => sima::print::SlotKind::Temp,
+        "param" => sima::print::SlotKind::Param,
+        _ => return None,
+    };
+    let def = match def {
+        "entry" => sima::ast::DefSite::Entry,
+        n => sima::ast::DefSite::Node(n.strip_prefix('n')?.parse().ok()?),
+    };
+    Some((kind, index.parse().ok()?, def))
 }
 
 /// A tree's name: its filename up to the first NUL.

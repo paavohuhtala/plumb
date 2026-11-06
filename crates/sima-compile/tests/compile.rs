@@ -125,3 +125,67 @@ fn compile_errors_name_the_problem() {
     assert!(f("#[bhav(0x1000)] fn f() -> bool { goto 'x; }").contains("names no statement"));
     assert!(f("fn f() -> bool { true }").contains("no tree ID"));
 }
+
+/// Variables share a slot when their lives don't overlap; a leading `let mut x = 0;` costs no
+/// node.
+#[test]
+fn variables_get_the_lowest_free_slot() {
+    let src = "#[bhav(0x1005)]
+fn f() -> bool {
+    let mut best = 0;
+    let a = temp[0];
+    if a > best {
+        best = a;
+    }
+    let b = temp[1];
+    temp[2] = best;
+    temp[3] = b;
+    true
+}";
+    let p = sima::parse::parse(src, Default::default()).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(p.functions[0].vars.len(), 3);
+    let c = compile(&p.functions[0], &|_| None).unwrap_or_else(|e| panic!("{e}"));
+    let asm = simantics_asm::disassemble(0x1005, &c.bhav, Context::empty());
+    // best → local[0], a → local[1], and b reuses a's slot.
+    for line in [
+        "local[1] = temp[0]",
+        "local[1] > local[0]",
+        "local[0] = local[1]",
+        "temp[2] = local[0]",
+        "temp[3] = local[1]",
+    ] {
+        assert!(asm.contains(line), "{line}\n{asm}");
+    }
+    assert_eq!(c.bhav.local_count, 2);
+    assert_eq!(c.bhav.nodes.len(), 6, "{asm}");
+}
+
+#[test]
+fn variable_errors_name_the_problem() {
+    let f = |src: &str| {
+        let p = sima::parse::parse(src, Default::default()).unwrap_or_else(|e| panic!("{e}"));
+        compile(&p.functions[0], &|_| None).unwrap_err().message
+    };
+    let body = |b: &str| format!("#[bhav(0x1000)] fn f() -> bool {{ {b} true }}");
+    assert!(f(&body("let mut x; temp[0] = x;")).contains("read before"));
+    assert!(f(&body("let x = 1; x = 2; temp[0] = x;")).contains("let mut"));
+    assert!(f(&body("let x; x = 1;")).contains("needs `mut`"));
+    assert!(f(&body("local[0] = 1; #[slot(0)] let x = 2; temp[0] = x;")).contains("pinned"));
+}
+
+/// Locals compare up to renaming, one web for one web.
+#[test]
+fn equivalence_renames_locals() {
+    let tree = |body: &str| {
+        let src = format!("bhav 0x1006 \"Rename\" {{\n    format 0x8009\n    args 0\n    locals 2\n\n{body}\n}}\n");
+        assemble(&src).unwrap_or_else(|e| panic!("{e}"))[0].bhav.clone()
+    };
+    let a =
+        tree("    local[0] = temp[0]\n    local[1] = temp[1]\n    temp[2] = local[0]\n    temp[3] = local[1] -> true");
+    let renamed =
+        tree("    local[1] = temp[0]\n    local[0] = temp[1]\n    temp[2] = local[1]\n    temp[3] = local[0] -> true");
+    let swapped =
+        tree("    local[0] = temp[0]\n    local[1] = temp[1]\n    temp[2] = local[1]\n    temp[3] = local[0] -> true");
+    assert_eq!(equivalent(&a, &renamed, &|_| None), Ok(()));
+    assert!(equivalent(&a, &swapped, &|_| None).is_err());
+}

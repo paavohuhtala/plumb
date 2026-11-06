@@ -58,7 +58,8 @@ impl Lower {
 
     fn stmt(&mut self, s: &Stmt, next: usize) -> usize {
         let entry = match &s.kind {
-            StmtKind::Assign(a) => self.add(L::Node(Form::Assign(*a), next, ERROR)),
+            StmtKind::Assign(a) | StmtKind::Let(_, Some(a)) => self.add(L::Node(Form::Assign(*a), next, ERROR)),
+            StmtKind::Let(_, None) => next,
             StmtKind::Eval(e, on_false) => {
                 let f = match on_false {
                     OnFalse::Error => ERROR,

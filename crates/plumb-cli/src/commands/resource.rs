@@ -41,6 +41,9 @@ pub enum Command {
         /// Read the tree from this package file instead, with names from the package alone.
         #[arg(long)]
         package: Option<PathBuf>,
+        /// Stop at this decompiler level: 1 is structured code over raw slots, 2 adds variables.
+        #[arg(long)]
+        level: Option<u8>,
     },
     /// What a resource refers to and the loaded resources referring to it.
     #[command(visible_alias = "refs")]
@@ -152,8 +155,8 @@ impl Command {
             print!("{}", plumb_server::lua::search(query, *limit));
             return Ok(());
         }
-        if let Self::Decompile { key, package } = &self {
-            return decompile(cx, key, package.as_deref());
+        if let Self::Decompile { key, package, level } = &self {
+            return decompile(cx, key, package.as_deref(), level.unwrap_or(2));
         }
         let index = cx.setup()?.paths.open()?;
         let out = match self {
@@ -275,7 +278,7 @@ fn read_package(path: &Path, key: &str) -> Result<()> {
 }
 
 /// Decompiles the BHAV `key`, from the indexes or from the package at `package`.
-fn decompile(cx: &Context, key: &str, package: Option<&Path>) -> Result<()> {
+fn decompile(cx: &Context, key: &str, package: Option<&Path>, level: u8) -> Result<()> {
     let query: KeyQuery = key.parse()?;
     let print = |resources: &dyn plumb_source::Resources, group: u32| -> Result<()> {
         let key = plumb_core::ResourceKey {
@@ -287,7 +290,7 @@ fn decompile(cx: &Context, key: &str, package: Option<&Path>) -> Result<()> {
         let data = resources.get(&key).with_context(|| format!("{query} is not loaded"))?;
         let bhav = plumb_resources::Bhav::parse(&data).with_context(|| format!("{query} isn't a readable BHAV"))?;
         let symbols = PackageSymbols::new(resources);
-        let (printed, _) = super::sima::decompile(resources, &symbols, key, &bhav);
+        let printed = super::sima::decompile_level(resources, &symbols, key, &bhav, level);
         print!("{}", printed.text);
         Ok(())
     };

@@ -1,10 +1,10 @@
 //! Node expressions and assignments as node opcodes and operands.
 
-use sima::ast::{Arg, ArgValue, Assign, CallArgs, Callee, Intrinsic, NodeExpr};
+use sima::ast::{Arg, ArgValue, Assign, CallArgs, Callee, Intrinsic, NodeExpr, Place};
 use simantics_asm::cursor::Cursor;
 use simantics_asm::mnemonic;
 use simantics_asm::operands::{EXPRESSION, Expr, Operands};
-use simantics_asm::owner::{DataRef, LITERAL};
+use simantics_asm::owner::{DataRef, LITERAL, LOCAL};
 use simantics_asm::prim::{Field, Kind, Prim, Value};
 use simantics_asm::prims;
 
@@ -16,8 +16,19 @@ pub struct Op {
     pub operands: Operands,
 }
 
-pub fn assign(a: &Assign) -> Op {
-    expr(a.lhs, a.op, a.rhs)
+/// The local slot of each variable.
+pub type Slots<'a> = &'a [u16];
+
+/// A place as the data owner it lowers to.
+pub fn data(p: &Place, slots: Slots) -> DataRef {
+    match *p {
+        Place::Ref(r) => r,
+        Place::Var(v) => DataRef::new(LOCAL, slots[v as usize]),
+    }
+}
+
+pub fn assign(a: &Assign, slots: Slots) -> Op {
+    expr(data(&a.lhs, slots), a.op, data(&a.rhs, slots))
 }
 
 fn expr(lhs: DataRef, op: u8, rhs: DataRef) -> Op {
@@ -29,10 +40,10 @@ fn expr(lhs: DataRef, op: u8, rhs: DataRef) -> Op {
 }
 
 /// Encodes a node expression; `tree` resolves a callee's name to its ID.
-pub fn node(e: &NodeExpr, tree: &dyn Fn(&str) -> Option<u16>) -> Result<Op, String> {
+pub fn node(e: &NodeExpr, tree: &dyn Fn(&str) -> Option<u16>, slots: Slots) -> Result<Op, String> {
     match e {
-        NodeExpr::Compare(c) => Ok(expr(c.lhs, c.op.code(), c.rhs)),
-        NodeExpr::Method(m) => Ok(assign(m)),
+        NodeExpr::Compare(c) => Ok(expr(data(&c.lhs, slots), c.op.code(), data(&c.rhs, slots))),
+        NodeExpr::Method(m) => Ok(assign(m, slots)),
         NodeExpr::Call(c) => {
             let opcode = match &c.callee {
                 Callee::Id(id) => *id,
@@ -44,30 +55,30 @@ pub fn node(e: &NodeExpr, tree: &dyn Fn(&str) -> Option<u16>) -> Result<Op, Stri
             Ok(Op {
                 opcode,
                 version: 0,
-                operands: call_args(&c.args)?,
+                operands: call_args(&c.args, slots)?,
             })
         }
-        NodeExpr::Intrinsic(i) => intrinsic(i),
+        NodeExpr::Intrinsic(i) => intrinsic(i, slots),
     }
 }
 
 /// The values encoding for up to four arguments, padded with literal 0; the literals encoding
 /// for more, which must all be literals.
-fn call_args(args: &CallArgs) -> Result<Operands, String> {
+fn call_args(args: &CallArgs, slots: Slots) -> Result<Operands, String> {
     let mut ops = [0; 16];
     match args {
         CallArgs::Temps => ops[..8].fill(0xFF),
         CallArgs::Params => ops[12] = 2,
         CallArgs::List(v) if v.len() <= 4 => {
             for i in 0..4 {
-                let r = v.get(i).copied().unwrap_or(DataRef::new(LITERAL, 0));
+                let r = v.get(i).map_or(DataRef::new(LITERAL, 0), |p| data(p, slots));
                 ops[3 * i] = r.owner;
                 ops[3 * i + 1..3 * i + 3].copy_from_slice(&r.value.to_le_bytes());
             }
             ops[12] = 1;
         }
         CallArgs::List(v) if v.len() <= 8 => {
-            for (i, r) in v.iter().enumerate() {
+            for (i, r) in v.iter().map(|p| data(p, slots)).enumerate() {
                 if r.owner != LITERAL {
                     return Err("a call with more than four arguments takes only literals".to_owned());
                 }
@@ -79,7 +90,7 @@ fn call_args(args: &CallArgs) -> Result<Operands, String> {
     Ok(ops)
 }
 
-fn intrinsic(i: &Intrinsic) -> Result<Op, String> {
+fn intrinsic(i: &Intrinsic, slots: Slots) -> Result<Op, String> {
     match i.name.as_str() {
         "tutorial" => {
             return Ok(Op {
@@ -146,7 +157,7 @@ fn intrinsic(i: &Intrinsic) -> Result<Op, String> {
         });
         values.push(match arg {
             Some(Some(ArgValue::Ident(none))) if none == "none" && f.implied.is_some() => None,
-            Some(v) => Some(value(f, v).map_err(|e| format!("`{}`: {e}", f.name))?),
+            Some(v) => Some(value(f, v, slots).map_err(|e| format!("`{}`: {e}", f.name))?),
             // Left out: the value it is left out at, or absent.
             None => match (f.implied, f.default) {
                 (Some(r), _) => Some(Value::Ref(r)),
@@ -181,7 +192,7 @@ fn intrinsic(i: &Intrinsic) -> Result<Op, String> {
 }
 
 /// An argument's value for its field; `None` is a flag written by name.
-fn value(f: &Field, v: Option<&ArgValue>) -> Result<Value, String> {
+fn value(f: &Field, v: Option<&ArgValue>, slots: Slots) -> Result<Value, String> {
     let Some(v) = v else {
         return match f.kind {
             Kind::Flag(..) => Ok(Value::Flag(true)),
@@ -220,14 +231,18 @@ fn value(f: &Field, v: Option<&ArgValue>) -> Result<Value, String> {
         (Kind::Enum(l, _), ArgValue::Int(n)) => Value::Num(fits(*n, l, false)?),
         (Kind::Index1(_), ArgValue::Ident(none)) if none == "none" => Value::Num(0),
         (Kind::Index1(l), ArgValue::Int(n)) => Value::Num(fits(n + 1, l, false)?),
-        (Kind::Owner(..) | Kind::Mode(..) | Kind::Choice(..), ArgValue::Place(r)) => Value::Ref(*r),
+        (Kind::Owner(..) | Kind::Mode(..) | Kind::Choice(..), ArgValue::Place(p)) => Value::Ref(data(p, slots)),
         (Kind::Choice(..), ArgValue::Int(n)) => Value::Ref(DataRef::new(LITERAL, *n as u16)),
-        (Kind::Fixed(owner, l), ArgValue::Place(r)) if r.owner == owner => Value::Num(fits(r.value as i64, l, false)?),
+        (Kind::Fixed(owner, l), ArgValue::Place(p)) if data(p, slots).owner == owner => {
+            Value::Num(fits(data(p, slots).value as i64, l, false)?)
+        }
         (Kind::Fixed(owner, _), ArgValue::Place(_)) => {
             return Err(format!("takes {}", DataRef::new(owner, 0)));
         }
-        (Kind::Args(slots), ArgValue::List(v)) if v.len() <= slots.len() => Value::Refs(v.clone()),
-        (Kind::Args(slots), ArgValue::List(_)) => return Err(format!("at most {} values", slots.len())),
+        (Kind::Args(max), ArgValue::List(v)) if v.len() <= max.len() => {
+            Value::Refs(v.iter().map(|p| data(p, slots)).collect())
+        }
+        (Kind::Args(max), ArgValue::List(_)) => return Err(format!("at most {} values", max.len())),
         _ => return Err("a value of the wrong kind".to_owned()),
     })
 }

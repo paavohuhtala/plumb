@@ -2,7 +2,7 @@
 //! and the parser; [`crate::print`] prints it in canonical form.
 //!
 //! Places are data-owner references, spelled as `.sasm` spells them, so the tree holds them as
-//! [`DataRef`]s and the printer names them from a [`simantics_asm::Context`].
+//! [`DataRef`]s and the printer names them from a [`simantics_asm::Context`], or variables.
 
 pub use simantics_asm::disasm::PrimRef;
 pub use simantics_asm::owner::DataRef;
@@ -21,7 +21,51 @@ pub struct Function {
     pub me: bool,
     /// One per argument slot; `None` is `_`.
     pub params: Vec<Option<String>>,
+    /// The variables `let` declares, in the order of their `let`s.
+    pub vars: Vec<Var>,
     pub body: Block,
+}
+
+/// A variable: an `i16` in a local slot the compiler picks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Var {
+    pub name: String,
+    pub mutable: bool,
+    /// `#[slot(n)]`.
+    pub slot: Option<u16>,
+    /// The def–use web it decompiles: the slot, and where the web is first defined.
+    pub web: Meta<Option<(u16, DefSite)>>,
+}
+
+/// Where a variable's def–use web is first defined: on entry (the caller's value, or a
+/// local's zero), or at its lowest defining node. With the slot, it is the variable's address
+/// (`local[0]@n4`, `local[3]@entry`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DefSite {
+    Entry,
+    Node(u16),
+}
+
+/// Where a value lives: a data owner, or a variable by its index in [`Function::vars`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    Ref(DataRef),
+    Var(u16),
+}
+
+impl From<DataRef> for Place {
+    fn from(r: DataRef) -> Self {
+        Self::Ref(r)
+    }
+}
+
+impl Place {
+    pub fn data_ref(self) -> Option<DataRef> {
+        match self {
+            Self::Ref(r) => Some(r),
+            Self::Var(_) => None,
+        }
+    }
 }
 
 /// Data that travels with the tree without being part of it: equality ignores it, so a tree
@@ -74,7 +118,7 @@ impl Block {
     fn origins(&self, out: &mut Vec<Origin>) {
         for s in &self.stmts {
             match &s.kind {
-                StmtKind::Assign(a) => out.push(a.at.0),
+                StmtKind::Assign(a) | StmtKind::Let(_, Some(a)) => out.push(a.at.0),
                 StmtKind::Eval(e, _) => out.push(e.origin()),
                 StmtKind::Assert(c) | StmtKind::Return(c) => c.origins(out),
                 StmtKind::If(c, a, b) => {
@@ -98,8 +142,83 @@ impl Block {
     }
 }
 
+impl Block {
+    /// Calls `f` on every place, with the origin of the node expression it is in.
+    pub fn visit_places(&mut self, f: &mut dyn FnMut(Origin, &mut Place)) {
+        for s in &mut self.stmts {
+            match &mut s.kind {
+                StmtKind::Assign(a) | StmtKind::Let(_, Some(a)) => a.visit_places(f),
+                StmtKind::Eval(e, _) => e.visit_places(f),
+                StmtKind::Assert(c) | StmtKind::Return(c) => c.visit_places(f),
+                StmtKind::If(c, a, b) => {
+                    c.visit_places(f);
+                    a.visit_places(f);
+                    if let Some(b) = b {
+                        b.visit_places(f);
+                    }
+                }
+                StmtKind::While(c, b) => {
+                    c.visit_places(f);
+                    b.visit_places(f);
+                }
+                StmtKind::Loop(b) => b.visit_places(f),
+                _ => {}
+            }
+        }
+        if let Some(c) = &mut self.tail {
+            c.visit_places(f);
+        }
+    }
+}
+
+impl Assign {
+    fn visit_places(&mut self, f: &mut dyn FnMut(Origin, &mut Place)) {
+        f(self.at.0, &mut self.lhs);
+        f(self.at.0, &mut self.rhs);
+    }
+}
+
+impl NodeExpr {
+    pub fn visit_places(&mut self, f: &mut dyn FnMut(Origin, &mut Place)) {
+        let at = self.origin();
+        match self {
+            Self::Compare(c) => {
+                f(at, &mut c.lhs);
+                f(at, &mut c.rhs);
+            }
+            Self::Method(m) => m.visit_places(f),
+            Self::Call(c) => {
+                if let CallArgs::List(v) = &mut c.args {
+                    v.iter_mut().for_each(|p| f(at, p));
+                }
+            }
+            Self::Intrinsic(i) => {
+                for a in &mut i.args {
+                    match a {
+                        Arg::Named(_, ArgValue::Place(p)) | Arg::Positional(ArgValue::Place(p)) => f(at, p),
+                        Arg::Named(_, ArgValue::List(v)) | Arg::Positional(ArgValue::List(v)) => {
+                            v.iter_mut().for_each(|p| f(at, p))
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+}
+
 impl Cond {
-    pub(crate) fn origins(&self, out: &mut Vec<Origin>) {
+    pub fn visit_places(&mut self, f: &mut dyn FnMut(Origin, &mut Place)) {
+        match self {
+            Self::Node(e) => e.visit_places(f),
+            Self::Not(c) => c.visit_places(f),
+            Self::And(v) | Self::Or(v) => v.iter_mut().for_each(|c| c.visit_places(f)),
+            Self::True | Self::False => {}
+        }
+    }
+
+    /// The origins of its node expressions, in order.
+    pub fn origins(&self, out: &mut Vec<Origin>) {
         match self {
             Self::Node(e) => out.push(e.origin()),
             Self::Not(c) => c.origins(out),
@@ -162,6 +281,8 @@ impl From<StmtKind> for Stmt {
 pub enum StmtKind {
     /// An Expression node that assigns: `a = b;`, `a += b;`, `a.set_flag(n);`, ….
     Assign(Assign),
+    /// `let x = v;` or `let mut x;`: the variable, and the assignment of `v` to it.
+    Let(u16, Option<Assign>),
     /// A call or primitive as a statement.
     Eval(NodeExpr, OnFalse),
     Assert(Cond),
@@ -192,9 +313,9 @@ pub enum OnFalse {
 /// An assigning Expression node, by operator code: `0x05` is `=`, `0x09` `set_flag` and so on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Assign {
-    pub lhs: DataRef,
+    pub lhs: Place,
     pub op: u8,
-    pub rhs: DataRef,
+    pub rhs: Place,
     pub at: Meta<Origin>,
 }
 
@@ -338,9 +459,9 @@ impl CmpOp {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Compare {
-    pub lhs: DataRef,
+    pub lhs: Place,
     pub op: CmpOp,
-    pub rhs: DataRef,
+    pub rhs: Place,
     pub at: Meta<Origin>,
 }
 
@@ -382,7 +503,7 @@ pub enum Callee {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallArgs {
     /// `f(a, b, …)`.
-    List(Vec<DataRef>),
+    List(Vec<Place>),
     /// `f(..temps)`.
     Temps,
     /// `f(..params)`.
@@ -425,8 +546,8 @@ pub enum ArgValue {
     Decimal(String),
     /// A named value of the field, or `none`.
     Ident(String),
-    Place(DataRef),
-    List(Vec<DataRef>),
+    Place(Place),
+    List(Vec<Place>),
 }
 
 /// A fixed-point value as decimal text: `v` over `den`, e.g. `0.5` or `-1.25`.

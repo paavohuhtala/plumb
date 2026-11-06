@@ -141,15 +141,21 @@ impl Env for ViewEnv<'_> {
     }
 }
 
-/// Decompiles a BHAV in its surroundings and prints it.
-pub fn decompile(
+/// Decompiles a BHAV to `level` and prints it.
+pub fn decompile_level(
     resources: &dyn Resources,
     symbols: &PackageSymbols,
     key: ResourceKey,
     bhav: &Bhav,
-) -> (Printed, Decompiled) {
-    let (text, d, _) = decompile_checked(resources, symbols, key, bhav, false);
-    (text, d)
+    level: u8,
+) -> Printed {
+    let env = ViewEnv::new(resources, symbols, key.group, key.instance);
+    let d = sima_decompile::decompile_level(key.instance as u16, bhav, &env, level);
+    let extras = sima::print::Extras {
+        webs: d.webs.clone(),
+        ..Default::default()
+    };
+    sima::print::printed_with(&d.function, env.context(), &extras)
 }
 
 /// The round trip of a decompiled tree.
@@ -206,7 +212,14 @@ pub fn round_trip(printed: &Printed, d: &Decompiled, env: &ViewEnv, bhav: &Bhav)
     let printed_spans: Vec<(u32, u32)> = printed.spans.iter().map(|s| (s.start, s.end)).collect();
     let parse = match &parsed.functions[..] {
         [f] if *f == d.function => {
-            let mut spans: Vec<(u32, u32)> = f.origins().iter().filter_map(|o| o.span).collect();
+            // Expressions the decompiler made up, such as `let mut x = 0;`, have no node.
+            let mut spans: Vec<(u32, u32)> = f
+                .origins()
+                .iter()
+                .zip(d.function.origins())
+                .filter(|(_, o)| o.node.is_some())
+                .filter_map(|(o, _)| o.span)
+                .collect();
             spans.sort();
             let show = |s: Option<&(u32, u32)>| {
                 s.map_or("nothing".to_owned(), |&(a, b)| {
@@ -232,10 +245,9 @@ pub fn round_trip(printed: &Printed, d: &Decompiled, env: &ViewEnv, bhav: &Bhav)
             .map_err(|e| format!("compile: {}", e.message))
             .and_then(|c| {
                 nodes = c.bhav.nodes.len();
-                if c.spans
-                    .iter()
-                    .any(|s| printed_spans.binary_search(&(s.start, s.end)).is_err())
-                {
+                let mut exprs: Vec<(u32, u32)> = f.origins().iter().filter_map(|o| o.span).collect();
+                exprs.sort();
+                if c.spans.iter().any(|s| exprs.binary_search(&(s.start, s.end)).is_err()) {
                     return Err("a compiled node maps to no node expression".to_owned());
                 }
                 sima_compile::equiv::equivalent(bhav, &c.bhav, &|t| env.callee_args(t))
