@@ -1,6 +1,6 @@
 # Sima reference
 
-The specification the Sima parser, formatter and compiler implement. It covers the **core language**: the constructs that map one to one onto SimAntics nodes, which is everything the level-1 decompiler emits ([sima-design.md](sima-design.md#decompiler)). The core stays part of Sima for good. It is what higher-level code falls back to wherever analysis can't say more, and how hand-written code reaches anything the higher-level constructs don't cover. Where the language is going (types, `let`, `Option`, `match`, `impl`, interfaces, effects) is in [sima-design.md](sima-design.md#language); this reference grows as those constructs land.
+The specification the Sima parser, formatter and compiler implement. It covers the **core language**: the constructs that map one to one onto SimAntics nodes, which is everything the level-1 decompiler emits ([sima-design.md](sima-design.md#decompiler)). The core stays part of Sima for good. It is what higher-level code falls back to wherever analysis can't say more, and how hand-written code reaches anything the higher-level constructs don't cover. Where the language is going (types, `Option`, `for`, `impl`, interfaces, effects) is in [sima-design.md](sima-design.md#language); this reference grows as those constructs land.
 
 The meaning of a construct is the nodes it lowers to ([Lowering](#lowering)). Those nodes have executable semantics in `simantics-vm`, so the interpreter is the reference semantics, and the behavioural round trip compares programs there.
 
@@ -179,6 +179,7 @@ run_tree_by_name(name: 92, strings: global, how: push, skip_global, args: (local
 | `_ = e;` | Evaluates a node expression and continues on either exit |
 | `assert c;` | Continues if `c` holds, otherwise takes the Error exit |
 | `if c { … } else if c { … } else { … }` | Branches |
+| `match x { a \| b => { … } _ => { … } }` | Compares `x` with each pattern in turn and runs the first arm that matches, or `_` |
 | `loop { … }`, `while c { … }` | Loops |
 | `break;`, `continue;` | Leave or restart the innermost loop; with a label, the labelled loop |
 | `'name: statement` | Labels a statement for `goto`, `break` and `continue` |
@@ -218,6 +219,7 @@ stmt         = ";"
              | "_" "=" node_expr ";"
              | "assert" condition ";"
              | "if" condition block { "else" "if" condition block } [ "else" block ]
+             | "match" value "{" { value { "|" value } "=>" block [ "," ] } [ "_" "=>" block [ "," ] ] "}"
              | "loop" block
              | "while" condition block
              | "break" [ LABEL ] ";"
@@ -281,6 +283,7 @@ An assignment can't exit false, so its false edge goes to Error, as Maxis writes
 
 **Statements:**
 - `if c { A } else { B }` is `c` with (*A*, *B*), and both branches continue after the `if`.
+- `match x { p | q => A, … _ => D }` is one `x == p` node per pattern, in order: the arm's patterns as `x == p || x == q` with (*A*, the next arm), and the last arm's false edge to *D*, or past the `match` without `_`. Every arm continues after the `match`.
 - `while c { A }` is `c` with (*A*, after the loop), and *A* continues at `c`.
 - `loop { A }` continues at *A*.
 - `assert c` is `c` with (next statement, Error).

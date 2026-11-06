@@ -133,6 +133,15 @@ impl Block {
                     b.origins(out);
                 }
                 StmtKind::Loop(b) => b.origins(out),
+                StmtKind::Match(_, arms, other) => {
+                    for a in arms {
+                        out.extend(a.pats.iter().map(|p| p.at.0));
+                        a.body.origins(out);
+                    }
+                    if let Some(b) = other {
+                        b.origins(out);
+                    }
+                }
                 _ => {}
             }
         }
@@ -162,6 +171,24 @@ impl Block {
                     b.visit_places(f);
                 }
                 StmtKind::Loop(b) => b.visit_places(f),
+                StmtKind::Match(x, arms, other) => {
+                    let at = arms
+                        .first()
+                        .and_then(|a| a.pats.first())
+                        .map(|p| p.at.0)
+                        .unwrap_or_default();
+                    f(at, x);
+                    for a in arms {
+                        for p in &mut a.pats {
+                            f(p.at.0, &mut p.lhs);
+                            f(p.at.0, &mut p.rhs);
+                        }
+                        a.body.visit_places(f);
+                    }
+                    if let Some(b) = other {
+                        b.visit_places(f);
+                    }
+                }
                 _ => {}
             }
         }
@@ -288,6 +315,8 @@ pub enum StmtKind {
     Assert(Cond),
     If(Cond, Block, Option<Block>),
     Loop(Block),
+    /// `match x { a | b => { … } _ => { … } }`: what it compares, the arms, and the `_` arm.
+    Match(Place, Vec<Arm>, Option<Block>),
     While(Cond, Block),
     Break(Option<String>),
     Continue(Option<String>),
@@ -297,6 +326,35 @@ pub enum StmtKind {
     Error,
     /// `fall_off_end();`: a branch past the last node.
     FallOffEnd,
+}
+
+/// An arm of a `match`: per pattern, the comparison it lowers to (`x == a`, with `x` as its left
+/// side), and the arm's block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Arm {
+    pub pats: Vec<Compare>,
+    pub body: Block,
+}
+
+impl StmtKind {
+    /// The blocks a statement holds, in order.
+    pub fn blocks(&self) -> Vec<&Block> {
+        match self {
+            Self::If(_, a, b) => std::iter::once(a).chain(b).collect(),
+            Self::Loop(b) | Self::While(_, b) => vec![b],
+            Self::Match(_, arms, other) => arms.iter().map(|a| &a.body).chain(other).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn blocks_mut(&mut self) -> Vec<&mut Block> {
+        match self {
+            Self::If(_, a, b) => std::iter::once(a).chain(b).collect(),
+            Self::Loop(b) | Self::While(_, b) => vec![b],
+            Self::Match(_, arms, other) => arms.iter_mut().map(|a| &mut a.body).chain(other).collect(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 /// Where a statement's node goes on its false exit.

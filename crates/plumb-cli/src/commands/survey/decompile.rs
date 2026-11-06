@@ -34,6 +34,9 @@ pub struct Stats {
     /// Locals declared with `let`, and the trees with any.
     pub lets: usize,
     pub trees_with_lets: usize,
+    /// `match` statements, and the trees with any.
+    pub matches: usize,
+    pub trees_with_matches: usize,
     /// Temps and locals that hold more than one variable in a tree.
     pub split_slots: usize,
     /// Temp and local tokens without a variable: slots past the tree's count, or code after a
@@ -76,6 +79,8 @@ impl Stats {
         self.variables += o.variables;
         self.lets += o.lets;
         self.trees_with_lets += o.trees_with_lets;
+        self.matches += o.matches;
+        self.trees_with_matches += o.trees_with_matches;
         self.split_slots += o.split_slots;
         self.unwebbed += o.unwebbed;
         self.round_trip_errors += o.round_trip_errors;
@@ -167,6 +172,8 @@ fn survey_package(file: &PackageFile) -> Stats {
         stats.variables += webs.len();
         stats.lets += d.function.vars.len();
         stats.trees_with_lets += usize::from(!d.function.vars.is_empty());
+        stats.matches += d.stats.matches;
+        stats.trees_with_matches += usize::from(d.stats.matches > 0);
         stats.split_slots += webs.len() - slots.len();
         stats.unwebbed += text
             .tokens
@@ -251,7 +258,7 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     writeln!(w, "Every BHAV decompiled to Sima: structured code checked against the tree's live edges, then locals as variables, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 23] = [
+    let rows: [(&str, String, String); 25] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
         ("Nodes", install.nodes.to_string(), downloads.nodes.to_string()),
         ("Panics", install.panics.to_string(), downloads.panics.to_string()),
@@ -332,6 +339,16 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             "Trees with `let`",
             share(install.trees_with_lets, install.trees),
             share(downloads.trees_with_lets, downloads.trees),
+        ),
+        (
+            "`match` statements",
+            install.matches.to_string(),
+            downloads.matches.to_string(),
+        ),
+        (
+            "Trees with `match`",
+            share(install.trees_with_matches, install.trees),
+            share(downloads.trees_with_matches, downloads.trees),
         ),
         (
             "Extra variables from reused slots",

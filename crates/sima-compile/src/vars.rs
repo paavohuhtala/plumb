@@ -147,14 +147,7 @@ fn wide_raw(b: &Block, raw: &mut BTreeSet<u16>) {
                     }
                 }
             }
-            StmtKind::If(_, a, b) => {
-                wide_raw(a, raw);
-                if let Some(b) = b {
-                    wide_raw(b, raw);
-                }
-            }
-            StmtKind::Loop(b) | StmtKind::While(_, b) => wide_raw(b, raw),
-            _ => {}
+            k => k.blocks().into_iter().for_each(|b| wide_raw(b, raw)),
         }
     }
 }
@@ -166,9 +159,7 @@ fn wide_var(b: &Block) -> Option<u16> {
             Place::Var(v) => Some(v),
             Place::Ref(_) => None,
         }),
-        StmtKind::If(_, a, b) => wide_var(a).or_else(|| b.as_ref().and_then(wide_var)),
-        StmtKind::Loop(b) | StmtKind::While(_, b) => wide_var(b),
-        _ => None,
+        k => k.blocks().into_iter().find_map(wide_var),
     })
 }
 
@@ -177,14 +168,7 @@ fn lets(b: &Block, init: &mut [bool]) {
     for s in &b.stmts {
         match &s.kind {
             StmtKind::Let(v, a) => init[*v as usize] = a.is_some(),
-            StmtKind::If(_, a, b) => {
-                lets(a, init);
-                if let Some(b) = b {
-                    lets(b, init);
-                }
-            }
-            StmtKind::Loop(b) | StmtKind::While(_, b) => lets(b, init),
-            _ => {}
+            k => k.blocks().into_iter().for_each(|b| lets(b, init)),
         }
     }
 }

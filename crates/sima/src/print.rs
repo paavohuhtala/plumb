@@ -396,6 +396,7 @@ impl Printer<'_> {
                 StmtKind::Assign(a) => nodes.push(a.at.0),
                 StmtKind::Eval(e, _) => nodes.push(e.origin()),
                 StmtKind::Assert(c) | StmtKind::Return(c) | StmtKind::While(c, _) => c.origins(&mut nodes),
+                StmtKind::Match(_, arms, _) => nodes.extend(arms.iter().flat_map(|a| a.pats.iter().map(|p| p.at.0))),
                 StmtKind::If(c, _, otherwise) => {
                     c.origins(&mut nodes);
                     let mut otherwise = otherwise.as_ref();
@@ -490,6 +491,39 @@ impl Printer<'_> {
                 self.out.kw("loop").plain(" ");
                 self.block_body(b, depth, Vec::new());
                 self.out.plain("\n");
+            }
+            StmtKind::Match(x, arms, other) => {
+                let inner = INDENT.repeat(depth + 1);
+                let first = arms.first().and_then(|a| a.pats.first()).and_then(|p| p.at.0.node);
+                let outer = self.e.node.replace(first);
+                self.out.kw("match").plain(" ");
+                self.e.value(&mut self.out, x);
+                self.e.node.set(outer);
+                self.out.plain(" {\n");
+                for a in arms {
+                    self.out.plain(&inner);
+                    for (i, p) in a.pats.iter().enumerate() {
+                        if i > 0 {
+                            self.out.plain(" ").op("|").plain(" ");
+                        }
+                        let start = self.out.len();
+                        let outer = self.e.node.replace(p.at.0.node);
+                        self.e.value(&mut self.out, &p.rhs);
+                        self.out.span(p.at.0, start);
+                        self.e.node.set(outer);
+                    }
+                    self.out.plain(" ").op("=>").plain(" ");
+                    let rhs: Vec<Place> = a.pats.iter().map(|p| p.rhs).collect();
+                    let notes = self.e.constant_notes(&rhs);
+                    self.block_body(&a.body, depth + 1, notes);
+                    self.out.plain("\n");
+                }
+                if let Some(b) = other {
+                    self.out.plain(&inner).kw("_").plain(" ").op("=>").plain(" ");
+                    self.block_body(b, depth + 1, Vec::new());
+                    self.out.plain("\n");
+                }
+                self.out.plain(&indent).plain("}\n");
             }
             StmtKind::While(c, b) => {
                 let n = self.cond_open(column, &indent, "while", c);
