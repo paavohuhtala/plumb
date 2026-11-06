@@ -9,7 +9,7 @@ import { effectiveTheme, useLayout } from "../lib/layout";
 import { setPaletteOpen, usePalette } from "../lib/palette";
 import { place } from "../lib/place";
 import { useSearch } from "../lib/queries";
-import { navigate } from "../route";
+import { navigate, type Route } from "../route";
 import type { SearchHit } from "../api/SearchHit";
 import { Icon, type IconName } from "../ui/Icon";
 import styles from "./Palette.module.css";
@@ -32,6 +32,7 @@ const GROUPS: { name: string; icon: IconName; scope: Scope; kinds: string[] }[] 
   { name: "Libraries", icon: "layers", scope: "all", kinds: ["semiglobal"] },
   { name: "Constants", icon: "list", scope: "all", kinds: ["constants"] },
   { name: "Strings", icon: "text", scope: "strings", kinds: ["string"] },
+  { name: "Lua", icon: "cmd", scope: "all", kinds: ["lua"] },
 ];
 
 type Cmd = { name: string; keys?: string; run: () => void };
@@ -94,6 +95,10 @@ function useSettled(value: string, ms: number): string {
   return settled;
 }
 
+/** Where a hit opens: a Lua function on the Lua API page, anything else as its key. */
+const routeOf = (hit: SearchHit): Route =>
+  hit.kind === "lua" ? { view: "lua", at: hit.key } : { view: "resource", key: hit.key };
+
 function Results({ query, scope, pick }: { query: string; scope: Scope; pick: Pick }) {
   const typed = query.trim();
   const text = useSettled(typed, 120);
@@ -137,11 +142,11 @@ function Results({ query, scope, pick }: { query: string; scope: Scope; pick: Pi
                 value={id}
                 className={styles.item}
                 title={hit.key}
-                onSelect={() => pick((side) => navigate({ view: "resource", key: hit.key }, { side }))}
+                onSelect={() => pick((side) => navigate(routeOf(hit), { side }))}
               >
                 <Icon name={g.icon} />
                 <span className={styles.text}>{highlight(hit.text || hit.key, text)}</span>
-                <span className={styles.where}>{where(hit)}</span>
+                {hit.kind !== "lua" && <span className={styles.where}>{where(hit)}</span>}
               </Command.Item>
             ))}
           </Command.Group>

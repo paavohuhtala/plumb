@@ -22,6 +22,19 @@ test("Ctrl+P finds a tree by name and opens it", async ({ page }) => {
   await expect(page).toHaveURL(/BHAV%2F7F92832C%2F2010/);
 });
 
+test("a Lua function found by name opens on the Lua API page", async ({ page }) => {
+  await page.goto("/#token=test");
+  await page.keyboard.press("Control+p");
+  await page.keyboard.type("gettemp");
+  const hit = palette(page).getByRole("option", { name: /GetTemp\(p1: integer\) -> number/ });
+  await expect(hit).toBeVisible();
+  await hit.click();
+  await expect(page).toHaveURL(/\/lua\?at=plumb%3Alua%2FGetTemp$/);
+  await expect(
+    page.getByRole("complementary", { name: "Inspector" }).getByRole("heading", { name: "GetTemp" }),
+  ).toBeVisible();
+});
+
 test("a scope narrows the results", async ({ page }) => {
   await page.goto("/#token=test");
   await page.getByRole("button", { name: /Go to object, tree, string or GUID/ }).click();

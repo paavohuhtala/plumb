@@ -432,6 +432,7 @@ export const searchHits: SearchHit[] = [
   hit("object", object.key, object.name!),
   hit("tree", `plumb:BHAV/${GLOBALS}/2010`, "Interaction - Watch"),
   hit("string", `plumb:STR#/${TV}/012D`, "Watch Movie", 0),
+  { ...hit("lua", "plumb:lua/GetTemp", "GetTemp(p1: integer) -> number"), pack: "", rel: "" },
 ];
 
 /** The search hits whose text contains `query`, ignoring case. */
