@@ -75,6 +75,10 @@ pub trait Callees {
     fn results(&self, _tree: u16) -> Option<Vec<u16>> {
         None
     }
+    /// Whether the tree a call of `tree` reaches can yield, where that is known.
+    fn yields(&self, _tree: u16) -> Option<bool> {
+        None
+    }
 }
 
 impl<F: Fn(&str) -> Option<u16>> Callees for F {
@@ -314,11 +318,17 @@ impl Lower<'_> {
 
     fn node(&mut self, e: &NodeExpr, t: usize, f: usize) -> Result<usize, String> {
         let op = encode::node(e, &|n| self.tree.tree(n), self.slots)?;
-        let anchor = match e {
-            NodeExpr::Call(c) => c.marks.anchor,
-            NodeExpr::Intrinsic(i) => i.marks.anchor,
-            _ => None,
+        let marks = match e {
+            NodeExpr::Call(c) => c.marks,
+            NodeExpr::Intrinsic(i) => i.marks,
+            _ => Default::default(),
         };
+        match (self.yields(&op), marks.awaits) {
+            (Some(true), false) => return Err("this can yield, so it's written with `await`".to_owned()),
+            (Some(false), true) => return Err("this can't yield, so it takes no `await`".to_owned()),
+            _ => {}
+        }
+        let anchor = marks.anchor;
         Ok(self.add(V::Node {
             op,
             anchor,
@@ -326,6 +336,24 @@ impl Lower<'_> {
             f,
             span: e.origin().span,
         }))
+    }
+
+    /// Whether a node can suspend the thread, where that is known
+    /// ([`simantics_ir::semantics::Push::yields`]).
+    fn yields(&self, op: &encode::Op) -> Option<bool> {
+        if op.opcode == EXPRESSION {
+            return Some(false);
+        }
+        let node = simantics_ir::Node {
+            opcode: op.opcode,
+            version: op.version,
+            op: simantics_ir::Op::decode(op.opcode, op.version, &op.operands, FORMAT),
+            on_true: plumb_resources::bhav::Target::True,
+            on_false: plumb_resources::bhav::Target::False,
+            operands: op.operands,
+        };
+        let e = simantics_ir::effects(&node, None);
+        e.push.yields(e.yields, |id| self.tree.yields(id))
     }
 
     fn block(&mut self, b: &Block, next: usize) -> Result<usize, String> {

@@ -109,8 +109,9 @@ impl<'a> OwnerEnv<'a> {
 
     /// The generated binding of the tree a call of `tree` runs, as a declaration that this
     /// environment follows as it is: the tree's name as a function name (or `bhav_xxxx`),
-    /// a `_: i16` per parameter, `me` where the tree uses Me's data, and the results callers
-    /// read, as `Option` unless the tree never returns false. Its location is empty.
+    /// a `_: i16` per parameter, `me` where the tree uses Me's data, the results callers read,
+    /// as `Option` unless the tree never returns false, and `#[effects(!yield)]` where it can't
+    /// yield, so an override that yields shows. Its location is empty.
     pub fn binding(&self, tree: u16) -> Option<TreeDecl> {
         let bhav = self.callee(tree)?;
         let group = match Scope::of_tree(u32::from(tree))? {
@@ -144,6 +145,7 @@ impl<'a> OwnerEnv<'a> {
                 })
                 .collect(),
             results,
+            yields: (self.tree_yields(tree) == Some(false)).then_some(false),
             at: Location {
                 path: Arc::from(std::path::Path::new("")),
                 start: 0,
@@ -191,6 +193,9 @@ impl<'a> OwnerEnv<'a> {
                 return Some("the tree can return false, which needs `Option`".to_owned());
             }
         }
+        if decl.yields == Some(false) && self.tree_yields(tree) == Some(true) {
+            return Some("the tree can yield, and it's declared `!yield`".to_owned());
+        }
         None
     }
 
@@ -219,7 +224,9 @@ impl<'a> OwnerEnv<'a> {
         Bhav::parse(&self.resources.get(&bhav_key(group, tree))?).ok()
     }
 
-    /// Whether a tree can yield: one of its nodes yields, or a call or push that may.
+    /// Whether a tree can yield: true if a node reachable from its first can, false if none
+    /// can, and `None` if that turns on a tree not known: a missing callee, or the tree a
+    /// dynamic push finds.
     pub fn tree_yields(&self, tree: u16) -> Option<bool> {
         self.tree_yields_with(tree, &|t| self.tree_yields(t))
     }
@@ -231,16 +238,18 @@ impl<'a> OwnerEnv<'a> {
         }
         // Recursion adds nothing a tree doesn't do itself.
         self.yields.borrow_mut().insert(tree, Some(false));
-        let result = self.callee(tree).map(|bhav| {
-            Tree::from_bhav(&bhav).nodes.iter().any(|n| {
+        let result = self.callee(tree).and_then(|bhav| {
+            let t = Tree::from_bhav(&bhav);
+            let mut known = Some(false);
+            for n in reachable(&t).filter_map(|i| t.nodes.get(i)) {
                 let e = effects(n, None);
-                match e.push {
-                    Push::None => e.yields,
-                    Push::Tree(id) => nested(id).unwrap_or(true),
-                    Push::NamedSync => false,
-                    _ => true,
+                match e.push.yields(e.yields, nested) {
+                    Some(true) => return Some(true),
+                    Some(false) => {}
+                    None => known = None,
                 }
-            })
+            }
+            known
         });
         self.yields.borrow_mut().insert(tree, result);
         result
@@ -303,8 +312,10 @@ impl Env for OwnerEnv<'_> {
         })
     }
 
+    /// What the analysis finds, or else what the declaration says.
     fn callee_yields(&self, tree: u16) -> Option<bool> {
         self.tree_yields(tree)
+            .or_else(|| self.declared(tree).and_then(|d| d.yields))
     }
 
     fn callee_summary(&self, tree: u16) -> Option<CallSummary> {
@@ -323,6 +334,26 @@ impl Env for OwnerEnv<'_> {
         });
         Some(results.get(group, tree))
     }
+}
+
+/// The nodes of `tree` reachable from its first, in no particular order.
+fn reachable(tree: &Tree) -> impl Iterator<Item = usize> {
+    let mut seen = vec![false; tree.nodes.len()];
+    let mut stack = vec![0usize];
+    let mut out = Vec::new();
+    while let Some(i) = stack.pop() {
+        if i >= seen.len() || seen[i] {
+            continue;
+        }
+        seen[i] = true;
+        out.push(i);
+        for target in [tree.nodes[i].on_true, tree.nodes[i].on_false] {
+            if let plumb_resources::bhav::Target::Node(n) = target {
+                stack.push(n.into());
+            }
+        }
+    }
+    out.into_iter()
 }
 
 /// The object and semi-global groups the calls of tree `instance` in `group` resolve in, as its

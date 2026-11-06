@@ -40,6 +40,8 @@ pub struct UnpackStats {
     pub sima_identical: usize,
     /// With `--sima`, trees kept as `.sasm`.
     pub kept_sasm: usize,
+    /// Guards that reach a yielding node through their package's own trees (error 1105).
+    pub yielding_guards: usize,
     pub toml: usize,
     /// Resources with a text form kept raw because their text doesn't read back to the same
     /// bytes, by type.
@@ -64,6 +66,7 @@ impl UnpackStats {
         self.sima += other.sima;
         self.sima_identical += other.sima_identical;
         self.kept_sasm += other.kept_sasm;
+        self.yielding_guards += other.yielding_guards;
         self.toml += other.toml;
         super::merge_hist(&mut self.kept_raw, other.kept_raw);
         super::merge_hist(&mut self.raw_files, other.raw_files);
@@ -140,6 +143,15 @@ fn survey_package(file: &PackageFile, base: &PackageSymbols, all: bool, sima: bo
     }
     for (key, why) in unpacked.kept_raw.iter().take(MAX_EXAMPLES) {
         stats.examples.push(format!("raw {key}: {why}: {context}"));
+    }
+    let symbols = PackageSymbols::layered(&original, Some(base));
+    let guards = sima_source::yielding_guards(&original, &symbols);
+    stats.yielding_guards = guards.len();
+    for g in guards.iter().take(MAX_EXAMPLES) {
+        stats.examples.push(format!(
+            "guard {} interaction {} tree 0x{:04X} can yield: {context}",
+            g.ttab, g.interaction, g.guard
+        ));
     }
     for (key, why) in unpacked.kept_sasm.iter().take(MAX_EXAMPLES) {
         stats.examples.push(format!("sasm {key}: {why}: {context}"));
@@ -252,6 +264,12 @@ fn report(by_source: &BTreeMap<String, UnpackStats>, seconds: f64, sima: bool) -
         });
     }
     row(w, "**Total**", &total);
+    writeln!(
+        w,
+        "\nGuards that reach a yielding node through their package's own trees (error 1105): {}.",
+        total.yielding_guards
+    )
+    .unwrap();
     if sima {
         writeln!(
             w,

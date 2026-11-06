@@ -127,6 +127,31 @@ fn compile_errors_name_the_problem() {
     assert!(f("fn f() -> bool { true }").contains("no tree ID"));
 }
 
+/// A node that can yield is written with `await`, and one that can't takes none.
+#[test]
+fn await_marks_the_nodes_that_yield() {
+    let f = |src: &str| {
+        let p = sima::parse::parse(src, Default::default()).unwrap_or_else(|e| panic!("{e}"));
+        compile(&p.functions[0], &|_: &str| None)
+            .map(|_| ())
+            .map_err(|e| e.message)
+    };
+    let missing = f("#[bhav(0x1000)] fn f(ticks: i16) -> bool { idle_for_input(ticks: param[0]); true }");
+    assert!(
+        missing.as_ref().is_err_and(|e| e.contains("written with `await`")),
+        "{missing:?}"
+    );
+    assert_eq!(
+        f("#[bhav(0x1000)] fn f(ticks: i16) -> bool { await idle_for_input(ticks: param[0]); true }"),
+        Ok(())
+    );
+    let extra = f("#[bhav(0x1000)] fn f() -> bool { await random(into: temp[0], below: 6); true }");
+    assert!(
+        extra.as_ref().is_err_and(|e| e.contains("takes no `await`")),
+        "{extra:?}"
+    );
+}
+
 /// Variables share a slot when their lives don't overlap; a leading `let mut x = 0;` costs no
 /// node.
 #[test]
@@ -809,7 +834,8 @@ table Tuning { fun_max: [i16; Like], fun_inc: [i16; Like], extra: i16 @ 12 }
 }
 
 /// A Run Tree by Name node whose tree name and search an interface's method declares is a
-/// call of that method on the stack object, and its results bind with `let`.
+/// call of that method on the stack object, and its results bind with `let`. A method declared
+/// `#[effects(yield)]` pushes its tree, and its calls are `await`ed.
 #[test]
 fn run_tree_by_name_calls_interface_methods() {
     use std::sync::Arc;
@@ -854,6 +880,9 @@ interface Channel {
     fn ping() -> bool;
     #[tree_name("Dup")]
     fn dup() -> bool;
+    #[effects(yield)]
+    #[tree_name("CT - Wait")]
+    fn wait() -> bool;
 }
 "#;
     let file = LibraryFile::parse(std::path::Path::new("channel.sima"), 0, library);
@@ -864,7 +893,7 @@ interface Channel {
     layer.group = Some(0x7F00_0002);
     layer.add_strings(
         0x12F,
-        ["CT - Ping", "CT - Get Like Value", "Dup", "Dup"]
+        ["CT - Ping", "CT - Get Like Value", "Dup", "Dup", "CT - Wait"]
             .map(str::to_owned)
             .to_vec(),
     );
@@ -887,6 +916,25 @@ interface Channel {
     ] {
         assert!(text.contains(want), "{want}\n{text}");
     }
+    let parsed =
+        sima::parse::parse_with(&text, symbols.clone(), Some(types.clone())).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(parsed.functions[0], d.function);
+    let c = compile(&parsed.functions[0], &|_: &str| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
+
+    const WAIT: &str = r#"
+bhav 0x1008 "Wait" {
+    format 0x8009
+    args 0
+    locals 0
+
+    run_tree_by_name(name: 4, strings: semiglobal, how: push) -> true else false
+}
+"#;
+    let a = assemble(WAIT).unwrap_or_else(|e| panic!("{e}"));
+    let d = sima_decompile::decompile(0x1008, &a[0].bhav, &env);
+    let text = sima::print::printed_with(&d.function, env.context(), &extras).text;
+    assert!(text.contains("await stack.wait()"), "{text}");
     let parsed =
         sima::parse::parse_with(&text, symbols.clone(), Some(types.clone())).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(parsed.functions[0], d.function);

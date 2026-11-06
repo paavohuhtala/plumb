@@ -116,6 +116,20 @@ pub enum Push {
 }
 
 impl Push {
+    /// Whether a node that pushes this can suspend the thread, where that is known: `own`, the
+    /// node's own effect, when it pushes nothing; for a call, whether the tree can, where `tree`
+    /// knows. A run mode of Run Tree by Name and a Lua script finish at once. Other pushes
+    /// find their tree at run time, so they yield if the node itself does and are unknown
+    /// otherwise.
+    pub fn yields(self, own: bool, tree: impl FnOnce(u16) -> Option<bool>) -> Option<bool> {
+        match self {
+            Self::None => Some(own),
+            Self::Tree(id) => tree(id),
+            Self::NamedSync | Self::Script => Some(false),
+            _ => own.then_some(true),
+        }
+    }
+
     /// The callee isn't known from the node and the program context alone.
     pub fn is_dynamic(self) -> bool {
         !matches!(self, Self::None | Self::Tree(_))
@@ -1123,6 +1137,15 @@ mod tests {
         assert_eq!(e.write_of(Slot::AnyParam), Some(Write::May));
         assert_eq!(e.write_of(Slot::StackObject), None);
         assert_eq!(e.push, Push::Script);
+        assert_eq!(e.push.yields(e.yields, |_| None), Some(false));
+    }
+
+    #[test]
+    fn a_dynamic_push_yields_as_its_tree_does() {
+        assert_eq!(Push::Named.yields(false, |_| Some(false)), None);
+        assert_eq!(Push::Interaction.yields(true, |_| None), Some(true));
+        assert_eq!(Push::NamedSync.yields(false, |_| Some(true)), Some(false));
+        assert_eq!(Push::Tree(0x100).yields(false, |_| Some(true)), Some(true));
     }
 
     #[test]

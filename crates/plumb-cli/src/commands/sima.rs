@@ -177,6 +177,10 @@ impl sima_compile::Callees for Callees<'_, '_> {
         let mask = self.0.result_temps(tree)?;
         (mask != 0).then(|| (0..8).filter(|k| mask & (1 << k) != 0).collect())
     }
+
+    fn yields(&self, tree: u16) -> Option<bool> {
+        self.0.callee_yields(tree)
+    }
 }
 
 /// The first line where two texts differ.

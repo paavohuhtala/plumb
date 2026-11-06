@@ -275,6 +275,10 @@ impl sima_compile::Callees for Callees<'_, '_> {
             }
         }
     }
+
+    fn yields(&self, tree: u16) -> Option<bool> {
+        self.env.callee_yields(tree)
+    }
 }
 
 /// `resources` with the trees compiled so far over them.
@@ -296,6 +300,52 @@ impl Resources for Over<'_> {
             None => self.resources.get(key),
         }
     }
+}
+
+/// A guard that can yield: the TTAB, the interaction and the guard tree. The game runs a guard at
+/// once, so a guard that reaches a yielding primitive raises error 1105.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct YieldingGuard {
+    pub ttab: ResourceKey,
+    pub interaction: usize,
+    pub guard: u16,
+}
+
+/// The guards of the TTABs of `resources` that reach a node that yields through the trees of
+/// `resources`. Other trees, the game's among them, count as not yielding: whether a tree
+/// yields can turn on its arguments, which the analysis doesn't follow, and the game runs its
+/// own trees as guards.
+pub fn yielding_guards(resources: &dyn Resources, symbols: &PackageSymbols) -> Vec<YieldingGuard> {
+    let mut out = Vec::new();
+    for key in resources.keys().into_iter().filter(|k| k.type_id == TypeId::TTAB) {
+        let Some(data) = resources.get(&key) else { continue };
+        let Ok(ttab) = plumb_resources::Ttab::parse(&data) else {
+            continue;
+        };
+        let plumb_resources::ttab::TtabBody::Table(table) = ttab.body else {
+            continue;
+        };
+        for (i, interaction) in table.interactions.iter().enumerate() {
+            let guard = interaction.guard;
+            if guard == 0 {
+                continue;
+            }
+            let env = OwnerEnv::for_tree(resources, symbols, key.group, guard.into());
+            if seen_to_yield(&env, guard) {
+                out.push(YieldingGuard {
+                    ttab: key,
+                    interaction: i,
+                    guard,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Whether `tree` reaches a node that yields through trees `env` holds.
+fn seen_to_yield(env: &OwnerEnv, tree: u16) -> bool {
+    env.tree_yields_with(tree, &|t| Some(seen_to_yield(env, t))) == Some(true)
 }
 
 /// What [`convert`] did.

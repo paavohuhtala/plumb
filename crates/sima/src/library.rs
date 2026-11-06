@@ -88,6 +88,9 @@ pub struct TreeDecl {
     pub params: Vec<ParamDecl>,
     /// `None` is `-> bool`.
     pub results: Option<ResultsDecl>,
+    /// `#[effects(yield)]` or `#[effects(!yield)]`: whether the tree can yield. Where the tree
+    /// can be analysed this is checked; where it can't, calls take it as it is.
+    pub yields: Option<bool>,
     pub at: Location,
 }
 
@@ -104,6 +107,9 @@ impl TreeDecl {
         {
             let temps: Vec<String> = r.temps.iter().map(|t| format!("temp[{t}]")).collect();
             lines.push(format!("#[results({})]", temps.join(", ")));
+        }
+        if let Some(yields) = self.yields {
+            lines.push(effects_text(yields));
         }
         let mut params = Vec::new();
         if self.receiver {
@@ -232,6 +238,9 @@ pub struct MethodDecl {
     pub global: bool,
     /// `me`, with its type; the tree runs in the caller's thread, with the caller's `me`.
     pub me: Option<Option<Type>>,
+    /// `#[effects(yield)]`: the tree may yield, so calls push it and wait for it. Otherwise
+    /// they run it at once, and a tree that yields there is error 1105.
+    pub yields: bool,
     /// At most 4: Run Tree by Name passes up to 3 values, the caller's parameters or its temps.
     pub params: Vec<ParamDecl>,
     pub results: Option<ResultsDecl>,
@@ -829,9 +838,11 @@ impl Reader<'_, '_> {
         let mut temps = None;
         let mut by_number = None;
         let mut bcon = None;
+        let mut yields = None;
         while c.eat("#[") {
             let at = c.pos();
             match c.ident() {
+                Some("effects") => yields = Some((at, effects_attr(c)?)),
                 Some("bhav") => {
                     c.expect("(").map_err(fail)?;
                     id = Some((at, c.u16().map_err(fail)?));
@@ -887,6 +898,9 @@ impl Reader<'_, '_> {
             c.expect("]").map_err(fail)?;
         }
         let at = c.pos();
+        if let (Some((effects_at, _)), false) = (yields, c.peek_ident() == Some("extern")) {
+            return Err((effects_at, "`#[effects(…)]` goes on a tree or a method".to_owned()));
+        }
         let table = c.peek_ident() == Some("table");
         if bcon.is_some() && !table && c.peek_ident() != Some("enum") {
             return Err((at, "`#[bcon(…)]` goes on an enum or a table".to_owned()));
@@ -996,6 +1010,7 @@ impl Reader<'_, '_> {
             receiver,
             params,
             results,
+            yields: yields.map(|(_, y)| y),
             at: Location {
                 path: self.path.clone(),
                 start,
@@ -1173,9 +1188,11 @@ impl Reader<'_, '_> {
         let start = c.pos();
         let (mut tree_name, mut temps) = (None, None);
         let (mut semiglobal, mut global) = (true, true);
+        let mut yields = false;
         while c.eat("#[") {
             let at = c.pos();
             match c.ident() {
+                Some("effects") => yields = effects_attr(c)?,
                 Some("tree_name") => {
                     c.expect("(").map_err(fail)?;
                     c.skip_ws();
@@ -1199,7 +1216,12 @@ impl Reader<'_, '_> {
                     }
                 }
                 Some("results") => temps = Some((at, results_attr(c, at)?)),
-                _ => return Err((at, "a method takes `#[tree_name(…)]` and `#[results(…)]`".to_owned())),
+                _ => {
+                    return Err((
+                        at,
+                        "a method takes `#[tree_name(…)]`, `#[results(…)]` and `#[effects(…)]`".to_owned(),
+                    ));
+                }
             }
             c.expect("]").map_err(fail)?;
         }
@@ -1232,6 +1254,7 @@ impl Reader<'_, '_> {
             semiglobal,
             global,
             me: sig.me,
+            yields,
             params: sig.params,
             results: sig.results,
             doc,
@@ -1442,6 +1465,24 @@ fn signature(c: &mut Cursor, temps: Option<(usize, Vec<u16>)>) -> Result<Signatu
 }
 
 /// The temps of `#[results(…)]`, after its name.
+/// `(yield)` or `(!yield)` after `#[effects`: whether the tree can yield.
+fn effects_attr(c: &mut Cursor) -> Result<bool, Fail> {
+    c.expect("(").map_err(fail)?;
+    let yields = !c.eat("!");
+    c.skip_ws();
+    let at = c.pos();
+    if c.ident() != Some("yield") {
+        return Err((at, "expected `yield` or `!yield`".to_owned()));
+    }
+    c.expect(")").map_err(fail)?;
+    Ok(yields)
+}
+
+/// The attribute [`effects_attr`] reads.
+pub fn effects_text(yields: bool) -> String {
+    format!("#[effects({}yield)]", if yields { "" } else { "!" })
+}
+
 fn results_attr(c: &mut Cursor, at: usize) -> Result<Vec<u16>, Fail> {
     c.expect("(").map_err(fail)?;
     let mut list = Vec::new();
@@ -1544,6 +1585,7 @@ impl TVGlobals {
 
     #[bhav(0x2016)]
     #[results(temp[1], temp[2])]
+    #[effects(!yield)]
     extern fn channel_fun(me: Person, channel: Channel) -> (i16, i16);
 }
 
@@ -1581,6 +1623,7 @@ extern fn get_motive(sim: Person, motive: Motive) -> i16;
         assert!(TV[find.at.start..find.at.end].starts_with("#[bhav(0x200A)]"));
         assert!(TV[find.at.start..find.at.end].ends_with(";"));
         assert_eq!(f.trees[1].results.as_ref().unwrap().temps, [1, 2]);
+        assert_eq!((find.yields, f.trees[1].yields), (None, Some(false)));
         assert_eq!(f.trees[2].group, GroupRef::Id(0x7FE6_9D2A));
         assert!(f.trees[2].receiver);
         assert_eq!(f.trees[3].group, GroupRef::Global);
@@ -1642,6 +1685,19 @@ extern fn get_motive(sim: Person, motive: Motive) -> i16;
         assert_eq!(d.named("shared"), &[]);
         assert_eq!(d.len(), 2);
         assert_eq!(d.problems.len(), 2, "{:?}", d.problems);
+    }
+
+    #[test]
+    fn effects_go_on_trees_and_methods() {
+        let f = LibraryFile::parse(
+            Path::new("e.sima"),
+            0,
+            "#[effects(yield)] enum E { A }\n#[bhav(0x0101)] #[effects(yield)] extern fn w() -> bool;",
+        );
+        assert_eq!(f.problems.len(), 1, "{:?}", f.problems);
+        assert!(f.problems[0].message.contains("goes on a tree or a method"));
+        assert_eq!(f.trees[0].yields, Some(true));
+        assert!(f.trees[0].text("").contains("#[effects(yield)]"));
     }
 
     #[test]
