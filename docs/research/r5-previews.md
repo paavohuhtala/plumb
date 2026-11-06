@@ -76,44 +76,12 @@ All scenegraph resources are RCOL containers. In each layout below, a named sub-
 | MMAT | `0x4C697E5A` | material override, CPF |
 | XOBJ | `0xCCA8E925` | catalog object CPF/XML; floors and walls use it with `type = floor` or `wall` |
 
-**RCOL.** The container is laid out as follows:
-- `u32 linkCount`. The value `0xFFFF0001` means extended form; a second `u32` then holds the count.
-- The links, each `group, instance, [resource if extended], type`. Note that the type comes last.
-- `u32 blockCount` and the block type ids.
-- The blocks, each `className, u32 id, body`.
+**CRES, SHPE, GMND and GMDC** are specified in [scenegraph.md](../formats/scenegraph.md), with layouts from SimPE checked by parsing every copy in the install. What matters for previews:
 
-The resource's own name is the cSGResource inside block 0.
-
-**cTransformNode.** In order:
-- the composition and object-graph sub-blocks (the latter holds the node name)
-- the children
-- translation `x y z`
-- quaternion `x y z w`
-- `jointReference` (`0x7FFFFFFF` = none, otherwise a GMDC joint index)
-
-**cShapeRefNode** embeds a full transform node, followed by fields nobody has decoded: probably shape link indices and morph channel names (**Inferred**). OpenTS2 and SimPE draw only the first shape. Whether multi-shape objects need the shape-ref transforms is open.
-
-**SHPE** (version > 6):
-- A LOD level list.
-- Items, each `i32 lod, u8 flag, string gmndName`. Versions 6 and 7 have no name.
-- Parts, each `string subset, string material, 9 unknown bytes`.
-
-OpenTS2 always draws the first item. Which item the game picks at full detail is open.
-
-**GMDC** (version 4 in UC data) has five sections in order:
-- **Elements** are vertex attribute arrays, tagged by identity:
-  - position `0x5B830781`, normal `0x3B83078B`, UV `0xBB8307AB` (up to four sets)
-  - bone indices `0xFBD70111` (4 bytes, `0xFF` = none), bone weights `0x3BD70105`
-  - tangent `0x89D92BA0`, colour `0xDB830795`
-  - morph delta `0x5CF2CFE1`, morph map `0xDCF2CFDC`
-- **Links** are vertex streams: element indices, plus optional alias lists for the first three elements, which index de-welded attributes.
-- **Groups** are draw calls. Each holds a primitive type (2 = triangle list), a link index, the subset name, u16 indices (i32 below version 4), an opacity word and a bone palette.
-  - Opacity `0xFFFFFFFF` is a normal mesh.
-  - Opacity `0x03` is a drop-shadow quad (`groundshadow`, `*wallshadow`) drawn with a blended `_alpha` TXMT.
-- **Model:** per-joint inverse bind transforms, morph channel names (e.g. seat indents) and a bounding mesh.
-- **Joints:** per-joint collision meshes.
-
-Real object GMDCs carry several placeholder elements, several UV sets and morph targets. All are at rest in the stored mesh, so a static preview needs no animation.
+- A CRES places its shapes through cShapeRefNodes, each a node in the transform tree whose shape index selects a SHPE among the header links. Shape vertices are local to their node, so compose the transforms from the root to each shape-ref node: drawers, clock hands and modular stair parts are offset this way (**Verified** by data). Single-shape objects are almost always at identity.
+- A SHPE maps subsets to TXMTs and names its GMND; the GMND links to the GMDC.
+- GMDC groups are triangle lists named by subset. Their opacity word is `0xFFFFFFFF` on ordinary surfaces and a small value on any translucent part (shadows, glass, glows), so find drop-shadow groups by name (`groundshadow`, `*wallshadow`) or material, not by opacity.
+- Stored vertices are the rest pose: morphs and joints are not needed for a static preview.
 
 **TXMT** (version 11): `cSGResource`, description, material type, `n × (name, value)` string pairs, and a texture name list. Property names match case-insensitively. Colours are comma-separated floats.
 
@@ -228,6 +196,24 @@ One texture covers one tile-wide segment at full storey height. OpenTS2 maps it 
 | sun | (1.5, 1.2, 2) | (0.97, 0.94, 0.83) | 2 |
 | sky | (−1.5, −1.2, 2) | (0.8, 0.8, 0.73) | 0.5 |
 | fill | (1, 1, −1) | (1, 0.8, 0.9) | 0.5 |
+
+**Shader light colours** (**Confirmed in game**, constants logged at night on a test lot). The vertex shader gets `ambient = skylight colour × skylight intensity` and, for each directional light, `intensity × (colour − ambient)`, so a light adds only what exceeds the ambient. The night state's sun ((0.45, 0.45, 1) × 0.6), sky, `simFill1` and `simFill2` all match to four decimals, with ambient (0.25, 0.25, 0.3) × 0.75. For the daytime rig above that gives ambient 0.5 and a sun of (0.94, 0.88, 0.66) (**Inferred** from the same formula).
+
+Register layout of `allStandardLightData2` (c18–c49, from the StandardMaterial vertex fragments and the logged values), with light slot `i` from 0 to 7:
+
+| Registers | Contents |
+|---|---|
+| c14 | diffuse coefficient, alpha multiplier |
+| c15 | specular colour, adjusted power |
+| c16 | ambient |
+| c17 | emissive |
+| c18 + i | direction, camera space |
+| c26 + i | colour; `.w` scales specular |
+| c34 + i | position, camera space (point and spot lights) |
+| c42–c43 | one value per slot (.x to .w), point lights only: probably squared range |
+| c44–c45 | one value per slot, point lights only: probably falloff |
+
+Directional lights come first, then point lights. Indoors the point lights include the synthesised room lights, several slots with the same colour.
 
 With diffuse 0.8, surfaces facing the sun come out brighter than their texture, which is the game's look. Night, seasons and indoor "room lighting" (built from the lot's diffusion maps) are out of scope for previews. This rig is the default for the interactive viewer.
 
@@ -355,11 +341,11 @@ Avoid these when porting:
 
 Each with what would settle it:
 
-1. Whether a light's shader colour is `colour × intensity`, and whether thumbnails get an implicit ambient. Settle with a D3D9 capture, or by logging vertex shader constants from `plumb-live` during a thumbnail render.
+1. Whether the thumbnail rig, which has no ambient light, uses plain `colour × intensity` (the lot formula with ambient 0). Settle by logging the constants while a buy-mode thumbnail renders.
 2. The thumbnail camera: field of view, how the object is fitted, which LOD, and whether rig lights follow the camera. Settle with RE of the thumbnail render setup, or by fitting against seed thumbnails.
-3. Which SHPE item and LOD the game draws at full detail, and whether `cShapeRefNode` transforms place multi-shape objects. Settle by RE or by comparing a multi-shape object.
+3. Which SHPE item and LOD the game draws at full detail. Settle by RE of the shape draw code.
 4. MMAT selection rules: `objectGUID`, state index and flags, `defaultMaterial`, `flags`. Settle with RE of the design-mode code and an in-game check.
 5. Object front direction (±Y) and cull winding after the root rotation. Settle by rendering an object with text on it.
 6. The wall UV generator and diagonal walls; how drop-shadow quads are placed and what `tsNoShadow` does. Settle with a capture of a wall's vertex buffer.
 7. The resource word hashed into custom floor and wall thumbnail keys. Settle with a breakpoint on the hash call.
-8. What the TXTR header float (1 for objects, 2 for Sims, 3 for UI) controls. Its only reader is the material texture compositor, which reports the maximum over its layers, along with their smallest width and height, through an info method; nothing that calls that method was found statically. Settle by editing the value on a test texture and comparing in game, or with a breakpoint on the getter.
+8. What the TXTR header float (1 for objects, 2 for Sims, 3 for UI) controls. Its only reader is the material texture compositor, which reports the maximum over its layers, along with their smallest width and height, through an info method. Nothing that calls that method was found statically, and a breakpoint on the getter stays silent while browsing Buy and Build mode catalogues on a loaded lot, so it is probably read while textures load. Settle with a breakpoint set before a lot loads, or by editing the value on a test texture.
