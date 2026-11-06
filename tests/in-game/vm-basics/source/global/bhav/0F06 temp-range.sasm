@@ -1,0 +1,4 @@
+bhav 0x0F06 "Plumb Test - Temp Range" {
+    temp[0] = 8
+    temp[temp[0]] = 1                            -> true
+}

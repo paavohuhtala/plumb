@@ -14,6 +14,7 @@ mod control;
 mod game;
 mod hooks;
 mod log;
+mod testing;
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -50,6 +51,9 @@ fn run() {
     if let Err(problem) = game::check_executable() {
         log::line(format_args!("not hooking: {problem}"));
         return;
+    }
+    if let Err(problem) = testing::verify() {
+        log::line(format_args!("tests unavailable: {problem}"));
     }
     if let Err(problem) = capture::install() {
         log::line(format_args!("screenshots unavailable: {problem}"));

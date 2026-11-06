@@ -1,0 +1,4 @@
+bhav 0x0F11 "Plumb Test - Helper Set Param" {
+    args value
+    param[0] = 99                                -> true
+}

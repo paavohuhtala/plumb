@@ -878,6 +878,7 @@ dependencies = [
 name = "plumb-debugger"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "minhook",
  "png",
  "serde",

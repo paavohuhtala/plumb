@@ -1,0 +1,5 @@
+// The harness reads this tree's parameters when it starts: check number, actual, expected.
+bhav 0x0FFF "Plumb Test - Report" {
+    args check, actual, expected
+    param[0] == param[0]                         -> true else true
+}

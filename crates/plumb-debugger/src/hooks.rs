@@ -93,6 +93,7 @@ fn before_step(thread: usize, frame: usize) -> bool {
     }
     NODES.fetch_add(1, Ordering::Relaxed);
     CURRENT_THREAD.store(thread, Ordering::Relaxed);
+    guarded(|| crate::testing::on_step(thread, frame));
 
     let os_thread = unsafe { GetCurrentThreadId() };
     let sim_thread = SIM_THREAD_ID.load(Ordering::Relaxed);
@@ -143,6 +144,7 @@ unsafe extern "system" fn vm_error_handler(info: *mut EXCEPTION_POINTERS) -> i32
         let thread = CURRENT_THREAD.load(Ordering::Relaxed);
         let depth = game::thread_depth(thread).unwrap_or(0);
         let top = game::thread_top_frame(thread).and_then(Frame::read);
+        crate::testing::on_vm_error(code, top.as_ref());
         match top {
             Some(frame) => log::try_line(format_args!(
                 "VM error {code} on OS thread {}: thread {thread:#x} depth {depth} {frame}",

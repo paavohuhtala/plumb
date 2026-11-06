@@ -165,6 +165,8 @@ A second entry point runs a tree to completion within one call, for check (guard
 
 **Confirmed:** a synchronous run uses the caller thread's stack: it pushes a sentinel frame (tree `0xFFFF`, stack object 0), then the tree, whose stack object is set to the run's target object rather than inherited. It shares the thread's temps, so a check tree's temp writes are visible afterwards. The object-level wrapper can save and restore the 8 temps around the run; the callers seen (timer callbacks, Lua `RunTree`) don't ask for it, and whether the TTAB guard path does is open.
 
+**Confirmed** in the game (the [in-game tests](../in-game-tests.md)): an error raised inside a synchronous run on an ordinary lot object (38 from a division by zero, 2 from a temp index of 8) doesn't unwind out of `thread_RunTreeNow`. The run returns false and leaves the code in the thread's pending-error word, so the per-tick loop would report it afterwards. A run started while that word is set does nothing and returns false.
+
 ## Interaction trees
 
 - **Action tree, confirmed:** Idle for Input on a Sim pushes it on the Sim's thread, so Me is the Sim. The stack object is the interaction's target object, the tree table is the target's (private and semi-global IDs and constants resolve against the target's OBJD group and GLOB), and the params are the interaction's 4 argument words.
