@@ -763,7 +763,11 @@ export async function mockDaemon(page: Page) {
     const lang = url.searchParams.get("lang");
     const answers: Record<string, unknown> = {
       status,
-      packs: [],
+      packs: [
+        { code: "Base", layer: "game", live: 40, history: 0, locale: 12, template: 3 },
+        { code: "SP9", layer: "game", live: 2, history: 5, locale: 0, template: 0 },
+        { code: "User", layer: "user", live: 2, history: 0, locale: 0, template: 0 },
+      ],
       packages: { total: 0, offset: 0, items: [] },
       object: objectIn(lang),
       library: libraryEntity,

@@ -18,7 +18,8 @@ import { categoryName } from "../lib/catalog";
 import { useCatalog, useObject, useTree } from "../lib/queries";
 import { href, isObjectPart, isTreePart, type Route } from "../route";
 import { Icon, type IconName } from "../ui/Icon";
-import { Home, PackageView, ResourceView } from "../views";
+import { PackageView, ResourceView } from "../views";
+import { HomePage } from "../views/home/HomePage";
 import { TreePage } from "../views/tree/TreePage";
 import { CatalogView } from "../views/catalog/CatalogView";
 import { DiffPage } from "../views/diff/DiffPage";
@@ -133,9 +134,9 @@ function TabContent({ tab }: { tab: EditorTab }) {
       {route.view === "lua" && <LuaPage tabId={tab.id} at={route.at} />}
       {route.view === "diff" && <DiffPage key={href(route)} a={route.a} b={route.b} />}
       {route.view === "mods" && <ModsPage path={route.path} show={route.show} />}
-      {route.view !== "catalog" && route.view !== "lua" && route.view !== "diff" && route.view !== "mods" && !page && (
+      {route.view === "home" && <HomePage />}
+      {(route.view === "package" || (route.view === "resource" && !page)) && (
         <div className="view">
-          {route.view === "home" && <Home />}
           {route.view === "package" && (
             <PackageView
               key={route.path}

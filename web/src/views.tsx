@@ -1,13 +1,11 @@
-// What the editor area shows for each route.
+// The views that predate the Pearl pages: a package's entries, the resource view and its inspector.
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { get } from "./client";
 import { navigate } from "./route";
 import type { Entry } from "./api/Entry";
 import type { History } from "./api/History";
-import type { Pack } from "./api/Pack";
 import type { Page } from "./api/Page";
-import type { Status } from "./api/Status";
 import { VersionDiff } from "./views/diff/VersionDiff";
 import { ChangeList } from "./views/overrides/ChangeList";
 import { Overrides } from "./views/overrides/Overrides";
@@ -18,56 +16,6 @@ const hex = (n: number, width = 8) => n.toString(16).toUpperCase().padStart(widt
 
 function Failed({ error }: { error: Error | null }) {
   return error ? <p className="error">{error.message}</p> : null;
-}
-
-export function Home() {
-  const status = useQuery({ queryKey: ["status"], queryFn: () => get<Status>("status") });
-  const packs = useQuery({ queryKey: ["packs"], queryFn: () => get<Pack[]>("packs") });
-  const s = status.data;
-  return (
-    <section>
-      <h1>Your game</h1>
-      <Failed error={status.error ?? packs.error} />
-      {s && (
-        <dl>
-          <dt>Game</dt>
-          <dd>{s.game_dir}</dd>
-          <dt>User folder</dt>
-          <dd>{s.user_dir ?? "none"}</dd>
-          <dt>Game index</dt>
-          <dd>
-            {s.game_index.packages} packages, {s.game_index.entries} resources
-          </dd>
-          <dt>User content</dt>
-          <dd>
-            {s.user_index ? `${s.user_index.packages} packages, ${s.user_index.entries} resources` : "not indexed"}
-          </dd>
-        </dl>
-      )}
-      <table>
-        <thead>
-          <tr>
-            <th>Pack</th>
-            <th className="num">Loaded</th>
-            <th className="num">History</th>
-            <th className="num">Locale</th>
-            <th className="num">Save data</th>
-          </tr>
-        </thead>
-        <tbody>
-          {packs.data?.map((p) => (
-            <tr key={p.layer + p.code}>
-              <td>{p.layer === "user" ? "User content" : p.code}</td>
-              <td className="num">{p.live}</td>
-              <td className="num">{p.history}</td>
-              <td className="num">{p.locale}</td>
-              <td className="num">{p.template}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-  );
 }
 
 const PAGE = 500;
