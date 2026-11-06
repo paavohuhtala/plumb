@@ -6,6 +6,8 @@ import type { Category } from "../src/api/Category";
 import type { Graph } from "../src/api/Graph";
 import type { Languages } from "../src/api/Languages";
 import type { LibraryEntity } from "../src/api/LibraryEntity";
+import type { LuaApi } from "../src/api/LuaApi";
+import type { LuaFunction } from "../src/api/LuaFunction";
 import type { Object as GameObject } from "../src/api/Object";
 import type { ObjectSummary } from "../src/api/ObjectSummary";
 import type { OverrideStack } from "../src/api/OverrideStack";
@@ -435,6 +437,75 @@ export const searchHits: SearchHit[] = [
 /** The search hits whose text contains `query`, ignoring case. */
 const search = (query: string) => searchHits.filter((h) => h.text.toLowerCase().includes(query.toLowerCase()));
 
+const luaFn = (over: Partial<LuaFunction> & Pick<LuaFunction, "id" | "name">): LuaFunction => ({
+  call: "function",
+  states: ["vm", "ui"],
+  params: [],
+  variadic: false,
+  results: 0,
+  result_types: [],
+  effect: "world_read",
+  errors: [],
+  address: "0x900000",
+  ...over,
+});
+
+/** A slice of the game's Lua API: two globals, a namespace and a class with a constant. */
+export const lua: LuaApi = {
+  lua: "5.0",
+  states: [
+    { name: "ui", description: "the UI system's state; globals and classes, no frame access" },
+    { name: "vm", description: "the state that runs primitive 0x7E scripts" },
+  ],
+  effects: [
+    { name: "frame_read", description: "reads the running stack frame" },
+    { name: "frame_write", description: "writes the running stack frame" },
+    { name: "world_read", description: "reads the game world" },
+  ],
+  owners: [
+    {
+      name: "",
+      kind: "global",
+      constants: [],
+      functions: [
+        luaFn({
+          id: "plumb:lua/GetTemp",
+          name: "GetTemp",
+          states: ["vm"],
+          params: [{ index: 1, types: ["integer"] }],
+          results: 1,
+          result_types: ["number"],
+          effect: "frame_read",
+          address: "0x9006f0",
+        }),
+        luaFn({
+          id: "plumb:lua/SetTemp",
+          name: "SetTemp",
+          states: ["vm"],
+          params: [
+            { index: 1, types: ["integer"] },
+            { index: 2, types: ["number"] },
+          ],
+          effect: "frame_write",
+          errors: ["temp index out of range"],
+        }),
+      ],
+    },
+    {
+      name: "nWorld",
+      kind: "namespace",
+      constants: [],
+      functions: [luaFn({ id: "plumb:lua/nWorld.GetSnowLevel", name: "GetSnowLevel", call: "field", results: 1 })],
+    },
+    {
+      name: "Inventory",
+      kind: "class",
+      constants: [{ name: "kMaxTokens", value: "64" }],
+      functions: [luaFn({ id: "plumb:lua/Inventory:getCount", name: "getCount", call: "method", results: 1 })],
+    },
+  ],
+};
+
 /** Serves the fixtures in place of the daemon. */
 export async function mockDaemon(page: Page) {
   const sockets: { send: (message: string) => void }[] = [];
@@ -477,6 +548,7 @@ export async function mockDaemon(page: Page) {
       history: { key, files: [] },
       catalog,
       languages,
+      lua,
       objects: objectsIn(url.searchParams.get("category") ?? "", lang),
       search: search(url.searchParams.get("text") ?? ""),
     };

@@ -21,6 +21,7 @@ import { Icon, type IconName } from "../ui/Icon";
 import { Home, PackageView, ResourceView } from "../views";
 import { TreePage } from "../views/tree/TreePage";
 import { CatalogView } from "../views/catalog/CatalogView";
+import { LuaPage } from "../views/lua/LuaPage";
 import { ObjectPage } from "../views/object/ObjectPage";
 import styles from "./EditorArea.module.css";
 
@@ -45,6 +46,8 @@ function useTitle(route: Route): { title: string; icon: IconName } {
       return { title: categoryName(catalog.data, route.path), icon: "grid" };
     case "package":
       return { title: route.path.split("/").pop() ?? route.path, icon: "file" };
+    case "lua":
+      return { title: "Lua API", icon: "cmd" };
     case "resource":
       if (kind === "object")
         return { title: object.data?.name ?? object.data?.definition ?? shortKey(key), icon: "obj" };
@@ -121,7 +124,8 @@ function TabContent({ tab }: { tab: EditorTab }) {
           part={isTreePart(route.part) ? route.part : undefined}
         />
       )}
-      {route.view !== "catalog" && !page && (
+      {route.view === "lua" && <LuaPage tabId={tab.id} at={route.at} />}
+      {route.view !== "catalog" && route.view !== "lua" && !page && (
         <div className="view">
           {route.view === "home" && <Home />}
           {route.view === "package" && (

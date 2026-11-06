@@ -5,6 +5,7 @@ import { SidePanel } from "../ui/SidePanel";
 import { Inspector } from "../views";
 import { ObjectInspector } from "../views/catalog/ObjectInspector";
 import { InteractionInspector, ObjectPageInspector } from "../views/object/ObjectPageInspector";
+import { LuaInspector } from "../views/lua/LuaInspector";
 import { TreeInspector } from "../views/tree/TreeInspector";
 
 /** The inspector: details of what is picked in the focused tab, or of the object or tree it shows. */
@@ -24,11 +25,12 @@ export function InspectorPanel() {
     <SidePanel title="Inspector" side="right">
       {item?.kind === "object" && <ObjectInspector object={item.object} />}
       {item?.kind === "interaction" && <InteractionInspector object={item.object} interaction={item.interaction} />}
+      {item?.kind === "lua" && <LuaInspector owner={item.owner} fn={item.fn} />}
       {!item && object && (
         <ObjectPageInspector uri={object.key} part={isObjectPart(object.part) ? object.part : undefined} />
       )}
       {!item && tree && tabId && <TreeInspector uri={tree.key} tabId={tabId} />}
-      {(item?.kind === "entry" || (!item && !object && !tree)) && (
+      {(item?.kind === "entry" || (!item && !object && !tree && route?.view !== "lua")) && (
         <Inspector entry={item?.kind === "entry" ? item.entry : undefined} />
       )}
     </SidePanel>

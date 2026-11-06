@@ -12,6 +12,8 @@ import type {
 import { href, isPart, parse, sameTab, setOpener, type OpenOptions, type Route } from "../route";
 import type { Entry } from "../api/Entry";
 import type { Interaction } from "../api/Interaction";
+import type { LuaFunction } from "../api/LuaFunction";
+import type { LuaOwner } from "../api/LuaOwner";
 import type { Object as GameObject } from "../api/Object";
 import type { ObjectSummary } from "../api/ObjectSummary";
 
@@ -31,9 +33,10 @@ type Editors = {
   pick: (tabId: string, route: Route, item: Picked) => void;
 };
 
-/** A package entry, a catalog object or an object's interaction, picked in a list. */
+/** A package entry, a catalog object, an object's interaction or a Lua function, picked in a list. */
 export type Picked =
   | { kind: "entry"; entry: Entry }
+  | { kind: "lua"; owner: LuaOwner; fn: LuaFunction }
   | { kind: "object"; object: ObjectSummary }
   | { kind: "interaction"; object: GameObject; interaction: Interaction };
 
@@ -67,6 +70,7 @@ function isRoute(value: unknown): value is Route {
   return (
     r.view === "home" ||
     ((r.view === "package" || r.view === "catalog") && typeof r.path === "string") ||
+    (r.view === "lua" && (r.at === undefined || typeof r.at === "string")) ||
     (r.view === "resource" && typeof r.key === "string" && (r.part === undefined || isPart(r.part)))
   );
 }
