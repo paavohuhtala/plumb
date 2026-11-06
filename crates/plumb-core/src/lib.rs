@@ -8,4 +8,4 @@ pub mod key;
 pub mod refpack;
 
 pub use dbpf::Package;
-pub use key::{ResourceKey, TypeId};
+pub use key::{GLOBAL_GROUP, ResourceKey, SCENEGRAPH_GROUP, TypeId};

@@ -1,5 +1,13 @@
 use std::fmt;
 
+/// The global group, `GroupHash("Global")`: global BHAVs, BCONs, TPRPs and TRCNs, and the
+/// global STR# fallbacks.
+pub const GLOBAL_GROUP: u32 = 0x7FD4_6CD0;
+
+/// The group of the install's shared scenegraph resources, such as TXMTs and LIFOs (SimPE's
+/// `MetaData.GLOBAL_GROUP`). Not the SimAntics global group.
+pub const SCENEGRAPH_GROUP: u32 = 0x1C05_32FA;
+
 /// Identifies a resource within the game's resource system.
 ///
 /// `resource` is the "instance high" / "sub type" word that only exists in packages with the
@@ -58,6 +66,34 @@ impl TypeId {
     /// Compression directory: lists every compressed resource in the package with its
     /// uncompressed size.
     pub const DIR: Self = Self(0xE86B_1EEF);
+    /// Texture image (RCOL `cImageData`).
+    pub const TXTR: Self = Self(0x1C4A_276C);
+    /// Large image file: a mip level stored apart from its TXTR (RCOL `cLevelInfo`).
+    pub const LIFO: Self = Self(0xED53_4136);
+    /// Material definition (RCOL `cMaterialDefinition`).
+    pub const TXMT: Self = Self(0x4959_6978);
+    /// Geometric data container (RCOL).
+    pub const GMDC: Self = Self(0xAC4F_8687);
+    /// Geometric node (RCOL).
+    pub const GMND: Self = Self(0x7BA3_838C);
+    /// Shape (RCOL).
+    pub const SHPE: Self = Self(0xFC6E_B1F7);
+    /// Resource node (RCOL).
+    pub const CRES: Self = Self(0xE519_C933);
+    /// Animation (RCOL).
+    pub const ANIM: Self = Self(0xFB00_791E);
+    /// `3IDR`: 3D ID referencing file.
+    pub const THREE_IDR: Self = Self(0xAC50_6764);
+    /// Property set (CPF) of a catalog item.
+    pub const GZPS: Self = Self(0xEBCF_3E27);
+    /// Version information (CPF).
+    pub const VERS: Self = Self(0xEBFE_E342);
+    /// JPG, TGA or PNG image.
+    pub const IMG: Self = Self(0x856D_DBAC);
+    /// Age data.
+    pub const AGED: Self = Self(0xAC59_8EAC);
+    /// Binary index.
+    pub const BINX: Self = Self(0x0C56_0F39);
 
     pub const fn fourcc(code: &[u8; 4]) -> Self {
         Self(u32::from_be_bytes(*code))
@@ -82,13 +118,13 @@ impl TypeId {
 
     /// The usual name of a type whose ID isn't its FourCC (`docs/formats/resource-types.md`).
     pub fn known_name(self) -> Option<&'static str> {
-        KNOWN.iter().find(|(id, _)| *id == self.0).map(|(_, name)| *name)
+        KNOWN.iter().find(|(id, _)| *id == self).map(|(_, name)| *name)
     }
 
     /// The type a name gives: a known name, a FourCC, or a hex value.
     pub fn from_name(name: &str) -> Option<Self> {
         if let Some((id, _)) = KNOWN.iter().find(|(_, n)| n.eq_ignore_ascii_case(name)) {
-            return Some(Self(*id));
+            return Some(*id);
         }
         match name.as_bytes() {
             [a, b, c, d] => Some(Self::fourcc(&[*a, *b, *c, *d])),
@@ -98,22 +134,22 @@ impl TypeId {
 }
 
 /// Types named by something other than their ID's FourCC.
-const KNOWN: &[(u32, &str)] = &[
-    (0xE86B_1EEF, "DIR"),
-    (0x1C4A_276C, "TXTR"),
-    (0xED53_4136, "LIFO"),
-    (0xAC4F_8687, "GMDC"),
-    (0x7BA3_838C, "GMND"),
-    (0xFC6E_B1F7, "SHPE"),
-    (0xE519_C933, "CRES"),
-    (0x4959_6978, "TXMT"),
-    (0xFB00_791E, "ANIM"),
-    (0xAC50_6764, "3IDR"),
-    (0xEBCF_3E27, "GZPS"),
-    (0x856D_DBAC, "IMG"),
-    (0xAC59_8EAC, "AGED"),
-    (0x0C56_0F39, "BINX"),
-    (0x4C69_7E5A, "MMAT"),
+const KNOWN: &[(TypeId, &str)] = &[
+    (TypeId::DIR, "DIR"),
+    (TypeId::TXTR, "TXTR"),
+    (TypeId::LIFO, "LIFO"),
+    (TypeId::GMDC, "GMDC"),
+    (TypeId::GMND, "GMND"),
+    (TypeId::SHPE, "SHPE"),
+    (TypeId::CRES, "CRES"),
+    (TypeId::TXMT, "TXMT"),
+    (TypeId::ANIM, "ANIM"),
+    (TypeId::THREE_IDR, "3IDR"),
+    (TypeId::GZPS, "GZPS"),
+    (TypeId::IMG, "IMG"),
+    (TypeId::AGED, "AGED"),
+    (TypeId::BINX, "BINX"),
+    (TypeId::MMAT, "MMAT"),
 ];
 
 impl fmt::Display for TypeId {
@@ -142,5 +178,22 @@ mod tests {
         assert_eq!(TypeId::from_name("TXTR"), Some(TypeId(0x1C4A_276C)));
         assert_eq!(TypeId::from_name("BHAV"), Some(TypeId::BHAV));
         assert_eq!(TypeId::from_name("1C4A276C"), Some(TypeId(0x1C4A_276C)));
+    }
+
+    #[test]
+    fn known_names_round_trip() {
+        for &(id, name) in KNOWN {
+            assert_eq!(id.name(), name);
+            assert_eq!(TypeId::from_name(name), Some(id));
+        }
+        assert_eq!(TypeId::from_name("3idr"), Some(TypeId::THREE_IDR));
+        assert_eq!(TypeId::TXMT.0, 0x4959_6978);
+        assert_eq!(TypeId::GZPS.0, 0xEBCF_3E27);
+    }
+
+    #[test]
+    fn named_groups() {
+        assert_eq!(GLOBAL_GROUP, crate::hash::group_hash(b"Global"));
+        assert_eq!(SCENEGRAPH_GROUP, 0x1C05_32FA);
     }
 }
