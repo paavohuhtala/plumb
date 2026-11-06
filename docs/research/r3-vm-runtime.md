@@ -84,19 +84,36 @@ This matches the layout PJSE decodes ([primitives.md](primitives.md#calling-othe
 
 ### Run Tree by Name
 
-`0x1C` reads the tree's name from STR# `0x12F` (scope as above; global with `b2.0`, semi-global with `b2.1`), then searches one definition's trees by BHAV file name: private first, then semi-global, then global, skipping the last two when the operand says so ([primitives.md](primitives.md#catalogue)). A private tree with the same name shadows a semi-global or global one. Per `b5` (**verified**, `prim_1C_Run_Tree_by_Name`):
+`0x1C` reads the tree's name from STR# `0x12F` (scope as above; global with `b2.0`, semi-global with `b2.1`), then searches one definition's trees by BHAV file name: private first, then semi-global, then global, skipping the semi-global trees with `b2.3` and the global ones with `b2.2` ([primitives.md](primitives.md#catalogue)). A private tree with the same name shadows a semi-global or global one. Per `b5` (**verified**, `prim_1C_Run_Tree_by_Name`; **confirmed** in game for modes 0, 2 and 3):
 
-| `b5` | STR# 0xDE | Definition searched | Runs on | Callee's stack object |
-|---|---|---|---|---|
-| 0 | run in my stack | the stack object's | Me, at once | the stack object (**inferred**) |
-| 1 | run in stack object's stack | the stack object's | the stack object, at once | the stack object (**inferred**) |
-| 2 | push onto my stack | the stack object's | Me, pushed as a call | the stack object |
-| 3 | push onto my stack by GUID | the definition whose GUID is Temp 0 (low) and Temp 1 (high); error 122 if none | Me, pushed as a call | the stack object, or Me when there is none |
+| `b5` | STR# 0xDE | Definition searched | Runs on | Callee's Me | Callee's stack object |
+|---|---|---|---|---|---|
+| 0 | run in my stack | the stack object's | Me's thread, at once | Me | the caller's stack object |
+| 1 | run in stack object's stack | the stack object's | the stack object's thread, at once | the stack object | the stack object (**RE**) |
+| 2 | push onto my stack | the stack object's | Me's thread, pushed as a call | Me | the caller's stack object |
+| 3 | push onto my stack by GUID | the definition whose GUID is Temp 0 (low) and Temp 1 (high); error 122 if none | Me's thread, pushed as a call | Me | the stack object, or Me when there is none |
 
-- Modes 0–2 need a stack object (error 21 without one); `b5` above 3 raises 44. A name that isn't found takes the false exit.
-- Modes 0 and 1 run the tree to completion inside the primitive and take its result as the node's branch; the tree table is the searched definition's. How that nested run sets up its frame was not traced, hence the inferred stack object.
-- Modes 2 and 3 push the tree with the searched definition's tree table, set the node's state word to 1 and return "continue". When the callee returns the node runs again, sees state 1, and takes the callee's result.
-- Arguments: `b2.5` copies up to four of the caller's params, `b2.4` passes the three values `DO(b6,w7)`, `DO(b9,w10)`, `DO(b12,w13)`, otherwise there are none.
+The tree runs with the searched definition's tree table, so its private and semi-global calls, constants and strings resolve against that definition. Modes 0–2 need a stack object (error 21 without one); `b5` above 3 raises 44.
+
+**Arguments** (**verified**; **confirmed** in game for each source). The callee's param count is its own argument count, filled from one of three sources:
+
+| Operand | Source |
+|---|---|
+| `b2.5` | a 4-word block holding the caller's params 0–3; words past the caller's param count are 0 |
+| `b2.4` without `b2.5` | a 4-word block holding `DO(b6,w7)`, `DO(b9,w10)`, `DO(b12,w13)` and 0 |
+| neither | the running thread's temps, as for a call in temps mode ([above](#calls-and-arguments)) |
+
+A callee with more than 4 arguments reads past the block into the primitive's stack (seen in game: the words after the block are leftovers of the name string). Without either flag the source is the temps of the thread the tree runs on, which in mode 1 is the stack object's (**RE**).
+
+**Temps.** No mode saves or restores temps. The callee shares the temps of the thread it runs on, so in modes 0, 2 and 3 its writes are the caller's temps afterwards (**confirmed**: pushed trees changed Temp 0 and Temp 1 before the node resumed). A mode 1 run writes the stack object's temps and leaves the caller's alone (**RE**).
+
+**Exits** (**verified**):
+
+- A name that isn't found, or an empty name string, takes the false exit at once.
+- Modes 0 and 1 run the tree synchronously ([below](#synchronous-runs)): a sentinel frame, then the tree, stepped to completion inside the primitive with their own iteration counter. The node takes the true or false exit the tree returned with. A tree that yields raises 1105 "Check tree primitive blocked completion." on the caller's thread, so a tree meant for these modes must not reach a yielding primitive (Animate, Idle, routing and the like). An error raised inside the tree unwinds through the primitive as the caller thread's error (**inferred**: the run has only cleanup handlers).
+- Modes 2 and 3 push the tree, set the node's state word to 1 and return "continue". When the callee returns, the node runs again, sees state 1 and takes the callee's exit (**confirmed**). An error in the callee is the thread's error, as for any call; the node never resumes.
+- A push that fails raises 1106 (depth) or 1000, as for a call.
+- Frame field `+0x1C` holds 4 in a synchronous run's frame and 1 in a pushed one; what reads it is not traced.
 
 ## Primitives
 
@@ -186,4 +203,4 @@ Every function's parameters, results and effects are in [r3-lua-api.md](r3-lua-a
 - Alter Budget's direction flag, and who writes globals `0x0D`/`0x0E` ("Budget Mod/Div 10000").
 - Where animation event trees run, and whether Create New Object Instance runs the new object's init inline.
 - Guards: Me and stack object binding, and whether the guard path saves and restores temps.
-- Run Tree by Name modes 0 and 1: how the nested run sets its frame (stack object, params).
+- Run Tree by Name mode 1 in game: the stack object's thread and temps.
