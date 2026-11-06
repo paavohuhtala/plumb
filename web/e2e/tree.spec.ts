@@ -38,6 +38,11 @@ test("a tree page shows its Sima for all users, its assembly and its calls", asy
   await expect(assembly.locator("[data-selected]")).toContainText('call private "Find Channel"');
 
   await editors.getByRole("button", { name: "Calls" }).click();
+  const calls = editors.getByRole("region", { name: "Call graph" });
+  await expect(calls.getByRole("button", { name: /^Watch/ })).toContainText("action");
+  await expect(calls.getByRole("button", { name: /^Idle/ })).toContainText("BHAV 0x118");
+  await expect(calls).toContainText("private 0x1001 of the running object");
+  await editors.getByRole("button", { name: "List" }).click();
   await expect(editors.getByRole("list", { name: "Callers" })).toContainText('"Watch" action');
   await editors.getByRole("button", { name: "Callees" }).click();
   const callees = editors.getByRole("list", { name: "Callees" });
@@ -148,11 +153,11 @@ test("comments and variable names are written as annotations, from the code and 
   const name = sima.getByRole("textbox", { name: "Name of local[0]" });
   await name.fill("channel");
   await name.press("Enter");
-  await expect(local).toHaveAttribute("title", "channel");
+  await expect(inspector.getByRole("textbox", { name: "Name of local[0]" })).toHaveValue("channel");
   const type = inspector.getByRole("textbox", { name: "Type of local[0]" });
   await type.fill("Channel");
   await type.press("Enter");
-  await expect(local).toHaveAttribute("title", "channel: Channel");
+  await expect(local).toHaveAttribute("title", "Channel");
 
   await page.getByRole("region", { name: "Editors" }).getByRole("button", { name: "Graph" }).click();
   await expect(page.getByRole("region", { name: "Graph" })).toContainText("// Pick the channel with the most fun");

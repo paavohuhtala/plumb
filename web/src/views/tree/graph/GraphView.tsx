@@ -1,18 +1,13 @@
 // A tree's control flow, as in mockup 05: blocks of .sasm lines laid out top to bottom, true exits solid, false
-// exits dashed and single exits dotted. Drag to pan, wheel to scroll, Ctrl+wheel to zoom. A click on a line
-// selects its node, which the tree's other views share; a selection made elsewhere is brought into view.
-import { useEffect, useId, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+// exits dashed and single exits dotted. A click on a line selects its node, which the tree's other views share; a
+// selection made elsewhere is brought into view.
+import { useEffect, useId, useMemo, type MouseEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Source } from "../../../api/Source";
 import { useGraph, useSource } from "../../../lib/queries";
+import { fit, useCamera, type Size } from "./camera";
 import { layoutFlow, type FlowLayout } from "./layout";
 import styles from "./GraphView.module.css";
-
-type Camera = { x: number; y: number; k: number };
-
-const MIN_ZOOM = 0.25;
-const MAX_ZOOM = 2;
-const clampZoom = (k: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k));
 
 let charWidth: Promise<number> | undefined;
 
@@ -44,15 +39,6 @@ function lineReader(source: Source | undefined): (node: number) => string {
   };
 }
 
-/** A camera showing all of the graph if it fits at a readable size, else its top at full width. */
-function fit(view: HTMLElement, L: FlowLayout, exact = false): Camera {
-  const W = view.clientWidth;
-  const H = view.clientHeight;
-  let k = Math.min(1, W / L.w, H / L.h);
-  if (!exact && k < 0.72) k = Math.max(0.72, Math.min(1, W / L.w));
-  return { k, x: Math.max(0, (W - L.w * k) / 2), y: L.h * k < H ? (H - L.h * k) / 2 : 0 };
-}
-
 export function GraphView({
   treeKey,
   owner,
@@ -79,44 +65,15 @@ export function GraphView({
     enabled: !!ready,
     staleTime: Infinity,
   });
-  const L = layout.data;
-  const view = useRef<HTMLDivElement>(null);
-  const [cam, setCam] = useState<Camera | null>(null);
-  const drag = useRef<{ x: number; y: number; cam: Camera } | null>(null);
-  const [dragging, setDragging] = useState(false);
+  const L: FlowLayout | undefined = layout.data;
   const ids = useId();
-
-  // The first camera once the graph and the view's size are known: all of it, or its top centred on the entry.
-  useEffect(() => {
-    const el = view.current;
-    if (!L || !el) return;
-    setCam((c) => {
-      if (c) return c;
-      const f = fit(el, L);
-      const entry = L.blocks[0];
-      if (!entry || L.w * f.k <= el.clientWidth) return f;
-      return { ...f, x: el.clientWidth / 2 - (entry.x + entry.w / 2) * f.k };
-    });
-  }, [L]);
-
-  // Ctrl+wheel zooms about the pointer and the wheel alone scrolls; React's wheel events can't prevent the page's.
-  useEffect(() => {
-    const el = view.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      setCam((c) => {
-        if (!c) return c;
-        if (!e.ctrlKey) return { ...c, x: c.x - e.deltaX, y: c.y - e.deltaY };
-        const box = el.getBoundingClientRect();
-        const [mx, my] = [e.clientX - box.left, e.clientY - box.top];
-        const k = clampZoom(c.k * Math.exp(-e.deltaY * 0.002));
-        return { k, x: mx - ((mx - c.x) * k) / c.k, y: my - ((my - c.y) * k) / c.k };
-      });
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, []);
+  // All of the graph, or its top centred on the entry block.
+  const camera = useCamera(L, (el: HTMLElement, size: Size) => {
+    const f = fit(el, size);
+    const entry = L?.blocks[0];
+    if (!entry || size.w * f.k <= el.clientWidth) return f;
+    return { ...f, x: el.clientWidth / 2 - (entry.x + entry.w / 2) * f.k };
+  });
 
   const blockOf = useMemo(() => {
     const m = new Map<number, number>();
@@ -125,43 +82,13 @@ export function GraphView({
   }, [L]);
   const selectedBlocks = new Set(selected.map((n) => blockOf.get(n)).filter((b) => b !== undefined));
 
-  // Brings a selection made in another view into sight, centred, when it is out of view.
+  // Brings a selection made in another view into sight.
+  const { reveal } = camera;
   useEffect(() => {
-    const el = view.current;
     const b = L?.blocks[blockOf.get(selected[0]) ?? -1];
-    if (!el || !b) return;
-    setCam((c) => {
-      if (!c) return c;
-      const [x1, y1] = [c.x + b.x * c.k, c.y + b.y * c.k];
-      const [x2, y2] = [x1 + b.w * c.k, y1 + b.h * c.k];
-      if (x1 >= 0 && y1 >= 0 && x2 <= el.clientWidth && y2 <= el.clientHeight) return c;
-      return { ...c, x: el.clientWidth / 2 - (b.x + b.w / 2) * c.k, y: el.clientHeight / 3 - b.y * c.k };
-    });
-  }, [selected, L, blockOf]);
+    if (b) reveal(b);
+  }, [selected, L, blockOf, reveal]);
 
-  const zoomBy = (f: number) =>
-    setCam((c) => {
-      const el = view.current;
-      if (!c || !el) return c;
-      const [mx, my] = [el.clientWidth / 2, el.clientHeight / 2];
-      const k = clampZoom(c.k * f);
-      return { k, x: mx - ((mx - c.x) * k) / c.k, y: my - ((my - c.y) * k) / c.k };
-    });
-
-  const onPointerDown = (e: PointerEvent) => {
-    if (e.button !== 0 || !cam || (e.target as HTMLElement).closest("[data-node], button")) return;
-    drag.current = { x: e.clientX, y: e.clientY, cam };
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    setDragging(true);
-  };
-  const onPointerMove = (e: PointerEvent) => {
-    const d = drag.current;
-    if (d) setCam({ ...d.cam, x: d.cam.x + e.clientX - d.x, y: d.cam.y + e.clientY - d.y });
-  };
-  const endDrag = () => {
-    drag.current = null;
-    setDragging(false);
-  };
   const pickRow = (e: MouseEvent) => {
     const row = (e.target as HTMLElement).closest<HTMLElement>("[data-node]");
     if (row) onSelect([Number(row.dataset.node)]);
@@ -172,32 +99,18 @@ export function GraphView({
   return (
     // The graph takes focus, so keys such as Space reach the view around it.
     <section
-      ref={view}
+      {...camera.viewProps}
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
       className={styles.view}
       aria-label="Graph"
-      data-dragging={dragging || undefined}
-      style={
-        cam
-          ? { backgroundPosition: `${cam.x}px ${cam.y}px`, backgroundSize: `${18 * cam.k}px ${18 * cam.k}px` }
-          : undefined
-      }
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={endDrag}
-      onPointerCancel={endDrag}
     >
       {error && <div className={styles.wait}>{error.message}</div>}
       {!error && !L && <div className={styles.wait}>Laying out</div>}
-      {L && cam && (
+      {L && camera.cam && (
         // A click on a line selects its node; the keyboard steps through nodes in the code views.
         // oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events
-        <div
-          className={styles.canvas}
-          style={{ width: L.w, height: L.h, transform: `translate(${cam.x}px, ${cam.y}px) scale(${cam.k})` }}
-          onClick={pickRow}
-        >
+        <div className={styles.canvas} style={camera.canvasStyle(L)} onClick={pickRow}>
           <svg
             className={styles.edges}
             data-dim={selected.length > 0 || undefined}
@@ -264,42 +177,22 @@ export function GraphView({
         </div>
       )}
       {L && (
-        <>
-          <div className={styles.legend} aria-hidden="true">
-            <span>
-              <i className={styles.lt} />
-              True
-            </span>
-            <span>
-              <i className={styles.lf} />
-              False
-            </span>
-            <span>
-              <i className={styles.lx} />
-              Single exit
-            </span>
-          </div>
-          <div className={styles.tools}>
-            <button type="button" aria-label="Zoom out" onClick={() => zoomBy(1 / 1.2)}>
-              −
-            </button>
-            <button
-              type="button"
-              className={styles.zoom}
-              title="Actual size"
-              onClick={() => setCam((c) => c && { ...c, k: 1 })}
-            >
-              {Math.round((cam?.k ?? 1) * 100)}%
-            </button>
-            <button type="button" aria-label="Zoom in" onClick={() => zoomBy(1.2)}>
-              +
-            </button>
-            <button type="button" onClick={() => view.current && setCam(fit(view.current, L, true))}>
-              Fit
-            </button>
-          </div>
-        </>
+        <div className={styles.legend} aria-hidden="true">
+          <span>
+            <i className={styles.lt} />
+            True
+          </span>
+          <span>
+            <i className={styles.lf} />
+            False
+          </span>
+          <span>
+            <i className={styles.lx} />
+            Single exit
+          </span>
+        </div>
       )}
+      {camera.tools}
     </section>
   );
 }
