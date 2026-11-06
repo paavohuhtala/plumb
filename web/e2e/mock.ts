@@ -249,8 +249,12 @@ const SASM = [
   "}",
 ];
 
-function sasmOf(exact: boolean): Pick<Source, "text" | "map"> {
-  const lines = exact ? SASM.with(1, `${SASM[1]}  unused(b2: 0x01)`) : SASM;
+/** The copy of the tree beneath the one in use, in the base game: its private call returns true where it fails. */
+export const OLDER = "b".repeat(32);
+
+function sasmOf(exact: boolean, older: boolean): Pick<Source, "text" | "map"> {
+  const base = older ? SASM.with(1, SASM[1].replace("else false", "else true")) : SASM;
+  const lines = exact ? base.with(1, `${base[1]}  unused(b2: 0x01)`) : base;
   return {
     text: `${lines.join("\n")}\n`,
     map: [
@@ -276,9 +280,14 @@ export const graph: Graph = {
   ],
 };
 
-function sourceOf(syntax: string, owner: string | null, annotations: SourceAnnotations | null): Source {
+function sourceOf(
+  syntax: string,
+  owner: string | null,
+  annotations: SourceAnnotations | null,
+  copy: string | null,
+): Source {
   if (syntax === "sima") return owner === TV ? { ...ownSource, annotations } : { ...source, owner, annotations };
-  const sasm = sasmOf(syntax === "sasm_exact");
+  const sasm = sasmOf(syntax === "sasm_exact", copy === OLDER);
   return { ...source, syntax, origin: "disassembled", owner, partial: null, diagnostics: [], annotations, ...sasm };
 }
 
@@ -307,6 +316,21 @@ const stack = (key: string): OverrideStack => ({
       same_as_beneath: false,
       changes: null,
     },
+    // A tree has a copy beneath it, in the base game.
+    ...(key.includes("BHAV/")
+      ? [
+          {
+            layer: "game" as const,
+            package: "G:/TS2/Base/TSData/Res/Objects/objects.package",
+            pack: "Base",
+            rel: "TSData/Res/Objects/objects.package",
+            resource: 0,
+            hash: OLDER,
+            same_as_beneath: false,
+            changes: null,
+          },
+        ]
+      : []),
   ],
   others: 0,
 });
@@ -598,7 +622,12 @@ export async function mockDaemon(page: Page) {
       callees,
       graph,
       read: text,
-      source: sourceOf(url.searchParams.get("syntax") ?? "sima", url.searchParams.get("owner"), file),
+      source: sourceOf(
+        url.searchParams.get("syntax") ?? "sima",
+        url.searchParams.get("owner"),
+        file,
+        url.searchParams.get("copy"),
+      ),
       overrides: stack(key),
       references: referencesOf(key),
       history: { key, files: [] },

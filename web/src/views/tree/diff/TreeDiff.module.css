@@ -1,0 +1,117 @@
+.diff {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.controls > fieldset {
+  margin-left: 0;
+}
+
+.grow {
+  flex: 1;
+}
+
+.dim,
+.note {
+  color: var(--muted);
+}
+
+.note,
+.error {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.error {
+  color: var(--err);
+}
+
+.pick {
+  max-width: 260px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: 12px var(--ui);
+}
+
+.table {
+  display: flex;
+  flex-direction: column;
+  overflow-x: auto;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  font-family: var(--code);
+  font-size: 11.5px;
+  line-height: 20px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 38px minmax(0, 1fr);
+}
+
+.num {
+  padding-right: 8px;
+  color: var(--muted);
+  font-size: 10px;
+  text-align: right;
+  opacity: 0.6;
+  user-select: none;
+}
+
+.text {
+  min-width: 0;
+  padding-left: 6px;
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+  cursor: default;
+}
+
+.text[data-side="left"] {
+  border-right: 1px solid var(--line-soft);
+}
+
+.row[data-kind="del"] .text[data-side="left"],
+.row[data-kind="change"] .text[data-side="left"] {
+  background: color-mix(in srgb, var(--err) 12%, transparent);
+}
+
+.row[data-kind="add"] .text[data-side="right"],
+.row[data-kind="change"] .text[data-side="right"] {
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+}
+
+.row[data-kind="add"] .text[data-side="left"],
+.row[data-kind="del"] .text[data-side="right"] {
+  background: repeating-linear-gradient(-45deg, transparent 0 4px, var(--line-soft) 4px 5px);
+}
+
+.text[data-marked] {
+  box-shadow: inset 2px 0 0 var(--accent);
+  background: var(--sel-strong);
+}
+
+.fold {
+  padding: 2px 0;
+  border: 0;
+  border-block: 1px solid var(--line-soft);
+  background: var(--panel);
+  color: var(--muted);
+  font: 11.5px var(--ui);
+}
+
+.fold:hover {
+  color: var(--text);
+}

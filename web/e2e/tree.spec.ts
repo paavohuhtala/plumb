@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Source } from "../src/api/Source";
-import { ANNOTATION_FILE, mockDaemon, object, tree } from "./mock";
+import { ANNOTATION_FILE, OLDER, mockDaemon, object, tree } from "./mock";
 
 test.beforeEach(async ({ page }) => {
   await mockDaemon(page);
@@ -130,6 +130,19 @@ test("X lists a name's references, and a call opens its tree at the calling node
   await expect(editors.getByRole("region", { name: "Assembly" }).locator("[data-selected]")).toContainText(
     'call global "Idle"',
   );
+});
+
+test("Overrides compares the copy in use with the one beneath it", async ({ page }) => {
+  await page.goto(`/resource?key=${encodeURIComponent(tree.key)}&part=overrides#token=test`);
+  const editors = page.getByRole("region", { name: "Editors" });
+  await expect(editors.getByRole("combobox", { name: "Older version" })).toHaveValue(OLDER);
+  const diff = editors.getByRole("region", { name: "Differences" });
+  await expect(diff).toContainText('call private "Find Channel" ()      -> n1 else true');
+  await expect(diff).toContainText('call private "Find Channel" ()      -> n1 else false');
+  await editors.getByRole("button", { name: "Every byte" }).click();
+  await expect(diff).toContainText("unused(b2: 0x01)");
+  await editors.getByRole("button", { name: "Sima", exact: true }).last().click();
+  await expect(editors.getByText("No differences in this syntax.")).toBeVisible();
 });
 
 test("comments and variable names are written as annotations, from the code and the inspector", async ({ page }) => {

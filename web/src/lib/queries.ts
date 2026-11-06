@@ -46,11 +46,17 @@ export function useTree(uri: string, enabled = true) {
 export type Syntax = "sima" | "sasm" | "sasm_exact";
 
 /** A tree's code in `syntax`, for the object in group `owner` or, without one, for all its users. Tree and symbol
- *  names are English whatever the game language. */
-export function useSource(key: string, syntax: Syntax, owner: string | null, enabled = true) {
+ *  names are English whatever the game language. `copy` reads the copy with that content hash, not the one in use. */
+export function useSource(
+  key: string,
+  syntax: Syntax,
+  owner: string | null,
+  enabled = true,
+  copy: string | null = null,
+) {
   return useQuery({
-    queryKey: ["source", key, owner, syntax],
-    queryFn: () => get<Source>("source", { key, syntax, owner: owner ?? undefined }),
+    queryKey: ["source", key, owner, syntax, copy],
+    queryFn: () => get<Source>("source", { key, syntax, owner: owner ?? undefined, copy: copy ?? undefined }),
     enabled,
   });
 }

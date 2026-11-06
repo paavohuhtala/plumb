@@ -29,8 +29,8 @@ import { codeLines, highlightKey, isTree, lineNodes, nodeOf, opens, type Segment
 import { TreePeek } from "./TreePeek";
 import styles from "./CodeView.module.css";
 
-/** Classes for token kinds; operators and plain text take the line's colour. */
-const KIND: Record<string, string | undefined> = {
+/** Classes for token kinds; operators and plain text take the line's colour. The diff view uses them too. */
+export const KIND: Record<string, string | undefined> = {
   keyword: styles.kw,
   name: styles.var,
   call: styles.fn,
