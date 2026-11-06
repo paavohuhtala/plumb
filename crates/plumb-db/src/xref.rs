@@ -257,22 +257,25 @@ impl Index {
     }
 
     /// The loaded OBJDs defining `guid`, the winning copy of each key, in load order from the
-    /// last: the game uses the first.
+    /// last, with the final pack's overrides first: the game uses the first.
     pub fn objects_with_guid(&self, guid: u32) -> Result<Vec<KeyQuery>> {
         let mut out = Vec::new();
         let mut seen = HashSet::new();
         for (schema, _) in self.schemas() {
             let mut stmt = self.conn.prepare(&format!(
-                "SELECT DISTINCT e.type, e.scope, e.instance, e.resource, e.hash
+                "SELECT DISTINCT e.type, e.scope, e.instance, e.resource, e.hash,
+                        lower(replace(p.path, char(92), '/')) LIKE '%/res/overrides/%'
                  FROM {schema}.guid g JOIN {schema}.entry e ON e.hash = g.hash
                  JOIN {schema}.package p ON p.id = e.package
                  WHERE g.guid = ?1 AND p.role = 'live'
                  ORDER BY p.position DESC, e.idx"
             ))?;
-            let rows: Vec<(u32, i64, u32, u32, [u8; 16])> = stmt
-                .query_map([guid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
+            let rows: Vec<(u32, i64, u32, u32, [u8; 16], bool)> = stmt
+                .query_map([guid], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
+                })?
                 .collect::<rusqlite::Result<_>>()?;
-            for (type_id, scope, instance, resource, hash) in rows {
+            for (type_id, scope, instance, resource, hash, overrides) in rows {
                 let type_id = TypeId(type_id);
                 if !seen.insert((scope, instance, resource)) {
                     continue;
@@ -281,11 +284,13 @@ impl Index {
                     .winner(type_id, scope, instance, resource)?
                     .is_some_and(|w| w.hash == hash)
                 {
-                    out.push(self.key_of(type_id, scope, instance, resource)?);
+                    out.push((overrides, self.key_of(type_id, scope, instance, resource)?));
                 }
             }
         }
-        Ok(out)
+        // The final pack's overrides load after every other definition, user content included.
+        out.sort_by_key(|(overrides, _)| !overrides);
+        Ok(out.into_iter().map(|(_, key)| key).collect())
     }
 
     /// What the winning copy of `key` refers to, in site order.
