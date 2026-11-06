@@ -18,12 +18,12 @@
 .twisty {
   width: 10px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--fs-xs);
 }
 
 .count {
   margin-left: auto;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-md);
   font-weight: 400;
 }

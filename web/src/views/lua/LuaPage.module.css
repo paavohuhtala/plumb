@@ -34,7 +34,7 @@
   grid-template-columns: max-content minmax(0, 1fr);
   gap: 3px 14px;
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--fs-md);
 }
 
 .intro div {
@@ -44,7 +44,7 @@
 .intro dt {
   color: var(--muted);
   font-family: var(--code);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
 }
 
 .intro dd {
@@ -69,13 +69,13 @@
 .head h2 {
   margin: 0;
   font-family: var(--code);
-  font-size: 14px;
+  font-size: var(--fs-lg);
   font-weight: 600;
 }
 
 .head span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .constants {
@@ -84,7 +84,7 @@
   gap: 4px 18px;
   margin: 0;
   font-family: var(--code);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
 }
 
 .constants div {
@@ -112,7 +112,7 @@
   width: 100%;
   padding: 4px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-md);
   background: none;
   color: var(--text);
   text-align: left;
@@ -122,7 +122,7 @@
   flex: 1;
   min-width: 0;
   font-family: var(--code);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
 
@@ -143,7 +143,7 @@ button.row:hover {
 .state {
   flex: none;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .functions li {

@@ -95,13 +95,13 @@
   box-sizing: border-box;
   padding: 5px 0;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   background: var(--bg);
   box-shadow:
     inset 0 1px 0 var(--gloss),
     0 1px 3px var(--shade);
   font-family: var(--code);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   line-height: 18px;
   cursor: default;
 }
@@ -137,7 +137,7 @@
 .index {
   padding-right: 9px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   text-align: right;
   opacity: 0.65;
 }
@@ -148,11 +148,11 @@
   display: grid;
   place-items: center;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: var(--panel);
   color: var(--s-ex);
   font-family: var(--code);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
 }
 
 .legend {
@@ -164,10 +164,10 @@
   gap: 12px;
   padding: 4px 10px;
   border: 1px solid var(--line-soft);
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: var(--bg);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
 }
 
 .legend i {
@@ -200,7 +200,7 @@
   gap: 1px;
   padding: 2px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: var(--bg);
   box-shadow:
     inset 0 1px 0 var(--gloss),
@@ -212,10 +212,10 @@
   height: 24px;
   padding: 0 8px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .tools button:hover {
@@ -269,13 +269,13 @@
   box-sizing: border-box;
   padding: 0 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   background: var(--bg);
   box-shadow:
     inset 0 1px 0 var(--gloss),
     0 1px 3px var(--shade);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--fs-md);
   font-weight: 500;
   text-align: left;
   white-space: nowrap;
@@ -284,7 +284,7 @@
 .callNode small {
   color: var(--muted);
   font-family: var(--code);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-weight: 400;
 }
 

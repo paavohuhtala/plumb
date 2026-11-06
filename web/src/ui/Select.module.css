@@ -1,8 +1,8 @@
 .select {
   padding: 3px 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--r-md);
   background: var(--bg);
   color: var(--text);
-  font: 12px var(--ui);
+  font: var(--fs-md) var(--ui);
 }

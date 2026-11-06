@@ -7,7 +7,7 @@
 
 .inspector h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-lg);
   font-weight: 600;
 }
 
@@ -19,7 +19,7 @@
 .sub {
   margin-top: 1px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .props {
@@ -32,23 +32,23 @@
 .props dt {
   padding-top: 1px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .props dd {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--fs-md);
   overflow-wrap: anywhere;
 }
 
 .props dd.code {
   font-family: var(--code);
-  font-size: 11px;
+  font-size: var(--fs-sm);
 }
 
 .empty {
   margin: 0;
   padding: 0 12px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }

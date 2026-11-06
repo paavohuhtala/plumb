@@ -16,7 +16,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--ui);
-  font-size: 13px;
+  font-size: var(--fs-base);
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
 }
@@ -54,11 +54,11 @@ pre {
 }
 
 kbd {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   padding: 1px 5px;
   border: 1px solid var(--line);
   border-bottom-width: 2px;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   color: var(--muted);
   background: var(--panel);
 }

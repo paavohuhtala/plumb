@@ -9,7 +9,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .controls > fieldset {
@@ -27,9 +27,9 @@
   overflow: auto;
   padding: 8px 12px;
   border: 1px solid var(--line-soft);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   background: var(--bg);
   font-family: var(--code);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
   line-height: 1.6;
 }

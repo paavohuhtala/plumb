@@ -3,7 +3,7 @@
   align-items: stretch;
   background: var(--chrome);
   border-top: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--fs-md);
   color: var(--muted);
 }
 

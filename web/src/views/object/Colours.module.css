@@ -17,7 +17,7 @@
 
 .subset {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .swatches {
@@ -34,14 +34,14 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .texture {
   width: 100%;
   aspect-ratio: 1;
   border: 1px solid var(--line-soft);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   background: var(--line-soft);
   object-fit: cover;
   box-sizing: border-box;
@@ -50,7 +50,7 @@
 .link {
   overflow: hidden;
   font-family: var(--code);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -58,5 +58,5 @@
 
 .default {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-sm);
 }

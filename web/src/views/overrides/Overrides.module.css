@@ -12,7 +12,7 @@
   grid-template-columns: 18px minmax(0, 1fr);
   gap: 0 8px;
   padding: 7px 9px;
-  border-radius: 9px;
+  border-radius: var(--r-md);
   border: 1px dashed var(--line);
   background: transparent;
 }
@@ -50,13 +50,13 @@
 
 .word {
   font-family: var(--code);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
 .place {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-md);
   overflow-wrap: anywhere;
 }
 
@@ -68,17 +68,17 @@
 .changes {
   margin: 0;
   padding-left: 16px;
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .changes code {
-  font-size: 11px;
+  font-size: var(--fs-sm);
 }
 
 .muted {
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .compare {
@@ -88,7 +88,7 @@
   border: 0;
   background: none;
   color: var(--link);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .compare:hover {

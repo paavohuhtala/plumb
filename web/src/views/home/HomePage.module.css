@@ -13,7 +13,7 @@
 
 .hero h2 {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--fs-xl);
   font-weight: 600;
 }
 
@@ -36,7 +36,7 @@
 
 .facts dt {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-md);
 }
 
 .facts dd {
@@ -60,7 +60,7 @@
   max-width: 420px;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 12.5px;
+  font-size: var(--fs-md);
 }
 
 .table th {
@@ -88,5 +88,5 @@
 .version {
   margin: 0;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
 }
