@@ -23,6 +23,7 @@ import type { SearchHit } from "../src/api/SearchHit";
 import type { Source } from "../src/api/Source";
 import type { SourceAnnotations } from "../src/api/SourceAnnotations";
 import type { Status } from "../src/api/Status";
+import type { Texture } from "../src/api/Texture";
 import type { Tree } from "../src/api/Tree";
 
 const GLOBALS = "7F92832C";
@@ -735,6 +736,26 @@ function modDetail(path: string): ModDetail {
 }
 
 /** Any resource's bytes: a float 1.0, then "Tuning" and padding, 40 bytes in all. */
+/** Any texture: a red pixel, as PNG. */
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+/** Any texture's size, format and mips. */
+export const texture: Texture = {
+  name: "tv-screen",
+  width: 64,
+  height: 32,
+  format: "DXT1",
+  alpha: false,
+  images: 1,
+  mips: [
+    { width: 64, height: 32 },
+    { width: 32, height: 16 },
+  ],
+};
+
 const BYTES = Buffer.from([
   0x00,
   0x00,
@@ -760,6 +781,7 @@ export async function mockDaemon(page: Page) {
   await page.route("**/api/**", (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/bytes") return route.fulfill({ body: BYTES, contentType: "application/octet-stream" });
+    if (url.pathname === "/api/image") return route.fulfill({ body: PNG, contentType: "image/png" });
     if (url.pathname === "/api/open" && route.request().method() === "POST") {
       const { path } = route.request().postDataJSON() as OpenFile;
       if (path.startsWith(ANNOTATIONS)) return route.fulfill({ status: 204 });
@@ -807,6 +829,7 @@ export async function mockDaemon(page: Page) {
       catalog,
       languages,
       lua,
+      texture,
       mods,
       conflicts,
       "mods/package": modDetail(url.searchParams.get("path") ?? ""),

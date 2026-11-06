@@ -1,0 +1,68 @@
+.image {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.controls > fieldset {
+  margin-left: 0;
+}
+
+.note,
+.error {
+  margin: 0;
+  color: var(--muted);
+}
+
+.error {
+  color: var(--err);
+}
+
+.pick {
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: 12px var(--ui);
+}
+
+/* A checkerboard behind the picture, so its alpha shows. */
+.stage {
+  overflow: auto;
+  max-height: min(70vh, 720px);
+  padding: 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background-color: #fff;
+  background-image:
+    linear-gradient(45deg, #d9d6e3 25%, transparent 25%), linear-gradient(-45deg, #d9d6e3 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #d9d6e3 75%), linear-gradient(-45deg, transparent 75%, #d9d6e3 75%);
+  background-position:
+    0 0,
+    0 8px,
+    8px -8px,
+    -8px 0;
+  background-size: 16px 16px;
+}
+
+.picture {
+  display: block;
+  image-rendering: pixelated;
+}
+
+.stage[data-fit] .picture {
+  max-width: 100%;
+  max-height: calc(min(70vh, 720px) - 26px);
+  object-fit: contain;
+  image-rendering: auto;
+}

@@ -20,6 +20,7 @@ import type { ResourceText } from "../api/ResourceText";
 import type { SearchHit } from "../api/SearchHit";
 import type { Source } from "../api/Source";
 import type { Status } from "../api/Status";
+import type { Texture } from "../api/Texture";
 import type { Tree } from "../api/Tree";
 import { useLang } from "./language";
 import { treeRef } from "./tree";
@@ -78,6 +79,24 @@ export const useBytes = (key: string, copy: string | null = null, enabled = true
   useQuery({
     queryKey: ["bytes", key, copy],
     queryFn: () => getBytes("bytes", { key, copy: copy ?? undefined }),
+    enabled,
+    staleTime: Infinity,
+  });
+
+/** A texture's size, pixel format and mip levels. */
+export const useTexture = (key: string, copy: string | null = null, enabled = true) =>
+  useQuery({
+    queryKey: ["texture", key, copy],
+    queryFn: () => get<Texture>("texture", { key, copy: copy ?? undefined }),
+    enabled,
+    staleTime: Infinity,
+  });
+
+/** A texture's mip level `mip` as PNG bytes; the daemon doesn't keep them, so they are kept here. */
+export const useImage = (key: string, copy: string | null, mip: number, enabled = true) =>
+  useQuery({
+    queryKey: ["image", key, copy, mip],
+    queryFn: () => getBytes("image", { key, copy: copy ?? undefined, mip }),
     enabled,
     staleTime: Infinity,
   });

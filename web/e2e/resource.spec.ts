@@ -5,6 +5,20 @@ test.beforeEach(async ({ page }) => {
   await mockDaemon(page);
 });
 
+test("a texture opens on its image, with its size, format and mip levels", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (r) => r.url().includes("/api/image") && asked.push(r.url()));
+  await page.goto(`/resource?key=${encodeURIComponent("plumb:TXTR/1C0532FA/FF9696D7/D14C2A38")}#token=test`);
+  const contents = page.getByRole("region", { name: "Contents" });
+  await expect(contents.getByRole("button", { name: "Image" })).toHaveAttribute("aria-pressed", "true");
+  await expect(contents).toContainText("64 × 32, DXT1");
+  await expect(contents.getByRole("img", { name: "tv-screen" })).toBeVisible();
+  await contents.getByRole("combobox", { name: "Mip level" }).selectOption("1");
+  await expect.poll(() => asked.some((u) => u.includes("mip=1"))).toBe(true);
+  await contents.getByRole("button", { name: "2×" }).click();
+  await expect(contents.getByRole("img", { name: "tv-screen" })).toHaveAttribute("width", "64");
+});
+
 test("a resource shows its text form, or its bytes with the values at the cursor", async ({ page }) => {
   await page.goto(`/resource?key=${encodeURIComponent("plumb:BCON/7F2785FB/1001")}#token=test`);
   const contents = page.getByRole("region", { name: "Contents" });
