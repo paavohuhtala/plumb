@@ -62,7 +62,11 @@ impl Lower {
             StmtKind::Let(_, None) => next,
             StmtKind::LetPrim(_, i) => self.add(L::Node(Form::Expr(NodeExpr::Intrinsic((**i).clone())), next, ERROR)),
             StmtKind::LetCall(l) => {
-                let copies = l.binds.iter().rev().fold(next, |next, b| match b.var {
+                let after = match &l.otherwise {
+                    sima::ast::Otherwise::IfLet(then, _) => self.block(then, next),
+                    _ => next,
+                };
+                let copies = l.binds.iter().rev().fold(after, |next, b| match b.var {
                     Some(v) => self.add(L::Node(
                         Form::Assign(sima::ast::Assign {
                             lhs: sima::ast::Place::Var(v),
@@ -78,7 +82,8 @@ impl Lower {
                 let f = match &l.otherwise {
                     sima::ast::Otherwise::Error => ERROR,
                     sima::ast::Otherwise::Return => FALSE,
-                    sima::ast::Otherwise::Else(b) => self.block(b, next),
+                    sima::ast::Otherwise::Else(b) | sima::ast::Otherwise::IfLet(_, Some(b)) => self.block(b, next),
+                    sima::ast::Otherwise::IfLet(_, None) => next,
                 };
                 self.add(L::Node(Form::Expr(l.call.clone()), copies, f))
             }

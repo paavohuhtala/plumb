@@ -87,6 +87,8 @@ extern fn get_motive(sim: Person, motive: Motive) -> i16;
 - `self` first says the tree reads the stack object it starts with; `me` takes no slot.
 - Object types name attributes: `semiglobal TelevisionChannelGlobals { requires_satellite_dish: bool, … }`, `#[group(0x…)] object Television: TVGlobals { power: bool @ 2 }`, `interface Channel: TelevisionChannelGlobals {}`. A field is the attribute after the one before, or `@ n`. Attributes a declaration leaves out keep their labels. A semi-global type is the group its name resolves to, or `#[group(0x…)]`; an object type needs `#[group(0x…)]`. Every semi-global has a type named by its GLOB's name, letters and digits only.
 - A literal enum names values: `enum Like { Hate, Dislike, Neutral, Enjoy, Love }`, each variant the value after the one before, from 0, or `= n`.
+- An enum over a BCON names its entries: with `#[bcon(TVGlobals, 0x2002)]`, each variant is the entry after the one before, or `@ n`, and `Like::Love` is a reference to its entry. A table lays fields over a BCON's entries: `#[bcon(TVGlobals, 0x2001)] table ChannelTuning { fun_max: [i16; Like], fun_inc: [i16; Like], extra: i16 @ 12 }`. A field is one entry, or `[T; n]` entries; `[T; Like]` has one entry for each of the enum's positions (entries of an enum over a BCON, values from 0 of a literal one) and is indexed by its variants: `ChannelTuning.fun_max[Like::Enjoy]`. `#[bcon(…)]` names the group as `impl` does, by number, or as `global`. No entry is two declarations'. References to entries the declarations name print by those names in every tree, typed or not.
+- An interface's methods are the trees Run Tree by Name finds by name in the stack object's tree table: `interface Channel: TelevisionChannelGlobals { #[tree_name("CT - Get Like Value", private)] fn like_value(me: Person) -> Like; }`. The scopes after the name are the ones searched, private always among them; without them every scope is. A method takes only `me` until Run Tree by Name's arguments are known.
 - A declaration that doesn't describe the tree is left out: another parameter count, a name another tree has, results the tree doesn't write on every path that returns true, or a missing `Option` where the tree can return false.
 
 ## Values
@@ -201,6 +203,7 @@ run_tree_by_name(name: 92, strings: global, how: push, skip_global, args: (local
 - **`unknown(bN: 0xVV, …)`** carries operand bits that no field covers but the game's handler reads: a few flags of unknown meaning, and the high bytes of owners some handlers read as words. Every handler has been traced, and `EXTRA_READS` in `crates/simantics-asm/src/prims.rs` lists these bits; any other bit outside the fields is never read, so the decompiler drops it.
 - **Node versions** are not part of Sima. When a BHAV loads, the game converts older versions of the primitives with versioned layouts to the newest layout, and no handler reads the version ([primitives.md](research/primitives.md#node-version-dependent-primitives)). So the decompiler applies the same conversion before decoding, `unknown` bits are positions in the newest layout, and the compiler always emits the newest version. In BHAV formats 1 and 0x8000–0x8002 the game skips the conversions of 0x19 and 0x24, and the decompiler does too.
 - **Output as an assignment.** A primitive that always exits true, raises no error, doesn't yield and writes exactly one place whenever it runs is written as an assignment to that place, with the field left out of the arguments: `temp[0] = random(below: 100)`, `local[2] = direction(degrees)`. A variable can be declared there, `let roll = random(below: 100);`; temps stay temps, since they are the thread's. A primitive that writes several places or can exit false keeps the call form, `set_to_next(search: …)`.
+- **Method calls:** `stack.like_value(me)`, or `channel.like_value(me)` on a loop's object, is Run Tree by Name of the method's tree name in the caller's thread, searching the scopes it declares. The name is the entry of the first table of tree names (STR# 0x12F), by scope, that has it, and it has to be there once. The call exits false when no tree has the name or the tree returns false, so its results read as `Option`: `let Some(like) = channel.like_value(me) else { continue; };`. `me` is written where the method declares it. The decompiler writes a node as a method call when that call is the same node.
 - **Without a description:** `tutorial()` is primitive 0x0A, which exits true. `prim(0xNN, [0x01, …])` emits any opcode with raw operand bytes; the obsolete primitives raise error 5.
 
 ## Statements
@@ -214,6 +217,7 @@ run_tree_by_name(name: 92, strings: global, how: push, skip_global, args: (local
 | `let (x, _) = f(…);` | Calls a function with results and declares a variable per result, `_` for one it doesn't keep; a false exit takes the Error exit |
 | `let x = f(…)?;` | The same; a false exit returns false (`None`) from this function |
 | `let Some(x) = f(…) else { … };` | The same; a false exit runs the block, which has to leave (`return`, `break`, `continue`, `goto`, `error()`) |
+| `if let Some(x) = f(…) { … } else { … }` | Calls the function; on its true exit declares the variables for the first block, on its false exit runs the `else` block |
 | `f(…);` | Call or primitive; a false exit takes the Error exit, as in half of Maxis' calls |
 | `f(…)?;` | Call or primitive; a false exit returns false from this function |
 | `_ = e;` | Evaluates a node expression and continues on either exit |
@@ -262,6 +266,7 @@ statement    = { attribute } [ LABEL ":" ] stmt ;
 stmt         = ";"
              | "let" [ "mut" ] IDENT [ ":" type ] [ "=" value ] ";"
              | "let" ( binds "=" node_call [ "?" ] | "Some" "(" binds ")" "=" node_call "else" block ) ";"
+             | "if" "let" "Some" "(" binds ")" "=" node_call block [ "else" ( block | stmt ) ]
              | assignment ";"
              | place "=" node_call ";"
              | node_call [ "?" ] ";"
@@ -295,7 +300,8 @@ comparison   = value cmp_op value ;
 cmp_op       = "==" | "!=" | "<" | "<=" | ">" | ">=" ;
 method_test  = place "." ( "has_flag" | "inc_lt" | "dec_gt" ) "(" value ")" ;
 
-node_call    = [ ANCHOR ] [ "await" ] callee "(" [ arg { "," arg } [ "," ] ] ")" ;
+node_call    = [ ANCHOR ] [ "await" ] ( callee "(" [ arg { "," arg } [ "," ] ] ")" | method_call ) ;
+method_call  = ( "stack" | IDENT ) "." IDENT "(" [ "me" ] ")" ;
 callee       = IDENT | "bhav" "(" INT ")" ;
 arg          = value                                    (* positional: tree calls, prim *)
              | "[" [ INT { "," INT } ] "]"              (* raw operand bytes: prim *)

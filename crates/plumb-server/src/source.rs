@@ -214,7 +214,8 @@ fn make(
     let object = owner;
     let view = index.group_view(&reach.scopes)?;
     let symbols = PackageSymbols::new(&view);
-    let env = reach.env(&view, &symbols);
+    let types = types(index, &symbols, reach.declarations.as_deref())?;
+    let env = reach.env(&view, &symbols, Some(types.clone()));
     let bhav = reach.bhav(&view)?;
     let disassembled = |syntax: Syntax, diagnostics: Vec<api::SourceDiagnostic>| {
         let frame = symbols.frame(group(tree_group), instance);
@@ -383,7 +384,7 @@ fn make(
         webs: d.webs.clone(),
         comments,
         names,
-        types: Some(types(index, &symbols, reach.declarations.as_deref())?),
+        types: Some(types),
     };
     let printed = sima::print::printed_with(&d.function, env.context(), &extras);
     let lines = Lines::new(&printed.text);
@@ -424,7 +425,10 @@ fn make(
             range: lines.range(t.start, t.end),
             kind: token_kind(t.kind),
             target: t.refers.as_ref().and_then(|r| targets.of(r)),
-            value: t.refers.as_ref().and_then(&mut constant),
+            value: t.refers.as_ref().and_then(|r| match r {
+                Ref::Variant { value, .. } => Some(value.to_string()),
+                r => constant(r),
+            }),
         })
         .collect();
     // Annotations whose variable or node the output no longer has, after the tree or the
@@ -644,6 +648,7 @@ impl Targets {
             Ref::Primitive { opcode } => format!("plumb:primitive/{opcode:X}"),
             Ref::Label(label) => format!("{}#'{label}", self.tree),
             Ref::Node(node) => format!("{}#n{node}", self.tree),
+            Ref::Variant { .. } => return None,
         })
     }
 }
@@ -741,7 +746,13 @@ impl Reach {
     }
 
     /// The decompiler's view of the program around the tree, over `view` of [`Self::scopes`].
-    pub fn env<'a>(&self, view: &'a plumb_db::GroupView, symbols: &PackageSymbols) -> SourceEnv<'a> {
+    /// With `types`, Run Tree by Name nodes print as the methods the library declares.
+    pub fn env<'a>(
+        &self,
+        view: &'a plumb_db::GroupView,
+        symbols: &PackageSymbols,
+        types: Option<std::sync::Arc<sima::types::Types>>,
+    ) -> SourceEnv<'a> {
         let names = match self.owner {
             Some(o) => symbols.for_object(group(o)),
             None => symbols.for_tree(group(self.tree_group), self.instance),
@@ -752,8 +763,12 @@ impl Reach {
                 Some(r) => env.with_results(r.clone()),
                 None => env,
             };
-            match &self.declarations {
+            let env = match &self.declarations {
                 Some(d) => env.with_declarations(d.clone()),
+                None => env,
+            };
+            match &types {
+                Some(t) => env.with_types(t.clone()),
                 None => env,
             }
         };
@@ -1135,6 +1150,10 @@ impl Env for SourceEnv<'_> {
             return None;
         }
         self.owner.result_temps(tree)
+    }
+
+    fn types(&self) -> Option<&sima::types::Types> {
+        self.owner.types()
     }
 
     fn declaration(&self, tree: u16) -> Option<Result<std::sync::Arc<sima::library::TreeDecl>, String>> {

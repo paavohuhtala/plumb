@@ -37,6 +37,7 @@ pub struct OwnerEnv<'a> {
     summaries: RefCell<HashMap<u16, Option<Summary>>>,
     results: OnceCell<Arc<Results>>,
     declarations: Option<Arc<Declarations>>,
+    types: Option<Arc<sima::types::Types>>,
 }
 
 impl<'a> OwnerEnv<'a> {
@@ -52,6 +53,7 @@ impl<'a> OwnerEnv<'a> {
             summaries: RefCell::new(HashMap::new()),
             results: OnceCell::new(),
             declarations: None,
+            types: None,
         }
     }
 
@@ -74,6 +76,12 @@ impl<'a> OwnerEnv<'a> {
     /// results.
     pub fn with_declarations(mut self, declarations: Arc<Declarations>) -> Self {
         self.declarations = Some(declarations);
+        self
+    }
+
+    /// With the library's types, whose interfaces' methods Run Tree by Name nodes call.
+    pub fn with_types(mut self, types: Arc<sima::types::Types>) -> Self {
+        self.types = Some(types);
         self
     }
 
@@ -261,6 +269,10 @@ impl<'a> OwnerEnv<'a> {
 }
 
 impl Env for OwnerEnv<'_> {
+    fn types(&self) -> Option<&sima::types::Types> {
+        self.types.as_deref()
+    }
+
     fn context(&self) -> Context<'_> {
         Context {
             symbols: &self.names,

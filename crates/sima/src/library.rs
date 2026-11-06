@@ -35,8 +35,22 @@
 //! ```
 //!
 //! A literal enum names values: `enum Like { Hate, Dislike, Neutral, Enjoy, Love }`, each
-//! variant the value after the one before, from 0, or `= n`. Enums over a BCON
-//! (`#[bcon(…)]`) and tables are read past.
+//! variant the value after the one before, from 0, or `= n`. An enum over a BCON names its
+//! entries instead, each variant the entry after the one before or `@ n`, and a table lays
+//! fields over a BCON's entries:
+//!
+//! ```sima
+//! #[bcon(TVGlobals, 0x2002)]
+//! enum Like { Hate, Dislike, Neutral, Enjoy, Love }
+//!
+//! #[bcon(TVGlobals, 0x2001)]
+//! table ChannelTuning {
+//!     fun_max: [i16; Like],
+//!     fun_inc: [i16; Like],
+//! }
+//! ```
+//!
+//! `#[bcon(…)]` names the group as `impl` does, by number, or as `global`.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -201,6 +215,24 @@ pub struct TypeDecl {
     pub base: Option<String>,
     /// The attributes it names: the object's for an object, the semi-global's otherwise.
     pub fields: Vec<FieldDecl>,
+    /// An interface's methods.
+    pub methods: Vec<MethodDecl>,
+    pub doc: Option<String>,
+    pub at: Location,
+}
+
+/// An interface's method: the tree Run Tree by Name finds by `tree_name` in the stack
+/// object's tree table, searching its private trees and, unless the search leaves them out,
+/// its semi-global and global ones.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MethodDecl {
+    pub name: String,
+    pub tree_name: String,
+    pub semiglobal: bool,
+    pub global: bool,
+    /// `me`, with its type; the tree runs in the caller's thread, with the caller's `me`.
+    pub me: Option<Option<Type>>,
+    pub results: Option<ResultsDecl>,
     pub doc: Option<String>,
     pub at: Location,
 }
@@ -214,13 +246,73 @@ pub struct FieldDecl {
     pub index: u16,
 }
 
-/// A literal enum's declaration.
+/// An enum's declaration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnumDecl {
     pub name: String,
+    /// Each variant's value, or its entry in an enum over a BCON.
     pub variants: Vec<(String, i16)>,
+    /// The BCON whose entries the variants are.
+    pub bcon: Option<BconRef>,
     pub doc: Option<String>,
     pub at: Location,
+}
+
+/// The BCON an enum or table reads, as written: `#[bcon(TVGlobals, 0x2002)]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BconRef {
+    pub group: GroupRef,
+    pub instance: u16,
+}
+
+/// How many entries a table field has: `[i16; 5]`, or one for each position of an enum,
+/// `[i16; Like]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Len {
+    Count(u16),
+    Enum(String),
+}
+
+/// `name: T`, `name: [T; len]`, either with `@ n` for its first entry; otherwise the entry
+/// after the field before.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableField {
+    pub name: String,
+    pub ty: Type,
+    pub len: Option<Len>,
+    pub entry: Option<u16>,
+}
+
+/// A table's declaration: fields over a BCON's entries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableDecl {
+    pub name: String,
+    pub bcon: BconRef,
+    pub fields: Vec<TableField>,
+    pub doc: Option<String>,
+    pub at: Location,
+}
+
+/// A table field's entries, once its enums are known: from `start`, one, or `len` indexed
+/// by the positions of `index` when it names an enum.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldLayout {
+    pub name: String,
+    pub start: u16,
+    pub len: Option<u16>,
+    pub index: Option<String>,
+}
+
+impl EnumDecl {
+    /// The positions its variants index a table field by: an enum over a BCON's entries, a
+    /// literal enum's values from 0.
+    pub fn positions(&self) -> impl Iterator<Item = (u16, &str)> {
+        let bcon = self.bcon.is_some();
+        self.variants
+            .iter()
+            .filter(move |(_, v)| bcon || *v >= 0)
+            .map(|(n, v)| (*v as u16, n.as_str()))
+    }
 }
 
 /// One library file, parsed.
@@ -232,6 +324,7 @@ pub struct LibraryFile {
     pub trees: Vec<TreeDecl>,
     pub types: Vec<TypeDecl>,
     pub enums: Vec<EnumDecl>,
+    pub tables: Vec<TableDecl>,
     pub problems: Vec<Problem>,
 }
 
@@ -247,6 +340,7 @@ impl LibraryFile {
             trees: Vec::new(),
             types: Vec::new(),
             enums: Vec::new(),
+            tables: Vec::new(),
             problems: Vec::new(),
         };
         let mut reader = Reader {
@@ -283,6 +377,7 @@ impl Library {
                         trees: Vec::new(),
                         types: Vec::new(),
                         enums: Vec::new(),
+                        tables: Vec::new(),
                         problems: vec![Problem {
                             path: Arc::from(path.as_path()),
                             line: 0,
@@ -337,7 +432,7 @@ impl Library {
                 }
             }
         }
-        // Object types and enums share one namespace.
+        // Object types, enums and tables share one namespace.
         let mut type_root: HashMap<String, usize> = HashMap::new();
         let mut claim = |name: &str, root: usize, at: &Location, d: &mut Declarations| match type_root.get(name) {
             Some(&r) if r == root => {
@@ -378,9 +473,127 @@ impl Library {
                     d.types.insert(t.name.clone(), (Arc::new(t.clone()), group));
                 }
             }
+            for t in &f.tables {
+                if claim(&t.name, f.root, &t.at, &mut d) {
+                    d.tables.insert(t.name.clone(), Arc::new(t.clone()));
+                }
+            }
         }
+        self.resolve_bcons(&mut d, group_named);
         d
     }
+
+    /// The BCONs of enums and tables, and the entries each claims. A declaration whose group
+    /// doesn't resolve, or that claims an entry another has, is left out.
+    fn resolve_bcons(&self, d: &mut Declarations, group_named: &dyn Fn(&str) -> Option<u32>) {
+        let group_of = |b: &BconRef| match &b.group {
+            GroupRef::Global => Ok(GLOBAL_GROUP),
+            GroupRef::Id(g) => Ok(*g),
+            GroupRef::Named(n) => group_named(n).ok_or_else(|| format!("no group is named `{n}`")),
+        };
+        let mut claimed: HashMap<(u32, u16), BTreeMap<u16, String>> = HashMap::new();
+        let mut claim = |key: (u32, u16), entries: &[u16], name: &str| -> Result<(), String> {
+            let map = claimed.entry(key).or_default();
+            if let Some((e, other)) = entries.iter().find_map(|e| Some((e, map.get(e)?))) {
+                return Err(format!(
+                    "entry {e} of BCON 0x{:04X} in group 0x{:08X} is `{other}`'s",
+                    key.1, key.0
+                ));
+            }
+            for &e in entries {
+                map.insert(e, name.to_owned());
+            }
+            Ok(())
+        };
+        let applies = |d: &Declarations, e: &EnumDecl| d.enums.get(&e.name).is_some_and(|x| x.at == e.at);
+        for f in &self.files {
+            for e in f.enums.iter().filter(|e| e.bcon.is_some()) {
+                if !applies(d, e) {
+                    continue;
+                }
+                let b = e.bcon.as_ref().expect("a BCON enum");
+                let mut entries: Vec<u16> = e.variants.iter().map(|(_, v)| *v as u16).collect();
+                entries.sort_unstable();
+                entries.dedup();
+                let key = group_of(b).map(|g| (g, b.instance));
+                match key.and_then(|key| claim(key, &entries, &e.name).map(|()| key)) {
+                    Ok(key) => {
+                        d.bcons.insert(e.name.clone(), key);
+                    }
+                    Err(m) => {
+                        d.problems.push(problem_at(&e.at, m));
+                        d.enums.remove(&e.name);
+                    }
+                }
+            }
+        }
+        for f in &self.files {
+            for t in &f.tables {
+                if !d.tables.get(&t.name).is_some_and(|x| x.at == t.at) {
+                    continue;
+                }
+                let laid = layout(t, d).and_then(|l| {
+                    let mut entries = Vec::new();
+                    for (k, x) in l.iter().enumerate() {
+                        for e in x.start..x.start + x.len.unwrap_or(1) {
+                            if let Some(y) = l[..k]
+                                .iter()
+                                .find(|y| (y.start..y.start + y.len.unwrap_or(1)).contains(&e))
+                            {
+                                return Err(format!("fields `{}` and `{}` share entry {e}", y.name, x.name));
+                            }
+                            entries.push(e);
+                        }
+                    }
+                    let key = (group_of(&t.bcon)?, t.bcon.instance);
+                    claim(key, &entries, &t.name)?;
+                    Ok((key, l))
+                });
+                match laid {
+                    Ok((key, l)) => {
+                        d.bcons.insert(t.name.clone(), key);
+                        d.layouts.insert(t.name.clone(), l);
+                    }
+                    Err(m) => {
+                        d.problems.push(problem_at(&t.at, m));
+                        d.tables.remove(&t.name);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A table's fields as entries, with the enums of `d` giving lengths by enum.
+fn layout(t: &TableDecl, d: &Declarations) -> Result<Vec<FieldLayout>, String> {
+    let mut out = Vec::new();
+    let mut next = 0u16;
+    for f in &t.fields {
+        let start = f.entry.unwrap_or(next);
+        let (len, index) = match &f.len {
+            None => (None, None),
+            Some(Len::Count(n)) => (Some(*n), None),
+            Some(Len::Enum(e)) => {
+                let decl = d.enums.get(e).ok_or_else(|| format!("no enum is named `{e}`"))?;
+                let n = decl
+                    .positions()
+                    .map(|(p, _)| p + 1)
+                    .max()
+                    .ok_or_else(|| format!("`{e}` has no variant to index by"))?;
+                (Some(n), Some(e.clone()))
+            }
+        };
+        next = start
+            .checked_add(len.unwrap_or(1))
+            .ok_or_else(|| format!("`{}` runs past entry 0xFFFF", f.name))?;
+        out.push(FieldLayout {
+            name: f.name.clone(),
+            start,
+            len,
+            index,
+        });
+    }
+    Ok(out)
 }
 
 /// The global group's ID.
@@ -394,6 +607,10 @@ pub struct Declarations {
     /// Object types by name, with the group each is of.
     types: BTreeMap<String, (Arc<TypeDecl>, Option<u32>)>,
     enums: BTreeMap<String, Arc<EnumDecl>>,
+    tables: BTreeMap<String, Arc<TableDecl>>,
+    /// The BCON each enum over one and each table reads, by group and instance.
+    bcons: HashMap<String, (u32, u16)>,
+    layouts: HashMap<String, Vec<FieldLayout>>,
     /// Declarations left out: a group name nothing resolves, a tree declared twice.
     pub problems: Vec<Problem>,
 }
@@ -418,8 +635,70 @@ impl Declarations {
         self.enums.values()
     }
 
+    /// The tables, by name.
+    pub fn tables(&self) -> impl Iterator<Item = &Arc<TableDecl>> {
+        self.tables.values()
+    }
+
+    /// The BCON an enum over one or a table reads, by group and instance.
+    pub fn bcon(&self, name: &str) -> Option<(u32, u16)> {
+        self.bcons.get(name).copied()
+    }
+
+    /// A table's fields as entries.
+    pub fn layout(&self, table: &str) -> Option<&[FieldLayout]> {
+        self.layouts.get(table).map(Vec::as_slice)
+    }
+
+    /// Variants and fields past the end of their BCON, with `len` giving a BCON's entry count,
+    /// `None` where it is missing.
+    pub fn stale_bcons(&self, len: &dyn Fn(u32, u16) -> Option<usize>) -> Vec<Problem> {
+        let mut out = Vec::new();
+        let missing = |(g, i): (u32, u16)| format!("BCON 0x{i:04X} of group 0x{g:08X} doesn't exist");
+        for e in self.enums.values() {
+            let Some(key) = self.bcon(&e.name) else { continue };
+            let Some(n) = len(key.0, key.1) else {
+                out.push(problem_at(&e.at, missing(key)));
+                continue;
+            };
+            for (v, entry) in &e.variants {
+                if *entry as u16 as usize >= n {
+                    out.push(problem_at(
+                        &e.at,
+                        format!(
+                            "`{}::{v}` is entry {entry}, past the end of BCON 0x{:04X} ({n} entries)",
+                            e.name, key.1
+                        ),
+                    ));
+                }
+            }
+        }
+        for t in self.tables.values() {
+            let (Some(key), Some(l)) = (self.bcon(&t.name), self.layout(&t.name)) else {
+                continue;
+            };
+            let Some(n) = len(key.0, key.1) else {
+                out.push(problem_at(&t.at, missing(key)));
+                continue;
+            };
+            for f in l {
+                let last = usize::from(f.start) + usize::from(f.len.unwrap_or(1)) - 1;
+                if last >= n {
+                    out.push(problem_at(
+                        &t.at,
+                        format!(
+                            "`{}.{}` reaches entry {last}, past the end of BCON 0x{:04X} ({n} entries)",
+                            t.name, f.name, key.1
+                        ),
+                    ));
+                }
+            }
+        }
+        out
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.trees.is_empty() && self.types.is_empty() && self.enums.is_empty()
+        self.trees.is_empty() && self.types.is_empty() && self.enums.is_empty() && self.tables.is_empty()
     }
 
     pub fn len(&self) -> usize {
@@ -547,7 +826,7 @@ impl Reader<'_, '_> {
         let mut id = None;
         let mut temps = None;
         let mut by_number = None;
-        let mut bcon = false;
+        let mut bcon = None;
         while c.eat("#[") {
             let at = c.pos();
             match c.ident() {
@@ -561,25 +840,26 @@ impl Reader<'_, '_> {
                     by_number = Some(c.u32().map_err(fail)?);
                     c.expect(")").map_err(fail)?;
                 }
-                Some("results") => {
+                Some("results") => temps = Some((at, results_attr(c, at)?)),
+                Some("bcon") => {
                     c.expect("(").map_err(fail)?;
-                    let mut list = Vec::new();
-                    while !c.eat(")") {
-                        if !list.is_empty() {
-                            c.expect(",").map_err(fail)?;
+                    c.skip_ws();
+                    let group = if matches!(c.peek(), Some(ch) if ch.is_ascii_digit()) {
+                        GroupRef::Id(c.u32().map_err(fail)?)
+                    } else {
+                        match c.ident() {
+                            Some("global") => GroupRef::Global,
+                            Some(n) => GroupRef::Named(n.to_owned()),
+                            None => return Err((c.pos(), "expected a group".to_owned())),
                         }
-                        c.skip_ws();
-                        let r = DataRef::parse(c).map_err(fail)?;
-                        if r.owner != TEMP || r.value >= 8 {
-                            return Err((at, "results are temps 0 to 7".to_owned()));
-                        }
-                        list.push(r.value);
-                    }
-                    temps = Some((at, list));
+                    };
+                    c.expect(",").map_err(fail)?;
+                    let instance = c.u16().map_err(fail)?;
+                    c.expect(")").map_err(fail)?;
+                    bcon = Some(BconRef { group, instance });
                 }
                 // Attributes of the declarations read past.
-                Some(name) => {
-                    bcon |= name == "bcon";
+                Some(_) => {
                     let mut depth = 1;
                     while depth > 0 {
                         c.skip_ws();
@@ -605,6 +885,10 @@ impl Reader<'_, '_> {
             c.expect("]").map_err(fail)?;
         }
         let at = c.pos();
+        let table = c.peek_ident() == Some("table");
+        if bcon.is_some() && !table && c.peek_ident() != Some("enum") {
+            return Err((at, "`#[bcon(…)]` goes on an enum or a table".to_owned()));
+        }
         if c.eat_keyword("impl") {
             if group.is_some() {
                 return Err((at, "an `impl` block can't hold another".to_owned()));
@@ -640,15 +924,19 @@ impl Reader<'_, '_> {
             c.ident();
             return self.type_decl(c, kind, by_number, doc, start);
         }
-        if !bcon && c.peek_ident() == Some("enum") {
+        if table || c.peek_ident() == Some("enum") {
             if group.is_some() {
-                return Err((at, "an enum goes outside `impl` blocks".to_owned()));
+                return Err((at, "an enum or a table goes outside `impl` blocks".to_owned()));
             }
             if id.is_some() || temps.is_some() || by_number.is_some() {
-                return Err((at, "an enum takes no attributes".to_owned()));
+                return Err((at, "an enum or a table takes only `#[bcon(…)]`".to_owned()));
             }
             c.ident();
-            return self.enum_decl(c, doc, start);
+            if table {
+                let bcon = bcon.ok_or_else(|| (at, "a table needs `#[bcon(…)]`".to_owned()))?;
+                return self.table_decl(c, bcon, doc, start);
+            }
+            return self.enum_decl(c, bcon, doc, start);
         }
         if by_number.is_some() {
             return Err((at, "`#[group(…)]` goes on an `impl` block or a type".to_owned()));
@@ -688,78 +976,12 @@ impl Reader<'_, '_> {
             }
             (Some(g), _) => g.clone(),
         };
-        c.expect("(").map_err(fail)?;
-        let (mut me, mut receiver, mut params) = (None, false, Vec::new());
-        let mut first = true;
-        while !c.eat(")") {
-            if !first {
-                c.expect(",").map_err(fail)?;
-                if c.eat(")") {
-                    break;
-                }
-            }
-            let at = c.pos();
-            first = false;
-            if c.eat_keyword("self") {
-                if receiver || me.is_some() || !params.is_empty() {
-                    return Err((at, "`self` comes first".to_owned()));
-                }
-                receiver = true;
-                continue;
-            }
-            if c.eat_keyword("me") {
-                if !params.is_empty() || me.is_some() {
-                    return Err((at, "`me` comes before the parameters".to_owned()));
-                }
-                me = Some(if c.eat(":") { Some(ty(c)?) } else { None });
-                continue;
-            }
-            let p = c.ident().ok_or_else(|| (c.pos(), "expected a parameter".to_owned()))?;
-            if p != "_" && RESERVED.contains(&p) {
-                return Err((at, format!("`{p}` is reserved")));
-            }
-            if p != "_" && params.iter().any(|q: &ParamDecl| q.name.as_deref() == Some(p)) {
-                return Err((at, format!("two parameters are named `{p}`")));
-            }
-            c.expect(":").map_err(fail)?;
-            let t = ty(c)?;
-            params.push(ParamDecl {
-                name: (p != "_").then(|| p.to_owned()),
-                ty: t,
-            });
-        }
-        c.expect("->").map_err(fail)?;
-        let rt_at = c.pos();
-        let rt = ty(c)?;
-        let (option, types) = match rt {
-            Type::Name(n) if n == "bool" => (false, Vec::new()),
-            Type::Option(inner) => match *inner {
-                Type::Tuple(items) => (true, items),
-                t => (true, vec![t]),
-            },
-            Type::Tuple(items) => (false, items),
-            t => (false, vec![t]),
-        };
-        let results = if types.is_empty() {
-            if option {
-                return Err((rt_at, "`Option` holds a value".to_owned()));
-            }
-            if let Some((at, _)) = temps {
-                return Err((at, "`#[results(…)]` needs results".to_owned()));
-            }
-            None
-        } else {
-            let temps = match temps {
-                Some((_, list)) if list.len() == types.len() => list,
-                Some((at, _)) => return Err((at, "`#[results(…)]` names a temp per result".to_owned())),
-                None if types.len() > 8 => return Err((rt_at, "at most 8 results".to_owned())),
-                None => (0..types.len() as u16).collect(),
-            };
-            if temps.windows(2).any(|w| w[0] >= w[1]) {
-                return Err((rt_at, "results are in increasing temps".to_owned()));
-            }
-            Some(ResultsDecl { types, temps, option })
-        };
+        let Signature {
+            me,
+            receiver,
+            params,
+            results,
+        } = signature(c, temps)?;
         c.expect(";").map_err(fail)?;
         let end = c.end();
         let line = self.src[..start].matches('\n').count() + 1;
@@ -812,12 +1034,21 @@ impl Reader<'_, '_> {
             None
         };
         let mut fields = Vec::new();
+        let mut methods = Vec::new();
         if kind == TypeKind::Interface {
-            // Methods come with interfaces' calls; their bodies are read past.
             if !c.eat(";") {
                 c.expect("{").map_err(fail)?;
-                let open = c.pos() - 1;
-                c.set_pos(skip_item(self.src, open));
+                loop {
+                    let doc = self.doc(c);
+                    if c.eat("}") {
+                        break;
+                    }
+                    let m = self.method(c, doc)?;
+                    if methods.iter().any(|n: &MethodDecl| n.name == m.name) {
+                        return Err((m.at.start, format!("two methods are named `{}`", m.name)));
+                    }
+                    methods.push(m);
+                }
             }
         } else if !c.eat(";") {
             c.expect("{").map_err(fail)?;
@@ -858,6 +1089,7 @@ impl Reader<'_, '_> {
             group,
             base,
             fields,
+            methods,
             doc,
             at: Location {
                 path: self.path.clone(),
@@ -870,7 +1102,13 @@ impl Reader<'_, '_> {
     }
 
     /// A literal enum after its keyword.
-    fn enum_decl(&mut self, c: &mut Cursor, doc: Option<String>, start: usize) -> Result<(), Fail> {
+    fn enum_decl(
+        &mut self,
+        c: &mut Cursor,
+        bcon: Option<BconRef>,
+        doc: Option<String>,
+        start: usize,
+    ) -> Result<(), Fail> {
         let name_at = c.pos();
         let name = c
             .ident()
@@ -897,7 +1135,11 @@ impl Reader<'_, '_> {
             if variants.iter().any(|(w, _)| w == v) {
                 return Err((at, format!("two variants are named `{v}`")));
             }
-            let value = if c.eat("=") {
+            let value = if bcon.is_some() && c.eat("=") {
+                return Err((at, "an enum over a BCON names entries: `@ n`".to_owned()));
+            } else if bcon.is_some() && c.eat("@") {
+                c.int_in(0, 0x7FFF).map_err(fail)?
+            } else if bcon.is_none() && c.eat("=") {
                 c.int_in(-0x8000, 0xFFFF).map_err(fail)?
             } else if next > 0x7FFF {
                 return Err((at, format!("`{v}` would be {next}, past `i16`")));
@@ -912,6 +1154,153 @@ impl Reader<'_, '_> {
         self.file.enums.push(EnumDecl {
             name,
             variants,
+            bcon,
+            doc,
+            at: Location {
+                path: self.path.clone(),
+                start,
+                end: c.end(),
+                line,
+            },
+        });
+        Ok(())
+    }
+
+    /// An interface's method, from its attributes to its `;`.
+    fn method(&mut self, c: &mut Cursor, doc: Option<String>) -> Result<MethodDecl, Fail> {
+        let start = c.pos();
+        let (mut tree_name, mut temps) = (None, None);
+        let (mut semiglobal, mut global) = (true, true);
+        while c.eat("#[") {
+            let at = c.pos();
+            match c.ident() {
+                Some("tree_name") => {
+                    c.expect("(").map_err(fail)?;
+                    c.skip_ws();
+                    let name = c.string().map_err(fail)?;
+                    tree_name = Some(String::from_utf8_lossy(&name).into_owned());
+                    let mut scopes = Vec::new();
+                    while c.eat(",") {
+                        let s_at = c.pos();
+                        match c.ident() {
+                            Some(s @ ("private" | "semiglobal" | "global")) if !scopes.contains(&s) => scopes.push(s),
+                            _ => return Err((s_at, "expected `private`, `semiglobal` or `global` once".to_owned())),
+                        }
+                    }
+                    c.expect(")").map_err(fail)?;
+                    if !scopes.is_empty() {
+                        if !scopes.contains(&"private") {
+                            return Err((at, "the search always takes the private trees".to_owned()));
+                        }
+                        semiglobal = scopes.contains(&"semiglobal");
+                        global = scopes.contains(&"global");
+                    }
+                }
+                Some("results") => temps = Some((at, results_attr(c, at)?)),
+                _ => return Err((at, "a method takes `#[tree_name(…)]` and `#[results(…)]`".to_owned())),
+            }
+            c.expect("]").map_err(fail)?;
+        }
+        let at = c.pos();
+        c.expect_keyword("fn").map_err(fail)?;
+        let name_at = c.pos();
+        let name = c
+            .ident()
+            .ok_or_else(|| (c.pos(), "expected the method's name".to_owned()))?
+            .to_owned();
+        if RESERVED.contains(&name.as_str()) || crate::types::is_member(&name) {
+            return Err((name_at, format!("`{name}` is reserved")));
+        }
+        let tree_name = tree_name.ok_or_else(|| (at, "a method needs `#[tree_name(\"…\")]`".to_owned()))?;
+        let sig = signature(c, temps)?;
+        if sig.receiver || !sig.params.is_empty() {
+            return Err((
+                at,
+                "a method takes only `me` until Run Tree by Name's arguments are known".to_owned(),
+            ));
+        }
+        c.expect(";").map_err(fail)?;
+        let line = self.src[..start].matches('\n').count() + 1;
+        Ok(MethodDecl {
+            name,
+            tree_name,
+            semiglobal,
+            global,
+            me: sig.me,
+            results: sig.results,
+            doc,
+            at: Location {
+                path: self.path.clone(),
+                start,
+                end: c.end(),
+                line,
+            },
+        })
+    }
+
+    /// A table after its keyword.
+    fn table_decl(&mut self, c: &mut Cursor, bcon: BconRef, doc: Option<String>, start: usize) -> Result<(), Fail> {
+        let name_at = c.pos();
+        let name = c
+            .ident()
+            .ok_or_else(|| (c.pos(), "expected the table's name".to_owned()))?
+            .to_owned();
+        if RESERVED.contains(&name.as_str()) || crate::types::BUILT_IN.contains(&name.as_str()) {
+            return Err((name_at, format!("`{name}` is reserved")));
+        }
+        c.expect("{").map_err(fail)?;
+        let mut fields: Vec<TableField> = Vec::new();
+        while !c.eat("}") {
+            if !fields.is_empty() {
+                c.expect(",").map_err(fail)?;
+                if c.eat("}") {
+                    break;
+                }
+            }
+            let at = c.pos();
+            let f = c.ident().ok_or_else(|| (c.pos(), "expected a field".to_owned()))?;
+            if RESERVED.contains(&f) {
+                return Err((at, format!("`{f}` can't name a field")));
+            }
+            if fields.iter().any(|g| g.name == f) {
+                return Err((at, format!("two fields are named `{f}`")));
+            }
+            c.expect(":").map_err(fail)?;
+            let (t, len) = if c.eat("[") {
+                let t = ty(c)?;
+                c.expect(";").map_err(fail)?;
+                c.skip_ws();
+                let len = if matches!(c.peek(), Some(ch) if ch.is_ascii_digit()) {
+                    Len::Count(c.int_in(1, 0x7FFF).map_err(fail)? as u16)
+                } else {
+                    Len::Enum(
+                        c.ident()
+                            .ok_or_else(|| (c.pos(), "expected a length or an enum".to_owned()))?
+                            .to_owned(),
+                    )
+                };
+                c.expect("]").map_err(fail)?;
+                (t, Some(len))
+            } else {
+                (ty(c)?, None)
+            };
+            let entry = if c.eat("@") {
+                Some(c.int_in(0, 0x7FFF).map_err(fail)? as u16)
+            } else {
+                None
+            };
+            fields.push(TableField {
+                name: f.to_owned(),
+                ty: t,
+                len,
+                entry,
+            });
+        }
+        let line = self.src[..start].matches('\n').count() + 1;
+        self.file.tables.push(TableDecl {
+            name,
+            bcon,
+            fields,
             doc,
             at: Location {
                 path: self.path.clone(),
@@ -955,6 +1344,113 @@ impl Reader<'_, '_> {
             message,
         });
     }
+}
+
+/// A function's parameters and results, from `(`, with `temps` from `#[results(…)]`.
+struct Signature {
+    me: Option<Option<Type>>,
+    receiver: bool,
+    params: Vec<ParamDecl>,
+    results: Option<ResultsDecl>,
+}
+
+fn signature(c: &mut Cursor, temps: Option<(usize, Vec<u16>)>) -> Result<Signature, Fail> {
+    c.expect("(").map_err(fail)?;
+    let (mut me, mut receiver, mut params) = (None, false, Vec::new());
+    let mut first = true;
+    while !c.eat(")") {
+        if !first {
+            c.expect(",").map_err(fail)?;
+            if c.eat(")") {
+                break;
+            }
+        }
+        let at = c.pos();
+        first = false;
+        if c.eat_keyword("self") {
+            if receiver || me.is_some() || !params.is_empty() {
+                return Err((at, "`self` comes first".to_owned()));
+            }
+            receiver = true;
+            continue;
+        }
+        if c.eat_keyword("me") {
+            if !params.is_empty() || me.is_some() {
+                return Err((at, "`me` comes before the parameters".to_owned()));
+            }
+            me = Some(if c.eat(":") { Some(ty(c)?) } else { None });
+            continue;
+        }
+        let p = c.ident().ok_or_else(|| (c.pos(), "expected a parameter".to_owned()))?;
+        if p != "_" && RESERVED.contains(&p) {
+            return Err((at, format!("`{p}` is reserved")));
+        }
+        if p != "_" && params.iter().any(|q: &ParamDecl| q.name.as_deref() == Some(p)) {
+            return Err((at, format!("two parameters are named `{p}`")));
+        }
+        c.expect(":").map_err(fail)?;
+        let t = ty(c)?;
+        params.push(ParamDecl {
+            name: (p != "_").then(|| p.to_owned()),
+            ty: t,
+        });
+    }
+    c.expect("->").map_err(fail)?;
+    let rt_at = c.pos();
+    let rt = ty(c)?;
+    let (option, types) = match rt {
+        Type::Name(n) if n == "bool" => (false, Vec::new()),
+        Type::Option(inner) => match *inner {
+            Type::Tuple(items) => (true, items),
+            t => (true, vec![t]),
+        },
+        Type::Tuple(items) => (false, items),
+        t => (false, vec![t]),
+    };
+    let results = if types.is_empty() {
+        if option {
+            return Err((rt_at, "`Option` holds a value".to_owned()));
+        }
+        if let Some((at, _)) = temps {
+            return Err((at, "`#[results(…)]` needs results".to_owned()));
+        }
+        None
+    } else {
+        let temps = match temps {
+            Some((_, list)) if list.len() == types.len() => list,
+            Some((at, _)) => return Err((at, "`#[results(…)]` names a temp per result".to_owned())),
+            None if types.len() > 8 => return Err((rt_at, "at most 8 results".to_owned())),
+            None => (0..types.len() as u16).collect(),
+        };
+        if temps.windows(2).any(|w| w[0] >= w[1]) {
+            return Err((rt_at, "results are in increasing temps".to_owned()));
+        }
+        Some(ResultsDecl { types, temps, option })
+    };
+    Ok(Signature {
+        me,
+        receiver,
+        params,
+        results,
+    })
+}
+
+/// The temps of `#[results(…)]`, after its name.
+fn results_attr(c: &mut Cursor, at: usize) -> Result<Vec<u16>, Fail> {
+    c.expect("(").map_err(fail)?;
+    let mut list = Vec::new();
+    while !c.eat(")") {
+        if !list.is_empty() {
+            c.expect(",").map_err(fail)?;
+        }
+        c.skip_ws();
+        let r = DataRef::parse(c).map_err(fail)?;
+        if r.owner != TEMP || r.value >= 8 {
+            return Err((at, "results are temps 0 to 7".to_owned()));
+        }
+        list.push(r.value);
+    }
+    Ok(list)
 }
 
 fn fail(e: simantics_asm::AsmError) -> Fail {
@@ -1151,8 +1647,8 @@ extern fn get_motive(sim: Person, motive: Motive) -> i16;
         );
         let names: Vec<&str> = f.trees.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["c"]);
-        assert_eq!(f.problems.len(), 2, "{:?}", f.problems);
-        assert_eq!(f.problems[1].line, 2);
+        let lines: Vec<usize> = f.problems.iter().map(|p| p.line).collect();
+        assert_eq!(lines, [1, 2, 3], "{:?}", f.problems);
     }
 
     #[test]
@@ -1167,7 +1663,8 @@ enum Like { Hate }
 enum Over { A = 0x7FFF, B }
 enum Twice { A, A }",
         );
-        assert_eq!(f.enums.len(), 1, "{:?}", f.problems);
+        assert_eq!(f.enums.len(), 2, "{:?}", f.problems);
+        assert!(f.enums[1].bcon.is_some());
         let e = &f.enums[0];
         assert_eq!(e.doc.as_deref(), Some("Moods."));
         let values: Vec<i16> = e.variants.iter().map(|(_, v)| *v).collect();
@@ -1181,5 +1678,71 @@ enum Twice { A, A }",
         let types = crate::types::Types::build(&d, &[], &|_| Vec::new());
         let mood = types.enum_named("Mood").unwrap();
         assert_eq!((mood.variant(-1), mood.value("Happy")), (Some("Lower"), Some(6)));
+    }
+
+    #[test]
+    fn bcon_declarations_claim_their_entries() {
+        let f = LibraryFile::parse(
+            Path::new("x.sima"),
+            0,
+            "#[bcon(T, 0x2002)] enum Like { Hate, Love @ 4 }
+#[bcon(T, 0x2001)] table Tuning { fun_max: [i16; Like], extra: [bool; 2] @ 8 }
+#[bcon(T, 0x2001)] table Clash { other: i16 @ 9 }
+#[bcon(T, 0x2002)] enum Alias { Hated }
+#[bcon(T, 0x2002)] enum Far { Gone @ 6 }
+#[bcon(Nobody, 0x2003)] enum Lost { A }
+#[bcon(T, 0x2004)] table Inner { a: [i16; 3], b: i16 @ 1 }
+#[bcon(T, 0x2005)] enum Wrong { A = 1 }
+#[bcon(T, 0x2005)] extern fn x() -> bool;
+table Bare { a: i16 }",
+        );
+        let messages: Vec<&str> = f.problems.iter().map(|p| p.message.as_str()).collect();
+        assert_eq!(
+            messages,
+            [
+                "an enum over a BCON names entries: `@ n`",
+                "`#[bcon(…)]` goes on an enum or a table",
+                "a table needs `#[bcon(…)]`"
+            ]
+        );
+        let d = Library { files: vec![f] }.resolve(&|n| (n == "T").then_some(0x7F00_0002));
+        let messages: Vec<&str> = d.problems.iter().map(|p| p.message.as_str()).collect();
+        assert_eq!(
+            messages,
+            [
+                "entry 0 of BCON 0x2002 in group 0x7F000002 is `Like`'s",
+                "no group is named `Nobody`",
+                "entry 9 of BCON 0x2001 in group 0x7F000002 is `Tuning`'s",
+                "fields `a` and `b` share entry 1",
+            ]
+        );
+        let layout = d.layout("Tuning").unwrap();
+        assert_eq!((layout[0].start, layout[0].len, layout[1].start), (0, Some(5), 8));
+        let stale = d.stale_bcons(&|_, i| (i == 0x2002).then_some(5));
+        let messages: Vec<&str> = stale.iter().map(|p| p.message.as_str()).collect();
+        assert_eq!(
+            messages,
+            [
+                "`Far::Gone` is entry 6, past the end of BCON 0x2002 (5 entries)",
+                "BCON 0x2001 of group 0x7F000002 doesn't exist",
+            ]
+        );
+        let types = crate::types::Types::build(&d, &[], &|_| Vec::new());
+        assert_eq!(
+            types.constant(0x7F00_0002, 0x2001, 4).as_deref(),
+            Some("Tuning.fun_max[Like::Love]")
+        );
+        assert_eq!(
+            types.constant(0x7F00_0002, 0x2001, 2).as_deref(),
+            Some("Tuning.fun_max[2]")
+        );
+        assert_eq!(
+            types.constant(0x7F00_0002, 0x2001, 9).as_deref(),
+            Some("Tuning.extra[1]")
+        );
+        assert_eq!(types.constant(0x7F00_0002, 0x2002, 4).as_deref(), Some("Like::Love"));
+        assert_eq!(types.constant(0x7F00_0002, 0x2002, 6).as_deref(), Some("Far::Gone"));
+        assert!(types.enumeration(&Type::Name("Like".to_owned())).is_none());
+        assert!(types.knows(&Type::Name("Like".to_owned())));
     }
 }

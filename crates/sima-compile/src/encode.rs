@@ -48,6 +48,14 @@ pub fn node(e: &NodeExpr, tree: &dyn Fn(&str) -> Option<u16>, slots: Slots) -> R
             let opcode = match &c.callee {
                 Callee::Id(id) => *id,
                 Callee::Name(n) => tree(n).ok_or_else(|| format!("no tree is named `{n}`"))?,
+                Callee::Method { name, .. } => {
+                    let d = c
+                        .dynamic
+                        .0
+                        .as_ref()
+                        .ok_or_else(|| format!("`{name}` isn't resolved to a node"))?;
+                    return intrinsic(&d.node, slots);
+                }
             };
             if opcode < 0x100 {
                 return Err(format!("0x{opcode:04X} is a primitive, not a tree"));

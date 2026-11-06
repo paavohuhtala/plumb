@@ -83,6 +83,9 @@ pub fn decompile_checked(
     if let Some(d) = &with.declarations {
         env = env.with_declarations(d.clone());
     }
+    if let Some(t) = &with.types {
+        env = env.with_types(t.clone());
+    }
     let d = sima_decompile::decompile_annotated(key.instance as u16, bhav, &env, 2, &with.annotations);
     let extras = sima::print::Extras {
         webs: d.webs.clone(),

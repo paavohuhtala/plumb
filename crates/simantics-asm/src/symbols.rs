@@ -190,6 +190,8 @@ struct Constants {
 /// The names one group contributes.
 #[derive(Debug, Default)]
 pub struct Layer {
+    /// The group the names come from, where the producer knows it.
+    pub group: Option<u32>,
     /// Attribute labels (STR# 0x100): `me.attr` in the private layer, `me.semi_attr` in the
     /// semi-global one.
     pub attrs: Table,
@@ -272,6 +274,16 @@ impl Symbols {
     /// Whether names of this scope are known at all.
     pub fn has(&self, scope: Scope) -> bool {
         self.layer(scope).is_some()
+    }
+
+    /// The group a scope's names come from, where its layer says.
+    pub fn group(&self, scope: Scope) -> Option<u32> {
+        self.layer(scope)?.group
+    }
+
+    /// The first scope whose names come from `group`.
+    pub fn scope_of_group(&self, group: u32) -> Option<Scope> {
+        Scope::ALL.into_iter().find(|&s| self.group(s) == Some(group))
     }
 
     pub fn attrs(&self, scope: Scope) -> Option<&Table> {
@@ -364,6 +376,11 @@ impl Symbols {
             .constants
             .iter()
             .find_map(|(&i, c)| (c.name.as_deref() == Some(name)).then_some((i, &c.labels)))
+    }
+
+    /// A string table of a scope.
+    pub fn strings(&self, scope: Scope, instance: u16) -> Option<&[String]> {
+        self.layer(scope)?.strings.get(&instance).map(Vec::as_slice)
     }
 
     pub fn string(&self, scope: Scope, instance: u16, index: usize) -> Option<&str> {

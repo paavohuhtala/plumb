@@ -257,7 +257,7 @@ enum Like {
 }
 
 /// "TV - Channel - Tuning Defaults": two columns indexed by like level. Entries 10–15
-/// are used by other trees and stay reachable as ChannelTuning[10] … until named.
+/// are used by other trees and keep their generated names until named.
 #[bcon(TVGlobals, 0x2001)]
 table ChannelTuning {
     fun_max: [i16; Like],     // entries 0–4
@@ -275,7 +275,7 @@ semiglobal TelevisionChannelGlobals {
 /// Trees every channel object provides under fixed names, found with Run Tree by Name
 /// in the channel's private trees. They run synchronously in the caller's thread.
 interface Channel: TelevisionChannelGlobals {
-    #[tree_name("CT - Get Like Value")]
+    #[tree_name("CT - Get Like Value", private)]
     fn like_value(me: Person) -> Like;
 }
 

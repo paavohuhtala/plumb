@@ -76,6 +76,10 @@ pub trait Env {
     fn declaration(&self, _tree: u16) -> Option<Result<Arc<TreeDecl>, String>> {
         None
     }
+    /// The types the library declares, whose interfaces' methods Run Tree by Name nodes call.
+    fn types(&self) -> Option<&sima::types::Types> {
+        None
+    }
 }
 
 /// Measurements of one decompiled tree.

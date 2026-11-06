@@ -674,7 +674,20 @@ impl Thing {
         types: Some(types.clone()),
         ..Default::default()
     };
-    let text = sima::print::printed_with(&d.function, Context::empty(), &extras).text;
+    let printed = sima::print::printed_with(&d.function, Context::empty(), &extras);
+    let happy = printed
+        .tokens
+        .iter()
+        .find(|t| &printed.text[t.start as usize..t.end as usize] == "Mood::Happy")
+        .expect("a token");
+    assert_eq!(
+        happy.refers,
+        Some(sima::print::Ref::Variant {
+            enum_name: "Mood".to_owned(),
+            value: 2
+        })
+    );
+    let text = printed.text;
     for want in [
         "if on {",
         "mood = Mood::Happy;",
@@ -704,6 +717,215 @@ impl Thing {
     .unwrap_or_else(|e| panic!("{e}"));
     let c = compile(&ignored.functions[0], &|_: &str| None).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(c.bhav.nodes.len(), 2);
+}
+
+/// References to BCON entries an enum or table declares print as its variants and fields,
+/// and parse back to the same references.
+#[test]
+fn bcon_entries_print_as_variants_and_fields() {
+    use std::sync::Arc;
+
+    use sima::library::{Library, LibraryFile};
+    use sima::types::Types;
+    use simantics_asm::symbols::{Frame, Layer, Symbols};
+    struct Owned(Symbols, Frame);
+    impl Env for Owned {
+        fn context(&self) -> Context<'_> {
+            Context {
+                symbols: &self.0,
+                frame: &self.1,
+            }
+        }
+    }
+    const LIKES: &str = r#"
+bhav 0x1004 "Likes" {
+    format 0x8009
+    args 1
+    locals 0
+
+    param[0] == bcon(semiglobal 0x2002, 4)       -> n1 else n2
+n1:
+    param[0] = bcon(semiglobal 0x2001, 3)        -> true
+n2:
+    param[0] = bcon(semiglobal 0x2001, 12)
+    param[0] += bcon(semiglobal 0x2001, 8)
+    param[0] -= bcon(semiglobal 0x2002, 7)
+    param[0] == bcon(semiglobal 0x2001, temp[0]) -> true else false
+}
+"#;
+    let library = "
+#[bcon(Shared, 0x2002)]
+enum Like { Hate, Dislike, Neutral, Enjoy, Love }
+#[bcon(Shared, 0x2001)]
+table Tuning { fun_max: [i16; Like], fun_inc: [i16; Like], extra: i16 @ 12 }
+";
+    let file = LibraryFile::parse(std::path::Path::new("shared.sima"), 0, library);
+    assert!(file.problems.is_empty(), "{:?}", file.problems);
+    let decls = Library { files: vec![file] }.resolve(&|n| (n == "Shared").then_some(0x7F00_0002));
+    assert!(decls.problems.is_empty(), "{:?}", decls.problems);
+    let types = Arc::new(Types::build(&decls, &[], &|_| Vec::new()));
+    let mut layer = Layer::default();
+    layer.group = Some(0x7F00_0002);
+    let symbols = Symbols {
+        layers: [None, Some(Arc::new(layer)), None],
+        objects: None,
+    };
+    let env = Owned(symbols.clone(), Frame::new());
+    let a = assemble(LIKES).unwrap_or_else(|e| panic!("{e}"));
+    let d = sima_decompile::decompile(0x1004, &a[0].bhav, &env);
+    let extras = sima::print::Extras {
+        types: Some(types.clone()),
+        ..Default::default()
+    };
+    let printed = sima::print::printed_with(&d.function, env.context(), &extras);
+    let text = &printed.text;
+    for want in [
+        "param[0] == Like::Love",
+        "param[0] = Tuning.fun_max[Like::Enjoy];",
+        "param[0] = Tuning.extra;",
+        "param[0] += Tuning.fun_inc[Like::Enjoy];",
+        "param[0] -= bcon(semiglobal 0x2002, 7);",
+        "bcon(semiglobal 0x2001, temp[0])",
+    ] {
+        assert!(text.contains(want), "{want}\n{text}");
+    }
+    let love = printed
+        .tokens
+        .iter()
+        .find(|t| &text[t.start as usize..t.end as usize] == "Like::Love")
+        .expect("a token");
+    assert_eq!(
+        love.refers,
+        Some(sima::print::Ref::Bcon {
+            scope: Some(simantics_asm::symbols::Scope::Semiglobal),
+            instance: 0x2002,
+            entry: Some(4)
+        })
+    );
+    let parsed = sima::parse::parse_with(text, symbols, Some(types)).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(parsed.functions[0], d.function);
+    let c = compile(&parsed.functions[0], &|_: &str| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
+}
+
+/// A Run Tree by Name node whose tree name and search an interface's method declares is a
+/// call of that method on the stack object, and its results bind with `let`.
+#[test]
+fn run_tree_by_name_calls_interface_methods() {
+    use std::sync::Arc;
+
+    use sima::library::{Library, LibraryFile};
+    use sima::types::Types;
+    use simantics_asm::symbols::{Frame, Layer, Symbols};
+    struct Typed(Symbols, Frame, Arc<Types>);
+    impl Env for Typed {
+        fn context(&self) -> Context<'_> {
+            Context {
+                symbols: &self.0,
+                frame: &self.1,
+            }
+        }
+        fn types(&self) -> Option<&Types> {
+            Some(&self.2)
+        }
+    }
+    const FIND: &str = r#"
+bhav 0x1006 "Find" {
+    format 0x8009
+    args 0
+    locals 1
+
+    run_tree_by_name(name: 1, strings: semiglobal, how: run, skip_global, skip_semiglobal) -> n1 else n3
+n1:
+    local[0] = temp[0]
+    me.attr[0] = local[0]                        -> true
+n3:
+    run_tree_by_name(name: 2, strings: semiglobal, how: run) -> n4 else false
+n4:
+    run_tree_by_name(name: 0, strings: semiglobal, how: run) -> true else false
+}
+"#;
+    let library = r#"
+enum Mood { Sad, Happy }
+interface Channel {
+    #[tree_name("CT - Get Like Value", private)]
+    fn like_value(me: Person) -> Mood;
+    #[tree_name("CT - Ping")]
+    fn ping() -> bool;
+    #[tree_name("Dup")]
+    fn dup() -> bool;
+}
+"#;
+    let file = LibraryFile::parse(std::path::Path::new("channel.sima"), 0, library);
+    assert!(file.problems.is_empty(), "{:?}", file.problems);
+    let decls = Library { files: vec![file] }.resolve(&|_| None);
+    let types = Arc::new(Types::build(&decls, &[], &|_| Vec::new()));
+    let mut layer = Layer::default();
+    layer.group = Some(0x7F00_0002);
+    layer.add_strings(
+        0x12F,
+        ["CT - Ping", "CT - Get Like Value", "Dup", "Dup"]
+            .map(str::to_owned)
+            .to_vec(),
+    );
+    let symbols = Symbols {
+        layers: [None, Some(Arc::new(layer)), None],
+        objects: None,
+    };
+    let env = Typed(symbols.clone(), Frame::new(), types.clone());
+    let a = assemble(FIND).unwrap_or_else(|e| panic!("{e}"));
+    let d = sima_decompile::decompile(0x1006, &a[0].bhav, &env);
+    let extras = sima::print::Extras {
+        types: Some(types.clone()),
+        ..Default::default()
+    };
+    let text = sima::print::printed_with(&d.function, env.context(), &extras).text;
+    for want in [
+        "let Some(local0) = stack.like_value(me) else {",
+        "run_tree_by_name(name: 2, strings: semiglobal, how: run)",
+        "stack.ping()",
+    ] {
+        assert!(text.contains(want), "{want}\n{text}");
+    }
+    let parsed =
+        sima::parse::parse_with(&text, symbols.clone(), Some(types.clone())).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(parsed.functions[0], d.function);
+    let c = compile(&parsed.functions[0], &|_: &str| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
+
+    const MAYBE: &str = r#"
+bhav 0x1007 "Maybe" {
+    format 0x8009
+    args 0
+    locals 1
+
+    run_tree_by_name(name: 1, strings: semiglobal, how: run, skip_global, skip_semiglobal) -> n1 else n4
+n1:
+    local[0] = temp[0]
+    me.attr[0] = local[0]
+    me.attr[2] = local[0]                        -> n5
+n4:
+    me.attr[3] = 2
+n5:
+    me.attr[1] = 1
+    me.attr[4] = 1
+    me.attr[5] = 1
+    me.attr[6] = 1
+    me.attr[7] = 1
+    me.attr[8] = 1                               -> true
+}
+"#;
+    let a = assemble(MAYBE).unwrap_or_else(|e| panic!("{e}"));
+    let d = sima_decompile::decompile(0x1007, &a[0].bhav, &env);
+    let text = sima::print::printed_with(&d.function, env.context(), &extras).text;
+    assert!(
+        text.contains("if let Some(local0) = stack.like_value(me) {") && text.contains("} else {"),
+        "{text}"
+    );
+    let parsed = sima::parse::parse_with(&text, symbols, Some(types)).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(parsed.functions[0], d.function);
+    let c = compile(&parsed.functions[0], &|_: &str| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
 }
 
 /// A loop object with an object type prints its attributes by the type's fields, and the

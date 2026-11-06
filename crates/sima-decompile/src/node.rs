@@ -51,10 +51,32 @@ impl Nodes<'_> {
                 at,
                 ..self.call(node, *tree, args, marks)
             })),
-            Op::Prim(p) => Form::Expr(NodeExpr::Intrinsic(Intrinsic {
-                at,
-                ..self.intrinsic(node, p, marks)
-            })),
+            Op::Prim(p) => {
+                let i = Intrinsic {
+                    at,
+                    ..self.intrinsic(node, p, marks)
+                };
+                match self
+                    .env
+                    .types()
+                    .and_then(|ts| ts.method_of(&i, self.env.context().symbols))
+                {
+                    Some((m, d)) => Form::Expr(NodeExpr::Call(Call {
+                        marks,
+                        callee: Callee::Method {
+                            name: m.name.clone(),
+                            me: m.me,
+                        },
+                        args: CallArgs::List(Vec::new()),
+                        note: Meta(None),
+                        tree: Meta(None),
+                        params: Meta::default(),
+                        dynamic: Meta(Some(std::sync::Arc::new(d))),
+                        at,
+                    })),
+                    None => Form::Expr(NodeExpr::Intrinsic(i)),
+                }
+            }
             Op::Other(0x0A) => Form::Expr(NodeExpr::Intrinsic(Intrinsic {
                 marks,
                 name: "tutorial".to_owned(),
@@ -125,6 +147,7 @@ impl Nodes<'_> {
             args,
             note: Meta(note),
             params: Meta(params),
+            dynamic: Meta(None),
             at: Meta::default(),
         }
     }

@@ -96,10 +96,66 @@ fn place(c: &mut P) -> Result<Place, AsmError> {
         let value = e
             .value(variant)
             .ok_or_else(|| c.error_at(v_at, format!("`{name}` has no variant `{variant}`")))?;
-        return literal(value as u16);
+        return match e.bcon() {
+            Some(bcon) => constant(c, at, bcon, value as u16),
+            None => literal(value as u16),
+        };
+    }
+    c.set_pos(at);
+    let types = c.types.clone();
+    if let Some(name) = c.ident()
+        && let Some(table) = types.as_deref().and_then(|ts| ts.table_named(name))
+        && c.eat_here(".")
+    {
+        let f_at = c.pos();
+        let field = c.ident().ok_or_else(|| c.error("expected a field"))?;
+        let f = table
+            .field(field)
+            .ok_or_else(|| c.error_at(f_at, format!("`{name}` has no field `{field}`")))?;
+        let entry = match f.len {
+            None => f.start,
+            Some(len) => {
+                c.expect("[")?;
+                c.skip_ws();
+                let i_at = c.pos();
+                let index = if matches!(c.peek(), Some(ch) if ch.is_ascii_digit()) {
+                    c.u16()?
+                } else {
+                    let e = c.ident().unwrap_or_default();
+                    if f.index.as_deref() != Some(e) || !c.eat_here("::") {
+                        return Err(c.error_at(i_at, format!("`{field}` is indexed by a number or its enum's variant")));
+                    }
+                    let v = c.ident().unwrap_or_default();
+                    types
+                        .as_deref()
+                        .and_then(|ts| ts.enum_named(e)?.position(v))
+                        .ok_or_else(|| c.error_at(i_at, format!("`{e}` has no variant `{v}`")))?
+                };
+                c.expect("]")?;
+                if index >= len {
+                    return Err(c.error_at(i_at, format!("`{field}` has {len} entries")));
+                }
+                f.start + index
+            }
+        };
+        return constant(c, at, table.bcon(), entry);
     }
     c.set_pos(at);
     Ok(Place::Ref(DataRef::parse(&mut c.c)?))
+}
+
+/// Entry `entry` of a BCON, by group and instance, as a reference from this tree.
+fn constant(c: &P, at: usize, (group, instance): (u32, u16), entry: u16) -> Result<Place, AsmError> {
+    c.symbols
+        .scope_of_group(group)
+        .and_then(|scope| DataRef::constant_entry(scope, instance, entry))
+        .map(Place::Ref)
+        .ok_or_else(|| {
+            c.error_at(
+                at,
+                format!("entry {entry} of BCON 0x{instance:04X} in group 0x{group:08X} isn't reachable from here"),
+            )
+        })
 }
 
 /// A place standing alone as a condition, as `bool`: `x` for `x != 0`. `None`, with nothing
@@ -547,7 +603,7 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
         }
         Some("let") => {
             c.ident();
-            if let Some(kind) = let_call(c)? {
+            if let Some(kind) = let_call(c, false)? {
                 return Ok(kind);
             }
             let mutable = c.eat_keyword("mut");
@@ -588,6 +644,9 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
         }
         Some("if") => {
             c.ident();
+            if c.eat_keyword("let") {
+                return Ok(let_call(c, true)?.expect("an `if let`"));
+            }
             let cond = condition(c)?;
             let then = block(c)?;
             let otherwise = if c.eat_keyword("else") {
@@ -827,10 +886,13 @@ fn condition(c: &mut P) -> Result<Cond, AsmError> {
 
 /// `let (x, _) = f(…);`, `let x = f(…)?;` or `let Some(x) = f(…) else { … };` after `let`,
 /// or `None` (back where it started) for a plain `let`.
-fn let_call(c: &mut P) -> Result<Option<StmtKind>, AsmError> {
+fn let_call(c: &mut P, if_let: bool) -> Result<Option<StmtKind>, AsmError> {
     c.skip_ws();
     let save = c.pos();
     let some = c.eat_keyword("Some");
+    if if_let && !some {
+        return Err(c.error("expected `Some(…)`"));
+    }
     if some {
         c.expect("(")?;
     }
@@ -896,6 +958,24 @@ fn let_call(c: &mut P) -> Result<Option<StmtKind>, AsmError> {
     if !matches!(call, NodeExpr::Call(_)) {
         return Err(c.error("results come from a call of a function"));
     }
+    if if_let {
+        // The variables are the `if` block's.
+        c.scopes.push(Vec::new());
+        let binds = binds(c, names);
+        let then = block(c)?;
+        c.scopes.pop();
+        let otherwise = if c.eat_keyword("else") {
+            Some(if c.peek_ident() == Some("if") {
+                Block::new(vec![Stmt::new(stmt(c)?)])
+            } else {
+                block(c)?
+            })
+        } else {
+            None
+        };
+        let otherwise = Otherwise::IfLet(then, otherwise);
+        return Ok(Some(StmtKind::LetCall(Box::new(LetCall { binds, call, otherwise }))));
+    }
     let otherwise = if some {
         c.expect_keyword("else")?;
         let b = block(c)?;
@@ -921,7 +1001,13 @@ fn let_call(c: &mut P) -> Result<Option<StmtKind>, AsmError> {
         Otherwise::Error
     };
     c.expect(";")?;
-    let binds = names
+    let binds = binds(c, names);
+    Ok(Some(StmtKind::LetCall(Box::new(LetCall { binds, call, otherwise }))))
+}
+
+/// The variables a call's results go to, declared in the innermost scope; `None` for `_`.
+fn binds(c: &mut P, names: Vec<Option<(bool, String, usize, usize)>>) -> Vec<Bind> {
+    names
         .into_iter()
         .map(|n| match n {
             None => Bind {
@@ -946,8 +1032,7 @@ fn let_call(c: &mut P) -> Result<Option<StmtKind>, AsmError> {
                 }
             }
         })
-        .collect();
-    Ok(Some(StmtKind::LetCall(Box::new(LetCall { binds, call, otherwise }))))
+        .collect()
 }
 
 /// What an exit returns: a condition, or the function's results.
@@ -1148,9 +1233,66 @@ fn starts_call(c: &mut P) -> bool {
     match c.peek_ident() {
         Some("await") => true,
         Some("bcon" | "owner") => false,
-        Some(_) => followed_by_call(c),
+        Some(_) => followed_by_call(c) || method_ahead(c).is_some(),
         None => false,
     }
+}
+
+/// `stack.name(`, or `o.name(` for the innermost loop's object `o`, where `name` is a
+/// declared method: its name, with nothing read.
+fn method_ahead(c: &mut P) -> Option<String> {
+    fn ahead(c: &mut P) -> Option<String> {
+        let recv = c.ident()?;
+        if recv != "stack" && c.aliases.last().map(String::as_str) != Some(recv) {
+            return None;
+        }
+        if !c.eat_here(".") {
+            return None;
+        }
+        let name = c.ident()?.to_owned();
+        if !c.eat_here("(") {
+            return None;
+        }
+        c.types.as_ref()?.method_named(&name)?;
+        Some(name)
+    }
+    let at = c.pos();
+    let found = ahead(c);
+    c.set_pos(at);
+    found
+}
+
+/// A method call after its marks: `channel.like_value(me)`.
+fn method_call(c: &mut P, marks: Marks, name: String) -> Result<NodeExpr, AsmError> {
+    c.ident();
+    c.eat_here(".");
+    let at = c.pos();
+    c.ident();
+    c.eat_here("(");
+    let me = c.eat_keyword("me");
+    c.expect(")")?;
+    let types = c.types.clone().expect("a method has types");
+    let m = types.method_named(&name).expect("a declared method");
+    if me != m.me {
+        let wants = if m.me { "takes `me`" } else { "takes nothing" };
+        return Err(c.error_at(at, format!("`{name}` {wants}")));
+    }
+    let d = types.dynamic(m, &c.symbols).ok_or_else(|| {
+        c.error_at(
+            at,
+            format!("\"{}\" isn't once in a table of tree names here", m.tree_name),
+        )
+    })?;
+    Ok(NodeExpr::Call(Call {
+        marks,
+        callee: Callee::Method { name, me },
+        args: CallArgs::List(Vec::new()),
+        note: Meta(None),
+        tree: Meta(None),
+        params: Meta::default(),
+        dynamic: Meta(Some(std::sync::Arc::new(d))),
+        at: Meta::default(),
+    }))
 }
 
 fn node_call(c: &mut P) -> Result<NodeExpr, AsmError> {
@@ -1166,6 +1308,10 @@ fn node_call(c: &mut P) -> Result<NodeExpr, AsmError> {
     if c.eat_keyword("await") {
         marks.awaits = true;
     }
+    c.skip_ws();
+    if let Some(name) = method_ahead(c) {
+        return method_call(c, marks, name);
+    }
     let at = c.pos();
     let name = c.ident().ok_or_else(|| c.error("expected a call"))?;
     if name == "bhav" {
@@ -1179,6 +1325,7 @@ fn node_call(c: &mut P) -> Result<NodeExpr, AsmError> {
             note: Meta(None),
             tree: Meta(None),
             params: Meta::default(),
+            dynamic: Meta(None),
             at: Meta::default(),
         }));
     }
@@ -1218,6 +1365,7 @@ fn node_call(c: &mut P) -> Result<NodeExpr, AsmError> {
         note: Meta(None),
         tree: Meta(None),
         params: Meta::default(),
+        dynamic: Meta(None),
         at: Meta::default(),
     }))
 }
