@@ -216,7 +216,7 @@ Output comes in levels; each is complete for the whole corpus.
    - `for o in objects(…)` from `set_to_next` loops, `match` from `==` chains (5,696 of length ≥2), `chance` from `random` + compare;
    - generated names for constants, strings, GUIDs and trees; constant values as comments, never inlined;
    - wrapper recognition: `#[inline]` library wrappers, by their compiled patterns ([standard library](#primitives-and-the-standard-library)).
-3. **Annotated.** Names, types, enums, interfaces and comments from the annotation sidecar, keyed by (group, instance, node) so they survive regeneration. A variable is keyed by its slot and its web's lowest defining node (`local[0]@n4`, or `@entry` for a web live from entry), not by slot alone, since one slot can hold several variables.
+3. **Annotated.** Names, types, enums, interfaces and comments from the annotation sidecar, keyed by (group, instance, node) so they survive regeneration. A variable is keyed by its slot and its web's lowest defining node (`local[0]@n4`, or `@entry` for a web live from entry), not by slot alone, since one slot can hold several variables. Where each fact lives and how the printer applies it: [annotated-decompile.md](annotated-decompile.md).
 
 What the decompiler must not do: fold through calls (a mod may override "Satellite Dish Exists?", which always returns false in UC), drop arguments a callee ignores today, or assume constant values. What it can't know: names, intent, and the types of values that come from dynamic dispatch or the world, beyond what the annotation layer or a database heuristic supplies.
 

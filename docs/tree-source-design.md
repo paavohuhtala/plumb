@@ -49,7 +49,7 @@ The output names only what holds for every user, so it is stable across owners, 
 
 ## Annotations
 
-Annotations are what a person or agent adds to decompiled code: names and types for variables, and comments on nodes. Tree names, parameter names and signatures are not annotations. They live in the library's binding declarations ([sima-design.md](sima-design.md#primitives-and-the-standard-library)), and renaming one edits that `.sima` file. A project's own Sima has no annotations, since its source is the file itself.
+Annotations are what a person or agent adds to decompiled code: names and types for variables, and comments on nodes. Tree names, parameter names and signatures are not annotations. They live in the library's binding declarations ([sima-design.md](sima-design.md#primitives-and-the-standard-library)), and renaming one edits that `.sima` file. A project's own Sima has no annotations, since its source is the file itself. Types, enums and interfaces, and how the printer applies them, are in [annotated-decompile.md](annotated-decompile.md).
 
 ### Addresses
 
