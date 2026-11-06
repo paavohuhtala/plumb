@@ -19,6 +19,7 @@ pub mod inventory;
 pub mod packages;
 pub mod resources;
 pub mod sasm;
+pub mod saves;
 pub mod unpack;
 
 /// Corpus-wide checks and statistics, written as Markdown and JSON.
@@ -57,6 +58,9 @@ enum Kind {
     },
     /// Repack every package with the DBPF writer and check that every resource survives.
     Packages,
+    /// Parse and round-trip every save resource in the templates and the user's
+    /// neighbourhoods, read in place; histogram versions.
+    Saves,
     /// Unpack every package with BHAVs into a source tree in memory, build it again and compare.
     Unpack {
         /// Also packages without BHAVs (meshes, textures, neighbourhoods): much slower.
@@ -83,6 +87,7 @@ impl Survey {
             Kind::Flow => flow::run(config, &out),
             Kind::Decompile { annotations } => decompile::run(config, &out, annotations),
             Kind::Packages => packages::run(config, &out),
+            Kind::Saves => saves::run(config, &out),
             Kind::Unpack { all, sima } => unpack::run(config, &out, all, sima),
             Kind::Clone => clone::run(config, &out),
         }

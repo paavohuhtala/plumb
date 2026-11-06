@@ -242,6 +242,22 @@ impl Catalog {
     pub fn count(&self) -> usize {
         self.objects.len()
     }
+
+    /// Each object's name by GUID: its US English catalog name, else its OBJD name.
+    pub fn names_by_guid(&self) -> HashMap<u32, String> {
+        self.objects
+            .iter()
+            .filter_map(|row| {
+                let name = row
+                    .catalog_name
+                    .clone()
+                    .filter(|n| !n.is_empty())
+                    .or_else(|| row.name.clone())?;
+                Some((guid(row), name))
+            })
+            .filter(|(guid, _)| *guid != 0)
+            .collect()
+    }
 }
 
 fn guid(row: &ObjectRow) -> u32 {

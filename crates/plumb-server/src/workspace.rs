@@ -67,6 +67,9 @@ pub struct Workspace {
     pub annotations: crate::annotations::Store,
     pub library: crate::library::Store,
     source_cache: crate::source::SourceCache,
+    /// The neighbourhoods, read in place.
+    pub saves: crate::saves::Saves,
+    object_names: Cached<crate::saves::ObjectNames>,
 }
 
 impl Workspace {
@@ -79,7 +82,10 @@ impl Workspace {
         }
         let annotations = crate::annotations::Store::new(setup.annotations.clone());
         let library = crate::library::Store::new(setup.library.clone());
+        let saves = crate::saves::Saves::new(&setup.game_dir, setup.user_dir.as_deref());
         let ws = Self {
+            saves,
+            object_names: Cached::default(),
             setup,
             pool: Mutex::new(Vec::new()),
             generation: AtomicU64::new(0),
@@ -170,6 +176,13 @@ impl Workspace {
     pub fn catalog(&self) -> Result<Arc<Catalog>> {
         self.catalog
             .get_or_try_init(self.generation(), || self.with_index(Catalog::read))
+    }
+
+    /// Object names by GUID for the save views, read once per index update.
+    pub fn object_names(&self) -> Result<Arc<crate::saves::ObjectNames>> {
+        let catalog = self.catalog()?;
+        self.object_names
+            .get_or_try_init(self.generation(), || Ok(catalog.names_by_guid()))
     }
 
     /// The languages the loaded objects' catalog strings are translated into, US English first.

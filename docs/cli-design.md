@@ -35,6 +35,13 @@ plumb [--config <file>] [--db <file>] <command>
     annotate <address> <field> [v]   a comment on a node or a variable's name or type
     lua <query>                      the game's Lua engine API by function, namespace or class
     image <key> -o <file.png>        a texture as PNG (--mip)
+    hoods                            the user's neighbourhoods and the templates (--no-templates)
+    hood <hood>                      families, lots, sub-hoods, counts
+    sims <hood>, sim <sim>           a neighbourhood's sims (--family, --lot); a sim sheet
+    relationships (rels) <sim>       both directions, with family ties
+    memories <sim>                   memories and gossip, then tokens and inventory
+    lots <hood>, lot <lot>
+    save-check <hood>                a neighbourhood's invariants, read-only
     diff                             to come
 
   package (pkg)                      package files on disk, no install needed
@@ -60,11 +67,14 @@ plumb [--config <file>] [--db <file>] <command>
   mods                               to come: user content
     conflicts, merge
 
+  save                               to come: working copies of neighbourhoods
+    copy, ls, set, diff, check, rebase, verify, apply, backups, restore, discard
+
   live                               to come: the in-game debugger plugin
     install, uninstall, status
 
   survey <kind>                      corpus-wide checks and statistics (--out)
-    bhav, resources, sasm, flow, packages, unpack, clone, inventory, decompile
+    bhav, resources, sasm, flow, packages, unpack, clone, inventory, decompile, saves
 
   stdlib dump                        to come
   lua stubs                          LuaLS definitions for the engine API (--state vm|ui, -o)
@@ -84,6 +94,7 @@ plumb [--config <file>] [--db <file>] <command>
 - **Global options are declared once** (`--config`, `--db`, and `-C <project>` when projects arrive) with `global = true`, not per command.
 - **No paths relative to the working directory as defaults.** Report output (`survey`, `browse`) defaults to `docs/local/<name>` next to the config file (`Config::local_dir`), so it lands in the same place from any working directory.
 - **Machine-readable output** comes as `--json` on query commands, writing the `plumb-api` types the web UI reads, when scripts need it.
+- **Save entities have their own URIs** (`plumb:sim/N001/0x0012`, [save-editing.md](save-editing.md#addresses)). The save reads take them with or without `plumb:` and their kind (`plumb resource sim N001/0x12`), and print from `plumb_server::saves::text`. They read the user's neighbourhoods in place and never write them.
 
 ## Code layout
 
@@ -96,6 +107,7 @@ crates/plumb-cli/src/
     workshop.rs       extract
     clone.rs          clone, fork, revert
     resource.rs       resource *
+    saves.rs          the save reads under resource (hoods, sim, …), flattened into its enum
     package.rs        package *, the .sasm commands
     index.rs          index *
     daemon.rs         daemon *, ide, mcp, start_daemon

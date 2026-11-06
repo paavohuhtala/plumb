@@ -949,6 +949,7 @@ dependencies = [
  "plumb-core",
  "plumb-db",
  "plumb-resources",
+ "plumb-save",
  "plumb-server",
  "plumb-source",
  "rayon",
@@ -1033,6 +1034,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "plumb-save"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "plumb-core",
+ "plumb-resources",
+ "rayon",
+ "simantics-asm",
+]
+
+[[package]]
 name = "plumb-server"
 version = "0.1.0"
 dependencies = [
@@ -1046,6 +1058,7 @@ dependencies = [
  "plumb-db",
  "plumb-lsp",
  "plumb-resources",
+ "plumb-save",
  "plumb-source",
  "png",
  "rust-embed",

@@ -12,6 +12,7 @@ pub mod lua;
 pub mod package;
 pub mod project;
 pub mod resource;
+pub mod saves;
 pub mod sima;
 pub mod survey;
 pub mod workshop;

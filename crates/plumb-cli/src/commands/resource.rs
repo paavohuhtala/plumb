@@ -165,10 +165,17 @@ pub enum Command {
         #[arg(long, default_value_t = 0)]
         offset: usize,
     },
+    /// The neighbourhoods: `hoods`, `hood`, `sims`, `sim`, `relationships`, `memories`, `lots`,
+    /// `lot`, `save-check`.
+    #[command(flatten)]
+    Saves(super::saves::Command),
 }
 
 impl Command {
     pub fn run(self, cx: &Context) -> Result<()> {
+        if let Self::Saves(c) = self {
+            return c.run(cx);
+        }
         if let Self::Read {
             key,
             package: Some(package),
@@ -186,7 +193,7 @@ impl Command {
         }
         let index = cx.setup()?.paths.open()?;
         let out = match self {
-            Self::Decompile { .. } | Self::Lua { .. } => unreachable!(),
+            Self::Decompile { .. } | Self::Lua { .. } | Self::Saves(_) => unreachable!(),
             Self::Image { key, mip, out } => {
                 let png = plumb_server::image::png(&index, &key, None, mip)?;
                 std::fs::write(&out, &png).with_context(|| format!("writing {}", out.display()))?;

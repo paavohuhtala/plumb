@@ -70,6 +70,9 @@ macro_rules! names {
     };
 }
 
+mod saves;
+pub use saves::*;
+
 /// What the daemon serves.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -1586,6 +1589,8 @@ mod tests {
         names_are_json::<LuaOwnerKind>(LuaOwnerKind::NAMES);
         names_are_json::<ExitKind>(ExitKind::NAMES);
         names_are_json::<Scope>(Scope::NAMES);
+        names_are_json::<HoodOrigin>(HoodOrigin::NAMES);
+        names_are_json::<MemoryKind>(MemoryKind::NAMES);
     }
 
     #[test]
