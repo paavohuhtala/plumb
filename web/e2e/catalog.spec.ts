@@ -12,6 +12,10 @@ const rows = (page: Page) =>
     .getByRole("row")
     .filter({ has: page.getByRole("gridcell") });
 
+/** Waits until an image has decoded, not only been inserted. */
+const loaded = (img: ReturnType<Page["locator"]>) =>
+  expect.poll(() => img.evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+
 test("a category in the browser opens everything under it", async ({ page }) => {
   await page.goto("/#token=test");
   await sidebar(page)
@@ -42,8 +46,6 @@ test("rows show the game's thumbnail where it has one, asking once for each obje
   await expect.poll(() => asked.size).toBe(3);
   expect([...asked.values()].every((n) => n === 1)).toBe(true);
 
-  const loaded = (img: ReturnType<Page["locator"]>) =>
-    expect.poll(() => img.evaluate((e) => (e as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await loaded(grid(page).locator("img"));
 
   await rows(page).filter({ hasText: object.name! }).dblclick();
