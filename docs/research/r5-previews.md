@@ -282,7 +282,7 @@ The mask always fits one segment (at worst about 1/128 larger than the raw mask)
   - **Verified:** 526 of the base game's 531 seed entries match this instance. Across all 17 seed caches, 1,729 of the 2,878 object groups in the newest `objects.package` that have a model name get a seed thumbnail, base-game objects 526 of 968. Matching on instance and resource alone finds none of the base game's.
   - Whether the game itself uses the 7.1 seeds, given that its own key includes the resource, is open.
   - `Res/Overrides` copies live in other groups than the pack originals, so their own key finds no seed. The seed exists under the key of the copy with the same GUID in the stuff pack's `StuffPack/Objects/SPObjects.package` (30 of the 34 Buy mode overrides objects).
-  - Of the Buy mode objects in the shipped game, only Kitchen & Bath objects (SP7 seeds 23 of its 40), the base game's holiday bundle `H06.bundle.package` and the diner counter have no seed.
+  - Of the other Buy mode objects in the shipped game, only Kitchen & Bath objects (SP7 seeds 23 of its 40), the base game's holiday bundle `H06.bundle.package` and the diner counter have no seed.
 - **Maxis floor and wall:** instance = `CRC-32/MPEG-2(lower(pattern name))`, resource 0 (**Verified** against a cache).
   - Terrain paints use the texture name, with resource = CRC-24 of the same name.
   - Custom floors and walls have a non-zero resource word whose input is open.
