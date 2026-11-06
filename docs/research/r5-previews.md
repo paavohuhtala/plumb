@@ -37,11 +37,11 @@ Exe addresses and per-file citations are in the local notes (`docs/local/r5/`).
 **Verified** on the "Coming Up Roses" loveseat (`OBJD/7F7EDDE7/41DA`) and many others:
 
 1. **Model name.** The object's `STR#` 0x85 (Model Names) in its OBJD's group holds it. Entry 0 is empty and entry 1 is the default model, e.g. `["", "loveseatQuaint"]`. No OBJD field names the model; SimAntics can switch to other entries at run time.
-2. **CRES.** `<model>_cres`. Every scenegraph name maps to a key by hashing the lowercased name, type suffix included:
+2. **CRES.** `<model>_cres`, after trimming blanks from both ends of the model name, as the game does (**Confirmed** in game). Every scenegraph name maps to a key by hashing the lowercased name, type suffix included:
    - instance = `CRC-24/OpenPGP(name) | 0xFF000000`
    - resource (high instance) = `CRC-32/MPEG-2(name)`: poly `0x04C11DB7`, init `0xFFFFFFFF`, not reflected, no final xor. This is not zlib's CRC-32.
    - group = `0x1C0532FA` for Maxis content. A `#0x1c050000!name` or `##0x…!name` prefix sets the group, and the hash covers only the text after `!`.
-3. **SHPE.** The CRES links to the SHPE through the RCOL header link list, not by name. Each SHPE part pairs a GMDC group (subset) name with a material name. Each SHPE item names a GMND (`<model>_tslocator_gmnd`) together with a LOD level.
+3. **SHPE.** The CRES links to the SHPE through the RCOL header link list, not by name. Each SHPE part pairs a GMDC group (subset) name with a material name. Each SHPE item names a GMND (`<model>_tslocator_gmnd`) together with a LOD level. Draw the `lod` 0 item: the game draws every shape at one global LOD level, 0 at default settings, in Buy mode, thumbnails and on the lot alike ([scenegraph.md](../formats/scenegraph.md#shpe-cshape); **RE**, level 0 **confirmed** in game).
 4. **GMND → GMDC.** The GMND links to the GMDC through its header link. GMND extensions carry rendering hints:
    - `tsMaterialsMeshName`: other models whose materials this mesh borrows. The loveseat borrows `sofaQuaint2`'s fabrics.
    - `tsDesignModeEnabled`: the subsets that can be recoloured.
@@ -275,7 +275,7 @@ The mask always fits one segment (at worst about 1/128 larger than the raw mask)
 - **Fence and roof:** instance = the XML `guid`.
 
 **How the game renders them:**
-- **Objects:** the thumbnail rig, normal materials, a three-quarter view from the front-left and above, fitted to the frame (from the sample images). Field of view, fitting and LOD are open.
+- **Objects:** the thumbnail rig, normal materials, a three-quarter view from the front-left and above, fitted to the frame (from the sample images). Field of view and fitting are open; the LOD is the `lod` 0 item, as everywhere else.
 - **Floors and walls:** a flat swatch of the raw texture.
 
 **PlumbEd:**
@@ -342,9 +342,8 @@ Avoid these when porting:
 Each with what would settle it:
 
 1. Whether the thumbnail rig, which has no ambient light, uses plain `colour × intensity` (the lot formula with ambient 0). Settle by logging the constants while a buy-mode thumbnail renders.
-2. The thumbnail camera: field of view, how the object is fitted, which LOD, and whether rig lights follow the camera. Settle with RE of the thumbnail render setup, or by fitting against seed thumbnails.
-3. Which SHPE item and LOD the game draws at full detail. Settle by RE of the shape draw code.
-4. MMAT selection rules: `objectGUID`, state index and flags, `defaultMaterial`, `flags`. Settle with RE of the design-mode code and an in-game check.
-5. Object front direction (±Y) and cull winding after the root rotation. Settle by rendering an object with text on it.
-6. The wall UV generator and diagonal walls; how drop-shadow quads are placed and what `tsNoShadow` does. Settle with a capture of a wall's vertex buffer.
-7. The resource word hashed into custom floor and wall thumbnail keys. Settle with a breakpoint on the hash call.
+2. The thumbnail camera: field of view, how the object is fitted, and whether rig lights follow the camera. Settle with RE of the thumbnail render setup, or by fitting against seed thumbnails.
+3. MMAT selection rules: `objectGUID`, state index and flags, `defaultMaterial`, `flags`. Settle with RE of the design-mode code and an in-game check.
+4. Object front direction (±Y) and cull winding after the root rotation. Settle by rendering an object with text on it.
+5. The wall UV generator and diagonal walls; how drop-shadow quads are placed and what `tsNoShadow` does. Settle with a capture of a wall's vertex buffer.
+6. The resource word hashed into custom floor and wall thumbnail keys. Settle with a breakpoint on the hash call.

@@ -83,7 +83,7 @@ On a lot, the lot mode manager's mode is 2 for Live, 3 Buy and 4 Build; it reads
 
 ### Input
 
-Keystrokes posted to the game window (`WM_KEYDOWN`, `WM_CHAR`) don't reach the game's UI (**Confirmed**: Enter doesn't close a dialog). Input simulation would need the window focused and real input events, which takes over the user's desktop, so it is not an option for unattended runs.
+Keystrokes posted to the game window (`WM_KEYDOWN`, `WM_CHAR`) don't reach the game's UI (**Confirmed**: Enter doesn't close a dialog). Input simulation would need the window focused and real input events, which takes over the user's desktop, so it is not an option for unattended runs. Screenshots can't stand in for a person watching either: `PrintWindow` returns a blank white frame for the game's Direct3D window (**Confirmed**), so capturing the screen would need a back-buffer copy from inside the plugin.
 
 ## Design
 
