@@ -83,11 +83,11 @@ The plugin serves `\\.\pipe\plumb-game-<process ID>`: local clients only, one at
 | Request | Reply | Notes |
 |---|---|---|
 | `{"cmd":"ping"}` | `version`, `process` | |
-| `{"cmd":"state"}` | `state`, `lot_mode`, `paused`, `speed`, `intro_skipped` | `state` is the game state ID; `lot_mode` the last mode the lot mode manager set; `speed` the last speed requested through the channel ([game-automation.md](research/game-automation.md#game-states)) |
+| `{"cmd":"state"}` | `state`, `lot_mode`, `paused`, `speed`, `intro_skipped`, `notice_skipped` | `state` is the game state ID; `lot_mode` the last mode the lot mode manager set; `paused` and `speed` (1–3) the sim clock's ([game-automation.md](research/game-automation.md#game-states)) |
 | `{"cmd":"cheat","line":"…"}` | | Runs one cheat console line; errors go to the game's `Logs/AppErrors.log` |
 | `{"cmd":"post","type":N,"data1":N,"data2":N}` | | Posts a framework message, as the UI's key bindings do |
 
-The launcher sets `PLUMB_GAME_SKIP_INTRO=1` in the game's environment to skip the intro movies, since they play before any client can connect.
+The launcher sets `PLUMB_GAME_SKIP_INTRO=1` in the game's environment to skip the intro movies, since they play before any client can connect, and `PLUMB_GAME_SKIP_NOTICE=1` to skip the pack notice, which keeps the game paused ([game-automation.md](research/game-automation.md#pause-and-speed)).
 
 ### In the daemon and clients
 

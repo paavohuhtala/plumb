@@ -39,10 +39,17 @@ const GAME_MANAGER: usize = 0x0079_9b65;
 const GAME_MANAGER_BYTES: [u8; 8] = [0xa1, 0xc0, 0x90, 0x48, 0x01, 0x85, 0xc0, 0x75];
 const GAME_STATE: usize = 0x14;
 
-/// The simulation clock, cached: `cdecl() -> clock`. Slot 0x68 returns whether the game is paused.
+/// The simulation clock, cached: `cdecl() -> clock`. Slot 0x54 returns the speed (2 normal,
+/// 3 fast, 4 ultra) and slot 0x68 whether the game is paused.
 const SIM_CLOCK: usize = 0x0079_9b80;
 const SIM_CLOCK_BYTES: [u8; 8] = [0xa1, 0xc4, 0x90, 0x48, 0x01, 0x85, 0xc0, 0x75];
+const SIM_SPEED: usize = 0x54;
 const SIM_PAUSED: usize = 0x68;
+
+/// Opens the notice about expansion packs without an associated sub-neighbourhood, when a
+/// neighbourhood view loads: `thiscall(view)`, result unused by its two callers.
+pub const PACK_NOTICE: usize = 0x0061_b646;
+const PACK_NOTICE_BYTES: [u8; 10] = [0xb8, 0xf4, 0xfd, 0x14, 0x01, 0xe8, 0x1c, 0x12, 0x84, 0x00];
 
 /// The lot mode manager (system service `0xE92DB716`), cached: `fastcall() -> manager`.
 /// Slot 0x64 sets the mode: `thiscall(manager, mode, 1)`.
@@ -53,6 +60,7 @@ pub const MODE_SET: usize = 0x64;
 /// Checks every address above before anything is called or hooked.
 pub fn verify() -> Result<(), String> {
     expect_bytes("intro movie start", MOVIE_START, &MOVIE_START_BYTES)?;
+    expect_bytes("pack notice", PACK_NOTICE, &PACK_NOTICE_BYTES)?;
     expect_bytes("cheat service", CHEAT_SERVICE, &CHEAT_SERVICE_BYTES)?;
     expect_bytes("operator new", OPERATOR_NEW, &OPERATOR_NEW_BYTES)?;
     expect_bytes("message constructor", MESSAGE_CONSTRUCT, &MESSAGE_CONSTRUCT_BYTES)?;
@@ -142,6 +150,14 @@ pub fn paused() -> Option<bool> {
     unsafe {
         let clock = call_getter(SIM_CLOCK);
         (clock != 0).then(|| call0(clock, SIM_PAUSED) as u8 != 0)
+    }
+}
+
+/// The clock's speed: 1 normal, 2 fast, 3 ultra.
+pub fn speed() -> Option<u32> {
+    unsafe {
+        let clock = call_getter(SIM_CLOCK);
+        (clock != 0).then(|| (call0(clock, SIM_SPEED) as i16 as i32 - 1).max(0) as u32)
     }
 }
 

@@ -49,7 +49,7 @@ pub enum Command {
     Cheat { line: String },
     /// Switch the lot mode in the running game.
     Mode { mode: Mode },
-    /// Set the game speed in the running game.
+    /// Set the game speed in the running game, switching the lot to Live mode first.
     Speed { speed: Speed },
     /// Quit the running game without saving.
     Stop,
@@ -66,7 +66,7 @@ pub struct Run {
     /// The lot mode to switch to once the lot is loaded.
     #[arg(long, requires = "lot")]
     mode: Option<Mode>,
-    /// The game speed to set once the lot is loaded.
+    /// The game speed to set once the lot is loaded, in Live mode.
     #[arg(long, requires = "lot")]
     speed: Option<Speed>,
     /// A cheat line for the scratch `userStartup.cheat`, run at startup; repeatable.
@@ -78,6 +78,10 @@ pub struct Run {
     /// Play the intro movies.
     #[arg(long)]
     intro: bool,
+    /// Show the notice about packs without a sub-neighbourhood, which keeps the game paused until
+    /// someone closes it.
+    #[arg(long)]
+    notice: bool,
     /// The plugin to deploy (default: the i686 build next to this executable's target folder).
     #[arg(long)]
     plugin: Option<PathBuf>,
@@ -137,7 +141,14 @@ impl Command {
                 Ok(())
             }
             Self::Mode { mode } => switch_mode(&mut Client::connect_running()?, mode, Duration::from_secs(60)),
-            Self::Speed { speed } => set_speed(&mut Client::connect_running()?, speed, Duration::from_secs(10)),
+            Self::Speed { speed } => {
+                let mut client = Client::connect_running()?;
+                let timeout = Duration::from_secs(60);
+                if lot_mode(&client.request(json!({ "cmd": "state" }))?) != Some(Mode::Live.lot_mode()) {
+                    switch_mode(&mut client, Mode::Live, timeout)?;
+                }
+                set_speed(&mut client, speed, timeout)
+            }
             Self::Stop => stop(Client::connect_running()?),
         }
     }
@@ -145,6 +156,10 @@ impl Command {
 
 impl Run {
     fn run(self, cx: &Context) -> Result<()> {
+        ensure!(
+            self.speed.is_none() || matches!(self.mode, None | Some(Mode::Live)),
+            "--speed needs Live mode: Buy and Build mode keep the game paused"
+        );
         let config = cx.config()?;
         let documents = config.user_dir.as_deref().context("user_dir isn't set in the config")?;
         let bin = launcher_dir(&config.game_dir)?;
@@ -182,6 +197,9 @@ impl Run {
         ]);
         if !self.intro {
             launch.env("PLUMB_GAME_SKIP_INTRO", "1");
+        }
+        if !self.notice {
+            launch.env("PLUMB_GAME_SKIP_NOTICE", "1");
         }
         launch.spawn().with_context(|| format!("starting {LAUNCHER}"))?;
         eprintln!("started the game on {}", root.display());
@@ -236,25 +254,39 @@ fn switch_mode(client: &mut Client, mode: Mode, timeout: Duration) -> Result<()>
     Ok(())
 }
 
-/// Posts the speed or pause messages. The pause state isn't confirmed: while a dialog holds the
-/// game paused, the game ignores both (`docs/research/game-automation.md#open-questions`).
-fn set_speed(client: &mut Client, speed: Speed, _timeout: Duration) -> Result<()> {
-    let paused = client.request(json!({ "cmd": "state" }))?["paused"].as_bool() == Some(true);
-    let data = match speed {
-        Speed::Pause => {
-            if !paused {
-                client.request(json!({ "cmd": "post", "type": MESSAGE_PAUSE }))?;
-            }
-            return Ok(());
-        }
-        Speed::Normal => 0,
-        Speed::Fast => 1,
-        Speed::Ultra => 2,
+/// Sets the speed or pauses through the UI's messages, as the 1–3 and P keys do, and waits for the
+/// clock to report it. A speed message also unpauses.
+fn set_speed(client: &mut Client, speed: Speed, timeout: Duration) -> Result<()> {
+    let deadline = Instant::now() + timeout;
+    let (message, target) = match speed {
+        Speed::Pause => (json!({ "cmd": "post", "type": MESSAGE_PAUSE }), None),
+        Speed::Normal => (json!({ "cmd": "post", "type": MESSAGE_SPEED, "data1": 0 }), Some(1)),
+        Speed::Fast => (json!({ "cmd": "post", "type": MESSAGE_SPEED, "data1": 1 }), Some(2)),
+        Speed::Ultra => (json!({ "cmd": "post", "type": MESSAGE_SPEED, "data1": 2 }), Some(3)),
     };
-    if paused {
-        client.request(json!({ "cmd": "post", "type": MESSAGE_PAUSE }))?;
+    let done = move |s: &Value| match target {
+        None => s["paused"].as_bool() == Some(true),
+        Some(speed) => s["paused"].as_bool() == Some(false) && s["speed"].as_u64() == Some(speed),
+    };
+    loop {
+        if done(&client.request(json!({ "cmd": "state" }))?) {
+            break;
+        }
+        // The pause message toggles, so post it only while the game runs.
+        client.request(message.clone())?;
+        let wait = REPOST_INTERVAL.min(deadline.saturating_duration_since(Instant::now()));
+        if wait_for(client, wait, "the speed change", done).is_ok() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            bail!("timed out waiting for the speed change; a dialog may be holding the game paused");
+        }
     }
-    client.request(json!({ "cmd": "post", "type": MESSAGE_SPEED, "data1": data }))?;
+    let state = client.request(json!({ "cmd": "state" }))?;
+    match state["speed"].as_u64() {
+        Some(speed) if state["paused"].as_bool() == Some(false) => eprintln!("running at speed {speed}"),
+        _ => eprintln!("paused"),
+    }
     Ok(())
 }
 
