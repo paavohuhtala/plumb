@@ -19,16 +19,16 @@ One home per fact: what is inside one tree goes in its sidecar, and everything a
 
 **The sidecar gains no sections.** `type` already exists on variables; it gets a grammar and validation (below). Parameters stay out of it: a parameter's type is part of the tree's signature, which every caller sees.
 
-**Library files** are bodiless `.sima` files under `library/`, in the same three roots as `annotations/` (the active project, the per-user folder, the shared folder that ships with Plumb). Every `.sima` file under a `library/` folder is read; the keys inside are authoritative and the file name is for people. Unlike sidecars, they merge per declaration, the first root winning, so a user can refine one signature of the shared set without copying its file. A declaration states only what it refines; everything else stays generated.
+**Library files** are `.sima` files of declarations, which have no bodies, and [wrappers](sima-reference.md#wrappers) under `library/`, in the same three roots as `annotations/` (the active project, the per-user folder, the shared folder that ships with Plumb). Every `.sima` file under a `library/` folder is read; the keys inside are authoritative and the file name is for people. Unlike sidecars, they merge per declaration, the first root winning, so a user can refine one signature of the shared set without copying its file. A declaration states only what it refines; everything else stays generated.
 
 ```sima
-// library/semiglobals/tvglobals.sima
+// library/semiglobals/televisionglobals.sima
 
 /// How much a Sim likes a TV channel.
-#[bcon(TVGlobals, 0x2002)]
+#[bcon(TelevisionGlobals, 0x2002)]
 enum Like { Hate, Dislike, Neutral, Enjoy, Love }
 
-#[bcon(TVGlobals, 0x2001)]
+#[bcon(TelevisionGlobals, 0x2001)]
 table ChannelTuning {
     fun_max: [i16; Like],
     fun_inc: [i16; Like],
@@ -42,7 +42,7 @@ semiglobal TelevisionChannelGlobals {
     fun_max_mod: i16,
 }
 
-impl TVGlobals {
+impl TelevisionGlobals {
     /// The channel `me` likes most.
     #[bhav(0x200A)]
     extern fn find_max_fun_channel(me: Person, _: i16) -> Option<(Like, Channel)>;
@@ -53,7 +53,7 @@ impl TVGlobals {
 }
 ```
 
-Group types (`TVGlobals`) and BCONs are named by the generated layer, and an `impl` block can name its group by number instead: `#[group(0x7F92832C)] impl TVGlobals { … }`. `#[bcon(…)]` takes the BCON's instance rather than its name, since a mod can rename a BCON without changing what reads it.
+Group types (`TelevisionGlobals`) and BCONs are named by the generated layer, and an `impl` block can name its group by number instead: `#[group(0x7F92832C)] impl TelevisionGlobals { … }`. `#[bcon(…)]` takes the BCON's instance rather than its name, since a mod can rename a BCON without changing what reads it.
 
 ## Types
 

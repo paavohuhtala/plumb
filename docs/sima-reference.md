@@ -88,6 +88,7 @@ extern fn get_motive(sim: Person, motive: Motive) -> i16;
 - Object types name attributes: `semiglobal TelevisionChannelGlobals { requires_satellite_dish: bool, … }`, `#[group(0x…)] object Television: TVGlobals { power: bool @ 2 }`, `interface Channel: TelevisionChannelGlobals {}`. A field is the attribute after the one before, or `@ n`. Attributes a declaration leaves out keep their labels. A semi-global type is the group its name resolves to, or `#[group(0x…)]`; an object type needs `#[group(0x…)]`. Every semi-global has a type named by its GLOB's name, letters and digits only.
 - A literal enum names values: `enum Like { Hate, Dislike, Neutral, Enjoy, Love }`, each variant the value after the one before, from 0, or `= n`.
 - An enum over a BCON names its entries: with `#[bcon(TVGlobals, 0x2002)]`, each variant is the entry after the one before, or `@ n`, and `Like::Love` is a reference to its entry. A table lays fields over a BCON's entries: `#[bcon(TVGlobals, 0x2001)] table ChannelTuning { fun_max: [i16; Like], fun_inc: [i16; Like], extra: i16 @ 12 }`. A field is one entry, or `[T; n]` entries; `[T; Like]` has one entry for each of the enum's positions (entries of an enum over a BCON, values from 0 of a literal one) and is indexed by its variants: `ChannelTuning.fun_max[Like::Enjoy]`. `#[bcon(…)]` names the group as `impl` does, by number, or as `global`. No entry is two declarations'. References to entries the declarations name print by those names in every tree, typed or not.
+- `#[inline] fn name(…) { … }` is a [wrapper](#wrappers), which has a body.
 - An interface's methods are the trees Run Tree by Name finds by name in the stack object's tree table: `interface Channel: TelevisionChannelGlobals { #[tree_name("CT - Get Like Value", private)] fn like_value(me: Person) -> Like; }`. The scopes after the name are the ones searched, private always among them; without them every scope is. A method declares up to 4 parameters after `me`.
 - `#[effects(yield)]` or `#[effects(!yield)]` on an `extern` or a method says whether the tree can yield. Inference decides where it can see the tree, so the declaration speaks for trees it can't: a call through a dynamic or unresolved callee, or a method. Calling a `yield` method pushes its tree onto the thread (`await stack.wait()`); calling any other method runs the tree at once, where a yield raises error 1105. A declared `!yield` that inference contradicts, as when a mod's override yields, is a diagnostic, and the declaration is left out.
 - A declaration that doesn't describe the tree is left out: another parameter count, a name another tree has, results the tree doesn't write on every path that returns true, or a missing `Option` where the tree can return false.
@@ -185,6 +186,25 @@ Arguments:
 | `f(..params)` | The callee's parameters are the caller's parameters | Params |
 
 The core never writes temps to pass arguments, so a list that fits neither the values nor the literals encoding is an error. The values encoding pads missing arguments with literal 0, and the game passes 0 for parameters past the fourth ([r3-vm-runtime.md](research/r3-vm-runtime.md#calls-and-arguments)), so both encodings mean the same for any list that fits. The game's own default triple would read `me.attr[0]`, which the decompiler writes out where a callee can read it.
+
+### Wrappers
+
+A library file's `#[inline]` function is a wrapper: a call of it is its body, with the arguments in place of the parameters. It is no tree.
+
+```sima
+/// Plays an animation on the stack object from its own animation table.
+#[inline]
+fn animate_stack_object(anim: i16) {
+    animate_object(anim: anim, object: stack.id, use_tree_owner_anims);
+}
+```
+
+- **Parameters** stand for the places a call passes, read wherever the body reads them, and for the numbers it passes where a primitive's field takes a number. A parameter can't index a place (`stack.attr[param[0]]`).
+- **The body** holds assignments, primitives, calls, `assert`s, `error()` and `if`s of those, and declares no variables. Without `->` a wrapper is a statement: `animate_stack_object(12);`. With `-> bool` its body ends in a condition and a call is one: `if is_on(x) { … }`. A wrapper whose condition is one node is also a statement.
+- **A call's false exit** goes to the body's last node: `f()?;` returns false where that node exits false. A body ending in `_ = prim(…);` is called plainly.
+- **`await` and `@n`:** a call is written with `await` where its body is. Its anchor goes to the body's node that waits, or to its one primitive or call.
+- **Recognition.** The decompiler writes a node as a call of a wrapper whose body is that one node: a primitive with the same fields, its parameters' places and numbers aside, or an assignment or comparison of the same form (a negated comparison as `!f(…)`). The fewest parameters win, then the most fields. A wrapper whose primitive writes a temp or a local of its own isn't recognised, since a caller may read the value afterwards, and neither is a body of several nodes; both still compile.
+- A wrapper and a tree can't share a name, and a call of a name some tree has calls the tree.
 
 ## Primitives
 

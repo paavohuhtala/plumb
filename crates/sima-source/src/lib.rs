@@ -279,6 +279,10 @@ impl sima_compile::Callees for Callees<'_, '_> {
     fn yields(&self, tree: u16) -> Option<bool> {
         self.env.callee_yields(tree)
     }
+
+    fn wrapper(&self, name: &str) -> Option<std::sync::Arc<sima::wrapper::Wrapper>> {
+        self.env.wrapper(name)
+    }
 }
 
 /// `resources` with the trees compiled so far over them.

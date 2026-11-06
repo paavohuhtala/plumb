@@ -1,0 +1,43 @@
+// Wrappers for primitives the game's trees call the same way again and again.
+
+/// Plays an animation on the stack object from its own animation table.
+#[inline]
+fn animate_stack_object(anim: i16) {
+    animate_object(anim: anim, object: stack.id, use_tree_owner_anims);
+}
+
+/// Sets a mesh group of the stack object to a material from its own tables.
+#[inline]
+fn set_material(material: i16, mesh_group: i16) {
+    change_material(object: stack.id, material: material, mesh_group: mesh_group);
+}
+
+/// Plays a sound from the stack object.
+#[inline]
+fn play_sound_from_stack_object(sound: i16) {
+    sound_event(sound: sound, from_stack_object);
+}
+
+/// Shows a text notification until it times out.
+#[inline]
+fn notify(message: i16, timeout: i16) {
+    await dialog(type: text_notification, message: message, title: none, icon: automatic, timeout: timeout);
+}
+
+/// Routes `me` to a routing slot of the stack object.
+#[inline]
+fn route_to_slot(slot: i16) {
+    await go_to_routing_slot(slot: slot, slot_kind: literal);
+}
+
+/// Deletes the stack object.
+#[inline]
+fn delete_stack_object() {
+    _ = remove_object(object: stack_object);
+}
+
+/// Stops every motive change `me` has.
+#[inline]
+fn clear_motive_changes() {
+    set_motive_change(clear_all);
+}

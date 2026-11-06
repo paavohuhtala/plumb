@@ -1319,6 +1319,7 @@ dependencies = [
  "plumb-resources",
  "plumb-source",
  "sima",
+ "sima-compile",
  "simantics-asm",
  "simantics-ir",
 ]

@@ -6,6 +6,7 @@
 
 mod encode;
 pub mod equiv;
+mod inline;
 mod vars;
 
 use std::collections::HashMap;
@@ -17,6 +18,12 @@ use simantics_asm::operands::{EXPRESSION, Expr};
 use simantics_asm::owner::{DataRef, LITERAL, STACK_ID, TEMP};
 
 pub use encode::Op;
+
+/// A node expression as the node it lowers to, without its targets; a call names its tree by
+/// ID.
+pub fn encode(e: &NodeExpr) -> Result<Op, String> {
+    encode::node(e, &|_| None, &[])
+}
 
 /// The format the compiler writes.
 pub const FORMAT: u16 = 0x8009;
@@ -62,6 +69,12 @@ pub fn compile_file(file: &File, tree: &dyn Callees) -> Result<Vec<Compiled>, Er
         fn results(&self, tree: u16) -> Option<Vec<u16>> {
             self.rest.results(tree)
         }
+        fn yields(&self, tree: u16) -> Option<bool> {
+            self.rest.yields(tree)
+        }
+        fn wrapper(&self, name: &str) -> Option<std::sync::Arc<sima::wrapper::Wrapper>> {
+            self.rest.wrapper(name)
+        }
     }
     let resolve = Own { own, rest: tree };
     file.functions.iter().map(|f| compile(f, &resolve)).collect()
@@ -77,6 +90,10 @@ pub trait Callees {
     }
     /// Whether the tree a call of `tree` reaches can yield, where that is known.
     fn yields(&self, _tree: u16) -> Option<bool> {
+        None
+    }
+    /// The `#[inline]` wrapper a name stands for, where no tree has the name.
+    fn wrapper(&self, _name: &str) -> Option<std::sync::Arc<sima::wrapper::Wrapper>> {
         None
     }
 }
@@ -97,6 +114,8 @@ pub fn compile(f: &Function, tree: &dyn Callees) -> Result<Compiled, Error> {
         .header
         .id
         .ok_or_else(|| err("no tree ID: write `#[bhav(0x…)]`".to_owned()))?;
+    let expanded = inline::expand(f, tree).map_err(err)?;
+    let f = &*expanded;
     let skip = zero_lets(f);
     let slots = if f.vars.is_empty() {
         Vec::new()
