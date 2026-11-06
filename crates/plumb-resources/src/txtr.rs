@@ -2,6 +2,7 @@
 //! pixel formats to RGBA. See `docs/formats/txtr.md`.
 
 use crate::bin::{Error, Reader, Result};
+use crate::rcol::{block_head, first_block, string};
 
 /// A texture: its first image's mip chain, level 0 (full size) first.
 #[derive(Debug, Clone)]
@@ -28,54 +29,6 @@ pub struct Lifo {
     pub width: u32,
     pub height: u32,
     pub data: Vec<u8>,
-}
-
-/// A .NET string: a 7-bit varint length, then the bytes.
-fn string(r: &mut Reader) -> Result<String> {
-    let mut len = 0usize;
-    let mut shift = 0;
-    loop {
-        let b = r.u8()?;
-        len |= usize::from(b & 0x7F) << shift;
-        if b & 0x80 == 0 {
-            break;
-        }
-        shift += 7;
-        if shift > 28 {
-            return Err(Error::Invalid("string length too long"));
-        }
-    }
-    Ok(String::from_utf8_lossy(r.bytes(len)?).into_owned())
-}
-
-/// Skips an RCOL container's links and block list, leaving the reader at the first block's
-/// class name, which it returns.
-fn rcol_first_block(r: &mut Reader) -> Result<String> {
-    let mut links = r.u32()?;
-    let extended = links == 0xFFFF_0001;
-    if extended {
-        links = r.u32()?;
-    }
-    for _ in 0..links {
-        r.bytes(if extended { 16 } else { 12 })?;
-    }
-    let blocks = r.u32()?;
-    if blocks == 0 {
-        return Err(Error::Invalid("an RCOL without blocks"));
-    }
-    r.bytes(4 * blocks as usize)?;
-    let class = string(r)?;
-    r.u32()?; // block id
-    Ok(class)
-}
-
-/// A block's version and the name its embedded cSGResource gives.
-fn block_head(r: &mut Reader) -> Result<(u32, String)> {
-    let version = r.u32()?;
-    string(r)?; // "cSGResource"
-    r.u32()?; // its block id
-    r.u32()?; // its version
-    Ok((version, string(r)?))
 }
 
 /// The byte size of a `w × h` level in `format`, if the format is known.
@@ -109,7 +62,7 @@ pub fn mip_chain(width: u32, height: u32, levels: u32) -> Vec<(u32, u32)> {
 impl Txtr {
     pub fn parse(data: &[u8]) -> Result<Self> {
         let mut r = Reader::new(data);
-        if rcol_first_block(&mut r)? != "cImageData" {
+        if first_block(&mut r)? != "cImageData" {
             return Err(Error::Invalid("not a cImageData block"));
         }
         let (version, name) = block_head(&mut r)?;
@@ -173,7 +126,7 @@ impl Txtr {
 impl Lifo {
     pub fn parse(data: &[u8]) -> Result<Self> {
         let mut r = Reader::new(data);
-        if rcol_first_block(&mut r)? != "cLevelInfo" {
+        if first_block(&mut r)? != "cLevelInfo" {
             return Err(Error::Invalid("not a cLevelInfo block"));
         }
         let (_, name) = block_head(&mut r)?;

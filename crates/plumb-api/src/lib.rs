@@ -486,6 +486,36 @@ pub struct Position {
     pub column: u32,
 }
 
+/// A material definition (TXMT): its shader family, parameters and the textures it samples.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Material {
+    pub name: String,
+    pub description: String,
+    /// The shader family, e.g. `StandardMaterial`.
+    pub kind: String,
+    pub properties: Vec<MaterialProperty>,
+    pub textures: Vec<MaterialTexture>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MaterialProperty {
+    pub name: String,
+    pub value: String,
+}
+
+/// A texture a material names in one of its `…TextureName` properties.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MaterialTexture {
+    pub property: String,
+    /// The TXTR's resource name.
+    pub name: String,
+    /// The texture's key, when it is loaded.
+    pub key: Option<String>,
+}
+
 /// A texture: its size, pixel format and mip levels.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
