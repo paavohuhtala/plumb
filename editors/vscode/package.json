@@ -91,6 +91,11 @@
         "command": "plumb.restartServer",
         "title": "Restart the language server",
         "category": "Plumb"
+      },
+      {
+        "command": "plumb.showOutput",
+        "title": "Show the output",
+        "category": "Plumb"
       }
     ]
   },

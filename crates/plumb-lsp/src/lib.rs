@@ -1,11 +1,14 @@
 //! The language server for mod sources ([vscode-design.md](../../../docs/vscode-design.md#language-server)):
 //! a source tree's problems as `plumb check` reports them, formatting as `plumb fmt` does, and
-//! hover and go to definition for the names of `.sima` files.
+//! hover and go to definition for the names of `.sima` files. The library's `.sima` files get
+//! their problems as the daemon resolves them, hover and go to definition for what they
+//! declare, and formatting of their layout.
 //!
 //! [`serve`] runs one session over any byte stream speaking LSP's framing; the daemon serves it
 //! on `/lsp`, and `plumb lsp` connects an editor's stdio to that.
 
 mod analysis;
+mod library;
 mod text;
 
 use std::collections::{BTreeSet, HashMap};
@@ -15,7 +18,7 @@ use std::time::Duration;
 
 use plumb_core::Package;
 use plumb_source::{MANIFEST, PackageSymbols};
-use sima::library::Declarations;
+use sima::library::{self as lib, Declarations, Library};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tower_lsp_server::jsonrpc::Result;
 use tower_lsp_server::ls_types::*;
@@ -29,6 +32,16 @@ pub trait Host: Send + Sync + 'static {
     fn game(&self) -> Option<Arc<Package>>;
     /// The library's declarations, which hovers show and definitions go to.
     fn declarations(&self) -> Option<Arc<Declarations>>;
+    /// The library folders, the first winning.
+    fn library_folders(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+    /// A library's declarations with every problem, as the daemon resolves them.
+    fn resolve_library(&self, library: &Library) -> (Declarations, Vec<lib::Problem>) {
+        let d = library.resolve(&|_| None);
+        let problems = library.problems().chain(&d.problems).cloned().collect();
+        (d, problems)
+    }
 }
 
 /// Serves one LSP session over `read` and `write` until the client exits.
@@ -56,6 +69,14 @@ struct State {
     open: HashMap<PathBuf, String>,
     /// Per tree root: how many changes it has seen, and its analysis as of one of them.
     trees: HashMap<PathBuf, Tree>,
+    library: Lib,
+}
+
+#[derive(Default)]
+struct Lib {
+    changes: u64,
+    analysis: Option<(u64, Arc<library::LibraryAnalysis>)>,
+    published: BTreeSet<PathBuf>,
 }
 
 #[derive(Default)]
@@ -94,6 +115,137 @@ fn path_of(uri: &Uri) -> Option<PathBuf> {
 }
 
 impl Backend {
+    /// Whether `path` is one of the library's files.
+    fn in_library(&self, path: &Path) -> bool {
+        path.extension().is_some_and(|e| e == "sima")
+            && self.host.library_folders().iter().any(|f| library::is_under(path, f))
+    }
+
+    /// The library's analysis as of its latest change.
+    async fn library(&self) -> Option<Arc<library::LibraryAnalysis>> {
+        let (changes, open) = {
+            let state = lock(&self.state);
+            if let Some((at, a)) = &state.library.analysis
+                && *at == state.library.changes
+            {
+                return Some(a.clone());
+            }
+            (state.library.changes, state.open.clone())
+        };
+        let host = self.host.clone();
+        let analysis =
+            tokio::task::spawn_blocking(move || Arc::new(library::analyse(&host.library_folders(), &open, &*host)))
+                .await
+                .ok()?;
+        let mut state = lock(&self.state);
+        if state.library.changes == changes {
+            state.library.analysis = Some((changes, analysis.clone()));
+        }
+        Some(analysis)
+    }
+
+    /// Notes a change to a library file, and publishes the library's problems once changes
+    /// settle.
+    fn library_changed(&self) {
+        let changes = {
+            let mut state = lock(&self.state);
+            state.library.changes += 1;
+            state.library.changes
+        };
+        let this = self.clone_handle();
+        tokio::spawn(async move {
+            tokio::time::sleep(SETTLE).await;
+            if lock(&this.state).library.changes == changes {
+                this.publish_library().await;
+            }
+        });
+    }
+
+    /// The URI of `path` as the client wrote it when it has the file open.
+    fn uri_of(&self, path: &Path) -> Option<Uri> {
+        let state = lock(&self.state);
+        let open = state.open.keys().find(|p| library::same_path(p, path));
+        Uri::from_file_path(open.map_or(path, PathBuf::as_path))
+    }
+
+    async fn publish_library(&self) {
+        let Some(analysis) = self.library().await else {
+            return;
+        };
+        for (path, problems) in &analysis.problems {
+            let published = lock(&self.state).library.published.contains(path);
+            if problems.is_empty() && !published {
+                continue;
+            }
+            let Some(uri) = self.uri_of(path) else { continue };
+            let text = self.text_of(path);
+            let lines = text::Lines::new(&text);
+            let diagnostics = problems
+                .iter()
+                .map(|(line, column, message)| {
+                    let at = lines.offset(Position::new(line.saturating_sub(1) as u32, 0)) + column.saturating_sub(1);
+                    let start = lines.position(at);
+                    let end = lines.position(text[at.min(text.len())..].find('\n').map_or(text.len(), |n| at + n));
+                    Diagnostic {
+                        range: Range::new(start, end),
+                        severity: Some(DiagnosticSeverity::ERROR),
+                        source: Some("plumb".to_owned()),
+                        message: message.clone(),
+                        ..Default::default()
+                    }
+                })
+                .collect();
+            self.client.publish_diagnostics(uri, diagnostics, None).await;
+            let mut state = lock(&self.state);
+            if problems.is_empty() {
+                state.library.published.remove(path);
+            } else {
+                state.library.published.insert(path.clone());
+            }
+        }
+    }
+
+    /// What the name at a position of a library file stands for.
+    async fn library_name_at(&self, doc: &TextDocumentPositionParams) -> Option<(library::Found, Range)> {
+        let path = path_of(&doc.text_document.uri)?;
+        if !self.in_library(&path) {
+            return None;
+        }
+        let text = self.text_of(&path);
+        let lines = text::Lines::new(&text);
+        let analysis = self.library().await?;
+        let found = library::name_at(&analysis.declarations, &text, lines.offset(doc.position))?;
+        let range = lines.range(found.start..found.end);
+        Some((found, range))
+    }
+
+    /// The start of `offset` in the file at `path`.
+    fn location(&self, path: &Path, offset: usize) -> Option<Location> {
+        let text = self.text_of(path);
+        let at = text::Lines::new(&text).position(offset);
+        Some(Location {
+            uri: self.uri_of(path)?,
+            range: Range::new(at, at),
+        })
+    }
+
+    /// Where a place of the tree at `root` is.
+    fn place(&self, root: &Path, place: analysis::Place) -> Option<Location> {
+        match place {
+            analysis::Place::Tree { path, offset } => self.location(&root.join(path), offset),
+            analysis::Place::File { path, offset } => self.location(&path, offset),
+        }
+    }
+
+    /// Notes a change to the file at `path`: its source tree's or the library's.
+    fn touched(&self, path: &Path) {
+        if self.in_library(path) {
+            self.library_changed();
+        } else if let Some(root) = root_of(path) {
+            self.changed(root);
+        }
+    }
+
     /// The open documents of the tree at `root`, by their paths in it.
     fn open_in(&self, root: &Path) -> HashMap<String, String> {
         let state = lock(&self.state);
@@ -204,9 +356,11 @@ impl Backend {
 
     /// A file's text: the open document's, or what is on disk.
     fn text_of(&self, path: &Path) -> String {
-        if let Some(t) = lock(&self.state).open.get(path) {
+        let state = lock(&self.state);
+        if let Some((_, t)) = state.open.iter().find(|(p, _)| library::same_path(p, path)) {
             return t.clone();
         }
+        drop(state);
         std::fs::read(path)
             .map(|d| String::from_utf8_lossy(&d).into_owned())
             .unwrap_or_default()
@@ -258,9 +412,7 @@ impl LanguageServer for Backend {
             return;
         };
         lock(&self.state).open.insert(path.clone(), params.text_document.text);
-        if let Some(root) = root_of(&path) {
-            self.changed(root);
-        }
+        self.touched(&path);
     }
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
@@ -271,14 +423,12 @@ impl LanguageServer for Backend {
             return;
         };
         lock(&self.state).open.insert(path.clone(), change.text);
-        if let Some(root) = root_of(&path) {
-            self.changed(root);
-        }
+        self.touched(&path);
     }
 
     async fn did_save(&self, params: DidSaveTextDocumentParams) {
-        if let Some(root) = path_of(&params.text_document.uri).as_deref().and_then(root_of) {
-            self.changed(root);
+        if let Some(path) = path_of(&params.text_document.uri) {
+            self.touched(&path);
         }
     }
 
@@ -287,12 +437,19 @@ impl LanguageServer for Backend {
             return;
         };
         lock(&self.state).open.remove(&path);
-        if let Some(root) = root_of(&path) {
-            self.changed(root);
-        }
+        self.touched(&path);
     }
 
     async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
+        if let Some((found, range)) = self.library_name_at(&params.text_document_position_params).await {
+            return Ok(Some(Hover {
+                contents: HoverContents::Markup(MarkupContent {
+                    kind: MarkupKind::Markdown,
+                    value: found.hover,
+                }),
+                range: Some(range),
+            }));
+        }
         let Some((n, _, range)) = self.name_at(&params.text_document_position_params).await else {
             return Ok(None);
         };
@@ -306,29 +463,37 @@ impl LanguageServer for Backend {
     }
 
     async fn goto_definition(&self, params: GotoDefinitionParams) -> Result<Option<GotoDefinitionResponse>> {
-        let Some((n, root, _)) = self.name_at(&params.text_document_position_params).await else {
+        let position = &params.text_document_position_params;
+        if let Some((found, _)) = self.library_name_at(position).await {
+            let Some((path, offset)) = found.definition else {
+                return Ok(None);
+            };
+            return Ok(self.location(&path, offset).map(GotoDefinitionResponse::Scalar));
+        }
+        let Some((n, root, _)) = self.name_at(position).await else {
             return Ok(None);
         };
-        let (path, offset) = match n.definition {
-            Some(analysis::Place::Tree { path, offset }) => (root.join(path), offset),
-            Some(analysis::Place::File { path, offset }) => (path, offset),
-            None => return Ok(None),
-        };
-        let text = self.text_of(&path);
-        let at = text::Lines::new(&text).position(offset);
-        let Some(uri) = Uri::from_file_path(&path) else {
-            return Ok(None);
-        };
-        Ok(Some(GotoDefinitionResponse::Scalar(Location {
-            uri,
-            range: Range::new(at, at),
-        })))
+        Ok(n.definition
+            .and_then(|d| self.place(&root, d))
+            .map(GotoDefinitionResponse::Scalar))
     }
 
     async fn formatting(&self, params: DocumentFormattingParams) -> Result<Option<Vec<TextEdit>>> {
         let Some(path) = path_of(&params.text_document.uri) else {
             return Ok(None);
         };
+        if self.in_library(&path) {
+            let old = self.text_of(&path);
+            let new = library::format(&old);
+            return Ok(Some(if new == old {
+                Vec::new()
+            } else {
+                vec![TextEdit {
+                    range: text::Lines::new(&old).range(0..old.len()),
+                    new_text: new,
+                }]
+            }));
+        }
         let (Some(root), true) = (root_of(&path), path.extension().is_some_and(|e| e == "sima")) else {
             return Ok(None);
         };

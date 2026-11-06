@@ -189,3 +189,103 @@ async fn a_session_checks_hovers_goes_to_definitions_and_formats() {
     assert_eq!(edits[0]["newText"], A.replace("b()?;", "b()?;  // why"));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// The library in a scratch folder.
+struct Lib(PathBuf);
+
+impl plumb_lsp::Host for Lib {
+    fn game(&self) -> Option<Arc<plumb_core::Package>> {
+        None
+    }
+
+    fn declarations(&self) -> Option<Arc<sima::library::Declarations>> {
+        None
+    }
+
+    fn library_folders(&self) -> Vec<PathBuf> {
+        vec![self.0.clone()]
+    }
+}
+
+const LIBRARY: &str = "/// How much a Sim likes it.\nenum Like { Hate, Love }\n\n#[group(0x7F000001)]\nimpl Thing {\n    /// The best one.\n    #[bhav(0x2001)]\n    extern fn best(me: Person) -> Like;\n}\n";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn library_files_get_problems_hovers_definitions_and_formatting() {
+    let root = std::env::temp_dir().join(format!("plumb-lsp-library-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let file = root.join("thing.sima");
+    std::fs::write(&file, LIBRARY).unwrap();
+    let file_uri = uri(&file);
+
+    let (client, server) = tokio::io::duplex(1 << 20);
+    let (server_read, server_write) = tokio::io::split(server);
+    tokio::spawn(plumb_lsp::serve(server_read, server_write, Arc::new(Lib(root.clone()))));
+    let (read, write) = tokio::io::split(client);
+    let mut c = Client {
+        write,
+        read: BufReader::new(read),
+        id: 0,
+    };
+    c.request("initialize", json!({"capabilities": {}})).await;
+    c.notify("initialized", json!({})).await;
+
+    let broken = LIBRARY.replace("-> Like;", "-> Like");
+    c.notify(
+        "textDocument/didOpen",
+        json!({"textDocument": {"uri": file_uri, "languageId": "sima", "version": 1, "text": broken}}),
+    )
+    .await;
+    let found = c.diagnostics(&file_uri).await;
+    assert!(!found.is_empty(), "a problem for the missing semicolon");
+
+    c.notify(
+        "textDocument/didChange",
+        json!({"textDocument": {"uri": file_uri, "version": 2}, "contentChanges": [{"text": LIBRARY}]}),
+    )
+    .await;
+    assert_eq!(
+        c.diagnostics(&file_uri).await,
+        Vec::<Value>::new(),
+        "cleared once fixed"
+    );
+
+    let position = json!({"textDocument": {"uri": file_uri}, "position": at(LIBRARY, "Like;")});
+    let hover = c.request("textDocument/hover", position.clone()).await;
+    let text = hover["contents"]["value"].as_str().unwrap();
+    assert!(
+        text.contains("enum Like { Hate, Love }") && text.contains("How much"),
+        "{text}"
+    );
+    let def = c.request("textDocument/definition", position).await;
+    assert_eq!(def["range"]["start"]["line"], 1, "{def}");
+
+    let hover = c
+        .request(
+            "textDocument/hover",
+            json!({"textDocument": {"uri": file_uri}, "position": at(LIBRARY, "best(")}),
+        )
+        .await;
+    let text = hover["contents"]["value"].as_str().unwrap();
+    assert!(
+        text.contains("plumb:tree/7F000001/2001") && text.contains("The best one."),
+        "{text}"
+    );
+
+    let messy = LIBRARY
+        .replace("    extern fn", "extern fn")
+        .replace("}\n", "}   \n\n\n");
+    c.notify(
+        "textDocument/didChange",
+        json!({"textDocument": {"uri": file_uri, "version": 3}, "contentChanges": [{"text": messy}]}),
+    )
+    .await;
+    let edits = c
+        .request(
+            "textDocument/formatting",
+            json!({"textDocument": {"uri": file_uri}, "options": {"tabSize": 4, "insertSpaces": true}}),
+        )
+        .await;
+    assert_eq!(edits[0]["newText"], LIBRARY);
+    let _ = std::fs::remove_dir_all(&root);
+}

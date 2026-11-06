@@ -87,17 +87,7 @@ impl Store {
         {
             return Ok(snapshot.clone());
         }
-        let names = group_names(index)?;
-        let declarations = s.library.resolve(&|name| names.get(name).copied());
-        let mut problems: Vec<Problem> = s.library.problems().chain(&declarations.problems).cloned().collect();
-        // Enums and tables over a BCON the effective game doesn't have, or past its end.
-        let entries = |group: u32, instance: u16| -> Option<usize> {
-            let bcon = plumb_core::TypeId::BCON;
-            let winner = index.winner(bcon, i64::from(group), u32::from(instance), 0).ok()??;
-            let data = index.contents(&winner).ok()?;
-            Some(plumb_resources::bcon::Bcon::parse(&data).ok()?.values.len())
-        };
-        problems.extend(declarations.stale_bcons(&entries));
+        let (declarations, problems) = resolve(&s.library, index)?;
         let snapshot = Snapshot {
             declarations: Arc::new(declarations),
             stamp: s.stamp,
@@ -106,6 +96,22 @@ impl Store {
         s.resolved = Some((generation, snapshot.clone()));
         Ok(snapshot)
     }
+}
+
+/// A library's declarations over `index`, with every problem: the files', the ones resolving
+/// gives, and enums and tables over a BCON the effective game doesn't have or past its end.
+pub fn resolve(library: &Library, index: &plumb_db::Index) -> Result<(Declarations, Vec<Problem>)> {
+    let names = group_names(index)?;
+    let declarations = library.resolve(&|name| names.get(name).copied());
+    let mut problems: Vec<Problem> = library.problems().chain(&declarations.problems).cloned().collect();
+    let entries = |group: u32, instance: u16| -> Option<usize> {
+        let bcon = plumb_core::TypeId::BCON;
+        let winner = index.winner(bcon, i64::from(group), u32::from(instance), 0).ok()??;
+        let data = index.contents(&winner).ok()?;
+        Some(plumb_resources::bcon::Bcon::parse(&data).ok()?.values.len())
+    };
+    problems.extend(declarations.stale_bcons(&entries));
+    Ok((declarations, problems))
 }
 
 /// Semi-global groups by the names an `impl` block can use: the GLOB's name, and the same

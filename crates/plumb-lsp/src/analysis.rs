@@ -261,6 +261,7 @@ impl Cx<'_> {
     fn group_of(&self, scope: Scope) -> u32 {
         match scope {
             Scope::Private => self.group,
+            Scope::Global => plumb_core::GLOBAL_GROUP,
             s => self.symbols.group(s).unwrap_or(self.group),
         }
     }

@@ -7,8 +7,10 @@ use std::sync::{Arc, OnceLock};
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
+use std::path::PathBuf;
+
 use plumb_core::Package;
-use sima::library::Declarations;
+use sima::library::{Declarations, Library, Problem};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::http::AppState;
@@ -78,5 +80,19 @@ impl plumb_lsp::Host for Host {
             .with_index(|index| self.ws.library.snapshot(index, generation))
             .ok()
             .map(|s| s.declarations)
+    }
+
+    fn library_folders(&self) -> Vec<PathBuf> {
+        self.ws.library.folders().to_vec()
+    }
+
+    fn resolve_library(&self, library: &Library) -> (Declarations, Vec<Problem>) {
+        self.ws
+            .with_index(|index| crate::library::resolve(library, index))
+            .unwrap_or_else(|_| {
+                let d = library.resolve(&|_| None);
+                let problems = library.problems().chain(&d.problems).cloned().collect();
+                (d, problems)
+            })
     }
 }
