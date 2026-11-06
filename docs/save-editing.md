@@ -1,6 +1,6 @@
 # Save editing
 
-Browsing and basic editing of neighbourhoods: sims, families, relationships, memories and lots. Every client (PlumbEd, the CLI, MCP) reads saves in place and edits a working copy; writing back to the user's neighbourhood is a separate apply step with a dry run, a backup and a check that the game isn't running. SimPE (`external/SimPE`, GPL, portable) is the reference for the formats.
+Browsing and basic editing of neighbourhoods: sims, families, relationships, memories and lots. Every client (PlumbEd, the CLI, MCP) reads saves in place and edits a working copy; writing back to the user's neighbourhood is a separate apply step with a dry run, a backup and a check that the game isn't running. SimPE (`external/SimPE`, GPL, portable) is the reference for the formats; what Plumb decodes is in [formats/neighbourhood.md](formats/neighbourhood.md).
 
 Tags: **SimPE** means read from SimPE's wrappers and not yet checked against the game; **Seen** means observed in a copy of a Maxis template neighbourhood; **Confirmed** means tested in game or read in the executable; **Inferred** means none of these.
 
@@ -14,7 +14,7 @@ Under the user-data root, `Neighborhoods/` holds one folder per neighbourhood, n
 |---|---|
 | `N001_Neighborhood.package` | the neighbourhood: sims' descriptions, relationships, families, memories, lot descriptions, terrain, wants and genetics |
 | `N001_<Sub><nnn>.package` | a sub-neighbourhood (university, downtown, shopping district, vacation, hidden): its own neighbourhood package (file names **Inferred**; **SimPE**: `IDNO` type `University`, `Downtown`, `Suburb`, `Village`, `Lakes`, `Island`) |
-| `Characters/N001_User<nnnnn>.package` | one per sim: the sim's object (`OBJD`, instance `0x80`, GUID = the sim ID), names (`CTSS` `0x7D0`), age data, outfits, face meshes and a few trees (**Seen**) |
+| `Characters/N001_User<nnnnn>.package` | one per sim: the sim's object (`OBJD`, instance `0x80`, in some files `0x81`; GUID = the sim ID), names (`CTSS` `0x7D0`), age data, outfits, face meshes and a few trees (**Seen**) |
 | `Lots/N001_Lot<n>.package` | one per lot: every object on it as a saved object with its SimAntics stack (`XOBJ`, `XMTO`, `PERS` for sims), the `objt` type table, terrain, walls, floors, the lot's name and thumbnail ([r3-save-stacks.md](research/r3-save-stacks.md)) |
 | `N001_Neighborhood.png`, `.reia` | the neighbourhood's picture and animated preview |
 | `N001_Neighborhood.bkp` | a DBPF copy of the neighbourhood package (**Seen**); when the game writes it is not traced |
@@ -71,7 +71,7 @@ The base-game template has 138 `SDSC`s but 272 `SDNA`s. The game reads only the 
 - `FAMT` ties and `NGBH` sim slots are keyed by NID; a memory names its owner and subject by NID and a sim by sim ID.
 - A sim on a saved lot is also a `PERS` object in that lot's package, holding its motives (**Inferred**; the record isn't decoded). Person data comes from the `SDSC`: a cooking skill edited in the `SDSC` of a scratch copy showed in game on the household's own lot (**Confirmed**, [r6](research/r6-saves.md#live-checks)).
 - A lot's name and description are entries 1 and 2 of the hood's `STR#` `0x8000 | n` in the game's language when they are set, and the game writes them back there (**Confirmed**, [r6](research/r6-saves.md#live-checks)). An empty entry leaves the name the lot already has, **Inferred** to be the `LTXT`'s.
-- Sub-neighbourhood packages hold their own `SDSC` copies of the sims that live or visit there (**Inferred**; `SDSC` carries an `unlinked` word at `0x156`, **SimPE**).
+- Each sub-neighbourhood package has its own `SDSC` set with its own NIDs. A sim with a description in both the main package and a sub-hood is the same sim ID under its own NID in each, and the two descriptions differ ([r6](research/r6-saves.md#sub-neighbourhoods), **Seen**). Copies are matched by sim ID, never by NID.
 
 ### Versions
 
@@ -79,9 +79,9 @@ Each resource carries its own version, the one the game wrote it in. The final g
 
 | Type | Versions (SimPE) |
 |---|---|
-| SDSC | `0x20` base, `0x22` University, `0x29` Nightlife, `0x2A` Business, `0x2C` Pets, `0x2E`/`0x2F` Bon Voyage, `0x33` FreeTime, `0x36` Apartment Life. Each adds a block at a fixed offset and moves the relation list (`0x16A` base … `0x1E4` Apartment Life) |
-| NGBH | `0x70` University, `0xBE` Nightlife (inventory numbers, slot versions), `0xC2` Business (second flag word), `0xCB` Seasons (extra item word) |
-| FAMI | `0x4E` base, `0x4F` University (sub-hood), `0x51` Business (business lot and funds), `0x55` Bon Voyage (vacation lot) |
+| SDSC | `0x20` base, `0x22` University, `0x29` Nightlife, `0x2A` Business, `0x2C` Pets, `0x2D` (Bon Voyage templates, **Seen**), `0x2E`/`0x2F` Bon Voyage, `0x33` FreeTime, `0x36` Apartment Life. Each adds a block at a fixed offset and moves the relation list (`0x16A` base … `0x1E4` Apartment Life) |
+| NGBH | `0x6F` base (**Seen**), `0x70` University, `0xBE` Nightlife (inventory numbers, slot versions), `0xC2` Business (second flag word), `0xCB` Seasons (extra item word) |
+| FAMI | `0x4E` base, `0x4F` University (sub-hood), `0x51` Business (business lot and funds), `0x54` (**Seen**, the `0x51` layout), `0x55` Bon Voyage (vacation lot) |
 | LTXT | `0x0D`, `0x0E` Business (owner), `0x12` Apartment Life; sub-version `6`, `7` Bon Voyage, `8` FreeTime, `0xB` Apartment Life (sub-lots) |
 | IDNO | `3` base, `5` University (type, sub-hood name), `7`, `8`, `9`, `0xA` Seasons |
 | SWAF | below `5` (no lifetime wants), `5` and later; items from `9` carry influence |
@@ -172,7 +172,7 @@ old = 12
 new = 60
 
 [[edit]]
-target = "plumb:memory/N001/0x0012/57"     # owner NID, inventory number
+target = "plumb:memory/N001/0x0012/57"     # the sim's NID, the item's index in its list
 remove = true
 guid = 0x4C2B1E07                          # the memory's object, checked before removal
 ```
@@ -205,7 +205,7 @@ Applying is the only path by which Plumb writes a save, and, beside deploy, the 
 6. **Write**: each changed file is written next to its target as `<name>.plumb-new` (not `.package`, so the game never loads it), flushed, and swapped in with `ReplaceFileW`. An apply journal records each step, so an interrupted apply is finished or rolled back from the backup on the next daemon start.
 7. **Verify**: the written files are read back and match the planned hashes.
 
-`plumb save restore <backup>` is an apply in reverse: the same checks, dry run and confirmation, and a backup of the current state first. Backups are kept until removed, the oldest pruned past a configurable count, never the first one taken of each neighbourhood.
+`plumb save restore <backup>` is an apply in reverse: the same checks, dry run and confirmation, and a backup of the current state first. The last 10 backups of each neighbourhood are kept (the count is configurable), and the first one ever taken of each neighbourhood is never pruned.
 
 ### Game running
 
@@ -248,11 +248,11 @@ plumb:hood/N001                         plumb:hood/N001_University001
 plumb:sim/N001/0x0012                   # NID
 plumb:family/N001/3
 plumb:relationship/N001/0x0012/0x0015   # one direction
-plumb:memory/N001/0x0012/57             # owner NID, inventory number (index before Nightlife)
+plumb:memory/N001/0x0012/57             # the sim's NID, the item's index in its list
 plumb:lot/N001/11
 ```
 
-`?copy=<id>` pins an address to a working copy and `?template=<pack>` to a Maxis template; without either, it reads the user's neighbourhood. Raw resources keep their key URIs with `--package` (`plumb:SDSC/FFFFFFFF/12`).
+`?copy=<id>` pins an address to a working copy and `?template=<pack>` to a Maxis template; without either, it reads the user's neighbourhood. Numbers are decimal or hex with `0x`; NIDs print in hex. Memories have no inventory number (it is 0 for every memory in the templates, **Seen**), so a memory is addressed by its index in the sim's list and an edit to it also names the memory's GUID. Raw resources keep their key URIs with `--package` (`plumb:SDSC/FFFFFFFF/12`).
 
 ### PlumbEd
 
@@ -295,7 +295,7 @@ save                                 working copies of neighbourhoods
   discard <copy>
 ```
 
-Every read takes `--json` and an address with `?copy=` or `?template=`.
+Every read takes `--json` and an address with `?copy=` or `?template=`. An address can drop `plumb:` and its kind (`plumb resource sim N001/0x12`). `plumb survey saves` (output under `docs/local/survey/`) parses and round-trips every save resource of the templates and the user's neighbourhoods, histograms versions and measures sub-hood copies.
 
 ### MCP
 
@@ -318,15 +318,16 @@ Types live in `plumb-api` with the rest.
 3. **Apply.** Freshness, game-running detection, plan hashes, backups, atomic replace with the apply journal, restore; the Apply dialog and status bar; the pending apply for agents. Crates: `plumb-save`, `plumb-core` (header-keeping writer option, additive), `plumb-cli`, `plumb-server`, `web/`.
 4. **More.** Memory removal, names and descriptions with lot names, the relationship web and family-tree mode, wants and fears read-only, motives once `PERS` is decoded, save lints in the Problems panel. Risky operations stay out until each has a design of its own.
 
-## Open questions
+## Decisions
 
-1. **Command and tool names.** Recommended: reads under `plumb resource` and MCP tools of the same names, the workflow under `plumb save`, neighbourhoods addressed by folder ID.
-2. **Where copies and backups live.** Recommended: Plumb's data directory (not the cache, which may be cleared), configurable in `plumb.local.toml`, never under the user-data root.
-3. **Backup retention.** Recommended: the last 10 per neighbourhood plus the first ever taken; a base-game hood is about 80 MB, played ones more.
-4. **A one-time opt-in before any apply.** Recommended: no; the dry run, the per-apply confirmation, the backup and the agent rule are the guard.
-5. **Sub-hood copies of `SDSC`.** Recommended: measure in phase 1 on copies; until known, an edit to a sim writes every copy of its `SDSC` and is verified in game.
-6. **Sims saved on a lot.** A lot's `PERS` doesn't override `SDSC` person data (skills, checked in game). Recommended: allow person-data edits for every sim, and keep motives out until `PERS` is decoded.
-7. **Custom content in verify runs.** Recommended: run without the user's Downloads by default (data checks hold, sims may look different), with `--downloads` to copy them into the scratch root; never link them.
-8. **Rebase on a newer save.** Recommended: yes, automatically, replaying edits whose old values still match and listing the rest.
-9. **Personality totals.** CAS gives adults 25 points. Recommended: warn above it, don't block.
-10. **NPCs and townies without a character file.** Recommended: browse them, but no name edits until where their names live is confirmed.
+1. **Scope.** The tiers above stand, with motives in the risky tier.
+2. **Names.** Reads are `plumb resource` commands with MCP tools of the same names; the working-copy workflow is `plumb save`. Neighbourhoods are addressed by folder ID (`N001`), sub-neighbourhoods by file stem.
+3. **Where copies and backups live.** In Plumb's data directory (not the cache, which may be cleared), configurable in `plumb.local.toml`, never under the user-data root.
+4. **Backup retention.** The last 10 per neighbourhood plus the first ever taken; a base-game hood is about 80 MB, played ones more.
+5. **No one-time opt-in.** The dry run, the per-apply confirmation, the backup and the agent rule are the guard.
+6. **Sub-hood copies of `SDSC`.** A sub-neighbourhood's description of a sim is its own record, matched to the main one by sim ID. A sim's address names one package's description, an edit writes that one, and the sim sheet lists the sim's other copies. Whether the game copies person data between them when a sim travels isn't traced, so each safe field is verified in game on a sim with copies.
+7. **Sims saved on a lot.** `PERS` doesn't override `SDSC` person data, so person-data edits are allowed for every sim; motives stay out until `PERS` is decoded.
+8. **Custom content in verify runs.** Verify runs leave out the user's Downloads (data checks hold, sims may look different); `--downloads` copies them into the scratch root. They are never linked.
+9. **Rebase on a newer save.** Automatic: edits whose old values still match are replayed and the rest are listed.
+10. **Personality totals.** CAS gives adults 25 points; a total above it warns and doesn't block.
+11. **NPCs and townies without a character file.** Browse only, with no name edits.

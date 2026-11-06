@@ -16,7 +16,7 @@ How the neighbourhood package records sims: the sim descriptions (`SDSC`), the N
 | Field | Type | Notes |
 |---|---|---|
 | Format | u32 | `0x71` written by the final game; base-game templates have `0x70`. Below `0x1E` nothing else is read |
-| Person-data version | u32 | `0x36` written. It selects how many person-data words are read: `0x20` → 170 (`0xAA`), `0x22` → 179, `0x29` → 195, `0x2A` → 199, `0x2C` → 200, `0x2E` → 204, `0x33` → 228, `0x36` → 231 (`0xE7`). The full table covers versions 1–`0x36` |
+| Person-data version | u32 | `0x36` written. It selects how many person-data words are read: `0x20` → 170 (`0xAA`), `0x22` → 179, `0x29` → 195, `0x2A` → 199, `0x2C` → 200, `0x2E` → 204, `0x33` → 228, `0x36` → 231 (`0xE7`). The full table covers versions 1–`0x36`. The Bon Voyage templates also have `0x2D` → 201 and `0x2F` → 204 (**Seen**: the counts that put the NID and a well-formed relation list at the end) |
 | Third word | u32 | Written as `0x36`; templates have values such as `0x1C`–`0x20`. Person data is read only when it is nonzero. Its meaning isn't traced |
 | Person data | u16 × count | Index *i* at offset `0x0C + 2i`. Words past the count read as 0 |
 | NID | u16 | |
@@ -72,6 +72,20 @@ Genetics belong to a separate manager (vtable `0x121EBC8`) whose table maps a NI
 - `POPS` also lists NIDs with no `SDSC` (37 in N001) and NIDs with no `SDNA` (up to 64 in E001).
 - B001 has 20 `SDNA` keys that appear twice in the package index, with different contents.
 
+## Sub-neighbourhoods
+
+**Seen** with `plumb survey saves` over the user's 8 neighbourhoods (30 sub-hood packages, 1,351 `SDSC`s), read in place:
+
+- Each sub-hood package has its own `SDSC` set and NID space. 683 of its descriptions have a NID the main package also has, but only 66 of those are the same sim.
+- A sim in both packages is the same sim ID under its own NID: 220 sub-hood descriptions name a sim the main package has, 154 of them under another NID.
+- The copies differ. None of the 66 same-NID copies is byte-identical to the main one, and only 10 of the 220 have the main copy's person data.
+
+So a sim's copies are matched by sim ID, and each is a separate record. Which copy the game reads when, and whether it copies person data between them when a sim travels, isn't traced.
+
+## NGBH items
+
+**Seen** in the Apartment Life template (`NGBH` `0xCB`): every memory has inventory number 0 (837 of them); 8 of 274 tokens have one, all unique within their slot. A memory is therefore found by its position in its sim's list, not by an inventory number.
+
 ## Consequences for save editing
 
 - A sim's `SDSC` edit can't reach its motives. The SimPE "decay" fields are rates, so editing them changes how fast motives fall, not where they are.
@@ -91,6 +105,7 @@ The scratch packages were rewritten with the edited resource stored uncompressed
 
 - When a new sim takes a NID whose orphan `SDNA` is still in the package, `genetics_GetOrCreateSDNA` opens the old resource. Whether CAS or birth then overwrites its genes isn't traced. It needs a code trace or a live test.
 - Which code calls `genetics_Remove`, and whether deleting a sim in game removes its `POPS` entry.
+- Which sub-hood copy of a sim the game reads while the sim is there, and whether travel copies person data between copies.
 - What the third `SDSC` header word means. The format-`0x71` tail words and the pre-`0x6F` block aren't traced.
 - Which copy of a key listed twice in the index the game reads (B001).
 - Which language entry the lot name uses when the game's language has none.
