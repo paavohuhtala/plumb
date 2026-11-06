@@ -164,7 +164,7 @@ Views, in the order they are built:
 4. **Cross-references and call graph**: callers and callees as an expandable tree and as a graph with a depth limit, callers to the left; calls by name (Run Tree by Name) are drawn apart from static calls.
 5. **Search**: string full-text search; name search; instruction search by primitive and operand fields (every field the primitive descriptors decode is searchable: "every Expression that writes stack object attribute 3", "every read of BCON 0x1086 entry 2"); later, patterns written as `.sasm` with holes.
 6. **Data forms**: OBJD, catalog strings, string tables (one column per language), TTAB, BCON, each writing its TOML file.
-7. **Workshop flows**: extract and clone as dialogs over `plumb extract` and `plumb clone`, with the resulting files previewed before they are written.
+7. **Workshop flows**: extract and clone as dialogs over `plumb extract` and `plumb clone`, with the resulting files previewed before they are written. Cloning, with shallow clones, forking and the clone wizard: [object-cloning.md](object-cloning.md).
 8. **Diffs**: a project resource against the game's (what an override changes), one pack's version of a tree against the previous pack's (how Maxis changed it across expansion packs), mod against mod. All of them are diffs of text forms.
 9. **Previews**: catalog thumbnails and the 3D model viewer.
 10. **Overrides and conflicts** across Downloads (mockup 2).
