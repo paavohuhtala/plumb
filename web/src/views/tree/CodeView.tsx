@@ -63,7 +63,7 @@ type Actions = {
   goTo: (node: number) => void;
   /** Edits the comment on a node, where the code takes annotations. */
   editComment?: (node: number) => void;
-  /** What a hover says about a target: a variable's stored name and type, until the code prints them. */
+  /** What a hover says about a target: a variable's stored type. */
   describe: (target: string) => string | undefined;
 };
 

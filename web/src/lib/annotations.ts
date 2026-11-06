@@ -50,8 +50,5 @@ export const commentsOf = (source: Source): Map<number, string> =>
 export const variablesOf = (source: Source): Map<string, VariableAnnotation> =>
   new Map(source.annotations?.variables.map((v) => [v.address, v]) ?? []);
 
-/** A variable's annotation as a hover shows it: `name: type`, either part alone, or nothing. */
-export function describeVariable(v: VariableAnnotation | undefined): string | undefined {
-  if (!v?.name && !v?.type) return undefined;
-  return [v.name, v.type].filter(Boolean).join(": ");
-}
+/** A variable's annotation as a hover shows it: its type. Its name is in the code. */
+export const describeVariable = (v: VariableAnnotation | undefined): string | undefined => v?.type ?? undefined;

@@ -27,8 +27,8 @@ test("a source's annotations by node and by address, and a variable as its hover
     },
   } as Source;
   expect(commentsOf(source).get(2)).toBe("Pick the channel");
-  expect(describeVariable(variablesOf(source).get(address))).toBe("menu_obj");
-  expect(describeVariable({ address, name: "best", type: "i16" })).toBe("best: i16");
+  expect(describeVariable(variablesOf(source).get(address))).toBeUndefined();
+  expect(describeVariable({ address, name: "best", type: "i16" })).toBe("i16");
   expect(describeVariable(undefined)).toBeUndefined();
   expect(commentsOf({ annotations: null } as Source).size).toBe(0);
 });

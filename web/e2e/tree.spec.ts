@@ -148,11 +148,11 @@ test("comments and variable names are written as annotations, from the code and 
   const name = sima.getByRole("textbox", { name: "Name of local[0]" });
   await name.fill("channel");
   await name.press("Enter");
-  await expect(local).toHaveAttribute("title", "channel");
+  await expect(inspector.getByRole("textbox", { name: "Name of local[0]" })).toHaveValue("channel");
   const type = inspector.getByRole("textbox", { name: "Type of local[0]" });
   await type.fill("Channel");
   await type.press("Enter");
-  await expect(local).toHaveAttribute("title", "channel: Channel");
+  await expect(local).toHaveAttribute("title", "Channel");
 
   await page.getByRole("region", { name: "Editors" }).getByRole("button", { name: "Graph" }).click();
   await expect(page.getByRole("region", { name: "Graph" })).toContainText("// Pick the channel with the most fun");
