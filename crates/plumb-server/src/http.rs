@@ -40,6 +40,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/bytes", get(bytes))
         .route("/api/texture", get(texture))
         .route("/api/image", get(image))
+        .route("/api/material", get(material))
         .route("/api/source", get(source))
         .route("/api/graph", get(graph))
         .route("/api/lua", get(lua_api))
@@ -281,6 +282,14 @@ async fn texture(State(state): State<Shared>, Query(q): Query<ReadQuery>) -> Res
     })
     .await?;
     Ok(Json(meta))
+}
+
+async fn material(State(state): State<Shared>, Query(q): Query<ReadQuery>) -> Result<Json<api::Material>, Failure> {
+    let found = blocking(&state, move |ws| {
+        ws.with_index(|index| crate::image::material(index, &q.key, q.copy.as_deref()))
+    })
+    .await?;
+    Ok(Json(found))
 }
 
 #[derive(Deserialize)]

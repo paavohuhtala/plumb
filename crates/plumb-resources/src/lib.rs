@@ -12,11 +12,13 @@ pub mod cpf;
 pub mod glob;
 pub mod objd;
 pub mod objf;
+pub mod rcol;
 pub mod slot;
 pub mod str;
 pub mod tprp;
 pub mod trcn;
 pub mod ttab;
+pub mod txmt;
 pub mod txtr;
 
 pub use bcon::Bcon;
