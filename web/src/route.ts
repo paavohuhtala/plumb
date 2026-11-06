@@ -17,8 +17,8 @@ export type Route =
   /** Two resources compared side by side, each `key` or `key@hash` for one copy of it. */
   | { view: "diff"; a: string; b: string }
   /** `part` picks a view of an object or tree page; without it, the first. A tree's key can carry the object it
-   *  runs for, `?owner=<group>`. */
-  | { view: "resource"; key: string; part?: Part };
+   *  runs for, `?owner=<group>`. `copy` shows a tree's copy with that content hash rather than the one in use. */
+  | { view: "resource"; key: string; part?: Part; copy?: string };
 
 /** The views of an object page besides its overview. */
 export const OBJECT_PARTS = ["interactions", "code", "tuning", "strings", "files"] as const;
@@ -55,7 +55,10 @@ export function isRoute(value: unknown): value is Route {
     (r.view === "mods" &&
       (r.path === undefined || typeof r.path === "string") &&
       (r.show ?? "conflicts") === "conflicts") ||
-    (r.view === "resource" && typeof r.key === "string" && (r.part === undefined || isPart(r.part)))
+    (r.view === "resource" &&
+      typeof r.key === "string" &&
+      (r.part === undefined || isPart(r.part)) &&
+      (r.copy === undefined || typeof r.copy === "string"))
   );
 }
 
@@ -78,7 +81,8 @@ export function parse(pathname: string, search: string): Route {
   if (pathname === "/lua") return q.get("at") ? { view: "lua", at: q.get("at")! } : { view: "lua" };
   if (pathname === "/resource" && key) {
     const part = q.get("part");
-    return isPart(part) ? { view: "resource", key, part } : { view: "resource", key };
+    const copy = q.get("copy");
+    return { view: "resource", key, ...(isPart(part) ? { part } : {}), ...(copy ? { copy } : {}) };
   }
   return { view: "home" };
 }
@@ -102,7 +106,11 @@ export function href(route: Route): string {
     case "lua":
       return route.at ? `/lua?${new URLSearchParams({ at: route.at })}` : "/lua";
     case "resource":
-      return `/resource?${new URLSearchParams(route.part ? { key: route.key, part: route.part } : { key: route.key })}`;
+      return `/resource?${new URLSearchParams({
+        key: route.key,
+        ...(route.part ? { part: route.part } : {}),
+        ...(route.copy ? { copy: route.copy } : {}),
+      })}`;
   }
 }
 

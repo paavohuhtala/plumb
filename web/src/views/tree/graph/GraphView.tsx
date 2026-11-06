@@ -46,19 +46,22 @@ function lineReader(source: Source | undefined): (node: number) => string {
 export function GraphView({
   treeKey,
   owner,
+  copy = null,
   selected,
   onSelect,
 }: {
   treeKey: string;
   owner: string | null;
+  /** The copy's content hash, when it isn't the one in use; the graph and the code then agree on it. */
+  copy?: string | null;
   selected: readonly number[];
   onSelect: (nodes: number[]) => void;
 }) {
-  const graph = useGraph(treeKey, owner);
-  const sasm = useSource(treeKey, "sasm", owner);
+  const graph = useGraph(treeKey, owner, copy);
+  const sasm = useSource(treeKey, "sasm", owner, true, copy);
   const ready = graph.data && (sasm.data || sasm.error);
   const layout = useQuery({
-    queryKey: ["flow", treeKey, owner, sasm.data?.version ?? null, sasm.dataUpdatedAt, graph.dataUpdatedAt],
+    queryKey: ["flow", treeKey, owner, copy, sasm.data?.version ?? null, sasm.dataUpdatedAt, graph.dataUpdatedAt],
     queryFn: async () => {
       const a = sasm.data?.annotations;
       const comments = new Map(a && !a.stale ? a.comments.map((c) => [c.node, c.text]) : []);

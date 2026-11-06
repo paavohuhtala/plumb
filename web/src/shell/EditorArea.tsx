@@ -128,6 +128,7 @@ function TabContent({ tab }: { tab: EditorTab }) {
           tabId={tab.id}
           uri={route.key}
           part={isTreePart(route.part) ? route.part : undefined}
+          copy={route.copy}
         />
       )}
       {route.view === "docs" && <DocsPage route={route} />}

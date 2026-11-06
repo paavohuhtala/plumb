@@ -5,9 +5,10 @@ import { useEffect, useState } from "react";
 import type { Tree } from "../../api/Tree";
 import { retarget } from "../../lib/editors";
 import { selectNodes, usePendingNodes } from "../../lib/selection";
-import { useTree } from "../../lib/queries";
+import { useOverrides, useTree } from "../../lib/queries";
 import { treeRef, treeUri } from "../../lib/tree";
 import { navigate, type TreePart } from "../../route";
+import { Icon } from "../../ui/Icon";
 import { IconButton } from "../../ui/IconButton";
 import { LocationBar, type Crumb } from "../../ui/LocationBar";
 import { Segmented } from "../../ui/Segmented";
@@ -16,6 +17,8 @@ import styles from "./TreePage.module.css";
 import { bareKey } from "../../lib/keys";
 import { Note } from "../../ui/Note";
 import { Pane, type View } from "./TreePane";
+import { LinkButton } from "../../ui/LinkButton";
+import { place } from "../../lib/place";
 
 const VIEWS = [
   ["sima", "Sima"],
@@ -39,7 +42,22 @@ function crumbsOf(t: Tree): Crumb[] {
 /** The tree's code in `syntax`, under a strip saying where it came from and what it leaves out; `children` go in
  *  the strip. Decompiler diagnostics are listed in Problems, not in the text. */
 
-export function TreePage({ tabId, uri, part }: { tabId: string; uri: string; part?: TreePart }) {
+/** Says which copy the page shows when it isn't the one the game uses, with the way back to that one. */
+function CopyNotice({ treeKey, copy, inUse }: { treeKey: string; copy: string; inUse: () => void }) {
+  const found = useOverrides(treeKey).data?.copies.find((c) => c.hash === copy);
+  return (
+    <p className={styles.copyNotice}>
+      <Icon name="shadow" size={14} />
+      <span>
+        {found ? `The copy in ${found.rel.split("/").pop()}, ${place(found)}` : "An earlier copy"}, not the one the game
+        uses.
+      </span>
+      <LinkButton onClick={inUse}>Show the copy in use</LinkButton>
+    </p>
+  );
+}
+
+export function TreePage({ tabId, uri, part, copy }: { tabId: string; uri: string; part?: TreePart; copy?: string }) {
   const { key, owner } = treeRef(uri);
   const tree = useTree(uri);
   const t = tree.data;
@@ -53,11 +71,11 @@ export function TreePage({ tabId, uri, part }: { tabId: string; uri: string; par
     selectNodes(tabId, key, pending);
     taken();
   }, [pending, tabId, key, taken]);
-  const show = (v: View) =>
-    navigate(v === "sima" ? { view: "resource", key: uri } : { view: "resource", key: uri, part: v });
+  const kept = copy ? { copy } : {};
+  const show = (v: View) => navigate({ view: "resource", key: uri, ...(v === "sima" ? {} : { part: v }), ...kept });
   const readFor = (o: string | null) =>
-    retarget(tabId, { view: "resource", key: treeUri({ key, owner: o }), ...(part ? { part } : {}) });
-  const pane = { tabId, treeKey: key, owner, tree: t };
+    retarget(tabId, { view: "resource", key: treeUri({ key, owner: o }), ...(part ? { part } : {}), ...kept });
+  const pane = { tabId, treeKey: key, owner, tree: t, copy: copy ?? null };
   return (
     <div className={styles.view}>
       <LocationBar crumbs={t ? crumbsOf(t) : []}>
@@ -74,6 +92,13 @@ export function TreePage({ tabId, uri, part }: { tabId: string; uri: string; par
         <Note kind="error" className={styles.note}>
           {tree.error.message}
         </Note>
+      )}
+      {copy && (
+        <CopyNotice
+          treeKey={key}
+          copy={copy}
+          inUse={() => navigate({ view: "resource", key: uri, ...(part ? { part } : {}) })}
+        />
       )}
       <div className={styles.panes}>
         <Pane {...pane} view={view} onView={show} label="First view" />

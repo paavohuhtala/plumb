@@ -31,16 +31,19 @@ function Code({
   tabId,
   treeKey,
   owner,
+  copy,
   syntax,
   children,
 }: {
   tabId: string;
   treeKey: string;
   owner: string | null;
+  /** The copy's content hash, when it isn't the one in use. */
+  copy: string | null;
   syntax: Syntax;
   children?: ReactNode;
 }) {
-  const query = useSource(treeKey, syntax, owner);
+  const query = useSource(treeKey, syntax, owner, true, copy);
   const selected = useSelectedNodes(tabId, treeKey);
   const lit = useSelectedTarget(tabId, treeKey);
   const source = query.data;
@@ -87,7 +90,8 @@ function Code({
         onSelect={(nodes) => selectNodes(tabId, treeKey, nodes)}
         lit={lit}
         onLight={(target) => selectTarget(tabId, treeKey, target)}
-        annotatable={source.origin !== "project"}
+        // Annotations are on the copy in use; another copy only shows them.
+        annotatable={source.origin !== "project" && !copy}
       />
     </>
   );
@@ -98,6 +102,7 @@ export function Pane({
   tabId,
   treeKey,
   owner,
+  copy,
   tree,
   view,
   onView,
@@ -106,6 +111,7 @@ export function Pane({
   tabId: string;
   treeKey: string;
   owner: string | null;
+  copy: string | null;
   tree: Tree | undefined;
   view: View;
   onView: (view: View) => void;
@@ -123,9 +129,9 @@ export function Pane({
     // Space reaches the pane from the code or graph inside it, which take focus.
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions
     <div className={styles.scroller} data-pane={label} onKeyDown={onKeyDown}>
-      {view === "sima" && <Code tabId={tabId} treeKey={treeKey} owner={owner} syntax="sima" />}
+      {view === "sima" && <Code tabId={tabId} treeKey={treeKey} owner={owner} copy={copy} syntax="sima" />}
       {view === "assembly" && (
-        <Code tabId={tabId} treeKey={treeKey} owner={owner} syntax={exact ? "sasm_exact" : "sasm"}>
+        <Code tabId={tabId} treeKey={treeKey} owner={owner} copy={copy} syntax={exact ? "sasm_exact" : "sasm"}>
           <button type="button" className={styles.toggle} aria-pressed={exact} onClick={() => setExact(!exact)}>
             Every byte
           </button>
@@ -135,6 +141,7 @@ export function Pane({
         <GraphView
           treeKey={treeKey}
           owner={owner}
+          copy={copy}
           selected={selected}
           onSelect={(nodes) => selectNodes(tabId, treeKey, nodes)}
         />

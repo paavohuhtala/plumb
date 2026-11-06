@@ -20,6 +20,7 @@ const EVERY: Route[] = [
   { view: "resource", key: "plumb:object/3738A2E9", part: "interactions" },
   { view: "resource", key: "plumb:tree/7F92832C/200A?owner=7F2785FB", part: "graph" },
   { view: "resource", key: "plumb:BCON/7F2785FB/1001", part: "copies" },
+  { view: "resource", key: "plumb:BHAV/7F2785FB/1000", part: "graph", copy: "b".repeat(32) },
 ];
 
 test("every route round-trips through its URL, and reads back as a route", () => {

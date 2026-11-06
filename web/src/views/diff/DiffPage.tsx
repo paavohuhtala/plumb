@@ -22,7 +22,16 @@ function SideName({ side }: { side: DiffSide }) {
   const copy = side.copy ? stack.data?.copies.find((c) => c.hash === side.copy) : stack.data?.copies[0];
   return (
     <div className={styles.sideName}>
-      <LinkButton className={styles.link} onClick={() => navigate({ view: "resource", key: side.key })}>
+      <LinkButton
+        className={styles.link}
+        onClick={() =>
+          navigate({
+            view: "resource",
+            key: side.key,
+            ...(side.copy && entityKind(side.key) === "tree" ? { copy: side.copy } : {}),
+          })
+        }
+      >
         {bareKey(side.key)}
       </LinkButton>
       <span className={styles.dim}>

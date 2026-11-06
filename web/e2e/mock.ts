@@ -293,6 +293,18 @@ export const graph: Graph = {
   ],
 };
 
+/** The graph of a copy: the older one's node 0 returns true where the one in use fails. */
+const graphOf = (copy: string | null): Graph =>
+  copy === OLDER
+    ? {
+        ...graph,
+        blocks: graph.blocks.with(0, {
+          ...graph.blocks[0],
+          exits: [graph.blocks[0].exits[0], { kind: "false", block: null, exit: "true" }],
+        }),
+      }
+    : graph;
+
 function sourceOf(
   syntax: Syntax,
   owner: string | null,
@@ -951,7 +963,7 @@ export async function mockDaemon(page: Page) {
       tree,
       callers,
       callees,
-      graph,
+      graph: graphOf(url.searchParams.get("copy")),
       read: readOf(key, url.searchParams.get("copy")),
       source: sourceOf(
         (url.searchParams.get("syntax") ?? "sima") as Syntax,
