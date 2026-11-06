@@ -5,10 +5,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef, type PanelSize } from "react-resizable-panels";
 import { token, useEvents } from "../client";
 import { refetchSources } from "../lib/annotations";
-import { goBack, goForward } from "../lib/editors";
 import { useDaemonEvents } from "../lib/events";
 import { useLayout, type Region } from "../lib/layout";
-import { setPaletteOpen } from "../lib/palette";
 import type { Event } from "../api/Event";
 import { ActivityBar } from "./ActivityBar";
 import { BottomPanel } from "./BottomPanel";
@@ -19,6 +17,7 @@ import { Sidebar } from "./Sidebar";
 import { StatusBar } from "./StatusBar";
 import { TitleBar } from "./TitleBar";
 import styles from "./Shell.module.css";
+import { commandFor } from "../lib/commands";
 
 /** A collapsible region's panel, kept in step with the layout store both ways. */
 function useRegion(region: Region) {
@@ -51,14 +50,10 @@ function useShellEffects() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const layout = useLayout.getState();
-      if (e.altKey && e.key === "ArrowLeft") goBack();
-      else if (e.altKey && e.key === "ArrowRight") goForward();
-      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") layout.toggle("left");
-      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "j") layout.toggle("bottom");
-      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") setPaletteOpen(true);
-      else return;
+      const command = commandFor(e);
+      if (!command) return;
       e.preventDefault();
+      command.run();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
