@@ -879,6 +879,7 @@ name = "plumb-debugger"
 version = "0.1.0"
 dependencies = [
  "minhook",
+ "png",
  "serde",
  "serde_json",
  "windows-sys 0.61.2",

@@ -10,7 +10,7 @@ Status: a proposal. Deploying packages needs the user's go-ahead, so nothing her
 - **Regression tests for mods.** A Sima `test` block that the [interpreter](sima-design.md#interpreter) can't run, because it needs real engine primitives (routing, animation, the real lot), runs here instead.
 - **Differential checks for the interpreter.** The same tree runs in the interpreter and in the game, and the results are compared.
 
-UI checks (catalogue tiles, prices, dialogs) are out of scope: posted input doesn't reach the game's UI, and PrintWindow returns a blank frame for the Direct3D window ([game-automation.md](research/game-automation.md#input)).
+UI interaction (catalogue tiles, prices, dialogs) is out of scope, since posted input doesn't reach the game's UI ([game-automation.md](research/game-automation.md#input)). A test can still save what the game shows with the `screenshot` request ([debugger.md](debugger.md#control-channel)), for visual comparisons.
 
 ## A run
 
@@ -56,4 +56,3 @@ A test is a tree (BHAV) in the package's group, with a name the harness knows.
 - Creating an object from the plugin, or confirming that a bootstrap tree is enough.
 - Resetting a thread after an error without the dialog: which call the dialog's "reset" button makes.
 - Running the clock for timed tests without the UI pause holds getting in the way ([game-automation.md](research/game-automation.md#pause-and-speed)).
-- A back-buffer capture in the plugin, if screenshots are wanted as test output.

@@ -86,6 +86,7 @@ The plugin serves `\\.\pipe\plumb-game-<process ID>`: local clients only, one at
 | `{"cmd":"state"}` | `state`, `lot_mode`, `paused`, `speed`, `intro_skipped`, `notice_skipped` | `state` is the game state ID; `lot_mode` the last mode the lot mode manager set; `paused` and `speed` (1–3) the sim clock's ([game-automation.md](research/game-automation.md#game-states)) |
 | `{"cmd":"cheat","line":"…"}` | | Runs one cheat console line; errors go to the game's `Logs/AppErrors.log` |
 | `{"cmd":"post","type":N,"data1":N,"data2":N}` | | Posts a framework message, as the UI's key bindings do |
+| `{"cmd":"screenshot","path":"…"}` | `width`, `height` | Writes the next frame to `path` as a PNG. The plugin hooks `Direct3DCreate9`, the device's creation and its `Present`, and copies the back buffer just before the frame is presented, so the image is exactly what the game shows, UI included. It works while the window is covered or unfocused |
 
 The launcher sets `PLUMB_GAME_SKIP_INTRO=1` in the game's environment to skip the intro movies, since they play before any client can connect, and `PLUMB_GAME_SKIP_NOTICE=1` to skip the pack notice, which keeps the game paused ([game-automation.md](research/game-automation.md#pause-and-speed)).
 
