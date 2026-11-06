@@ -181,6 +181,10 @@ impl sima_compile::Callees for Callees<'_, '_> {
     fn yields(&self, tree: u16) -> Option<bool> {
         self.0.callee_yields(tree)
     }
+
+    fn wrapper(&self, name: &str) -> Option<std::sync::Arc<::sima::wrapper::Wrapper>> {
+        self.0.wrapper(name)
+    }
 }
 
 /// The first line where two texts differ.

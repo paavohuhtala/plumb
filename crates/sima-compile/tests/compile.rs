@@ -1220,3 +1220,157 @@ object Thing: Shared { in_use: bool, power: i16 }
     let c = compile(&parsed.functions[0], &|_: &str| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
 }
+
+/// A library's `#[inline]` wrappers: a node that is a wrapper's body reads as a call of it, with
+/// places and numbers for its parameters, and the call compiles back to the node.
+#[test]
+fn wrappers_round_trip() {
+    use std::sync::Arc;
+
+    use sima::library::{Declarations, Library, LibraryFile};
+    use sima::wrapper::Wrapper;
+    struct Wrapped(Arc<Declarations>);
+    impl Env for Wrapped {
+        fn context(&self) -> Context<'_> {
+            Context::empty()
+        }
+        fn wrappers(&self) -> Vec<Arc<Wrapper>> {
+            self.0.wrappers().cloned().collect()
+        }
+    }
+    impl sima_compile::Callees for Wrapped {
+        fn tree(&self, _: &str) -> Option<u16> {
+            None
+        }
+        fn wrapper(&self, name: &str) -> Option<Arc<Wrapper>> {
+            self.0.wrapper(name).cloned()
+        }
+    }
+    const LIBRARY: &str = r#"
+/// Plays an animation on the stack object.
+#[inline]
+fn animate(anim: i16) {
+    animate_object(anim: anim, object: stack.id, use_tree_owner_anims);
+}
+
+#[inline]
+fn remember(x: i16) {
+    me.attr[3] = x;
+}
+
+#[inline]
+fn is_on(x: i16) -> bool {
+    x == 1
+}
+
+#[inline]
+fn mark_unsellable() {
+    _ = remove_object(object: stack_object, no_multitile_cleanup);
+}
+"#;
+    let file = LibraryFile::parse(std::path::Path::new("w.sima"), 0, LIBRARY);
+    assert!(file.problems.is_empty(), "{:?}", file.problems);
+    assert_eq!(file.wrappers.len(), 4);
+    assert_eq!(
+        file.wrappers[0].doc.as_deref(),
+        Some("Plays an animation on the stack object.")
+    );
+    let env = Wrapped(Arc::new(Library { files: vec![file] }.resolve(&|_| None)));
+    const TREE: &str = r#"
+bhav 0x1000 "Wave" {
+    format 0x8009
+    args 1
+    locals 0
+
+    animate_object(anim: 12, object: stack.id, use_tree_owner_anims)
+    me.attr[3] = param[0]
+    param[0] == 1                                else false
+    remove_object(object: stack_object, no_multitile_cleanup) -> n4 else n4
+n4:
+    animate_object(anim: 12, object: me.data.object_id, use_tree_owner_anims) -> true
+}
+"#;
+    let a = assemble(TREE).unwrap_or_else(|e| panic!("{e}"));
+    let d = decompile(0x1000, &a[0].bhav, &env);
+    let text = sima::print::function(&d.function, Context::empty());
+    assert_eq!(d.stats.wrappers, 4, "{text}");
+    for want in [
+        "animate(12);",
+        "remember(param[0]);",
+        "if !is_on(param[0])",
+        "mark_unsellable();",
+    ] {
+        assert!(text.contains(want), "{want}\n{text}");
+    }
+    // Another object: not the wrapper's node.
+    assert!(
+        text.contains("animate_object(anim: 12, object: me.data.object_id"),
+        "{text}"
+    );
+    let parsed = sima::parse::parse(&text, Default::default()).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(parsed.functions[0], d.function);
+    let c = compile(&parsed.functions[0], &env).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
+}
+
+/// What a wrapper or a call of one gets wrong.
+#[test]
+fn wrapper_errors_name_the_problem() {
+    use sima::library::{Library, LibraryFile};
+    let problems = |src: &str| {
+        let f = LibraryFile::parse(std::path::Path::new("w.sima"), 0, src);
+        f.problems
+            .iter()
+            .map(|p| p.message.clone())
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
+    assert!(problems("#[inline] fn f() -> i16 { temp[0] = 1; }").contains("returns nothing or `bool`"));
+    assert!(problems("#[inline] fn f(x: i16) { stack.attr[param[0]] = 1; }").contains("can't index"));
+    assert!(problems("#[inline] fn f() { idle_for_input(ticks: param[0])?; }").contains("doesn't return"));
+    assert!(problems("impl X { #[inline] fn f() { me.attr[0] = 1; } }").contains("outside `impl`"));
+    let file = LibraryFile::parse(
+        std::path::Path::new("w.sima"),
+        0,
+        "#[inline] fn animate(anim: i16) { animate_object(anim: anim, object: stack.id); }
+#[inline] fn play_sound(sound: i16) { sound_event(sound: sound, from_stack_object); }",
+    );
+    let d = Library { files: vec![file] }.resolve(&|_| None);
+    let callees = |name: &str| d.wrapper(name).cloned();
+    struct C<'a>(&'a dyn Fn(&str) -> Option<std::sync::Arc<sima::wrapper::Wrapper>>);
+    impl sima_compile::Callees for C<'_> {
+        fn tree(&self, _: &str) -> Option<u16> {
+            None
+        }
+        fn wrapper(&self, name: &str) -> Option<std::sync::Arc<sima::wrapper::Wrapper>> {
+            (self.0)(name)
+        }
+    }
+    let f = |src: &str| {
+        let p = sima::parse::parse(src, Default::default()).unwrap_or_else(|e| panic!("{e}"));
+        compile(&p.functions[0], &C(&callees))
+            .map(|_| ())
+            .map_err(|e| e.message)
+    };
+    assert_eq!(f("#[bhav(0x1000)] fn f() -> bool { animate(3); true }"), Ok(()));
+    assert!(
+        f("#[bhav(0x1000)] fn f() -> bool { animate(3, 4); true }")
+            .unwrap_err()
+            .contains("takes 1 arguments")
+    );
+    assert!(
+        f("#[bhav(0x1000)] fn f() -> bool { play_sound(me.attr[0]); true }")
+            .unwrap_err()
+            .contains("takes a number")
+    );
+    assert!(
+        f("#[bhav(0x1000)] fn f() -> bool { animate(..temps); true }")
+            .unwrap_err()
+            .contains("listed")
+    );
+    assert!(
+        f("#[bhav(0x1000)] fn f() -> bool { if animate(3) { return true; } false }")
+            .unwrap_err()
+            .contains("no condition")
+    );
+}

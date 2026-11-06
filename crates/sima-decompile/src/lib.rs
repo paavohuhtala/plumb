@@ -26,6 +26,7 @@ mod structure;
 pub mod types;
 pub use types::{Annotations, Conflict};
 mod vars;
+mod wrappers;
 
 use std::sync::Arc;
 
@@ -79,6 +80,11 @@ pub trait Env {
     fn types(&self) -> Option<&sima::types::Types> {
         None
     }
+    /// The library's `#[inline]` wrappers whose names no tree has, which nodes are recognised
+    /// as calls of.
+    fn wrappers(&self) -> Vec<Arc<sima::wrapper::Wrapper>> {
+        Vec::new()
+    }
 }
 
 /// Measurements of one decompiled tree.
@@ -121,6 +127,8 @@ pub struct Stats {
     pub chances: usize,
     /// `x.inc_lt(y)` and `x.dec_gt(y)` split into a step and a comparison.
     pub steps: usize,
+    /// Nodes read as calls of `#[inline]` wrappers.
+    pub wrappers: usize,
 }
 
 pub struct Decompiled {
@@ -409,6 +417,9 @@ pub fn decompile_annotated(
     } else {
         Vec::new()
     };
+    if level >= 2 && check.is_ok() {
+        stats.wrappers = wrappers::introduce(&mut function, env);
+    }
     let mut live = vec![true; tree.nodes.len()];
     for &d in &dropped {
         live[d as usize] = false;

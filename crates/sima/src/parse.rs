@@ -28,6 +28,8 @@ struct P<'a> {
     me_type: Option<Type>,
     /// The types of the loops' objects, as `c.aliases` names them.
     alias_types: Vec<Option<Type>>,
+    /// Reading an `#[inline]` wrapper, whose parameters may stand for numbers too.
+    wrapper: bool,
 }
 
 impl<'a> Deref for P<'a> {
@@ -231,6 +233,7 @@ pub fn parse_with(
         types,
         me_type: None,
         alias_types: Vec::new(),
+        wrapper: false,
     };
     c.symbols = symbols;
     let mut functions = Vec::new();
@@ -238,6 +241,38 @@ pub fn parse_with(
         functions.push(function(&mut c)?);
     }
     Ok(File { functions })
+}
+
+/// An `#[inline]` wrapper's function, from `fn` to its closing `}`, and whether it returns
+/// `bool`. A wrapper returns nothing or `bool`, and a parameter can stand for a number where a
+/// primitive takes one.
+pub fn wrapper(src: &str) -> Result<(Function, bool), AsmError> {
+    let src = blank_block_comments(src);
+    let mut c = P {
+        c: Cursor::new(&src),
+        vars: Vec::new(),
+        scopes: Vec::new(),
+        results: None,
+        params: Vec::new(),
+        types: None,
+        me_type: None,
+        alias_types: Vec::new(),
+        wrapper: true,
+    };
+    c.skip_ws();
+    let returns = {
+        let at = c.pos();
+        skip_to(&mut c, '{', '\0')?;
+        let arrow = src[at..c.pos()].contains("->");
+        c.set_pos(at);
+        arrow
+    };
+    let f = function(&mut c)?;
+    c.skip_ws();
+    if !c.at_end() {
+        return Err(c.error("expected the end of the wrapper"));
+    }
+    Ok((f, returns))
 }
 
 /// The trees a file declares, read before names resolve: each function's tree ID, if
@@ -253,6 +288,7 @@ pub fn declared(src: &str) -> Result<Vec<simantics_asm::asm::Declared>, AsmError
         types: None,
         me_type: None,
         alias_types: Vec::new(),
+        wrapper: false,
     };
     let mut out = Vec::new();
     while !c.at_end() {
@@ -401,7 +437,25 @@ fn function(c: &mut P) -> Result<Function, AsmError> {
         params.push((p != "_").then(|| p.to_owned()));
         param_types.push(t.stored());
     }
-    c.expect("->")?;
+    if c.wrapper && !c.eat("->") {
+        c.vars.clear();
+        c.params = params.clone();
+        let body = block(c)?;
+        return Ok(Function {
+            header: header.unwrap_or_default(),
+            name,
+            me,
+            params,
+            param_types,
+            me_type,
+            vars: std::mem::take(&mut c.vars),
+            results: None,
+            body,
+        });
+    }
+    if !c.wrapper {
+        c.expect("->")?;
+    }
     let at = c.pos();
     let (option, types) = match ty(c)? {
         Type::Name(n) if n == "bool" => (false, Vec::new()),
@@ -1558,6 +1612,21 @@ fn unknown(c: &mut P) -> Result<Arg, AsmError> {
 }
 
 fn arg_value(c: &mut P, f: &Field) -> Result<ArgValue, AsmError> {
+    // A wrapper's parameter where the primitive takes a number: the number the call passes.
+    if c.wrapper
+        && !matches!(
+            f.kind,
+            Kind::Owner(..) | Kind::Mode(..) | Kind::Fixed(..) | Kind::Choice(..) | Kind::Args(_)
+        )
+        && let Some(name) = c.peek_ident()
+        && let Some(i) = c.params.iter().position(|p| p.as_deref() == Some(name))
+    {
+        c.ident();
+        return Ok(ArgValue::Place(Place::Ref(DataRef::new(
+            simantics_asm::owner::PARAM,
+            i as u16,
+        ))));
+    }
     Ok(match f.kind {
         Kind::Num(_) | Kind::Signed(_) => ArgValue::Int(c.int()?),
         Kind::Hex(l) => ArgValue::Hex(c.u32()?, (l.width() as usize).div_ceil(4)),

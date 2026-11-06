@@ -1,0 +1,37 @@
+// The TV semi-global and its channels, as in docs/sima-example-tv-channels.md.
+
+/// How much a Sim likes a TV channel.
+#[bcon(TelevisionGlobals, 0x2002)]
+enum Like { Hate, Dislike, Neutral, Enjoy, Love }
+
+/// Fun cap and fun gain by like level.
+#[bcon(TelevisionGlobals, 0x2001)]
+table ChannelTuning {
+    fun_max: [i16; Like],
+    fun_inc: [i16; Like],
+}
+
+semiglobal TelevisionChannelGlobals {
+    requires_satellite_dish: bool,
+    skill_to_gain: i16,
+    skill_gain_modifier: i16,
+    fun_inc_mod: i16,
+    fun_max_mod: i16,
+}
+
+/// Trees every channel object has, found by name in its private trees.
+interface Channel: TelevisionChannelGlobals {
+    #[tree_name("CT - Get Like Value", private)]
+    fn like_value(me: Person) -> Like;
+}
+
+impl TelevisionGlobals {
+    /// The channel `me` likes most.
+    #[bhav(0x200A)]
+    extern fn find_max_fun_channel(me: Person, _: i16) -> Option<(Like, Channel)>;
+
+    /// Fun cap and fun gain for watching `channel`.
+    #[bhav(0x2016)]
+    #[results(temp[1], temp[2])]
+    extern fn channel_fun(me: Person, channel: Channel) -> (i16, i16);
+}

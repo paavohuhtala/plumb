@@ -279,6 +279,10 @@ impl sima_compile::Callees for Callees<'_, '_> {
     fn yields(&self, tree: u16) -> Option<bool> {
         self.env.callee_yields(tree)
     }
+
+    fn wrapper(&self, name: &str) -> Option<std::sync::Arc<sima::wrapper::Wrapper>> {
+        self.env.wrapper(name)
+    }
 }
 
 /// `resources` with the trees compiled so far over them.
@@ -302,7 +306,7 @@ impl Resources for Over<'_> {
     }
 }
 
-/// A guard that can yield: the TTAB, the interaction and the guard tree. The game runs a guard at
+/// A guard that may yield: the TTAB, the interaction and the guard tree. The game runs a guard at
 /// once, so a guard that reaches a yielding primitive raises error 1105.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct YieldingGuard {

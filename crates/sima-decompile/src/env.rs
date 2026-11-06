@@ -87,6 +87,11 @@ impl<'a> OwnerEnv<'a> {
 
     /// The library's declaration of the tree a call of `tree` runs, whether or not it matches
     /// the tree.
+    /// The library's `#[inline]` wrapper named `name`.
+    pub fn wrapper(&self, name: &str) -> Option<Arc<sima::wrapper::Wrapper>> {
+        self.declarations.as_ref()?.wrapper(name).cloned()
+    }
+
     pub fn declared(&self, tree: u16) -> Option<&Arc<TreeDecl>> {
         self.declarations.as_ref()?.tree(self.group_of(tree)?, tree)
     }
@@ -280,6 +285,16 @@ impl<'a> OwnerEnv<'a> {
 impl Env for OwnerEnv<'_> {
     fn types(&self) -> Option<&sima::types::Types> {
         self.types.as_deref()
+    }
+
+    fn wrappers(&self) -> Vec<Arc<sima::wrapper::Wrapper>> {
+        let Some(d) = &self.declarations else {
+            return Vec::new();
+        };
+        d.wrappers()
+            .filter(|w| self.tree_named(&w.name).is_none())
+            .cloned()
+            .collect()
     }
 
     fn context(&self) -> Context<'_> {

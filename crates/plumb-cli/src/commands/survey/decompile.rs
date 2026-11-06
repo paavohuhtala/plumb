@@ -24,7 +24,8 @@ use crate::corpus::{self, PackageFile};
 
 const MAX_EXAMPLES: usize = 60;
 
-/// Annotations the survey decompiles with.
+/// Annotations the survey decompiles with; without them, the shipped `library/` beside the
+/// configuration file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum Annotations {
     /// Every tree of a package declared with a new name, parameter names and its results.
@@ -99,6 +100,8 @@ pub struct Stats {
     pub stale_declarations: usize,
     /// Problems in the library files.
     pub library_problems: usize,
+    /// Nodes read as calls of `#[inline]` wrappers.
+    pub wrapper_calls: usize,
     /// Variables `let` declares with a type.
     pub typed_variables: usize,
     /// Variables left untyped because their types disagree.
@@ -190,6 +193,7 @@ impl Stats {
         self.declarations += o.declarations;
         self.stale_declarations += o.stale_declarations;
         self.library_problems += o.library_problems;
+        self.wrapper_calls += o.wrapper_calls;
         self.typed_variables += o.typed_variables;
         self.type_conflicts += o.type_conflicts;
         self.fields += o.fields;
@@ -209,15 +213,39 @@ impl Stats {
 pub fn run(config: &Config, out_dir: &Path, annotations: Option<Annotations>) -> Result<()> {
     let started = Instant::now();
     let files = corpus::collect(config);
+    let mut install = Stats::default();
+    let shipped = match annotations {
+        Some(_) => None,
+        None => {
+            let folder = config.path.parent().map(|d| d.join("library")).unwrap_or_default();
+            let library = Library::load(&[folder]);
+            let game = Package::open(config.objects_package()?)?;
+            let names: HashMap<String, u32> = PackageSymbols::new(&game)
+                .semiglobals()
+                .into_iter()
+                .flat_map(|(g, n)| {
+                    let squeezed: String = n.chars().filter(char::is_ascii_alphanumeric).collect();
+                    [(n, g), (squeezed, g)]
+                })
+                .collect();
+            let d = library.resolve(&|n| names.get(n).copied());
+            install.library_problems += library.problems().count() + d.problems.len();
+            for p in library.problems().chain(&d.problems).take(3) {
+                install
+                    .examples
+                    .push(format!("library: {} line {}: {}", p.path.display(), p.line, p.message));
+            }
+            Some(Arc::new(d))
+        }
+    };
     // Panics are counted; keep their messages out of the report's way.
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
     let per_source: Vec<(String, Stats)> = files
         .par_iter()
-        .map(|f| (f.source.clone(), survey_package(f, annotations)))
+        .map(|f| (f.source.clone(), survey_package(f, annotations, shipped.as_ref())))
         .collect();
     std::panic::set_hook(hook);
-    let mut install = Stats::default();
     let mut downloads = Stats::default();
     for (source, stats) in per_source {
         if source == "Downloads" {
@@ -236,14 +264,18 @@ pub fn run(config: &Config, out_dir: &Path, annotations: Option<Annotations>) ->
     Ok(())
 }
 
-fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats {
+fn survey_package(
+    file: &PackageFile,
+    annotations: Option<Annotations>,
+    shipped: Option<&Arc<::sima::library::Declarations>>,
+) -> Stats {
     let mut stats = Stats::default();
     let Ok(package) = Package::open(&file.path) else {
         return stats;
     };
     let symbols = PackageSymbols::new(&package);
     let results = sima::package_results(&package, &symbols);
-    let declarations = annotations.map(|Annotations::Synthetic| {
+    let synthetic = annotations.map(|Annotations::Synthetic| {
         let text = synthetic_library(&package, &symbols, &results);
         let library = Library {
             files: vec![LibraryFile::parse(Path::new("synthetic.sima"), 0, &text)],
@@ -262,6 +294,7 @@ fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats
         }
         Arc::new(d)
     });
+    let declarations = synthetic.or_else(|| shipped.cloned());
     let types = sima::package_types(&symbols, declarations.as_deref());
     for entry in package.entries_of_type(TypeId::BHAV) {
         let Ok(data) = package.read(entry) else { continue };
@@ -311,6 +344,7 @@ fn survey_package(file: &PackageFile, annotations: Option<Annotations>) -> Stats
         stats.assigned_prims += d.stats.assigned_prims;
         stats.chances += d.stats.chances;
         stats.steps += d.stats.steps;
+        stats.wrapper_calls += d.stats.wrappers;
         stats.split_slots += webs.len() - slots.len();
         let unwebbed = text
             .tokens
@@ -622,6 +656,52 @@ fn synthetic_bcons(package: &Package, out: &mut String) {
     }
 }
 
+/// `#[inline]` wrappers of the package's most frequent primitives, one per primitive: its
+/// first number a parameter where it has one.
+fn synthetic_wrappers(package: &Package, out: &mut String) {
+    let mut counts: HashMap<String, (usize, bool)> = HashMap::new();
+    for entry in package.entries_of_type(TypeId::BHAV) {
+        let Ok(data) = package.read(entry) else { continue };
+        let Ok(bhav) = Bhav::parse(&data) else { continue };
+        let tree = simantics_ir::Tree::from_bhav(&bhav);
+        for n in &tree.nodes {
+            let simantics_ir::Op::Prim(p) = &n.op else { continue };
+            let Some(m) = simantics_asm::mnemonic::name(p.opcode) else {
+                continue;
+            };
+            let text = format!("{m}{}", p.args_read(simantics_asm::Context::empty()));
+            let yields = simantics_ir::effects(n, None).yields;
+            counts.entry(text).or_insert((0, yields)).0 += 1;
+        }
+    }
+    let mut common: Vec<(String, (usize, bool))> = counts.into_iter().filter(|(_, (n, _))| *n >= 2).collect();
+    common.sort_by(|a, b| b.1.0.cmp(&a.1.0).then_with(|| a.0.cmp(&b.0)));
+    let mut seen = std::collections::HashSet::new();
+    let mut k = 0;
+    for (text, (_, yields)) in common {
+        let name = text[..text.find('(').unwrap_or(text.len())].to_owned();
+        if k == 6 || !seen.insert(name) {
+            continue;
+        }
+        // The first `: <digits>` argument becomes the parameter.
+        let hole = text.match_indices(": ").find_map(|(i, _)| {
+            let rest = &text[i + 2..];
+            let d = rest.bytes().take_while(u8::is_ascii_digit).count();
+            (d > 0 && matches!(rest.as_bytes().get(d), Some(b',' | b')'))).then_some((i + 2, i + 2 + d))
+        });
+        let (params, body) = match hole {
+            Some((a, b)) => ("n: i16", format!("{}n{}", &text[..a], &text[b..])),
+            None => ("", text.clone()),
+        };
+        let wait = if yields { "await " } else { "" };
+        let item = format!("#[inline]\nfn wrap{k}({params}) {{\n    {wait}{body};\n}}\n");
+        if LibraryFile::parse(Path::new("w.sima"), 0, &item).problems.is_empty() {
+            out.push_str(&item);
+            k += 1;
+        }
+    }
+}
+
 fn synthetic_library(package: &Package, symbols: &PackageSymbols, results: &Arc<sima_decompile::Results>) -> String {
     let mut groups: BTreeMap<u32, Vec<u16>> = BTreeMap::new();
     for entry in package.entries_of_type(TypeId::BHAV) {
@@ -636,6 +716,7 @@ fn synthetic_library(package: &Package, symbols: &PackageSymbols, results: &Arc<
     let mut out = String::from("enum E { A, B, C, D, Minus = -1 }\n");
     synthetic_bcons(package, &mut out);
     synthetic_methods(package, symbols, &mut out);
+    synthetic_wrappers(package, &mut out);
     for (&group, trees) in &groups {
         if trees
             .iter()
@@ -732,7 +813,7 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
     writeln!(w, "Every BHAV decompiled to Sima: structured code checked against the tree's live edges, then locals as variables, printed and parsed back, and compiled and compared with the original. Took {seconds:.1} s.\n").unwrap();
     writeln!(w, "| | Install | Downloads |\n|---|---:|---:|").unwrap();
     let share = |n: usize, of: usize| format!("{n} ({:.1}%)", 100.0 * n as f64 / of.max(1) as f64);
-    let rows: [(&str, String, String); 55] = [
+    let rows: [(&str, String, String); 56] = [
         ("Trees", install.trees.to_string(), downloads.trees.to_string()),
         (
             "Declarations followed",
@@ -748,6 +829,11 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             "Library problems",
             install.library_problems.to_string(),
             downloads.library_problems.to_string(),
+        ),
+        (
+            "Nodes read as wrapper calls",
+            install.wrapper_calls.to_string(),
+            downloads.wrapper_calls.to_string(),
         ),
         (
             "Typed variables",

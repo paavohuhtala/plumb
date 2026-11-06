@@ -1,4 +1,4 @@
-//! Library declarations (`docs/annotated-decompile.md`): bodiless `.sima` files under the
+//! Library declarations (`docs/annotated-decompile.md`): `.sima` files under the
 //! `library/` folders that refine the generated bindings. A tree's declaration gives its name,
 //! its parameters' names and types, and its results:
 //!
@@ -51,6 +51,15 @@
 //! ```
 //!
 //! `#[bcon(…)]` names the group as `impl` does, by number, or as `global`.
+//!
+//! An `#[inline]` wrapper has a body, which its calls expand to ([`crate::wrapper`]):
+//!
+//! ```sima
+//! #[inline]
+//! fn animate(anim: i16) {
+//!     animate_object(anim: anim, object: stack.id, use_tree_owner_anims);
+//! }
+//! ```
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -62,6 +71,7 @@ use simantics_asm::symbols::Scope;
 
 use crate::ast::Type;
 use crate::parse::blank_block_comments;
+use crate::wrapper::Wrapper;
 
 /// The group a declaration belongs to, as written.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -336,6 +346,7 @@ pub struct LibraryFile {
     pub types: Vec<TypeDecl>,
     pub enums: Vec<EnumDecl>,
     pub tables: Vec<TableDecl>,
+    pub wrappers: Vec<Wrapper>,
     pub problems: Vec<Problem>,
 }
 
@@ -352,6 +363,7 @@ impl LibraryFile {
             types: Vec::new(),
             enums: Vec::new(),
             tables: Vec::new(),
+            wrappers: Vec::new(),
             problems: Vec::new(),
         };
         let mut reader = Reader {
@@ -389,6 +401,7 @@ impl Library {
                         types: Vec::new(),
                         enums: Vec::new(),
                         tables: Vec::new(),
+                        wrappers: Vec::new(),
                         problems: vec![Problem {
                             path: Arc::from(path.as_path()),
                             line: 0,
@@ -439,6 +452,27 @@ impl Library {
                         root_of.insert(key, f.root);
                         d.by_name.entry(t.name.clone()).or_default().push(key);
                         d.trees.insert(key, Arc::new(t.clone()));
+                    }
+                }
+            }
+        }
+        // Wrappers share the trees' names.
+        let mut wrapper_root: HashMap<String, usize> = HashMap::new();
+        for f in &self.files {
+            for w in &f.wrappers {
+                match wrapper_root.get(&w.name) {
+                    Some(&r) if r == f.root => {
+                        d.problems
+                            .push(problem_at(&w.at, format!("`{}` is declared twice", w.name)));
+                    }
+                    Some(_) => {}
+                    None if d.by_name.contains_key(&w.name) => {
+                        d.problems
+                            .push(problem_at(&w.at, format!("a tree is named `{}` too", w.name)));
+                    }
+                    None => {
+                        wrapper_root.insert(w.name.clone(), f.root);
+                        d.wrappers.insert(w.name.clone(), Arc::new(w.clone()));
                     }
                 }
             }
@@ -622,11 +656,22 @@ pub struct Declarations {
     /// The BCON each enum over one and each table reads, by group and instance.
     bcons: HashMap<String, (u32, u16)>,
     layouts: HashMap<String, Vec<FieldLayout>>,
+    wrappers: BTreeMap<String, Arc<Wrapper>>,
     /// Declarations left out: a group name nothing resolves, a tree declared twice.
     pub problems: Vec<Problem>,
 }
 
 impl Declarations {
+    /// The `#[inline]` wrapper named `name`.
+    pub fn wrapper(&self, name: &str) -> Option<&Arc<Wrapper>> {
+        self.wrappers.get(name)
+    }
+
+    /// The `#[inline]` wrappers, by name.
+    pub fn wrappers(&self) -> impl Iterator<Item = &Arc<Wrapper>> {
+        self.wrappers.values()
+    }
+
     pub fn tree(&self, group: u32, instance: u16) -> Option<&Arc<TreeDecl>> {
         self.trees.get(&(group, instance))
     }
@@ -839,9 +884,13 @@ impl Reader<'_, '_> {
         let mut by_number = None;
         let mut bcon = None;
         let mut yields = None;
+        let mut inline = None;
+        let mut attrs = 0;
         while c.eat("#[") {
             let at = c.pos();
+            attrs += 1;
             match c.ident() {
+                Some("inline") => inline = Some(at),
                 Some("effects") => yields = Some((at, effects_attr(c)?)),
                 Some("bhav") => {
                     c.expect("(").map_err(fail)?;
@@ -898,6 +947,18 @@ impl Reader<'_, '_> {
             c.expect("]").map_err(fail)?;
         }
         let at = c.pos();
+        if let Some(inline_at) = inline {
+            if attrs > 1 {
+                return Err((inline_at, "a wrapper takes only `#[inline]`".to_owned()));
+            }
+            if group.is_some() {
+                return Err((inline_at, "a wrapper goes outside `impl` blocks".to_owned()));
+            }
+            if c.peek_ident() != Some("fn") {
+                return Err((at, "`#[inline]` goes on a function".to_owned()));
+            }
+            return self.wrapper(c, doc, start);
+        }
         if let (Some((effects_at, _)), false) = (yields, c.peek_ident() == Some("extern")) {
             return Err((effects_at, "`#[effects(…)]` goes on a tree or a method".to_owned()));
         }
@@ -1018,6 +1079,24 @@ impl Reader<'_, '_> {
                 line,
             },
         });
+        Ok(())
+    }
+
+    /// An `#[inline]` wrapper, at its `fn`.
+    fn wrapper(&mut self, c: &mut Cursor, doc: Option<String>, start: usize) -> Result<(), Fail> {
+        let at = c.pos();
+        let end = skip_item(self.src, at);
+        let (f, returns) = crate::parse::wrapper(&self.src[at..end]).map_err(|e| (at + e.offset, e.message))?;
+        let line = self.src[..start].matches('\n').count() + 1;
+        let location = Location {
+            path: self.path.clone(),
+            start,
+            end,
+            line,
+        };
+        let w = Wrapper::new(f, returns, doc, location).map_err(|m| (at, m))?;
+        self.file.wrappers.push(w);
+        c.set_pos(end);
         Ok(())
     }
 
