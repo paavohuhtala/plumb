@@ -84,6 +84,7 @@ pub fn mods(index: &Index, generation: u64) -> Result<api::Mods> {
                 overrides_game: 0,
                 conflicts: 0,
                 wins: 0,
+                identical: 0,
                 types: Vec::new(),
                 with: Vec::new(),
             }
@@ -103,6 +104,9 @@ pub fn mods(index: &Index, generation: u64) -> Result<api::Mods> {
             let wins = copies[0] == i;
             if wins {
                 row.wins += 1;
+            }
+            if copies.iter().all(|&j| c.entries[j].hash == e.hash) {
+                row.identical += 1;
             }
             let others = with.entry(e.package.clone()).or_default();
             for &j in copies.iter().filter(|&&j| j != i) {

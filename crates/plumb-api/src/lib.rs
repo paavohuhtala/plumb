@@ -501,6 +501,7 @@ pub struct ModPackage {
     /// The path under the user folder.
     pub rel: String,
     /// Its place in the load order; later wins.
+    #[ts(type = "number")]
     pub position: i64,
     pub entries: u32,
     /// Keys neither the game nor another mod has.
@@ -511,6 +512,8 @@ pub struct ModPackage {
     pub conflicts: u32,
     /// Of those, the ones whose copy in use is this package's.
     pub wins: u32,
+    /// Of those, the ones whose copies are all the same, so sharing them changes nothing.
+    pub identical: u32,
     /// Its resources by type, the commonest first.
     pub types: Vec<TypeCount>,
     /// The mods it shares keys with, the most shared first.
@@ -612,6 +615,7 @@ pub struct Conflict {
 pub struct ConflictCopy {
     pub package: String,
     pub hash: Option<String>,
+    #[ts(type = "number")]
     pub position: i64,
 }
 

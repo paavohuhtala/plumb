@@ -52,7 +52,7 @@ function ModList({ packages }: { packages: ModPackage[] }) {
         <tbody>
           {shown.map((p) => (
             <tr key={p.path}>
-              <td className={`${styles.num} ${styles.dim}`}>{Number(p.position) + 1}</td>
+              <td className={`${styles.num} ${styles.dim}`}>{p.position + 1}</td>
               <td>
                 <button type="button" className={styles.name} onClick={() => openMod(p.path)}>
                   {modName(p.rel)}
@@ -144,7 +144,7 @@ function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: string) =
       <header className={styles.hero}>
         <h2>{modName(mod.rel)}</h2>
         <div className={styles.dim}>
-          {modFolder(mod.rel) || "User folder"}, load order {Number(mod.position) + 1}
+          {modFolder(mod.rel) || "User folder"}, load order {mod.position + 1}
         </div>
       </header>
       <dl className={styles.facts}>

@@ -13,7 +13,7 @@ rel: string,
 /**
  * Its place in the load order; later wins.
  */
-position: bigint, entries: number, 
+position: number, entries: number, 
 /**
  * Keys neither the game nor another mod has.
  */
@@ -30,6 +30,10 @@ conflicts: number,
  * Of those, the ones whose copy in use is this package's.
  */
 wins: number, 
+/**
+ * Of those, the ones whose copies are all the same, so sharing them changes nothing.
+ */
+identical: number, 
 /**
  * Its resources by type, the commonest first.
  */
