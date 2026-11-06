@@ -278,8 +278,9 @@ The mask always fits one segment (at worst about 1/128 larger than the raw mask)
 
 - **Object:**
   - instance = `CRC-32/MPEG-2(lower("{OBJD group in decimal}{STR# 0x85 entry as stored}"))`, with no `_cres` suffix
-  - resource = the OBJD group
-  - **Verified:** 1,099 of the 1,374 seed entries with a non-zero resource match a model name from some pack's `objects.package`. The rest are probably objects outside those packages, or other entries.
+  - resource = the OBJD group. The base game's and University's seed caches use index version 7.1, which has no resource word, so their entries read as resource 0; look those up by instance alone (the instance already hashes the group).
+  - **Verified:** 526 of the base game's 531 seed entries match this instance. Across all 17 seed caches, 1,729 of the 2,878 object groups in the newest `objects.package` that have a model name get a seed thumbnail, base-game objects 526 of 968. Matching on instance and resource alone finds none of the base game's.
+  - Whether the game itself uses the 7.1 seeds, given that its own key includes the resource, is open.
 - **Maxis floor and wall:** instance = `CRC-32/MPEG-2(lower(pattern name))`, resource 0 (**Verified** against a cache).
   - Terrain paints use the texture name, with resource = CRC-24 of the same name.
   - Custom floors and walls have a non-zero resource word whose input is open.
