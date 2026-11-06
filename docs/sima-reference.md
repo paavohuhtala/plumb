@@ -82,6 +82,7 @@ extern fn get_motive(sim: Person, motive: Motive) -> i16;
 
 - A private or semi-global tree goes in the `impl` block of its group, named by type or with `#[group(0x…)]`; a global tree goes outside `impl` blocks.
 - `self` first says the tree reads the stack object it starts with; `me` takes no slot.
+- Object types name attributes: `semiglobal TelevisionChannelGlobals { requires_satellite_dish: bool, … }`, `#[group(0x…)] object Television: TVGlobals { power: bool @ 2 }`, `interface Channel: TelevisionChannelGlobals {}`. A field is the attribute after the one before, or `@ n`. Attributes a declaration leaves out keep their labels. A semi-global type is the group its name resolves to, or `#[group(0x…)]`; an object type needs `#[group(0x…)]`. Every semi-global has a type named by its GLOB's name, letters and digits only.
 - A declaration that doesn't describe the tree is left out: another parameter count, a name another tree has, results the tree doesn't write on every path that returns true, or a missing `Option` where the tree can return false.
 
 ## Values
@@ -97,6 +98,7 @@ A value is a literal, a place, or a name that resolves to one. The **places** ar
 - **Engine fields:** `me.data.category`, `me.motive.hunger`, `global.hour`.
 - **Flag bits:** `has_flag(in_use)`.
 - **Attribute labels:** `me.attr.power`.
+- **Fields of typed objects:** with `me: Television` or `for o: Channel in …`, an attribute the type names reads as `me.power` or `o.requires_satellite_dish`. A semi-global type's fields are its attributes (`semi_attr`), an object type's its own and its semi-global's, and an interface's those of its semi-global. A name two attributes of the type share names neither. `me` with a type prints attributes it doesn't name by index, since the code owner's labels describe another object.
 - **Constant tables:** `tuning[2]`.
 
 Every named form has its raw equivalent, and both lower to the same operand. `temp`, `param`, `local`, `stack`, `global`, `room`, `hood`, `neighbor`, `job`, `advert`, `owner` and `bcon` are prelude names, not keywords, so a later `let room = …` can shadow one (with a lint).
@@ -215,7 +217,7 @@ run_tree_by_name(name: 92, strings: global, how: push, skip_global, args: (local
 | `if c { … } else if c { … } else { … }` | Branches |
 | `match x { a \| b => { … } _ => { … } }` | Compares `x` with each pattern in turn and runs the first arm that matches, or `_` |
 | `loop { … }`, `while c { … }` | Loops |
-| `for o in objects(search: …) { … }` | Runs the block for each object the search finds, as the stack object, which `o` names inside it |
+| `for o in objects(search: …) { … }` | Runs the block for each object the search finds, as the stack object, which `o` names inside it; `for o: T in …` gives the objects a type |
 | `'name: { … }` | A block; `break 'name;` inside it leaves it |
 | `break;`, `continue;` | Leave or restart the innermost loop; with a label, the labelled loop, or leave the labelled block |
 | `'name: statement` | Labels a statement for `goto`, `break` and `continue` |

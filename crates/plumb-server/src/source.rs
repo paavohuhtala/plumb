@@ -383,6 +383,7 @@ fn make(
         webs: d.webs.clone(),
         comments,
         names,
+        types: None,
     };
     let printed = sima::print::printed_with(&d.function, env.context(), &extras);
     let lines = Lines::new(&printed.text);

@@ -180,6 +180,7 @@ fn reset_earlier(lp: &Stmt, cx: &Cx) -> Option<For> {
         search: search.clone(),
         body: body.clone(),
         web: Meta((cx.site)(node)),
+        ty: None,
     })
 }
 
@@ -211,5 +212,6 @@ fn as_for(
         search: search.clone(),
         body: body.clone(),
         web: Meta(a.at.0.node.and_then(site)),
+        ty: None,
     })
 }

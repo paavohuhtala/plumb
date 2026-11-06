@@ -23,6 +23,11 @@ struct P<'a> {
     results: Option<Results>,
     /// The function's parameters' names, which stand for `param[i]` where no variable has them.
     params: Vec<Option<String>>,
+    /// The object types, whose fields name typed objects' attributes.
+    types: Option<std::sync::Arc<crate::types::Types>>,
+    me_type: Option<Type>,
+    /// The types of the loops' objects, as `c.aliases` names them.
+    alias_types: Vec<Option<Type>>,
 }
 
 impl<'a> Deref for P<'a> {
@@ -67,11 +72,51 @@ fn place(c: &mut P) -> Result<Place, AsmError> {
         return Ok(Place::Ref(DataRef::new(simantics_asm::owner::PARAM, i as u16)));
     }
     c.set_pos(at);
+    if let Some(r) = field(c) {
+        return Ok(Place::Ref(r));
+    }
+    c.set_pos(at);
     Ok(Place::Ref(DataRef::parse(&mut c.c)?))
+}
+
+/// `me.power` or `channel.fun_inc_mod`: an attribute of a typed object by its field.
+fn field(c: &mut P) -> Option<DataRef> {
+    use crate::types::Attrs;
+    let object = c.ident()?;
+    let ty = if object == "me" {
+        c.me_type.clone()?
+    } else {
+        let i = c.aliases.iter().rposition(|a| a == object)?;
+        c.alias_types.get(i).cloned().flatten()?
+    };
+    if !c.eat_here(".") {
+        return None;
+    }
+    let name = c.ident()?;
+    if crate::types::is_member(name) || matches!(c.c.peek(), Some('[' | '(')) {
+        return None;
+    }
+    let (attrs, index) = c.types.as_ref()?.object(&ty)?.field(name)?;
+    let owner = match (object == "me", attrs) {
+        (true, Attrs::Own) => 0x00,
+        (true, Attrs::Semi) => 0x02,
+        (false, Attrs::Own) => 0x01,
+        (false, Attrs::Semi) => 0x05,
+    };
+    Some(DataRef::new(owner, index))
 }
 
 /// Parses a file, with `symbols` naming data, constants and trees.
 pub fn parse(src: &str, symbols: Symbols) -> Result<File, AsmError> {
+    parse_with(src, symbols, None)
+}
+
+/// [`parse`], with the object types whose fields name typed objects' attributes.
+pub fn parse_with(
+    src: &str,
+    symbols: Symbols,
+    types: Option<std::sync::Arc<crate::types::Types>>,
+) -> Result<File, AsmError> {
     let src = blank_block_comments(src);
     let mut c = P {
         c: Cursor::new(&src),
@@ -79,6 +124,9 @@ pub fn parse(src: &str, symbols: Symbols) -> Result<File, AsmError> {
         scopes: Vec::new(),
         results: None,
         params: Vec::new(),
+        types,
+        me_type: None,
+        alias_types: Vec::new(),
     };
     c.symbols = symbols;
     let mut functions = Vec::new();
@@ -223,6 +271,7 @@ fn function(c: &mut P) -> Result<Function, AsmError> {
     c.vars.clear();
     c.results = results.clone();
     c.params = params.clone();
+    c.me_type = me_type.clone();
     let body = block(c)?;
     Ok(Function {
         header: header.unwrap_or_default(),
@@ -379,6 +428,7 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
                 rhs: Place::Ref(DataRef::new(LITERAL, 0)),
                 at: Origin::span(at, c.end()),
             };
+            let loop_type = if c.eat(":") { ty(c)?.stored() } else { None };
             c.expect_keyword("in")?;
             c.skip_ws();
             let at = c.pos();
@@ -396,14 +446,17 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
                 at: Origin::span(at, c.end()),
             });
             c.aliases.push(name.clone());
+            c.alias_types.push(loop_type.clone());
             let body = block(c);
             c.aliases.pop();
+            c.alias_types.pop();
             return Ok(StmtKind::For(Box::new(For {
                 name,
                 init,
                 search,
                 body: body?,
                 web: Meta(None),
+                ty: loop_type,
             })));
         }
         Some("match") => {

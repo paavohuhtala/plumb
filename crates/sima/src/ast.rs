@@ -481,6 +481,8 @@ pub struct For {
     pub body: Block,
     /// The stack object's def–use web it decompiles, by where it is first defined.
     pub web: Meta<Option<DefSite>>,
+    /// `for o: Channel in …`: the loop object's type.
+    pub ty: Option<Type>,
 }
 
 /// An arm of a `match`: per pattern, the comparison it lowers to (`x == a`, with `x` as its left

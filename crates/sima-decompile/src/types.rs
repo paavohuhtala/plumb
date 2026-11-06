@@ -59,12 +59,9 @@ enum State {
     Conflict(BTreeSet<Type>),
 }
 
-/// Gives the variables `let` declares their types; returns the conflicts.
+/// Gives the loops' objects their annotated types and the variables `let` declares their
+/// types; returns the conflicts.
 pub fn introduce(f: &mut Function, annotations: &Annotations, webs: &Webs, env: &dyn Env) -> Vec<Conflict> {
-    let n = f.vars.len();
-    if n == 0 {
-        return Vec::new();
-    }
     let annotated = |kind: SlotKind, index: u16, site: DefSite| {
         annotations
             .types
@@ -73,6 +70,25 @@ pub fn introduce(f: &mut Function, annotations: &Annotations, webs: &Webs, env: 
             .find(|&(&(k, i, s), _)| resolve(webs, k, i, s) == Some(site))
             .map(|(_, t)| t.clone())
     };
+    fn loops(b: &mut Block, annotated: &dyn Fn(SlotKind, u16, DefSite) -> Option<Type>) {
+        for s in &mut b.stmts {
+            if let StmtKind::For(l) = &mut s.kind {
+                l.ty = l
+                    .web
+                    .0
+                    .and_then(|site| annotated(SlotKind::Stack, 0, site))
+                    .and_then(Type::stored);
+            }
+            for inner in s.kind.blocks_mut() {
+                loops(inner, annotated);
+            }
+        }
+    }
+    loops(&mut f.body, &annotated);
+    let n = f.vars.len();
+    if n == 0 {
+        return Vec::new();
+    }
     let mut state = vec![State::None; n];
     let mut fixed = vec![false; n];
     for (v, var) in f.vars.iter().enumerate() {

@@ -165,6 +165,16 @@ impl<'a> PackageSymbols<'a> {
         self.semiglobals.get(&group).copied()
     }
 
+    /// Every semi-global group a GLOB links to, with its name.
+    pub fn semiglobals(&self) -> Vec<(u32, String)> {
+        self.semiglobal_names.iter().map(|(&g, n)| (g, n.clone())).collect()
+    }
+
+    /// A group's attribute labels (STR# 0x100), by attribute.
+    pub fn attr_labels(&self, group: u32) -> Vec<String> {
+        self.strings(group, ATTR_LABELS).unwrap_or_default()
+    }
+
     /// The name of a semi-global group, if a GLOB links to it.
     pub fn semiglobal_name(&self, group: u32) -> Option<&str> {
         self.semiglobal_names.get(&group).map(String::as_str)

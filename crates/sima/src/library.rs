@@ -15,9 +15,28 @@
 //!
 //! An `impl` block names its group by type (`TVGlobals`), resolved when the library is
 //! [resolved](Library::resolve), or by number with `#[group(0x7F92832C)]`. Top-level trees are
-//! global. Declarations of enums, tables, objects, semi-globals and interfaces are read past.
+//! global.
+//!
+//! Object types name an object's or a semi-global's attributes, and an interface the fields of
+//! the semi-global its objects link:
+//!
+//! ```sima
+//! semiglobal TelevisionChannelGlobals {
+//!     requires_satellite_dish: bool,
+//!     skill_to_gain: i16,
+//! }
+//!
+//! #[group(0x7F2785FB)]
+//! object Television: TVGlobals {
+//!     power: bool @ 2,
+//! }
+//!
+//! interface Channel: TelevisionChannelGlobals {}
+//! ```
+//!
+//! Declarations of enums and tables are read past.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -158,6 +177,41 @@ pub struct Problem {
     pub message: String,
 }
 
+/// What an object type is the type of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypeKind {
+    /// An object definition's objects: its attributes, and its semi-global's.
+    Object,
+    /// Objects linking a semi-global: its attributes.
+    Semiglobal,
+    /// Objects that answer to a protocol, with the attributes of the semi-global they link.
+    Interface,
+}
+
+/// An object type's declaration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeDecl {
+    pub kind: TypeKind,
+    pub name: String,
+    /// `#[group(0x…)]`; a semi-global without one is the group its name resolves to.
+    pub group: Option<u32>,
+    /// `: TVGlobals`: the semi-global type an object or interface's objects link.
+    pub base: Option<String>,
+    /// The attributes it names: the object's for an object, the semi-global's otherwise.
+    pub fields: Vec<FieldDecl>,
+    pub doc: Option<String>,
+    pub at: Location,
+}
+
+/// `name: T`, or `name: T @ n` for attribute `n`; otherwise the attribute after the one
+/// before.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldDecl {
+    pub name: String,
+    pub ty: Type,
+    pub index: u16,
+}
+
 /// One library file, parsed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LibraryFile {
@@ -165,6 +219,7 @@ pub struct LibraryFile {
     /// The position of the folder it was read from, the first winning.
     pub root: usize,
     pub trees: Vec<TreeDecl>,
+    pub types: Vec<TypeDecl>,
     pub problems: Vec<Problem>,
 }
 
@@ -178,6 +233,7 @@ impl LibraryFile {
             path: path.clone(),
             root,
             trees: Vec::new(),
+            types: Vec::new(),
             problems: Vec::new(),
         };
         let mut reader = Reader {
@@ -212,6 +268,7 @@ impl Library {
                         path: Arc::from(path.as_path()),
                         root,
                         trees: Vec::new(),
+                        types: Vec::new(),
                         problems: vec![Problem {
                             path: Arc::from(path.as_path()),
                             line: 0,
@@ -266,6 +323,39 @@ impl Library {
                 }
             }
         }
+        let mut type_root: HashMap<String, usize> = HashMap::new();
+        for f in &self.files {
+            for t in &f.types {
+                let group = match (t.kind, t.group) {
+                    (_, Some(g)) => Some(g),
+                    (TypeKind::Semiglobal, None) => match group_named(&t.name) {
+                        Some(g) => Some(g),
+                        None => {
+                            d.problems
+                                .push(problem_at(&t.at, format!("no group is named `{}`", t.name)));
+                            continue;
+                        }
+                    },
+                    (TypeKind::Object, None) => {
+                        d.problems
+                            .push(problem_at(&t.at, "an object type needs `#[group(0x…)]`".to_owned()));
+                        continue;
+                    }
+                    (TypeKind::Interface, None) => None,
+                };
+                match type_root.get(&t.name) {
+                    Some(&r) if r == f.root => {
+                        d.problems
+                            .push(problem_at(&t.at, format!("`{}` is declared twice", t.name)));
+                    }
+                    Some(_) => {}
+                    None => {
+                        type_root.insert(t.name.clone(), f.root);
+                        d.types.insert(t.name.clone(), (Arc::new(t.clone()), group));
+                    }
+                }
+            }
+        }
         d
     }
 }
@@ -278,6 +368,8 @@ const GLOBAL_GROUP: u32 = 0x7FD4_6CD0;
 pub struct Declarations {
     trees: HashMap<(u32, u16), Arc<TreeDecl>>,
     by_name: HashMap<String, Vec<(u32, u16)>>,
+    /// Object types by name, with the group each is of.
+    types: BTreeMap<String, (Arc<TypeDecl>, Option<u32>)>,
     /// Declarations left out: a group name nothing resolves, a tree declared twice.
     pub problems: Vec<Problem>,
 }
@@ -292,8 +384,13 @@ impl Declarations {
         self.by_name.get(name).map_or(&[], Vec::as_slice)
     }
 
+    /// The object types, by name, with the group each is of.
+    pub fn types(&self) -> impl Iterator<Item = (&Arc<TypeDecl>, Option<u32>)> {
+        self.types.values().map(|(t, g)| (t, *g))
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.trees.is_empty()
+        self.trees.is_empty() && self.types.is_empty()
     }
 
     pub fn len(&self) -> usize {
@@ -493,8 +590,27 @@ impl Reader<'_, '_> {
             self.items(c, Some(&g));
             return Ok(());
         }
+        let kind = match c.peek_ident() {
+            Some("object") => Some(TypeKind::Object),
+            Some("semiglobal") => Some(TypeKind::Semiglobal),
+            Some("interface") => Some(TypeKind::Interface),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            if group.is_some() {
+                return Err((at, "a type goes outside `impl` blocks".to_owned()));
+            }
+            if id.is_some() || temps.is_some() {
+                return Err((at, "a type takes only `#[group(…)]`".to_owned()));
+            }
+            if kind == TypeKind::Interface && by_number.is_some() {
+                return Err((at, "an interface has no group".to_owned()));
+            }
+            c.ident();
+            return self.type_decl(c, kind, by_number, doc, start);
+        }
         if by_number.is_some() {
-            return Err((at, "`#[group(…)]` goes on an `impl` block".to_owned()));
+            return Err((at, "`#[group(…)]` goes on an `impl` block or a type".to_owned()));
         }
         if !c.eat_keyword("extern") {
             // `enum`, `table`, `semiglobal`, `object`, `interface`, `use` and the rest.
@@ -619,6 +735,93 @@ impl Reader<'_, '_> {
                 path: self.path.clone(),
                 start,
                 end,
+                line,
+            },
+        });
+        Ok(())
+    }
+
+    /// An object type after its keyword.
+    fn type_decl(
+        &mut self,
+        c: &mut Cursor,
+        kind: TypeKind,
+        group: Option<u32>,
+        doc: Option<String>,
+        start: usize,
+    ) -> Result<(), Fail> {
+        let name_at = c.pos();
+        let name = c
+            .ident()
+            .ok_or_else(|| (c.pos(), "expected the type's name".to_owned()))?
+            .to_owned();
+        if RESERVED.contains(&name.as_str()) || crate::types::BUILT_IN.contains(&name.as_str()) {
+            return Err((name_at, format!("`{name}` is reserved")));
+        }
+        let base = if c.eat(":") {
+            if kind == TypeKind::Semiglobal {
+                return Err((c.pos(), "a semi-global links nothing".to_owned()));
+            }
+            Some(
+                c.ident()
+                    .ok_or_else(|| (c.pos(), "expected a semi-global type".to_owned()))?
+                    .to_owned(),
+            )
+        } else {
+            None
+        };
+        let mut fields = Vec::new();
+        if kind == TypeKind::Interface {
+            // Methods come with interfaces' calls; their bodies are read past.
+            if !c.eat(";") {
+                c.expect("{").map_err(fail)?;
+                let open = c.pos() - 1;
+                c.set_pos(skip_item(self.src, open));
+            }
+        } else if !c.eat(";") {
+            c.expect("{").map_err(fail)?;
+            let mut next = 0u16;
+            while !c.eat("}") {
+                if !fields.is_empty() {
+                    c.expect(",").map_err(fail)?;
+                    if c.eat("}") {
+                        break;
+                    }
+                }
+                let at = c.pos();
+                let f = c.ident().ok_or_else(|| (c.pos(), "expected a field".to_owned()))?;
+                if crate::types::is_member(f) || RESERVED.contains(&f) {
+                    return Err((at, format!("`{f}` can't name a field")));
+                }
+                if fields.iter().any(|g: &FieldDecl| g.name == f) {
+                    return Err((at, format!("two fields are named `{f}`")));
+                }
+                c.expect(":").map_err(fail)?;
+                let t = ty(c)?;
+                let index = if c.eat("@") { c.u16().map_err(fail)? } else { next };
+                if fields.iter().any(|g: &FieldDecl| g.index == index) {
+                    return Err((at, format!("two fields are attribute {index}")));
+                }
+                next = index.wrapping_add(1);
+                fields.push(FieldDecl {
+                    name: f.to_owned(),
+                    ty: t,
+                    index,
+                });
+            }
+        }
+        let line = self.src[..start].matches('\n').count() + 1;
+        self.file.types.push(TypeDecl {
+            kind,
+            name,
+            group,
+            base,
+            fields,
+            doc,
+            at: Location {
+                path: self.path.clone(),
+                start,
+                end: c.end(),
                 line,
             },
         });

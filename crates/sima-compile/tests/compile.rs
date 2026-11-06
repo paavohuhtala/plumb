@@ -615,3 +615,50 @@ bhav 0x1002 "Typed" {
     let c = compile(&parsed.functions[0], &|_: &str| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
 }
+
+/// A loop object with an object type prints its attributes by the type's fields, and the
+/// parser reads them back to the same attributes.
+#[test]
+fn typed_loop_objects_name_their_attributes() {
+    use std::sync::Arc;
+
+    use sima::ast::{StmtKind, Type};
+    use sima::library::{Library, LibraryFile};
+    use sima::print::SlotKind;
+    use sima::types::Types;
+    let library = "
+semiglobal Shared { colour: i16 @ 2 }
+#[group(0x7F000001)]
+object Thing: Shared { in_use: bool, power: i16 }
+";
+    let file = LibraryFile::parse(std::path::Path::new("thing.sima"), 0, library);
+    assert!(file.problems.is_empty(), "{:?}", file.problems);
+    let decls = Library { files: vec![file] }.resolve(&|n| (n == "Shared").then_some(0x7F00_0002));
+    assert!(decls.problems.is_empty(), "{:?}", decls.problems);
+    let types = Arc::new(Types::build(&decls, &[], &|_| Vec::new()));
+    assert!(types.knows(&Type::Name("Thing".to_owned())) && !types.knows(&Type::Name("Nope".to_owned())));
+    let a = assemble(SEARCH).unwrap_or_else(|e| panic!("{e}"));
+    let plain = decompile(0x1001, &a[0].bhav, &Alone);
+    let StmtKind::For(l) = &plain.function.body.stmts[0].kind else {
+        panic!("a loop first")
+    };
+    let mut annotations = sima_decompile::Annotations::default();
+    annotations
+        .types
+        .insert((SlotKind::Stack, 0, l.web.0.unwrap()), Type::Name("Thing".to_owned()));
+    let d = sima_decompile::decompile_annotated(0x1001, &a[0].bhav, &Alone, 2, &annotations);
+    let extras = sima::print::Extras {
+        types: Some(types.clone()),
+        ..Default::default()
+    };
+    let text = sima::print::printed_with(&d.function, Context::empty(), &extras).text;
+    assert!(
+        text.contains("for o: Thing in objects(") && text.contains("o.in_use == 0"),
+        "{text}"
+    );
+    let parsed =
+        sima::parse::parse_with(&text, Default::default(), Some(types)).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(parsed.functions[0], d.function);
+    let c = compile(&parsed.functions[0], &|_: &str| None).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(equivalent(&a[0].bhav, &c.bhav, &|_| None), Ok(()));
+}

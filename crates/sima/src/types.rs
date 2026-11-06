@@ -1,0 +1,186 @@
+//! Object types and their fields (`docs/annotated-decompile.md`, "Types"). A value of an
+//! object type used as the stack object, or `me` with a declared type, prints its attributes by
+//! the type's field names: `channel.requires_satellite_dish` for `stack.semi_attr[0]`.
+//!
+//! A semi-global type's fields are its attributes (STR# `0x100`), as labelled or as declared.
+//! An object type has its own attributes and those of the semi-global it names. An interface
+//! has the attributes of its semi-global. A name that both an attribute and a semi-global
+//! attribute have names neither, and the attribute prints by index.
+
+use std::collections::{BTreeMap, HashMap};
+
+use simantics_asm::symbols::identifier;
+
+use crate::ast::Type;
+use crate::library::{Declarations, TypeKind};
+
+/// Types every program has.
+pub const BUILT_IN: &[&str] = &["i16", "bool", "Object", "Person", "NeighborId", "Option"];
+
+/// What follows `me.` or `stack.` in a place, which a field name can't be.
+const MEMBERS: &[&str] = &[
+    "attr",
+    "semi_attr",
+    "data",
+    "id",
+    "temp",
+    "motive",
+    "slot",
+    "person",
+    "def",
+    "function",
+    "type_attr",
+    "token",
+    "array",
+    "master_def",
+];
+
+/// The type name of a group named `name`, such as a semi-global by its GLOB's name: its letters
+/// and digits, if it starts with a letter.
+pub fn group_type_name(name: &str) -> Option<String> {
+    let n: String = name.chars().filter(char::is_ascii_alphanumeric).collect();
+    n.starts_with(|c: char| c.is_ascii_alphabetic()).then_some(n)
+}
+
+/// Whether `name` is a member of every object, so no field can have it.
+pub fn is_member(name: &str) -> bool {
+    MEMBERS.contains(&name)
+}
+
+/// Which attributes a field is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Attrs {
+    /// The object's own: `attr`.
+    Own,
+    /// Its semi-global's: `semi_attr`.
+    Semi,
+}
+
+/// An object type's fields.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Fields {
+    names: BTreeMap<(Attrs, u16), String>,
+    types: BTreeMap<(Attrs, u16), Type>,
+}
+
+impl Fields {
+    fn set(&mut self, attrs: Attrs, labels: &[String]) {
+        for (i, l) in labels.iter().enumerate() {
+            if let (Some(n), Ok(i)) = (identifier(l), u16::try_from(i)) {
+                self.names.insert((attrs, i), n);
+            }
+        }
+    }
+
+    fn declare(&mut self, attrs: Attrs, fields: &[crate::library::FieldDecl]) {
+        for f in fields {
+            self.names
+                .retain(|&(a, i), n| !(a == attrs && (i == f.index || *n == f.name)));
+            self.names.insert((attrs, f.index), f.name.clone());
+            if let Some(t) = f.ty.clone().stored() {
+                self.types.insert((attrs, f.index), t);
+            }
+        }
+    }
+
+    fn copy_semi(&mut self, base: &Fields) {
+        for (&(a, i), n) in &base.names {
+            if a == Attrs::Semi {
+                self.names.insert((a, i), n.clone());
+            }
+        }
+        for (&(a, i), t) in &base.types {
+            if a == Attrs::Semi {
+                self.types.insert((a, i), t.clone());
+            }
+        }
+    }
+
+    /// The name of an attribute, if no other attribute of the type has it.
+    pub fn name(&self, attrs: Attrs, index: u16) -> Option<&str> {
+        let n = self.names.get(&(attrs, index))?;
+        (self.names.values().filter(|m| *m == n).count() == 1 && !is_member(n)).then_some(n.as_str())
+    }
+
+    /// The attribute a field name stands for.
+    pub fn field(&self, name: &str) -> Option<(Attrs, u16)> {
+        let mut found = self.names.iter().filter(|(_, n)| *n == name).map(|(&k, _)| k);
+        let first = found.next()?;
+        found.next().is_none().then_some(first)
+    }
+
+    /// A field's declared type; `None` is `i16`.
+    pub fn ty(&self, attrs: Attrs, index: u16) -> Option<&Type> {
+        self.types.get(&(attrs, index))
+    }
+}
+
+/// The object types a program knows, by name.
+#[derive(Debug, Clone, Default)]
+pub struct Types {
+    objects: HashMap<String, Fields>,
+}
+
+impl Types {
+    /// From the library's declarations and the semi-globals of the program by name, with
+    /// `labels` giving a group's attribute labels.
+    pub fn build(
+        declarations: &Declarations,
+        semiglobals: &[(String, u32)],
+        labels: &dyn Fn(u32) -> Vec<String>,
+    ) -> Self {
+        let mut objects: HashMap<String, Fields> = HashMap::new();
+        for (name, group) in semiglobals {
+            let mut f = Fields::default();
+            f.set(Attrs::Semi, &labels(*group));
+            objects.insert(name.clone(), f);
+        }
+        let decls: Vec<_> = declarations.types().collect();
+        for (t, group) in &decls {
+            if t.kind == TypeKind::Semiglobal {
+                let mut f = Fields::default();
+                if let Some(g) = group {
+                    f.set(Attrs::Semi, &labels(*g));
+                }
+                f.declare(Attrs::Semi, &t.fields);
+                objects.insert(t.name.clone(), f);
+            }
+        }
+        for (t, group) in &decls {
+            let mut f = Fields::default();
+            match t.kind {
+                TypeKind::Semiglobal => continue,
+                TypeKind::Object => {
+                    if let Some(g) = group {
+                        f.set(Attrs::Own, &labels(*g));
+                    }
+                    f.declare(Attrs::Own, &t.fields);
+                }
+                TypeKind::Interface => {}
+            }
+            if let Some(base) = t.base.as_ref().and_then(|b| objects.get(b)) {
+                f.copy_semi(&base.clone());
+            }
+            objects.insert(t.name.clone(), f);
+        }
+        Self { objects }
+    }
+
+    /// The fields of an object type, or of the object type an `Option` holds.
+    pub fn object(&self, t: &Type) -> Option<&Fields> {
+        match t {
+            Type::Name(n) => self.objects.get(n),
+            Type::Option(inner) => self.object(inner),
+            Type::Tuple(_) => None,
+        }
+    }
+
+    /// Whether every name in `t` is a type: built in or an object type.
+    pub fn knows(&self, t: &Type) -> bool {
+        match t {
+            Type::Name(n) => BUILT_IN.contains(&n.as_str()) && n != "Option" || self.objects.contains_key(n),
+            Type::Option(inner) => self.knows(inner),
+            Type::Tuple(items) => items.iter().all(|t| self.knows(t)),
+        }
+    }
+}
