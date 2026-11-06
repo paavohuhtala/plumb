@@ -3,7 +3,7 @@ import { expect, test } from "./fixtures";
 test("the Lua API lists functions by owner, and a function shows in the inspector", async ({ page, visit }) => {
   await visit({ view: "home" });
   await page.getByRole("navigation", { name: "Sidebar views" }).getByRole("button", { name: "Documentation" }).click();
-  const browser = page.getByRole("region", { name: "Lua API" });
+  const browser = page.getByRole("group", { name: "Lua API" });
   await browser.getByRole("button", { name: "Expand Classes" }).click();
   await browser.getByRole("button", { name: /^Inventory/ }).click();
   await expect(page).toHaveURL(/\/lua\?at=Inventory$/);

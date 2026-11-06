@@ -25,7 +25,7 @@ export function LanguageMenu() {
   const others = languages.filter((l) => !l.indexed);
   return (
     <Menu.Root>
-      <Menu.Trigger className={styles.trigger} aria-label={`Game language: ${current.name}`}>
+      <Menu.Trigger className={styles.trigger} aria-label={`Game language: ${current.native}`}>
         <Icon name="lang" size={13} />
         {current.native}
       </Menu.Trigger>

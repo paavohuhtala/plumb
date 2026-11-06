@@ -1,3 +1,8 @@
+/* The page's main landmark, with no box of its own. */
+.main {
+  display: contents;
+}
+
 .area,
 .workspace {
   height: 100%;
