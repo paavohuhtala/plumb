@@ -55,6 +55,7 @@ Exe addresses and per-file citations are in the local notes (`docs/local/r5/`).
    - Most MMATs for Maxis objects are in `Res/Catalog/Materials/Materials.package` (2,869 of them).
    - CEP's `_EnableColorOptionsMMAT/GMND` packages add more (they live in the game folder; see the provenance rules in [ide-design.md](../ide-design.md)).
    - SimPE ignores `objectGUID` and the state fields. The game's selection rules are open.
+   - `GET /api/colours?key=<OBJD>` lists an object's MMATs by `objectGUID`, grouped by `family`. It doesn't yet follow `tsMaterialsMeshName`, so objects that borrow another model's materials (the loveseat) show none.
 
 Lookups go through Plumb's effective view (override stacks, [r3-resource-loading.md](r3-resource-loading.md)), not through SimPE's folder-order search.
 

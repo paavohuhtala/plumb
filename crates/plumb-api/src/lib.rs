@@ -486,6 +486,38 @@ pub struct Position {
     pub column: u32,
 }
 
+/// An object's colour options: the swatches its MMATs offer.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ColourOptions {
+    pub guid: u32,
+    /// The default swatch first.
+    pub swatches: Vec<Swatch>,
+}
+
+/// One colour option: a family of MMATs applied together.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Swatch {
+    /// The GUID tying the swatch's subsets together.
+    pub family: String,
+    /// One of its MMATs is marked as the default material.
+    pub default: bool,
+    pub materials: Vec<SwatchMaterial>,
+}
+
+/// One subset's material in a swatch.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SwatchMaterial {
+    /// The MMAT's key.
+    pub key: String,
+    pub model: String,
+    pub subset: String,
+    /// The TXMT's resource name.
+    pub material: String,
+}
+
 /// A material definition (TXMT): its shader family, parameters and the textures it samples.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]

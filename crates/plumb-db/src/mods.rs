@@ -74,3 +74,50 @@ fn parse_hex(hex: &str) -> Option<[u8; 16]> {
     }
     Some(out)
 }
+
+/// A winning live copy, as `live_winner` records it with its key.
+#[derive(Debug, Clone)]
+pub struct LiveCopy {
+    pub layer: crate::Layer,
+    pub path: String,
+    pub idx: usize,
+    pub scope: i64,
+    pub instance: u32,
+    pub resource: u32,
+    pub hash: [u8; 16],
+}
+
+impl Index {
+    /// The winning live copy of every key of `type_id`, user content's over the game's.
+    pub fn live_of_type(&self, type_id: TypeId) -> Result<Vec<LiveCopy>> {
+        let mut out: Vec<LiveCopy> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for &(schema, layer) in self.schemas() {
+            let mut stmt = self.conn.prepare(&format!(
+                "SELECT p.path, w.idx, w.scope, e.instance, e.resource, w.hash
+                 FROM {schema}.live_winner w
+                 JOIN {schema}.entry e ON e.package = w.package AND e.idx = w.idx
+                 JOIN {schema}.package p ON p.id = w.package
+                 WHERE w.type = ?1"
+            ))?;
+            let rows = stmt.query_map([type_id.0], |r| {
+                Ok(LiveCopy {
+                    layer,
+                    path: r.get(0)?,
+                    idx: r.get::<_, i64>(1)? as usize,
+                    scope: r.get(2)?,
+                    instance: r.get(3)?,
+                    resource: r.get(4)?,
+                    hash: r.get(5)?,
+                })
+            })?;
+            for c in rows {
+                let c = c?;
+                if seen.insert((c.scope, c.instance, c.resource)) {
+                    out.push(c);
+                }
+            }
+        }
+        Ok(out)
+    }
+}
