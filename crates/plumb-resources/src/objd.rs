@@ -28,6 +28,19 @@ pub mod field {
     pub const NUM_TYPE_ATTRIBUTES: usize = 0x5A;
 }
 
+/// The GUID in an OBJD's fields, if they reach it.
+pub fn guid_of(words: &[u16]) -> Option<u32> {
+    let [low, high] = *words.get(field::GUID..field::GUID + 2)?.first_chunk()?;
+    Some(u32::from(low) | u32::from(high) << 16)
+}
+
+/// Whether an OBJD's fields make it a tile of a multi-tile object other than its lead: it has a
+/// master ID and a sub index other than `0xFFFF`. Missing fields read as zero.
+pub fn is_secondary_tile(words: &[u16]) -> bool {
+    let word = |f: usize| words.get(f).copied().unwrap_or(0);
+    word(field::MULTI_TILE_MASTER_ID) != 0 && word(field::MULTI_TILE_SUB_INDEX) != 0xFFFF
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Objd {
     pub filename: Filename,
@@ -106,6 +119,32 @@ mod tests {
         let parsed = Objd::parse(&bytes).unwrap();
         assert_eq!(parsed.guid(), 0x1234_5678);
         assert_eq!(parsed, objd);
+    }
+
+    #[test]
+    fn reads_guids_from_words() {
+        let mut fields = [0u16; FIELD_COUNT];
+        fields[field::GUID] = 0x5678;
+        fields[field::GUID + 1] = 0x1234;
+        assert_eq!(guid_of(&fields), Some(0x1234_5678));
+        assert_eq!(guid_of(&fields[..field::GUID + 2]), Some(0x1234_5678));
+        assert_eq!(guid_of(&fields[..field::GUID + 1]), None);
+        assert_eq!(guid_of(&[]), None);
+    }
+
+    #[test]
+    fn finds_secondary_tiles() {
+        let mut fields = [0u16; FIELD_COUNT];
+        assert!(!is_secondary_tile(&fields));
+        fields[field::MULTI_TILE_MASTER_ID] = 0x2A;
+        fields[field::MULTI_TILE_SUB_INDEX] = 0xFFFF;
+        assert!(!is_secondary_tile(&fields), "the lead tile");
+        fields[field::MULTI_TILE_SUB_INDEX] = 0x0001;
+        assert!(is_secondary_tile(&fields));
+        fields[field::MULTI_TILE_SUB_INDEX] = 0;
+        assert!(is_secondary_tile(&fields));
+        assert!(is_secondary_tile(&fields[..field::MULTI_TILE_SUB_INDEX]));
+        assert!(!is_secondary_tile(&fields[..field::MULTI_TILE_MASTER_ID]));
     }
 
     #[test]
