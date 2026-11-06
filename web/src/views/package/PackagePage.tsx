@@ -201,8 +201,8 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
                   >
                     <td className={styles.type}>{e.type_name}</td>
                     {named && (
-                      <td className={styles.name} title={e.name ?? undefined}>
-                        {e.name}
+                      <td title={e.name ?? undefined}>
+                        <span className={styles.name}>{e.name}</span>
                       </td>
                     )}
                     <td className={styles.code}>{hex(e.group)}</td>

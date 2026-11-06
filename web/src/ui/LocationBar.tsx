@@ -26,7 +26,7 @@ export function LocationBar({ crumbs, children }: { crumbs: Crumb[]; children?: 
           </span>
         ))}
       </nav>
-      {children}
+      {children && <div className={styles.tools}>{children}</div>}
     </div>
   );
 }

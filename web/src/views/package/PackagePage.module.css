@@ -150,9 +150,9 @@
 }
 
 .name {
+  display: block;
   overflow: hidden;
-  width: 100%;
-  max-width: 0;
+  max-width: 36ch;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
