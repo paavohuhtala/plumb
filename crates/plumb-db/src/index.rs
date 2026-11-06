@@ -80,6 +80,8 @@ pub struct Index {
     pub(crate) conn: Connection,
     /// Whether a game index is attached as schema `game`, the layer beneath this one.
     pub(crate) game: bool,
+    /// Packages opened by [`Index::contents`], kept until [`Index::close_packages`].
+    pub(crate) open: crate::xref::OpenPackages,
 }
 
 /// What [`Index::update`] did.
@@ -148,12 +150,20 @@ impl Index {
             conn.execute_batch(LATER_INDEXES)?;
             crate::derive::ensure_schema(&conn)?;
             crate::live::ensure(&conn, "main")?;
-            return Ok(Self { conn, game: false });
+            return Ok(Self {
+                conn,
+                game: false,
+                open: Default::default(),
+            });
         }
         conn.execute_batch(LATER_INDEXES)?;
         crate::derive::ensure_schema(&conn)?;
         crate::live::ensure(&conn, "main")?;
-        Ok(Self { conn, game: false })
+        Ok(Self {
+            conn,
+            game: false,
+            open: Default::default(),
+        })
     }
 
     /// Attaches the game index at `path` beneath this one, a user-content index: copies and

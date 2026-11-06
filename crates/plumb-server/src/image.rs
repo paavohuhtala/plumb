@@ -108,7 +108,7 @@ pub(crate) fn find_named(
             .collect();
         copies.sort_by_key(|c| (c.layer != plumb_db::Layer::User, std::cmp::Reverse(c.position), c.idx));
         for copy in copies {
-            let package = plumb_core::Package::open_mapped(&copy.path)?;
+            let package = index.package(&copy.path)?;
             let Some(entry) = package.entries.get(copy.idx as usize) else {
                 continue;
             };
