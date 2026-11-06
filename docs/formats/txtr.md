@@ -92,4 +92,4 @@ Block version 9 (UC: all 13,111 LIFOs in the base game's `Sims3D`).
 
 A LIFO has no format of its own: it is decoded with the format of the TXTR that names it.
 
-A TXTR names its LIFOs by their cSGResource name. In the install (**UC**), a LIFO's instance is the CRC-24 of the lower-cased name ([group hash](resource-types.md#group-hash)), with or without the high byte `0xFF` (both occur), in group `0x1C0532FA`; its resource word is the name's CRC-32/MPEG-2. Plumb looks up both instances and checks the name stored in the block. How the game resolves the name was not traced.
+A TXTR names its LIFOs by their cSGResource name, and the game opens each through its key: group `0x1C0532FA`, instance `InstanceHash(name)` (with the high byte `0xFF`), resource word `SubTypeHash(name)`, type LIFO ([scenegraph names to keys](resource-types.md#scenegraph-names-to-keys); **verified**, `txtr_ReadMipBlock` → `sgres_NameToKey`). Four LIFO names are in the game's exception list and use the instance without `0xFF`; they are the only such LIFOs in the install.

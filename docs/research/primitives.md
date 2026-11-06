@@ -197,7 +197,7 @@ Opcodes 0x00–0x7E have names in Maxis' primitive STR# (0x8B); 60 are live prim
 | Op | Name | Operands | False exit | Yields? | World-dependent? |
 |---|---|---|---|---|---|
 | 0x00 | Sleep | param `w0` holds tick count | never (B) | yes (B): while param `w0` ≠ 0 | engine: scheduler/clock (H) |
-| 0x01 | Generic Sims Call | `w0` call ID, signed (STR# 0xDC names, 0x1F2 descriptions; 0x00–0x91 listed, some from the console game Castaways); IDs the game doesn't have, including any with a non-zero `b1`, raise 42. Inputs/outputs in temps/stack object per call, tabulated from the descriptions in `crates/simantics-ir/src/generic.rs` | per call | maybe (B): only calls 4, 0x12 and 0x1D | engine (H); a few calls are data-only |
+| 0x01 | Generic Sims Call | `w0` call ID, signed (STR# 0xDC names, 0x1F2 descriptions; 0x00–0x91 listed, some from the console game Castaways); IDs the game doesn't have, including any with a non-zero `b1`, raise 42; UC implements `0x00`–`0x54` except `0x07`–`0x09`, `0x0F`, `0x10` ([per call](#0x01-generic-sims-call-in-the-uc-handler)). Inputs/outputs in temps/stack object per call, tabulated from the descriptions in `crates/simantics-ir/src/generic.rs` | per call | maybe (B): only calls 4, 0x12 and 0x1D | engine (H); a few calls are data-only |
 | 0x02 | Expression | `DO(b6,w0)` lhs, `b5` operator, `DO(b7,w2)` rhs, `b4` unread | compare → false; assign never (B) | no (B) | pure, or data via owners (H) |
 | 0x03 | Find Best Interaction | `w0` motive bitmask (bit n = STR# 0x86 motive n); `b2` is never read (PJSE: worst-motive count and flag; the game takes the count from a global); `b3`: 0x01 after the first pass take the next worst motives, 0x02 only in room in Temp 0, 0x04 include out-of-world objects, 0x08 only nested, 0x10 only current interaction object, 0x20 use location of object in Temp 1 | none found (B) | no (B) | engine: autonomy (H) |
 | 0x07 | Refresh | `w0` who (STR# 0xD3), `w2` what (STR# 0xD4) | never (B) | no (B) | engine: render/UI; no-op stub (M) |
@@ -272,6 +272,100 @@ The most irregular layout; PJSE has the only decoder.
 - Index `DO(b10,w11)`; second index `DO(b6,w7)` (overlaps the GUID; only for ops that don't use a GUID); property number `DO(b10,w11)`; value/count `DO(b13,w14)`; "from inventory" type `b6&7` with ID `DO(b13,w14)` for copy ops.
 
 Operand meaning depends on (`b0` bit 3, `b4`); the disassembler needs a per-operation table (see `WizPrim0x0033` and `BhavOperandWiz0x0033.cs`).
+
+### 0x01 Generic Sims Call in the UC handler
+
+The UC handler (`prim_01_Generic_Sims_Call`) switches on the call ID directly and implements `0x00`–`0x54` except `0x07`–`0x09`, `0x0F` and `0x10`; those and every ID above `0x54` raise 42, so the higher IDs Maxis' tables name (from the console game) never run on PC. `0x1A` and `0x50` share one implementation. Per call, from the handler's own code (B):
+
+- **Temps read / written**: the temps the handler reads and writes itself. The helper functions it calls (last column) receive Me and may use more temps, so a temp missing here is not proof that the call ignores it.
+- **Stack object**: the handler reads the frame's stack object.
+- **False**: whether the call can take the false exit (`never`: it only returns true or yields, so its false target is dead).
+- **Yields**: the call can return yield.
+
+| Call | Name | Temps read | Temps written | Stack object | False | Yields | Helpers |
+|---|---|---|---|---|---|---|---|
+| `0x00` | exit lot | 0 | — |  | never |  | 6 |
+| `0x01` | center view on stack object | — | — |  | never |  | 0 |
+| `0x02` | set action icon to stack object | — | — | yes | never |  | 1 |
+| `0x03` | uncenter view | — | — |  | never |  | 0 |
+| `0x04` | add to family | 0, 1 | 0 | yes | yes | yes | 9 |
+| `0x05` | combine assets of family in temp | 0 | — |  | yes |  | 0 |
+| `0x06` | remove from family | — | — | yes | yes |  | 2 |
+| `0x0A` | disable build and buy | — | — |  | never |  | 0 |
+| `0x0B` | enable build and buy | — | — |  | never |  | 0 |
+| `0x0C` | get distance to camera in temp | — | 0 | yes | never |  | 4 |
+| `0x0D` | abort interactions | — | — | yes | never |  | 1 |
+| `0x0E` | set house radio station | 0 | — |  | never |  | 0 |
+| `0x11` | swap lot | 0 | 2 |  | never |  | 1 |
+| `0x12` | set simulator speed | 0 | — |  | never | yes | 1 |
+| `0x13` | swap lot to lot of family | 0 | 2 |  | never |  | 3 |
+| `0x14` | swap lot via family in temp | 0 | 2 |  | never |  | 3 |
+| `0x15` | add child to family relationship array | 0, 1 | — |  | never |  | 1 |
+| `0x16` | add spouse to family relationship array | 0, 1 | — |  | never |  | 1 |
+| `0x17` | remove from family relationship array | 0, 1 | — |  | never |  | 1 |
+| `0x18` | preload new sim age | 0 | — |  | never |  | 2 |
+| `0x19` | set selected sim | 0 | — |  | never |  | 5 |
+| `0x1A` | start lot transition | 0, 1 | 2 |  | never |  | 4 |
+| `0x1B` | get number of community lots in | — | 0 |  | never |  | 1 |
+| `0x1C` | perform money effect | 0, 1, 2 | — |  | never |  | 6 |
+| `0x1D` | preload visitor | 0, 1 | — |  | never | yes | 3 |
+| `0x1E` | preload clothing | 0 | — |  | never |  | 2 |
+| `0x1F` | preload object | 0, 1 | — |  | never |  | 9 |
+| `0x20` | get outfits information | 0, 1, 2, 3 | 1 |  | never |  | 9 |
+| `0x21` | update footprint | — | — | yes | never |  | 1 |
+| `0x22` | get distance between lots | 0, 1 | 2 |  | never |  | 5 |
+| `0x23` | get zoning type | 0 | 1 |  | never |  | 1 |
+| `0x24` | get id of family in lot | 0 | 1 |  | never |  | 1 |
+| `0x25` | lot transition done | — | — |  | never |  | 6 |
+| `0x26` | unlink character | 0 | — |  | never |  | 1 |
+| `0x27` | force recalc of wants | 0, 1, 2 | — |  | never |  | 9 |
+| `0x28` | game state transition control | 0 | — |  | never |  | 6 |
+| `0x29` | facial overlay zits toggle | 0 | — | yes | yes |  | 4 |
+| `0x2A` | sim fitness update | — | — | yes | never |  | 9 |
+| `0x2B` | is it ok to idle here | 0 | — |  | yes |  | 17 |
+| `0x2C` | hide unhide puck | 0 | — |  | never |  | 6 |
+| `0x2D` | copy last name | 0 | — | yes | never |  | 9 |
+| `0x2E` | set sim hair override | 0, 1, 3 | — | yes | yes |  | 16 |
+| `0x2F` | clear sim hair override | — | — |  | yes |  | 8 |
+| `0x30` | get remapped neighbor id | 0 | 1 |  | never |  | 7 |
+| `0x31` | can change footprint | 0 | — | yes | yes |  | 5 |
+| `0x32` | extract money from other lot | 0, 1, 2, 5 | 3, 4 |  | never |  | 10 |
+| `0x33` | show info on lot loading screen | 0 | — |  | never |  | 6 |
+| `0x34` | wall in front | 0 | 1 |  | yes |  | 17 |
+| `0x35` | set facial overlay state | 0, 1, 2, 3, 4 | — | yes | yes |  | 10 |
+| `0x36` | add want slot | 0 | — |  | never |  | 2 |
+| `0x37` | add fear slot | 0 | — |  | never |  | 2 |
+| `0x38` | add want lock | 0 | — |  | never |  | 2 |
+| `0x39` | reset num want and fear slots | 0 | — |  | never |  | 2 |
+| `0x3A` | get num want and fear slots | 0 | 1, 2, 3 |  | never |  | 2 |
+| `0x3B` | apply face geometry override | — | — |  | yes |  | 23 |
+| `0x3C` | set skin tone | 0, 1, 3 | — | yes | yes |  | 26 |
+| `0x3D` | add external outfit to family clothing | 0, 1, 2 | — |  | yes |  | 12 |
+| `0x3E` | manipulate available family funds | 0, 1, 2, 3, 4 | 2, 3 |  | never |  | 2 |
+| `0x3F` | disable screen rendering | 0 | — |  | never |  | 1 |
+| `0x40` | set time | 0, 1, 2, 3, 4, 5 | — |  | never |  | 0 |
+| `0x41` | node consolidation init object | — | — |  | never |  | 0 |
+| `0x42` | node consolidation motive decay in range | — | — |  | never |  | 5 |
+| `0x43` | pause router and call tree | 0, 1, 2, 3 | — |  | yes |  | 5 |
+| `0x44` | check stack objects placement | — | — | yes | yes |  | 3 |
+| `0x45` | vampirism | — | — |  | yes |  | 1 |
+| `0x46` | add shopping clothing to family | 0, 1 | — | yes | yes |  | 18 |
+| `0x47` | override tree table | 0, 1, 2 | — |  | yes |  | 1 |
+| `0x48` | perform money div mod effect | 0, 1, 2 | — |  | never |  | 6 |
+| `0x49` | update wall adjacency flags | 0 | — |  | never |  | 1 |
+| `0x4A` | get remapped lot id | 0 | 1 |  | never |  | 6 |
+| `0x4B` | get remapped family id | 0 | 1 |  | never |  | 7 |
+| `0x4C` | is work outfit id valid | 0, 1 | — |  | yes |  | 8 |
+| `0x4D` | lycanthropy | — | — |  | yes |  | 1 |
+| `0x4E` | apply special outfit | 0, 1, 2 | — |  | yes |  | 7 |
+| `0x4F` | reset object | 0 | — |  | never |  | 3 |
+| `0x50` | save lot | 0, 1 | 2 |  | never |  | 4 |
+| `0x51` | reload lot | 0, 1, 2 | — |  | always |  | 11 |
+| `0x52` | unlock story reward object | 1, 2, 3, 4, 5, 6, 7 | — |  | yes |  | 2 |
+| `0x53` | display splash screen | 1, 2, 3, 4, 5, 6, 7 | — |  | yes |  | 2 |
+| `0x54` | swap lot no save | 2, 3, 4, 5, 6, 7 | — |  | yes |  | 5 |
+
+The calls that write Temp 2 as a status (`0x11`, `0x13`, `0x14`, `0x1A`, `0x50`) first set it to −1 and then to 1 on success, so Temp 2 is always written. `0x51` (reload lot) always takes the false exit.
 
 ### Node-version-dependent primitives
 
