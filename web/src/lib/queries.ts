@@ -112,9 +112,10 @@ export const useImage = (key: string, copy: string | null, mip: number, enabled 
 
 /** A tree's control flow as basic blocks, of the copy in use or of the copy with content hash `copy`. The owner
  *  decides which calls can return false. */
-export const useGraph = (key: string, owner: string | null, copy: string | null = null) =>
+export const useGraph = (key: string, owner: string | null, copy: string | null = null, enabled = true) =>
   useQuery({
     queryKey: ["graph", key, owner, copy],
+    enabled,
     queryFn: () => getJson("graph", { key, owner: owner ?? undefined, copy: copy ?? undefined }),
   });
 

@@ -150,6 +150,28 @@ test("the arrow keys step through the graph, and ; comments on the selected node
   await expect(graph).toContainText("// Pick a channel");
 });
 
+test("the inspector and status bar show the selected node, and the code strip counts its callers", async ({
+  page,
+  visit,
+}) => {
+  await visit({ view: "resource", key: tree.key, part: "graph" });
+  const graph = page.getByRole("region", { name: "Graph" });
+  await graph.getByText('call private "Find Channel"').click();
+  const node = page.getByRole("complementary", { name: "Inspector" }).getByRole("region", { name: "Node 0" });
+  await expect(node).toContainText("Runsexpr");
+  await expect(node).toContainText("Opcode0x0002");
+  await expect(node).toContainText("expressionparam[0] == 0");
+  await expect(node.getByLabel("Operand bytes")).toContainText("00 00 05 00 00 00 00 00");
+  await expect(page.getByRole("contentinfo")).toContainText("Node 0, expr");
+  // An exit to another node selects it.
+  await node.getByRole("button", { name: "n1" }).click();
+  await expect(page.getByRole("contentinfo")).toContainText("Node 1, Function - Channel Get");
+
+  await page.getByRole("region", { name: "Editors" }).getByRole("button", { name: "Sima" }).click();
+  await page.getByRole("button", { name: "1 caller" }).click();
+  await expect(page.getByRole("tab", { name: "References", selected: true })).toBeVisible();
+});
+
 test("Overrides compares the copy in use with the one beneath it", async ({ page, visit }) => {
   await visit({ view: "resource", key: tree.key, part: "overrides" });
   const editors = page.getByRole("region", { name: "Editors" });

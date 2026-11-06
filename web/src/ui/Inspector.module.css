@@ -41,9 +41,32 @@
   overflow-wrap: anywhere;
 }
 
-.props dd.code {
+.props dd.code,
+div.code {
   font-family: var(--code);
   font-size: var(--fs-sm);
+}
+
+/* A titled part of the inspector, such as the selected node. */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.section > h2 {
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+/* A term and its value that sit in the grid of their list. */
+.contents {
+  display: contents;
+}
+
+.bytes {
+  color: var(--muted);
+  letter-spacing: 0.02em;
 }
 
 .empty {

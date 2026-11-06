@@ -16,6 +16,7 @@ import { TreeCalls } from "./TreeCalls";
 import styles from "./TreePage.module.css";
 import { count } from "../../lib/format";
 import { Note } from "../../ui/Note";
+import { showReferences } from "../../lib/references";
 
 export type View = TreePart | "sima";
 
@@ -97,6 +98,17 @@ function Code({
   );
 }
 
+/** How many trees, interactions and hooks run the tree, as a link to their list in References. */
+function Callers({ tree }: { tree: Tree | undefined }) {
+  const n = tree ? tree.callers.length + tree.runs.length + tree.more : 0;
+  if (!tree || !n) return null;
+  return (
+    <button type="button" className={styles.lensLink} onClick={() => showReferences(tree.key)}>
+      {count(n, "caller")}
+    </button>
+  );
+}
+
 /** One view of the tree. Space switches between Assembly and Graph, the two forms of the same nodes. */
 export function Pane({
   tabId,
@@ -129,9 +141,14 @@ export function Pane({
     // Space reaches the pane from the code or graph inside it, which take focus.
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions
     <div className={styles.scroller} data-pane={label} onKeyDown={onKeyDown}>
-      {view === "sima" && <Code tabId={tabId} treeKey={treeKey} owner={owner} copy={copy} syntax="sima" />}
+      {view === "sima" && (
+        <Code tabId={tabId} treeKey={treeKey} owner={owner} copy={copy} syntax="sima">
+          <Callers tree={tree} />
+        </Code>
+      )}
       {view === "assembly" && (
         <Code tabId={tabId} treeKey={treeKey} owner={owner} copy={copy} syntax={exact ? "sasm_exact" : "sasm"}>
+          <Callers tree={tree} />
           <button type="button" className={styles.toggle} aria-pressed={exact} onClick={() => setExact(!exact)}>
             Every byte
           </button>

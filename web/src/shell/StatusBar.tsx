@@ -1,13 +1,34 @@
 import { useDaemonEvents } from "../lib/events";
 import { useEditors } from "../lib/editors";
 import { useLayout } from "../lib/layout";
-import { useStatus } from "../lib/queries";
+import { useGraph, useStatus } from "../lib/queries";
+import { entityKind } from "../lib/keys";
+import { useSelectedNodes } from "../lib/selection";
+import { treeRef } from "../lib/tree";
 import { Icon } from "../ui/Icon";
 import { modProblemText, useModProblems } from "../views/problems/ModProblems";
 import { countText, useFocusedProblems } from "../views/problems/Problems";
 import { LanguageMenu } from "./LanguageMenu";
 import styles from "./StatusBar.module.css";
 import { count } from "../lib/format";
+
+/** The nodes selected in the focused tree, with what a single one runs; nothing elsewhere or without a selection. */
+function NodeSelection() {
+  const focused = useEditors((e) => e.focused);
+  const tree = focused?.route.view === "resource" && entityKind(focused.route.key) === "tree" ? focused.route : null;
+  const { key, owner } = treeRef(tree?.key ?? "");
+  const nodes = useSelectedNodes(focused?.tabId ?? "", key);
+  const graph = useGraph(key, owner, tree?.copy ?? null, !!tree && nodes.length === 1);
+  if (!tree || !nodes.length) return null;
+  if (nodes.length > 1) return <span>{count(nodes.length, "node")}</span>;
+  const runs = graph.data?.nodes[nodes[0]]?.runs;
+  return (
+    <span>
+      Node {nodes[0]}
+      {runs && `, ${runs}`}
+    </span>
+  );
+}
 
 export function StatusBar() {
   const connected = useDaemonEvents((s) => s.connected);
@@ -36,6 +57,7 @@ export function StatusBar() {
           {modProblemText(modProblems.items)}
         </button>
       )}
+      <NodeSelection />
       <span className={styles.grow} />
       <LanguageMenu />
       {s && (
