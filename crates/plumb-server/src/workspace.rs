@@ -276,7 +276,6 @@ impl Workspace {
             game_index: game.unwrap_or_else(|| index_info(&self.setup.paths.game, &Totals::default())),
             user_index: user,
             indexing: self.indexing.load(Ordering::Acquire) > 0,
-            differing_keys: self.mod_copies.peek(self.generation()).map(|c| c.differing),
         }
     }
 

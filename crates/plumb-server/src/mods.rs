@@ -262,19 +262,3 @@ pub fn package(index: &Index, scan: &At<Copies>, path: &str, limit: usize) -> Re
     }
     Ok(out)
 }
-
-/// The keys two or more mods carry, the ones whose copies differ first, at most `limit`.
-pub fn conflicts(index: &Index, scan: &At<Copies>, limit: usize) -> Result<api::Conflicts> {
-    let c = Copies::at(index, scan)?;
-    let mut shared: Vec<(&Key, &[usize], bool)> = c.conflicting().collect();
-    // Differing copies first, then by type and key, so pages are stable.
-    shared.sort_by(|a, b| a.2.cmp(&b.2).then_with(|| a.0.cmp(b.0)));
-    let identical = shared.iter().filter(|s| s.2).count() as u32;
-    let more = shared.len().saturating_sub(limit) as u32;
-    let items = shared
-        .into_iter()
-        .take(limit)
-        .map(|(_, copies, same)| c.item(index, copies, same))
-        .collect::<Result<_>>()?;
-    Ok(api::Conflicts { items, more, identical })
-}

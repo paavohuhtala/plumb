@@ -85,9 +85,6 @@ pub struct Status {
     pub user_index: Option<IndexInfo>,
     /// Whether an index is being updated; an `indexed` event follows.
     pub indexing: bool,
-    /// The keys two or more user packages carry in copies that differ; `None` until user
-    /// content is indexed and scanned.
-    pub differing_keys: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -1019,18 +1016,6 @@ pub struct ModCopy {
     pub package: String,
     pub layer: Layer,
     pub hash: Option<String>,
-}
-
-/// Keys two or more installed mods carry.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
-pub struct Conflicts {
-    /// Real conflicts first: keys whose copies differ.
-    pub items: Vec<Conflict>,
-    /// Conflicts left out by the limit.
-    pub more: u32,
-    /// How many of all the conflicting keys have identical copies.
-    pub identical: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
