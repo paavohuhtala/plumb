@@ -33,7 +33,7 @@ import {
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { KTXLoader } from "three/addons/loaders/KTXLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { emptyBounds, fitCamera, gridLines, type Bounds } from "./fit";
+import { emptyBounds, fitCamera, gridLines, modelCamera, type Bounds, type ModelCamera } from "./fit";
 import { createGameMaterial, setLights, type MaterialTextures } from "./gameMaterial";
 import {
   DAYLIGHT_RIG,
@@ -46,15 +46,17 @@ import {
   type ShaderLights,
   type Vec3,
 } from "./lighting";
-import { parseMaterial, type Addressing, type MaterialSpec } from "./materialSpec";
+import { helperSpec, lookup, parseMaterial, type Addressing, type MaterialSpec } from "./materialSpec";
 import {
-  isDirectionalShadow,
+  groupShown,
+  readModelCamera,
   readModelMaterial,
   standardTextures,
   textureFor,
   type ModelMaterial,
   type TextureRef,
   type TextureSlot,
+  type Toggles,
 } from "./modelExtras";
 
 export type RigId = Rig["id"];
@@ -86,8 +88,9 @@ export class ObjectViewer {
   private readonly textures = new Map<string, Promise<Texture | undefined>>();
   private slots: Slot[] = [];
   private bounds: Bounds | undefined;
+  private own: ModelCamera | undefined;
   private rig: ShaderLights = shaderLights(thumbnailRig());
-  private shadows = false;
+  private toggles: Toggles = { shadows: false, helpers: false };
   private frame = 0;
   private disposed = false;
 
@@ -156,11 +159,9 @@ export class ObjectViewer {
       const index = gltf.parser.associations.get(source)?.materials;
       const info = readModelMaterial(source.userData);
       if (index !== undefined) info.textures = { ...standardTextures(json, index), ...info.textures };
-      const spec = parseMaterial(info.type, info.properties);
-      if (info.hidden || spec.family === "null") {
-        mesh.visible = false;
-        continue;
-      }
+      // A helper group draws as a flat tint, never as the surface a missing or Null material would make.
+      const spec = info.helper ? helperSpec() : parseMaterial(info.type, info.properties);
+      if (info.helper) info.textures = {};
       const normals = !!mesh.geometry.getAttribute("normal");
       let made = built.get(source);
       if (!made) {
@@ -170,7 +171,7 @@ export class ObjectViewer {
       pending.push(
         made.then((m) => {
           if (m) mesh.material = m;
-          else mesh.visible = false;
+          else this.setShown(mesh, false);
         }),
       );
       mesh.renderOrder = (info.order ?? spec.order) * 1000 + info.group;
@@ -179,8 +180,9 @@ export class ObjectViewer {
     await Promise.all(pending);
     if (this.disposed) return;
 
-    this.applyShadows();
+    this.applyVisibility();
     this.root.updateMatrixWorld(true);
+    this.own = readModelCamera((json as { asset?: unknown }).asset);
     this.bounds = this.measure();
     if (this.bounds) this.grid.geometry = lineGeometry(gridLines(this.bounds));
     this.resetCamera();
@@ -188,8 +190,15 @@ export class ObjectViewer {
 
   /** Shows or hides the drop-shadow groups. */
   setShadows(on: boolean) {
-    this.shadows = on;
-    this.applyShadows();
+    this.toggles = { ...this.toggles, shadows: on };
+    this.applyVisibility();
+    this.render();
+  }
+
+  /** Shows or hides the helper groups: Null materials, a mirror's volume, groups without a material. */
+  setHelpers(on: boolean) {
+    this.toggles = { ...this.toggles, helpers: on };
+    this.applyVisibility();
     this.render();
   }
 
@@ -202,8 +211,10 @@ export class ObjectViewer {
   /** Back to the default view: the game's object thumbnail camera, fitted to the object. */
   resetCamera() {
     const bounds = this.bounds ?? { min: [-0.25, -0.25, 0] as Vec3, max: [0.25, 0.25, 0.5] as Vec3 };
-    const fit = fitCamera(bounds, this.camera.aspect);
-    this.camera.fov = THUMBNAIL_VIEW.fov;
+    // A model that names a camera of its own for its thumbnail is framed by it, as the game does.
+    const own = this.own && !emptyBounds(bounds) ? modelCamera(this.own, bounds) : undefined;
+    const fit = own ?? fitCamera(bounds, this.camera.aspect);
+    this.camera.fov = own?.fov ?? THUMBNAIL_VIEW.fov;
     this.camera.near = fit.near;
     this.camera.far = fit.far;
     this.camera.position.set(...gameToScene(fit.position));
@@ -235,9 +246,14 @@ export class ObjectViewer {
     this.renderer.dispose();
   }
 
-  private applyShadows() {
-    for (const { mesh, info } of this.slots)
-      if (info.shadow) mesh.visible = this.shadows && !isDirectionalShadow(info.subset);
+  private applyVisibility() {
+    for (const { mesh, info } of this.slots) this.setShown(mesh, groupShown(info, this.toggles));
+  }
+
+  /** Shows or hides one group. A group's node can have others under it, so it hides through its layer, which
+   *  the camera doesn't draw, rather than `visible`, which hides everything below it too. */
+  private setShown(mesh: Mesh, shown: boolean) {
+    mesh.layers.set(shown ? 0 : 1);
   }
 
   /** The bounds of all the model's groups in game axes, drop-shadow groups included as in the game's thumbnail
@@ -277,7 +293,13 @@ export class ObjectViewer {
       }),
     );
     if (this.disposed) return undefined;
-    const material = createGameMaterial(spec, textures, this.rig, normals);
+    // A texture the material names but the install lacks leaves a plain surface; it draws as mid grey, not white.
+    const named = lookup(info.properties)("stdMatBaseTextureName")?.trim();
+    const drawn =
+      spec.family === "standard" && named && !textures.base
+        ? { ...spec, diffCoef: [spec.diffCoef[0] / 2, spec.diffCoef[1] / 2, spec.diffCoef[2] / 2] as const }
+        : spec;
+    const material = createGameMaterial(drawn, textures, this.rig, normals);
     this.materials.add(material);
     return material;
   }

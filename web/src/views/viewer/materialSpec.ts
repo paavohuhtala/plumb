@@ -6,8 +6,12 @@ export type AlphaMode = "none" | "blend" | "additive" | "addNoSrcAlphaScale";
 export type Cull = "front" | "back" | "none";
 export type Addressing = "tile" | "mirror" | "clamp";
 
-/** How the viewer draws a material type. Unknown types draw as StandardMaterial. */
-export type Family = "standard" | "raw" | "null";
+/** How the viewer draws a material type. Unknown types draw as StandardMaterial. A `mirror` is the game's live
+ *  reflection of the room, which a preview has none of: it draws as dark polished glass. */
+export type Family = "standard" | "raw" | "null" | "mirror";
+
+/** The look of a mirror without a reflection: a dark blue-grey surface with a sharp highlight. */
+const MIRROR = { diffCoef: [0.16, 0.2, 0.26] as Vec3, specCoef: [0.9, 0.9, 0.9] as Vec3, specPower: 60 };
 
 export type MaterialSpec = {
   family: Family;
@@ -40,6 +44,7 @@ const RAW = new Set(["floor", "wallpaper", "wallpaperbump", "wallmask"]);
 export function familyOf(type: string): Family {
   const t = type.toLowerCase();
   if (t === "null") return "null";
+  if (t === "simplemirrorreflection") return "mirror";
   return RAW.has(t) ? "raw" : "standard";
 }
 
@@ -95,14 +100,15 @@ export function parseMaterial(type: string, properties: Record<string, string>):
   const scaleU = num(get("floorMaterialScaleU"), 1);
   const scaleV = num(get("floorMaterialScaleV"), 1);
   const raw = family === "raw";
+  const mirror = family === "mirror";
   return {
     family,
     // Additive blending doesn't mix with lighting (the game forces it off); raw materials ignore it.
     lit: !raw && bool(get("stdMatLightingEnabled"), true) && alphaMode !== "additive",
-    diffCoef: raw ? [1, 1, 1] : vec3(get("stdMatDiffCoef"), [1, 1, 1]),
+    diffCoef: raw ? [1, 1, 1] : mirror ? MIRROR.diffCoef : vec3(get("stdMatDiffCoef"), [1, 1, 1]),
     emissive: raw ? [0, 0, 0] : vec3(get("stdMatEmissiveCoef"), [0, 0, 0]),
-    specCoef: vec3(get("stdMatSpecCoef"), [0, 0, 0]),
-    specPower: num(get("stdMatSpecPower"), 0),
+    specCoef: mirror ? MIRROR.specCoef : vec3(get("stdMatSpecCoef"), [0, 0, 0]),
+    specPower: mirror ? MIRROR.specPower : num(get("stdMatSpecPower"), 0),
     envCoef: vec3(get("stdMatEnvCubeCoef"), [0, 0, 0]),
     envReflection: choice(get("stdMatEnvCubeMode"), ["none", "reflection"], "none") === "reflection",
     alphaMode: raw ? "none" : alphaMode,
@@ -118,3 +124,15 @@ export function parseMaterial(type: string, properties: Record<string, string>):
     order: drawOrder(num(get("stdMatLayer"), 0), num(get("stdMatAddLayer"), 0), raw ? "none" : alphaMode),
   };
 }
+
+/** How a helper group draws when its toggle shows it: a flat translucent orange, unlit and two-sided, over the
+ *  rest of the object. */
+export const helperSpec = (): MaterialSpec =>
+  parseMaterial("StandardMaterial", {
+    stdMatLightingEnabled: "false",
+    stdMatAlphaBlendMode: "blend",
+    stdMatUntexturedDiffAlpha: "0.3",
+    stdMatDiffCoef: "1,0.5,0.15",
+    stdMatCullMode: "none",
+    stdMatLayer: "10",
+  });

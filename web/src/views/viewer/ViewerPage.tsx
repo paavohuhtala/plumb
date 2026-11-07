@@ -27,6 +27,7 @@ export function ViewerPage({ uri }: { uri: string }) {
   const [colour, setColour] = useState<string>();
   const [rig, setRig] = useState<RigId>("thumbnail");
   const [shadows, setShadows] = useState(false);
+  const [helpers, setHelpers] = useState(false);
   const model = useModel(o?.key ?? "", colour, !!o);
   const theme = useLayout((s) => effectiveTheme(s.theme));
 
@@ -70,6 +71,7 @@ export function ViewerPage({ uri }: { uri: string }) {
     setFailure(undefined);
     viewer.setRig(rig);
     viewer.setShadows(shadows);
+    viewer.setHelpers(helpers);
     viewer
       .show(bytes)
       .then(() => {
@@ -87,6 +89,7 @@ export function ViewerPage({ uri }: { uri: string }) {
 
   useEffect(() => viewer?.setRig(rig), [viewer, rig]);
   useEffect(() => viewer?.setShadows(shadows), [viewer, shadows]);
+  useEffect(() => viewer?.setHelpers(helpers), [viewer, helpers]);
   useEffect(() => viewer?.restyle(), [viewer, theme]);
 
   const groups = bySubset(colours.data?.swatches ?? []);
@@ -117,6 +120,9 @@ export function ViewerPage({ uri }: { uri: string }) {
         )}
         <Button className={styles.toggle} aria-pressed={shadows} onClick={() => setShadows(!shadows)}>
           Shadows
+        </Button>
+        <Button className={styles.toggle} aria-pressed={helpers} onClick={() => setHelpers(!helpers)}>
+          Hidden parts
         </Button>
         <Segmented label="Light" options={RIGS} value={rig} onChange={setRig} />
         <IconButton icon="undo" label="Reset camera" onClick={() => viewer?.resetCamera()} />

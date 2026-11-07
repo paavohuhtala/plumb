@@ -78,6 +78,14 @@ test("the thumbnail opens the object in 3D in a new tab, lit like the game, and 
   await expect.poll(async () => (await pixels(canvas)).drawn).toBeGreaterThan(first.drawn);
   await shadows.click();
 
+  // The helper groups (a Null group, a bounding box with no material) are hidden until asked for.
+  const hidden = page.getByRole("button", { name: "Hidden parts" });
+  await expect(hidden).toHaveAttribute("aria-pressed", "false");
+  await hidden.click();
+  await expect.poll(async () => (await pixels(canvas)).drawn).toBeGreaterThan(first.drawn);
+  await hidden.click();
+  await expect.poll(async () => (await pixels(canvas)).hash).toBe(first.hash);
+
   // Dragging orbits, and Reset camera comes back to the start.
   const box = (await canvas.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

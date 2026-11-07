@@ -1,6 +1,6 @@
 // A synthetic model in the shape the daemon's /api/model answers with, for the viewer's tests: binary glTF in game
 // space (Z up, one unit a tile) with the game's material state in each material's extras. It is a loveseat-sized box
-// with a textured body, a blended screen, a drop-shadow slab and a hidden group.
+// with a textured body, a blended screen, a drop-shadow slab, a Null group and a mirror's bounding box.
 
 type Group = {
   positions: number[];
@@ -96,6 +96,8 @@ type Material = {
   properties: Record<string, string>;
   shadow?: boolean;
   hidden?: boolean;
+  /** A group the viewer hides by default: a Null material, or a mirror's bounding box with no material. */
+  helper?: "null" | "bounds";
   order?: number;
   textures?: Record<string, { url: string }>;
 };
@@ -160,7 +162,20 @@ export function testGlb(colour?: string): Buffer {
         order: 17,
       },
     ],
-    [box([5, 5, 5], [6, 6, 6]), { subset: "nothing", type: "Null", properties: {}, hidden: true }],
+    [box([5, 5, 5], [6, 6, 6]), { subset: "nothing", type: "Null", properties: {}, hidden: true, helper: "null" }],
+    // The wall shadow of the object's north side, which the game shows only where a wall runs along it (the model
+    // gives it a node of its own, above the rest).
+    [
+      box([-0.5, 0.45, 0], [1.5, 0.46, 1]),
+      {
+        subset: "northwallshadow",
+        type: "StandardMaterial",
+        properties: { stdMatAlphaBlendMode: "blend" },
+        shadow: true,
+      },
+    ],
+    // A mirror's bounding box, around the whole object: an opaque white cube if it were drawn as a surface.
+    [box([-0.6, -0.5, -0.1], [1.6, 0.5, 1.1]), { subset: "subset0", type: "", properties: {}, helper: "bounds" }],
   ];
 
   const bin: Buffer[] = [];
@@ -176,7 +191,7 @@ export function testGlb(colour?: string): Buffer {
     return accessors.length - 1;
   };
 
-  const primitives = groups.map(([g, m], i) => {
+  const primitives = groups.map(([g], i) => {
     const position = add(floats(g.positions), 34962, {
       componentType: 5126,
       count: g.positions.length / 3,
@@ -194,18 +209,34 @@ export function testGlb(colour?: string): Buffer {
       attributes: { POSITION: position, NORMAL: normal, TEXCOORD_0: uv },
       indices,
       material: i,
-      // The material is read from the TXMT in extras; the standard slots stay empty.
-      _m: m,
     };
   });
+  // The material is read from the TXMT in extras; the standard slots stay empty. Primitive `i` is group `i`.
+  const metas = groups.map(([, m]) => m);
+  const primitivesOf = (shadow: boolean) =>
+    primitives.filter((_, i) => (metas[i].subset === "northwallshadow") === shadow);
 
   const json = {
     asset: { version: "2.0", generator: "plumb test fixture" },
     scene: 0,
     scenes: [{ nodes: [0] }],
-    nodes: [{ name: "loveseat_cres", mesh: 0 }],
-    meshes: [{ name: "loveseat", primitives: primitives.map(({ _m, ...p }) => p) }],
-    materials: primitives.map(({ _m: m }, group) => ({
+    // As in the game's models, a hidden group's node (the directional wall shadow) can have the object's other
+    // nodes under it: hiding it must not hide them.
+    nodes: [
+      { name: "shadow_holder", mesh: 0, children: [1] },
+      { name: "loveseat_cres", mesh: 1 },
+    ],
+    meshes: [
+      {
+        name: "shadow",
+        primitives: primitivesOf(true),
+      },
+      {
+        name: "loveseat",
+        primitives: primitivesOf(false),
+      },
+    ],
+    materials: metas.map((m, group) => ({
       name: m.subset,
       pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1] },
       extras: {
@@ -215,12 +246,18 @@ export function testGlb(colour?: string): Buffer {
           order: m.order ?? 0,
           shadow: m.shadow ?? false,
           hidden: m.hidden ?? false,
-          txmt: {
-            key: `plumb:TXMT/1C0532FA/FF000001/0000000${group}`,
-            name: `${m.subset}_txmt`,
-            type: m.type,
-            properties: m.properties,
-          },
+          helper: m.helper ?? null,
+          materialName: m.helper === "bounds" ? "mirrorboundingboxmaterial" : `${m.subset}_txmt`,
+          // A group whose material the install lacks has none.
+          txmt:
+            m.helper === "bounds"
+              ? null
+              : {
+                  key: `plumb:TXMT/1C0532FA/FF000001/0000000${group}`,
+                  name: `${m.subset}_txmt`,
+                  type: m.type,
+                  properties: m.properties,
+                },
           textures: m.textures ?? {},
         },
       },

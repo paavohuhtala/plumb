@@ -3,6 +3,21 @@
 // textures are. Read tolerantly: a missing field is the shader text's default, and an unknown material type draws as
 // StandardMaterial.
 
+import type { ModelCamera } from "./fit";
+
+export type HelperKind = "null" | "bounds" | "unresolved";
+
+/** The helper kind the daemon's `helper` names; else the one the group's other fields say, for a model that
+ *  doesn't carry it. A mirror's volume is the group or material named for its bounding box. */
+function helperOf(plumb: Record<string, unknown>, subset: string, hidden: boolean, resolved: boolean) {
+  if (plumb.helper === "null" || plumb.helper === "bounds" || plumb.helper === "unresolved") return plumb.helper;
+  if (plumb.helper === null) return undefined;
+  if (hidden) return "null";
+  const material = text(plumb.materialName);
+  if (/bounding_?box/i.test(subset) || /bounding_?box/i.test(material)) return "bounds";
+  return resolved ? undefined : "unresolved";
+}
+
 /** A texture the daemon serves: a PNG URL, with a KTX (DXT) one for compressed textures, or six PNG URLs for a cube
  *  map in +X, -X, +Y, -Y, +Z, -Z order. */
 export type TextureRef = { url: string; ktx?: string } | { faces: string[] };
@@ -21,8 +36,13 @@ export type ModelMaterial = {
   group: number;
   /** A drop-shadow group: drawn only when the viewer's shadows are on. */
   shadow: boolean;
-  /** Not drawn at all. */
+  /** Not drawn at all: a Null material. */
   hidden: boolean;
+  /** A group that is no surface of the object and is hidden by default: a `null` material, a mirror's `bounds`
+   *  volume, or an `unresolved` group without a material the install has. */
+  helper?: HelperKind;
+  /** Whether the TXMT was found. */
+  resolved: boolean;
   /** By the TXMT property that names it, such as `stdMatBaseTextureName`. */
   textures: Record<string, TextureRef>;
 };
@@ -66,17 +86,53 @@ export function readModelMaterial(extras: unknown): ModelMaterial {
       if (r) textures[name] = r;
     }
   const order = Number(plumb.order);
+  const subset = text(plumb.subset);
+  const hidden = plumb.hidden === true;
+  const resolved = isObject(plumb.txmt);
   return {
-    subset: text(plumb.subset),
+    subset,
+    helper: helperOf(plumb, subset, hidden, resolved),
+    resolved,
     type: typeof txmt.type === "string" ? txmt.type : "StandardMaterial",
     key: typeof txmt.key === "string" ? txmt.key : undefined,
     properties: properties(txmt.properties),
     order: plumb.order === undefined || Number.isNaN(order) ? undefined : order,
     group: Number(plumb.group) || 0,
     shadow: plumb.shadow === true,
-    hidden: plumb.hidden === true,
+    hidden,
     textures,
   };
+}
+
+const numbers = (v: unknown, n: number): number[] | undefined =>
+  Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x))
+    ? (v as number[])
+    : undefined;
+
+/** The camera the model names for its thumbnail, from the glTF's `asset.extras.plumb.thumbnailCamera`. */
+export function readModelCamera(asset: unknown): ModelCamera | undefined {
+  const plumb = isObject(asset) && isObject(asset.extras) && isObject(asset.extras.plumb) ? asset.extras.plumb : {};
+  const c = isObject(plumb.thumbnailCamera) ? plumb.thumbnailCamera : undefined;
+  const t = numbers(c?.translation, 3);
+  const r = numbers(c?.rotation, 4);
+  if (!t || !r) return undefined;
+  const fov = typeof c?.fov === "number" && c.fov > 0 ? c.fov : undefined;
+  return {
+    translation: [t[0], t[1], t[2]],
+    rotation: [r[0], r[1], r[2], r[3]],
+    ...(fov === undefined ? {} : { fov }),
+  };
+}
+
+/** What the toolbar shows: the drop-shadow groups, and the helper groups. */
+export type Toggles = { shadows: boolean; helpers: boolean };
+
+/** Whether a group is drawn. Helpers are hidden by default (their toggle shows them), the four directional wall
+ *  shadows are never drawn, and the ground and wall shadows follow the Shadows toggle. */
+export function groupShown(m: Pick<ModelMaterial, "shadow" | "subset" | "helper">, on: Toggles): boolean {
+  if (m.helper) return on.helpers;
+  if (m.shadow) return on.shadows && !isDirectionalShadow(m.subset);
+  return true;
 }
 
 /** The north, south, east and west wall shadows: the game hides them at load and shows one only where a wall runs

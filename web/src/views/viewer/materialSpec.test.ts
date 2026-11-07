@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { drawOrder, familyOf, parseMaterial, vec3 } from "./materialSpec";
+import { drawOrder, familyOf, helperSpec, parseMaterial, vec3 } from "./materialSpec";
 
 describe("parseMaterial", () => {
   it("takes the shader text's defaults for a bare StandardMaterial", () => {
@@ -73,6 +73,18 @@ describe("parseMaterial", () => {
     expect(familyOf("SomethingNew")).toBe("standard");
     expect(familyOf("Null")).toBe("null");
     expect(parseMaterial("PhongBase", { stdMatDiffCoef: "0.5" }).diffCoef).toEqual([0.5, 0.5, 0.5]);
+  });
+
+  it("draws a mirror's live reflection as dark polished glass, not nothing", () => {
+    const m = parseMaterial("SimpleMirrorReflection", {});
+    expect(m.family).toBe("mirror");
+    expect(m).toMatchObject({ lit: true, alphaMode: "none", specPower: 60 });
+    expect(m.diffCoef.every((c) => c > 0 && c < 0.4)).toBe(true);
+    expect(m.specCoef[0]).toBeGreaterThan(0.5);
+  });
+
+  it("draws a helper group as a flat translucent tint over the object", () => {
+    expect(helperSpec()).toMatchObject({ lit: false, alphaMode: "blend", cull: "none", untexturedAlpha: 0.3 });
   });
 
   it("draws floors and walls as the raw texture, a floor at its scale", () => {
