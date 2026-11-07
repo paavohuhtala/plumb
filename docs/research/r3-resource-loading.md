@@ -11,7 +11,7 @@ The in-game tests override the catalogue name of a base-game object with package
 - Registration order, oldest first: game content (base game, then packs in internal pack order), then everything under the user-data root, each folder in file-system order with subfolders read depth-first where they appear. **Confirmed**, with the details below.
 - Downloads is not special. The whole user-data root is scanned recursively with **no depth limit**, skipping only folders named `Characters`, `Lots` and `LotCatalog`. **Confirmed**, and **tested**: a package eight folders deep in Downloads loads, and a package in a root folder named after `Downloads` (`zz_…`) overrides one in Downloads.
 - When one package lists the same key twice, the **first** index entry wins. **Tested.**
-- Most packages' local-group (`0xFFFFFFFF`) resources are moved to a group derived from the package's **file name**, so packages with the same file name share it. **Confirmed** for the assignment.
+- Every package's local-group (`0xFFFFFFFF`) resources are moved to a group derived from the package's **file name**, bonus bundles included, so packages with the same file name share it. **Confirmed.**
 
 ## Roots and folders
 
@@ -83,17 +83,28 @@ So every `.package` anywhere under the user-data root loads: `Downloads`, `Colle
 
 ## Local group `0xFFFFFFFF` and Groups.cache
 
-**Confirmed:**
+**Confirmed** (`TSPersist_ConfigurePackageGroups`, `TSPersist_AddLocalGroupKeyMappers`, `GroupKeyMapper_Map`, `dbseg_BuildIndexMapped`):
 
-- After a package opens, its local-group resources get a group:
-  - Normally the ID for the package's lower-cased file name without extension (`foo.bundle` for `foo.bundle.package`). A name seen for the first time in a session gets the next `0x6F000000 | n`. Packages with the same file name in different folders share one local group, so their local resources override each other by load order.
-  - `objects.package` in `Objects/`, `SCObjects` in `Packed/Objects/` and every `*.bundle.package` keep `0xFFFFFFFF`.
-  - `Sims3D`/`3D` packages get a different setting, not resolved.
-- Only for packages that keep `0xFFFFFFFF`, the game also reads their name-reference resources (`0x4E524546`) and GLOBs, registering each GLOB name with group `CRC24(name up to the first '.') | 0x7F000000`. `Global` and `PersonGlobals` are registered the same way.
+- Every package gets a local group: the ID for its lower-cased file name without the last extension (`foo.bundle` for `foo.bundle.package`). A name seen for the first time in a session gets the next `0x6F000000 | n`. This holds for every `*.package`, including `*.bundle.package`, `objects.package` and `SCObjects`.
+- The package's index is built through key mappers that rewrite group `0xFFFFFFFF` and `0xFFFFFFFE` to that local group (writing back maps the other way). So every lookup, key listing and Groups.cache group list sees the local group, never `0xFFFFFFFF`. Packages with the same file name in different folders share one local group, and their local resources override each other by load order.
+- An object's private trees and constants use its OBJD's group and its semi-global library comes from the GLOB in that group ([r3-vm-runtime.md](r3-vm-runtime.md#finding-the-callee)). Since both are the package's local group, a local object resolves everything within its own package. EA's bonus bundles rely on this: several carry `OBJD FFFFFFFF 000041A7`, `BHAV FFFFFFFF 00001000` and `GLOB FFFFFFFF 00000001`, and each set stays separate.
+- File names and group names share one name table. Group names come from three places: name-reference resources (`0x4E524546`), which register their name to the group they're stored in; GLOB names, which get `CRC24(name up to the first '.') | 0x7F000000` unless already registered; and `Global` and `PersonGlobals`, registered the same way. A semi-global library name resolves through this table.
+- Group names are read only from `objects.package` in `Objects/`, `SCObjects` in `Packed/Objects/` and every `*.bundle.package`. The game reads them before the mappers are installed, so it sees the stored groups: a bundle's NREF in group `0x7F6F7E70` registers its name to `0x7F6F7E70`.
 - `*.string.package` packages and `*.string.files` folders get a type filter for STR#, CTSS and TTAs (**inferred**: text only).
-- **Groups.cache** (user-data root) is a DBPF with one `SPST` resource (`0x54535053`, group 1, instance 1), read during the first load and written at shutdown: version 5, count, then per package the normalized path (length-prefixed), a kind word, the assigned local group and the list of groups the package contains (SimPE's GroupCache reader matches). Stored `0x6F…` groups are replaced on reading by the ID the current session assigns to that file name, so they aren't stable across sessions.
+- **Groups.cache** (user-data root) is a DBPF with one `SPST` resource (`0x54535053`, group 1, instance 1), read during the first load and written at shutdown: version 5, count, then per package the normalized path (length-prefixed), a kind word, the local group and the groups the package's mapped keys use, plus the local group (SimPE's GroupCache reader matches). Stored `0x6F…` groups are replaced on reading by the ID the current session assigns to that file name, so they aren't stable across sessions. A cache the game wrote shows the mapping: Downloads packages whose files hold `0xFFFFFFFF` resources are listed with their `0x6F…` group and without `0xFFFFFFFF`, and the catalog bundles have `0x6F…` local groups too (**tested**, read from a game-written cache).
 
-For the analysis database: key local-group resources by the lower-cased file stem, not the package path. Two packages with the same file name conflict on all their local resources, even in different folders.
+### Types that don't override by key
+
+- **NmaP** (`0x4E6D6150`, group `0x52737256`, instance = the named type) is per package. The game reads a package's name maps from that package when asked for the name of one of its resources (`TSPersist_GetResourceName`), and writes them back into the same package. Its copies never meet. **Confirmed.**
+- **`0xCDB467B8` group 3 instance 1** is a package's identity: `GUID`, `CRC` and `Version` strings for EA download content. Its readers and writers take a package and open the key in it, never through the resource manager (`creg_ReadPackageInfoValue`), so it's per package. **Confirmed** for the readers; who calls them was not traced.
+- **`0xADEE8D84`** holds lighting script text (`lightAttribOverride …`, `create Five(…)`). After the light files from the config paths, the lighting setup lists every `0xADEE8D84` key in the effective view and runs the winning copy of each (`lighting_RunLightOverrideResources`). Different keys all run; for one key, the last-loaded copy wins. **Confirmed.** Store content shows why that matters: about 40 packages each carry their own version of a light config in `7FC1A1F1:FF49A060`, and only one of them runs.
+- **GZPS and 3IDR in `0x2C17B74A`**: `0x2C17B74A` is the group the game gives property sets it creates itself (`cas_ConfigurePropertySetDB`). When it creates one, it counts the instance up until the key is unused in the effective view (`cas_AddPropertySet`), so keys are identities and resolve last-loaded-wins. **Confirmed** for the writer, **inferred** for the catalog reader.
+
+### For the analysis database and the conflict view
+
+- Key local resources (`0xFFFFFFFF` and `0xFFFFFFFE`) by the lower-cased file stem, for every package. Two packages conflict on them only when they share a file name, even in different folders.
+- Don't count NmaP or `0xCDB467B8` group 3 instance 1.
+- Count `0xADEE8D84`, GZPS and 3IDR like any other key.
 
 ## Other caches and special files
 
@@ -106,7 +117,7 @@ For the analysis database: key local-group resources by the lower-cased file ste
 
 ## Open questions
 
-- What a segment does with its local-group setting, and what the `Sims3D` setting means.
+- What the naming setting `0` for packages in the `Sims3D`/`3D` path list changes, and how `.files` and `.sgfiles` folders, which get no group mappers, resolve local keys.
 - Whether Groups.cache lets the game skip reading a package's index.
 - What fills the per-file exclusion set, and which file holds the listing cache.
-- In-game tests still to do: the same file name in two folders (shared local group); a `.files` folder overriding a package. Both need packages with local-group resources or a loose-file layout, which the test generator doesn't make yet.
+- In-game tests still to do: the same file name in two folders (shared local group); a `.files` folder overriding a package; two bonus bundles that share `OBJD FFFFFFFF 000041A7` both appearing in Buy mode and each running its own trees. The first two need packages with local-group resources or a loose-file layout, which the test generator doesn't make yet.
