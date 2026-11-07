@@ -2,7 +2,7 @@
 // its key URI, so the same request from two components is fetched once. Requests with game text carry the language
 // it is shown in, and wait until that is known. Annotation edits are in annotations.ts.
 import type { Syntax } from "../api/Syntax";
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { ApiFailure, getBytes, post } from "../client";
 import type { OpenFile } from "../api/OpenFile";
 import { useLang } from "./language";
@@ -140,6 +140,26 @@ export const useGameMods = () => useQuery({ queryKey: ["game-mods"], queryFn: ()
 /** The keys two or more mods carry, those whose copies differ first. */
 export const useConflicts = (enabled = true) =>
   useQuery({ queryKey: ["conflicts"], queryFn: () => getJson("conflicts", { limit: 2000 }), enabled });
+
+/** The conflicts between mods, grouped by the mods involved, and how many harmless duplicates there are. */
+export const useConflictGroups = (enabled = true) =>
+  useQuery({ queryKey: ["conflict-groups"], queryFn: () => getJson("conflicts/groups"), enabled });
+
+/** Duplicates are fetched this many at a time, as they are asked for. */
+const DUPLICATES_PAGE = 200;
+
+/** The resources every mod's copy of which is identical, a page at a time. */
+export const useDuplicates = (enabled: boolean) =>
+  useInfiniteQuery({
+    queryKey: ["conflict-duplicates"],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => getJson("conflicts/duplicates", { offset: pageParam, limit: DUPLICATES_PAGE }),
+    getNextPageParam: (last, pages) => {
+      const read = pages.reduce((n, p) => n + p.items.length, 0);
+      return read < last.total ? read : undefined;
+    },
+    enabled,
+  });
 
 /** What one mod package does with each of its keys. */
 export const useModDetail = (path: string, enabled = true) =>

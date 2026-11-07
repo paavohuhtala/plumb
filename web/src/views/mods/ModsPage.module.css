@@ -92,6 +92,112 @@
   text-decoration: underline;
 }
 
+/* Tables of resources under each other keep their columns in line. */
+.aligned {
+  table-layout: fixed;
+}
+
+.aligned td {
+  overflow-wrap: anywhere;
+}
+
+/* One line saying what the view lists. */
+.explain {
+  margin: 0;
+  padding: 0 22px 8px;
+  color: var(--muted);
+  font-size: var(--fs-md);
+}
+
+.help {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  line-height: 1;
+}
+
+.help:hover {
+  color: var(--text);
+}
+
+/* A set of mods' conflicts: a header that opens its resources. */
+.group {
+  border-top: 1px solid var(--line-soft);
+}
+
+.groupHead {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 22px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+}
+
+.groupHead:hover {
+  background: var(--sel);
+}
+
+.twisty {
+  width: 10px;
+  color: var(--muted);
+}
+
+.groupTitle {
+  font-weight: 600;
+}
+
+.cats {
+  display: flex;
+  gap: 10px;
+  margin-left: auto;
+  color: var(--muted);
+}
+
+/* The category most likely to break something stands out, quietly. */
+.cats [data-severe] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* A patch that applies is intended: nothing stands out. */
+.group[data-patch="applies"] .cats [data-severe] {
+  color: inherit;
+  font-weight: inherit;
+}
+
+.patch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0 22px 6px 44px;
+  color: var(--muted);
+  font-size: var(--fs-md);
+}
+
+.group[data-patch="applies"] .patch svg {
+  color: var(--ok);
+}
+
+/* A patch that has no effect reads at full strength, with the warning in its icon. */
+.group[data-patch="inert"] .patch {
+  color: var(--text);
+}
+
+.group[data-patch="inert"] .patch svg {
+  color: var(--warn);
+}
+
 .partHead {
   margin: 0;
   padding: 16px 22px 4px;

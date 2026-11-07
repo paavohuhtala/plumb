@@ -13,6 +13,7 @@ import { count, num } from "../../lib/format";
 import { compareRoute } from "../diff/side";
 import { Note } from "../../ui/Note";
 import { LinkButton } from "../../ui/LinkButton";
+import { openConflictsDoc } from "./ConflictList";
 
 const openMod = (path: string) => navigate({ view: "mods", path });
 
@@ -36,6 +37,11 @@ function Keys({
     <section className={styles.sect} aria-label={title}>
       <div className={styles.sectHead}>
         <Label as="h3">{title}</Label>
+        {title === "Shared with other mods" && (
+          <LinkButton className={styles.link} onClick={openConflictsDoc}>
+            About conflicts
+          </LinkButton>
+        )}
         {identical > 0 && (
           <label className={styles.check}>
             <input type="checkbox" checked={!differsOnly} onChange={(e) => setDiffersOnly(!e.target.checked)} />

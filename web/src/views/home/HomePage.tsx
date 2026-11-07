@@ -1,5 +1,5 @@
 // The first tab: the install at a glance. Where the game and the user folder are, what is indexed, how many mods
-// there are and how many keys they differ on, where to start, and a way into the documentation.
+// there are and how many conflicts they have, where to start, and a way into the documentation.
 import { useGameMods, useMods, usePacks, useStatus } from "../../lib/queries";
 import { Label } from "../../ui/Label";
 import { Places, type Place } from "../../ui/Places";
@@ -48,12 +48,7 @@ export function HomePage() {
       route: { view: "mods", show: "conflicts" },
       icon: "alert",
       name: "Conflicts",
-      summary:
-        differ === null
-          ? "Keys mods differ on"
-          : differ
-            ? `${count(differ, "key differs", "keys differ")} between mods`
-            : "None",
+      summary: differ === null ? "Where mods collide" : differ ? count(differ, "conflict") : "None",
     },
   ];
   return (

@@ -7,6 +7,7 @@ import type { Category } from "../src/api/Category";
 import type { ColourOptions } from "../src/api/ColourOptions";
 import type { Conflicts } from "../src/api/Conflicts";
 import type { Entry } from "../src/api/Entry";
+import type { ConflictGroups, GroupedConflict } from "../src/lib/conflictGroups";
 import type { GameMods } from "../src/api/GameMods";
 import type { Graph } from "../src/api/Graph";
 import type { Languages } from "../src/api/Languages";
@@ -725,6 +726,89 @@ const conflicts: Conflicts = {
   identical: 1,
 };
 
+const grouped = (over: Partial<GroupedConflict> & Pick<GroupedConflict, "key" | "category">): GroupedConflict => ({
+  name: null,
+  type_name: over.key.replace(/^plumb:/, "").split("/")[0],
+  copies: [],
+  identical: false,
+  overrides_game: false,
+  ...over,
+});
+const copyIn = (pkg: string, position: number, hash = "d".repeat(32)) => ({ package: pkg, hash, position });
+
+const EXTRA = ["a", "b", "c", "d"].map((n) => `C:/Downloads/Extra/${n}.package`);
+export const HAIR_BASE = "C:/Downloads/Hair/hair-base.package";
+export const HAIR_PATCH = "C:/Downloads/Hair/hair-patch.package";
+export const LATE_PATCH = "C:/Downloads/Late/lamp-fix.package";
+export const LATE_BASE = "C:/Downloads/Late/lamp.package";
+
+/** The two mods' conflicts, a patch that applies, and a patch whose base loads after it. */
+const conflictGroups: ConflictGroups = {
+  duplicates: 3,
+  groups: [
+    {
+      packages: [FIX, SET],
+      folder: null,
+      patch: null,
+      categories: ["Behaviour", "Text"],
+      items: [
+        grouped({
+          key: `plumb:BCON/${TV}/1001`,
+          name: "Tuning",
+          category: "Behaviour",
+          overrides_game: true,
+          copies: [copyIn(SET, 1), copyIn(FIX, 0, OLDER)],
+        }),
+        grouped({
+          key: `plumb:STR#/${TV}/0300`,
+          name: "Channel names",
+          category: "Text",
+          copies: [copyIn(SET, 5), copyIn(FIX, 4, OLDER), ...EXTRA.map((p, i) => copyIn(p, 3 - i, OLDER))],
+        }),
+      ],
+    },
+    {
+      packages: [HAIR_BASE, HAIR_PATCH],
+      folder: "Downloads/Hair",
+      patch: { patch: HAIR_PATCH, base: HAIR_BASE, applies: true, signals: ["adds nothing", "same keys as the base"] },
+      categories: ["Visual"],
+      items: [
+        grouped({
+          key: "plumb:TXTR/1C0532FA/90",
+          name: "hair-brown",
+          category: "Visual",
+          copies: [copyIn(HAIR_PATCH, 7), copyIn(HAIR_BASE, 6, OLDER)],
+        }),
+      ],
+    },
+    {
+      packages: [LATE_PATCH, LATE_BASE],
+      folder: null,
+      patch: { patch: LATE_PATCH, base: LATE_BASE, applies: false, signals: ["same keys as the base"] },
+      categories: ["Other"],
+      items: [
+        grouped({
+          key: "plumb:XOBJ/1C0532FA/5",
+          name: "lamp-effect",
+          category: "Other",
+          copies: [copyIn(LATE_BASE, 9), copyIn(LATE_PATCH, 8, OLDER)],
+        }),
+      ],
+    },
+  ],
+};
+
+/** The resources every mod carries identically. */
+const duplicates: GroupedConflict[] = [77, 78, 79].map((n) =>
+  grouped({
+    key: `plumb:TXTR/1C0532FA/${n}`,
+    name: `tv-screen-${n}`,
+    category: "Other",
+    identical: true,
+    copies: [copyIn(SET, 1, "e".repeat(32)), copyIn(FIX, 0, "e".repeat(32))],
+  }),
+);
+
 export const modKey = (over: Partial<ModKey> & Pick<ModKey, "key">): ModKey => ({
   name: null,
   type_name: over.key.replace(/^plumb:/, "").split("/")[0],
@@ -1060,6 +1144,14 @@ export async function mockDaemon(page: Page) {
       "game-mods": gameMods,
       conflicts,
       "mods/package": modDetail(url.searchParams.get("path") ?? ""),
+      "conflicts/groups": conflictGroups,
+      "conflicts/duplicates": {
+        total: duplicates.length,
+        items: duplicates.slice(
+          Number(url.searchParams.get("offset") ?? 0),
+          Number(url.searchParams.get("offset") ?? 0) + Number(url.searchParams.get("limit") ?? duplicates.length),
+        ),
+      },
       objects: objectsIn(url.searchParams.get("category") ?? "", lang),
       search: search(url.searchParams.get("text") ?? ""),
     };
