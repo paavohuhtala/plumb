@@ -165,18 +165,15 @@ struct PackageContents {
     globs: Vec<(u32, u32)>,
 }
 
-/// The group the game moves a package's local-group (`0xFFFFFFFF`) resources to: one per
-/// lower-cased file stem (`docs/research/r3-resource-loading.md`). The real IDs are assigned
-/// per session; a CRC of the stem stands in for them.
+/// The group the game moves a package's local-group (`0xFFFFFFFF` and `0xFFFFFFFE`) resources
+/// to: one per lower-cased file stem, for every package (`docs/research/r3-resource-loading.md`).
+/// The real IDs are assigned per session; a CRC of the stem stands in for them.
 fn local_group(path: &Path) -> u32 {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
     let stem = name.strip_suffix(".package").unwrap_or(&name);
-    if name == "objects.package" || stem.ends_with(".bundle") {
-        return 0xFFFF_FFFF;
-    }
     0x6F00_0000 | (plumb_core::hash::crc24(stem.as_bytes()) & 0x00FF_FFFF)
 }
 
@@ -189,7 +186,7 @@ fn read_package(path: &Path) -> PackageContents {
         return out;
     };
     let local = local_group(path);
-    let regroup = |g: u32| if g == 0xFFFF_FFFF { local } else { g };
+    let regroup = |g: u32| if plumb_db::is_local(g) { local } else { g };
     let mut seen = HashSet::new();
     for entry in package.entries_of_type(TypeId::BHAV) {
         let (g, i) = (regroup(entry.key.group), entry.key.instance);

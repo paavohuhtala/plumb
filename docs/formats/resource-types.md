@@ -237,7 +237,7 @@ The game gives every package's `0xFFFFFFFF` and `0xFFFFFFFE` resources a per-ses
 
 Consequences for the toolchain:
 
-- Key local-group resources by the lower-cased file stem: two packages with the same file name conflict on all their local resources, even in different folders.
+- Key local-group resources (`0xFFFFFFFF` and `0xFFFFFFFE`) by the lower-cased file stem, for every package: key URIs write the group as `local:<stem>` (`local:foo.bundle` for `foo.bundle.package`). Two packages with the same file name conflict on all their local resources, even in different folders.
 - Maxis object packages use real `0x7F…` groups, not `0xFFFFFFFF`.
 
 ## Instance conventions

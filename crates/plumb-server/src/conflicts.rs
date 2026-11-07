@@ -489,27 +489,32 @@ mod tests {
     }
 
     #[test]
-    fn bundles_keep_their_local_resources_apart() {
-        let local = i64::from(u32::MAX);
+    fn per_package_types_are_not_conflicts() {
+        let (nmap, creg, lights) = (TypeId::fourcc(b"NmaP"), TypeId(0xCDB4_67B8), TypeId(0xADEE_8D84));
         let mut i = Install::new();
         i.package(
-            "Downloads/Lamp.bundle.package",
+            "Downloads/A.package",
             &[
-                (TypeId::OBJD, local, 0x41A7, 1, false),
-                (TypeId::OBJD, 0x7F4F_B611, 0x41A7, 1, false),
+                (nmap, 0x5273_7256, 0x1C4A_276C, 1, false),
+                (creg, 3, 1, 1, false),
+                (creg, 4, 1, 1, false),
+                (lights, 0x7FC1_A1F1, 0xFF49_A060, 1, false),
             ],
         )
         .package(
-            "Downloads/Chair.bundle.package",
+            "Downloads/B.package",
             &[
-                (TypeId::OBJD, local, 0x41A7, 2, false),
-                (TypeId::OBJD, 0x7F4F_B611, 0x41A7, 2, false),
+                (nmap, 0x5273_7256, 0x1C4A_276C, 2, false),
+                (creg, 3, 1, 2, false),
+                (creg, 4, 1, 2, false),
+                (lights, 0x7FC1_A1F1, 0xFF49_A060, 2, false),
             ],
         );
         let (c, groups) = i.plan();
-        assert_eq!(c.differing, 1);
-        assert_eq!(groups.len(), 1);
-        assert_eq!(groups[0].keys, [(TypeId::OBJD.0, 0x7F4F_B611, 0x41A7, 0)]);
+        assert_eq!(c.differing, 2);
+        let mut keys = groups[0].keys.clone();
+        keys.sort();
+        assert_eq!(keys, [(lights.0, 0x7FC1_A1F1, 0xFF49_A060, 0), (creg.0, 4, 1, 0)]);
     }
 
     fn fix_install(fix_first: bool) -> Install {

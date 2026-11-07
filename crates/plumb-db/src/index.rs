@@ -14,7 +14,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::scan::Found;
 
 /// Bump when the schema or what is stored changes; an index of another version is rebuilt.
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 
 const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -40,11 +40,11 @@ CREATE TABLE package (
     evidence TEXT,
     error TEXT
 );
--- File stems that local-group (0xFFFFFFFF) resources are keyed by.
+-- File stems that local-group (0xFFFFFFFF and 0xFFFFFFFE) resources are keyed by.
 CREATE TABLE local_group (scope INTEGER PRIMARY KEY, stem TEXT NOT NULL UNIQUE);
 CREATE TABLE content (hash BLOB PRIMARY KEY, type INTEGER NOT NULL, size INTEGER NOT NULL) WITHOUT ROWID;
 -- idx: the entry's place in its package's index; of two entries with one key the first wins.
--- scope: the group, or for a local-group resource the game moves to its file's group,
+-- scope: the group, or for a local-group resource, which the game moves to its file's group,
 -- its local_group.scope, the same in every index. hash: NULL if the contents can't be read.
 CREATE TABLE entry (
     package INTEGER NOT NULL REFERENCES package(id) ON DELETE CASCADE,
@@ -121,8 +121,6 @@ struct ReadPackage {
     found: usize,
     size: u64,
     mtime: i64,
-    /// Whether its local-group resources keep 0xFFFFFFFF.
-    keeps_local: bool,
     file: ReadFile,
 }
 
@@ -248,21 +246,10 @@ impl Index {
                 to_read.par_iter().for_each_with(send, |send, &i| {
                     let f = &found[i];
                     let (size, mtime) = stamp(&f.path).unwrap_or_default();
-                    let file = f
-                        .path
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .to_ascii_lowercase();
-                    let rel = f.rel.to_ascii_lowercase();
-                    let keeps_local = rel == "res/objects/objects.package"
-                        || (rel.starts_with("packed/objects/") && file.starts_with("scobjects"))
-                        || file.ends_with(".bundle.package");
                     let _ = send.send(ReadPackage {
                         found: i,
                         size,
                         mtime,
-                        keeps_local,
                         file: read_package(&f.path),
                     });
                 });
@@ -302,18 +289,17 @@ impl Index {
                         continue;
                     }
                 };
-                let local = if read.keeps_local {
-                    None
-                } else {
-                    let stem = local_stem(&f.path);
-                    let scope = local_scope(&stem);
-                    add_local.execute(params![scope, stem])?;
-                    Some(scope)
-                };
+                // Every package, bundles and objects.package included, has a local group.
+                let stem = local_stem(&f.path);
+                let local = local_scope(&stem);
+                if rows.iter().any(|row| is_local(row.group)) {
+                    add_local.execute(params![local, stem])?;
+                }
                 for row in rows {
-                    let scope = match local {
-                        Some(scope) if row.group == u32::MAX => scope,
-                        _ => i64::from(row.group),
+                    let scope = if is_local(row.group) {
+                        local
+                    } else {
+                        i64::from(row.group)
                     };
                     let hash = row
                         .content
@@ -397,13 +383,21 @@ fn entry_rows(package: &Package) -> Vec<Row> {
         .collect()
 }
 
+/// Whether a stored group is the local group, which the game maps to the package's file group:
+/// `0xFFFFFFFF` or `0xFFFFFFFE` (docs/research/r3-resource-loading.md, "Local group
+/// `0xFFFFFFFF` and Groups.cache").
+pub fn is_local(group: u32) -> bool {
+    group >= 0xFFFF_FFFE
+}
+
 /// The scope of the local group of packages with file stem `stem`: 2^32 plus a hash of the stem,
 /// so it is the same in every index.
 pub fn local_scope(stem: &str) -> i64 {
     (1 << 32) + i64::from(xxhash_rust::xxh3::xxh3_64(stem.as_bytes()) as u32)
 }
 
-/// The lower-cased file name without `.package`: packages with the same one share a local group.
+/// The lower-cased file name without `.package` (`foo.bundle` for `foo.bundle.package`):
+/// packages with the same one share a local group.
 fn local_stem(path: &Path) -> String {
     let name = path
         .file_name()
@@ -479,9 +473,10 @@ mod tests {
         let runs: Vec<_> = versions.iter().map(|v| v.packs.join(",")).collect();
         assert_eq!(runs, ["Base,EP1", "EP2"]);
 
-        // objects.package keeps its local group.
-        let local_copies = index.copies(&"STR#/FFFFFFFF/12D".parse().unwrap()).unwrap();
+        // objects.package's local resources are in its file's local group.
+        let local_copies = index.copies(&"STR#/local:objects/12D".parse().unwrap()).unwrap();
         assert_eq!(local_copies.len(), 1);
+        assert!(index.copies(&"STR#/FFFFFFFF/12D".parse().unwrap()).unwrap().is_empty());
 
         // The OBJD stand-ins have no fields; a BHAV that changes between packs does.
         let diffed = index.diff_history().unwrap();
@@ -496,6 +491,88 @@ mod tests {
         let removed = index.update(&set[1..]).unwrap();
         assert_eq!(removed.removed, 1);
         assert_eq!(index.copies(&key).unwrap().len(), 2);
+        drop(index);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Bundles get a local group per file stem like any package: bundles with different names
+    /// that share local keys each keep their own copy, and packages with the same name share one.
+    #[test]
+    fn local_groups_by_file_stem() {
+        let dir = std::env::temp_dir().join(format!("plumb-db-local-{}", std::process::id()));
+        let objd = ResourceKey::new(TypeId::OBJD, u32::MAX, 0x41A7, 0);
+        let bhav = ResourceKey::new(TypeId::BHAV, 0xFFFF_FFFE, 0x1000, 0);
+        let shared = ResourceKey::new(TypeId::OBJD, 0x7F00_1234, 0x41A7, 0);
+        let files = [
+            ("A/Lamp.bundle.package", "lamp"),
+            ("B/Chair.bundle.package", "chair"),
+            ("A/Fix.package", "fix one"),
+            ("B/fix.package", "fix two"),
+        ];
+        let mut set = Vec::new();
+        for (position, (rel, text)) in files.iter().enumerate() {
+            let path = dir.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            package(
+                &path,
+                &[
+                    (objd, text.as_bytes()),
+                    (bhav, text.as_bytes()),
+                    (shared, text.as_bytes()),
+                ],
+            );
+            set.push(Found {
+                path,
+                pack: crate::scan::USER_PACK,
+                pack_order: 1000,
+                rel: format!("Downloads/{rel}"),
+                role: Role::Live,
+                position: Some(position),
+            });
+        }
+        let mut index = Index::open(&dir.join("user.db")).unwrap();
+        index.update(&set).unwrap();
+        crate::live::ensure(&index.conn, "main").unwrap();
+
+        let copies = |key: &str| index.copies(&key.parse().unwrap()).unwrap();
+        assert_eq!(copies("OBJD/local:lamp.bundle/41A7").len(), 1);
+        assert_eq!(copies("OBJD/local:chair.bundle/41A7").len(), 1);
+        assert_eq!(
+            copies("BHAV/local:chair.bundle/1000").len(),
+            1,
+            "0xFFFFFFFE is local too"
+        );
+        let fix = copies("OBJD/local:fix/41A7");
+        assert_eq!(fix.len(), 2, "same-named packages share a local group");
+        assert!(fix[0].path.ends_with("B/fix.package"), "the later one wins");
+        assert!(copies("OBJD/FFFFFFFF/41A7").is_empty());
+        assert_eq!(copies("OBJD/7F001234/41A7").len(), 4, "real groups are shared");
+
+        // One winner per local group: the two bundles and the pair of fixes.
+        let mut winners: Vec<_> = index
+            .live_of_type(TypeId::OBJD)
+            .unwrap()
+            .into_iter()
+            .filter(|c| c.instance == 0x41A7)
+            .map(|c| {
+                index
+                    .key_of(TypeId::OBJD, c.scope, c.instance, c.resource)
+                    .unwrap()
+                    .to_string()
+            })
+            .collect();
+        winners.sort();
+        assert_eq!(
+            winners,
+            [
+                "plumb:OBJD/7F001234/41A7",
+                "plumb:OBJD/local:chair.bundle/41A7",
+                "plumb:OBJD/local:fix/41A7",
+                "plumb:OBJD/local:lamp.bundle/41A7",
+            ]
+        );
+        let entries = index.entries(&path_key(&set[0].path), 0, 10).unwrap().unwrap().1;
+        assert_eq!(entries[0].key().to_string(), "plumb:OBJD/local:lamp.bundle/41A7");
         drop(index);
         std::fs::remove_dir_all(&dir).unwrap();
     }

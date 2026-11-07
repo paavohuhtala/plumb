@@ -120,7 +120,7 @@ pub struct OverrideSummary {
     pub overrides: usize,
     /// Of those, the ones identical to the game's winning copy.
     pub identical: usize,
-    /// Keys more than one package has.
+    /// Keys more than one package has, but the ones the game reads per package.
     pub shared: usize,
     /// Of those, the ones whose copies differ: the load order decides which one the game uses.
     pub conflicting: usize,
@@ -275,10 +275,14 @@ impl Index {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         let (shared, conflicting): (usize, Option<usize>) = self.conn.query_row(
-            "SELECT COUNT(*), SUM(contents > 1) FROM (
-                 SELECT COUNT(DISTINCT e.package) AS packages, COUNT(DISTINCT e.hash) AS contents
-                 FROM main.entry e JOIN main.package p ON p.id = e.package WHERE p.role = 'live'
-                 GROUP BY e.type, e.scope, e.instance, e.resource HAVING packages > 1)",
+            &format!(
+                "SELECT COUNT(*), SUM(contents > 1) FROM (
+                     SELECT COUNT(DISTINCT e.package) AS packages, COUNT(DISTINCT e.hash) AS contents
+                     FROM main.entry e JOIN main.package p ON p.id = e.package
+                     WHERE p.role = 'live' AND NOT {}
+                     GROUP BY e.type, e.scope, e.instance, e.resource HAVING packages > 1)",
+                crate::mods::read_per_package_sql()
+            ),
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;

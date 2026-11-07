@@ -713,7 +713,7 @@ impl Reach {
             _ => owner.and_then(|o| groups.semiglobal_of(o)),
         };
         // Read for all users, a library's users share one view, where local groups' keys would
-        // collide (all are stored as group 0xFFFFFFFF), so only users in shared groups agree.
+        // collide (a view gives them all group 0xFFFFFFFF), so only users in shared groups agree.
         let users: Vec<i64> = match (scope, owner) {
             (Some(Scope::Semiglobal), None) => groups
                 .users(tree_group)

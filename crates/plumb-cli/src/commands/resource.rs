@@ -322,25 +322,28 @@ fn calls(index: &plumb_db::Index, key: &str, direction: Direction, depth: u32) -
     )?))
 }
 
+/// The package's first entry for `query`, a local group matching either stored form,
+/// `0xFFFFFFFF` or `0xFFFFFFFE`.
+fn package_entry<'a>(package: &'a Package, query: &KeyQuery) -> Option<&'a plumb_core::dbpf::Entry> {
+    package.entries.iter().find(|e| {
+        let group = match query.group {
+            GroupQuery::Group(g) => e.key.group == g,
+            GroupQuery::Local(_) => plumb_db::is_local(e.key.group),
+        };
+        group
+            && e.key.type_id == query.type_id
+            && e.key.instance == query.instance
+            && query.resource.is_none_or(|r| r == e.key.resource)
+    })
+}
+
 /// The text form of `key` in the package at `path`, as `plumb unpack` writes it, in the layout
 /// `resource read` prints from the indexes.
 fn read_package(path: &Path, key: &str) -> Result<()> {
     let query: KeyQuery = key.parse()?;
     let package = Package::open(path)?;
-    let group = match query.group {
-        GroupQuery::Group(g) => g,
-        GroupQuery::Local(_) => LOCAL_GROUP,
-    };
-    let entry = package
-        .entries
-        .iter()
-        .find(|e| {
-            e.key.type_id == query.type_id
-                && e.key.group == group
-                && e.key.instance == query.instance
-                && query.resource.is_none_or(|r| r == e.key.resource)
-        })
-        .with_context(|| format!("{query} is not in {}", path.display()))?;
+    let entry = package_entry(&package, &query).with_context(|| format!("{query} is not in {}", path.display()))?;
+    let group = entry.key.group;
     let symbols = PackageSymbols::new(&package);
     let layout = Layout::new(&package, &symbols, Some(&[group]));
     let file = layout
@@ -381,11 +384,9 @@ fn decompile(cx: &Context, key: &str, package: Option<&Path>, level: u8) -> Resu
         Ok(())
     };
     if let Some(path) = package {
-        let group = match query.group {
-            GroupQuery::Group(g) => g,
-            GroupQuery::Local(_) => LOCAL_GROUP,
-        };
-        return print(&Package::open(path)?, group);
+        let package = Package::open(path)?;
+        let group = package_entry(&package, &query).map_or(LOCAL_GROUP, |e| e.key.group);
+        return print(&package, group);
     }
     let index = cx.setup()?.paths.open()?;
     let scope = query.scope();

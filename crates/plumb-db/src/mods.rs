@@ -6,6 +6,28 @@ use plumb_core::TypeId;
 
 use crate::index::Index;
 
+/// Name maps (NmaP), read from the package whose resources they name.
+const NAME_MAP: TypeId = TypeId::fourcc(b"NmaP");
+
+/// The `0xCDB467B8` record of a package's identity: group 3, instance 1.
+const PACKAGE_INFO: (TypeId, i64, u32) = (TypeId(0xCDB4_67B8), 3, 1);
+
+/// Whether the game reads the key from each package on its own and never through the effective
+/// view, so copies in different packages don't override each other: NmaP name maps and the
+/// `0xCDB467B8` package record (docs/research/r3-resource-loading.md, "Types that don't override
+/// by key").
+pub fn read_per_package(type_id: TypeId, scope: i64, instance: u32) -> bool {
+    type_id == NAME_MAP || (type_id, scope, instance) == PACKAGE_INFO
+}
+
+/// The SQL condition of [`read_per_package`] over the entry `e`.
+pub(crate) fn read_per_package_sql() -> String {
+    format!(
+        "(e.type = {} OR (e.type = {} AND e.scope = {} AND e.instance = {}))",
+        NAME_MAP.0, PACKAGE_INFO.0.0, PACKAGE_INFO.1, PACKAGE_INFO.2
+    )
+}
+
 /// One live entry of a user package.
 #[derive(Debug, Clone)]
 pub struct UserEntry {

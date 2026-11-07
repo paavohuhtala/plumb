@@ -56,7 +56,8 @@ impl Resources for GroupView {
 
 impl Index {
     /// The winning live copies of every key in the groups with these scopes (local groups by
-    /// their scope; their keys keep group 0xFFFFFFFF, as stored).
+    /// their scope; their keys have group 0xFFFFFFFF, whether stored as 0xFFFFFFFF or
+    /// 0xFFFFFFFE).
     pub fn group_view(&self, scopes: &[i64]) -> Result<GroupView> {
         let list = scopes.iter().map(i64::to_string).collect::<Vec<_>>().join(", ");
         self.view_where(&format!("e.scope IN ({list})"))
@@ -73,7 +74,7 @@ impl Index {
         let mut tree_names = HashMap::new();
         for (schema, _) in self.schemas() {
             let mut stmt = self.conn.prepare(&format!(
-                "SELECT e.type, e.grp, e.instance, e.resource, p.path, e.idx,
+                "SELECT e.type, CASE WHEN e.scope >= 4294967296 THEN 4294967295 ELSE e.grp END, e.instance, e.resource, p.path, e.idx,
                         (SELECT n.name FROM {schema}.name n WHERE n.hash = e.hash AND n.kind = 'tree')
                  FROM {schema}.entry e JOIN {schema}.package p ON p.id = e.package
                  WHERE {filter} AND p.role = 'live'

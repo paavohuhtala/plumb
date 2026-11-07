@@ -43,10 +43,9 @@ The daemon computes everything here from the user index at request time (`plumb-
 
 ### What collides
 
-Resources are compared by key as the index stores them, with local-group (`0xFFFFFFFF`) resources keyed by file stem, so same-named packages collide on all their local resources. Two exceptions:
+Resources are compared by key as the index stores them, with local-group (`0xFFFFFFFF` and `0xFFFFFFFE`) resources keyed by file stem for every package, bonus bundles included. So same-named packages collide on all their local resources, and differently named ones never do ([r3-resource-loading.md](research/r3-resource-loading.md#local-group-0xffffffff-and-groupscache)).
 
-- A `*.bundle.package` keeps `0xFFFFFFFF`, but the game resolves its local resources per package: EA's bonus bundles carry the same OBJD, GLOB, STR# and TTAB keys and work side by side. So each bundle's local resources are its own and never collide. **Inferred**; the mechanism is not traced yet. Bundles' resources in real groups follow the normal rules.
-- `counts_as_conflict` decides whether a shared key is a conflict at all. Today every key carried by two or more packages is; the CAS types the game may merge or read per package (NmaP, `CDB467B8`, `ADEE8D84`, maybe 3IDR and GZPS) are being checked.
+`counts_as_conflict` decides whether a shared key is a conflict at all. Every key carried by two or more packages is, except the ones the game reads per package and never by key: NmaP name maps and the `0xCDB467B8` package record in group 3 ([r3-resource-loading.md](research/r3-resource-loading.md#types-that-dont-override-by-key)). Lighting scripts (`0xADEE8D84`), GZPS and 3IDR resolve by key, last loaded wins, and count like any other.
 
 ### Groups
 

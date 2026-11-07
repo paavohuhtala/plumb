@@ -12,32 +12,16 @@ use crate::workspace::NotFound;
 
 pub(crate) type Key = (u32, i64, u32, u32);
 
-/// The key copies collide on: the entry's key, except that a `*.bundle.package`'s local
-/// (`0xFFFFFFFF`) resources are its own, keyed by a scope below zero from its load position, so
-/// they meet no real or local group.
-///
-/// Inferred, mechanism not traced: EA's bonus bundles carry the same OBJD, GLOB, STR# and TTAB
-/// keys in `0xFFFFFFFF` and all work side by side in game, so the game resolves a bundle's local
-/// keys per package (docs/research/r3-resource-loading.md, "Local group `0xFFFFFFFF` and
-/// Groups.cache"). Bundles' resources in real groups follow the normal rules.
+/// The key copies collide on, as the index stores it: local resources by their file's local
+/// group, bundles' too.
 pub(crate) fn key(e: &UserEntry) -> Key {
-    let scope = if e.scope == i64::from(u32::MAX) && is_bundle(&e.package) {
-        -1 - e.position
-    } else {
-        e.scope
-    };
-    (e.type_id.0, scope, e.instance, e.resource)
-}
-
-fn is_bundle(path: &str) -> bool {
-    path.to_ascii_lowercase().ends_with(".bundle.package")
+    (e.type_id.0, e.scope, e.instance, e.resource)
 }
 
 /// Whether `copies` copies of `e`'s key in different mods make a conflict: whenever there are two
-/// or more. Research is checking the CAS types the game may merge or read per package (NmaP,
-/// `CDB467B8`, `ADEE8D84`, maybe 3IDR and GZPS); exceptions go here.
-pub(crate) fn counts_as_conflict(_e: &UserEntry, copies: usize) -> bool {
-    copies > 1
+/// or more, except for the keys the game reads per package.
+pub(crate) fn counts_as_conflict(e: &UserEntry, copies: usize) -> bool {
+    copies > 1 && !plumb_db::read_per_package(e.type_id, e.scope, e.instance)
 }
 
 fn hex(h: &Option<[u8; 16]>) -> Option<String> {
