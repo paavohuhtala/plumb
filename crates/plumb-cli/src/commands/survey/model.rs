@@ -31,6 +31,11 @@ struct Stats {
     groups: usize,
     shadow_groups: usize,
     hidden_groups: usize,
+    /// Helper groups a viewer hides by default, by kind: `null`, `bounds` or `unresolved`.
+    helper_groups: BTreeMap<String, usize>,
+    /// Objects with a group to draw but none that a viewer shows by default (every group a helper or a shadow).
+    objects_nothing_visible: usize,
+    nothing_visible: Vec<String>,
     /// Shader family → mesh groups.
     kinds: BTreeMap<String, usize>,
     glb_bytes: usize,
@@ -109,11 +114,22 @@ pub fn run(cx: &Context, out_dir: &Path) -> Result<()> {
         s.glb_bytes += m.glb.len();
         s.multi_shape += usize::from(m.info.shapes.len() > 1);
         s.objects_borrowing += usize::from(!m.info.borrowed.is_empty());
+        let mut shown = 0;
         for g in m.info.shapes.iter().flat_map(|sh| &sh.subsets) {
             s.groups += 1;
             s.shadow_groups += usize::from(g.shadow);
             s.hidden_groups += usize::from(g.hidden);
+            if let Some(h) = &g.helper {
+                *s.helper_groups.entry(h.clone()).or_default() += 1;
+            }
+            shown += usize::from(g.helper.is_none() && !g.shadow);
             *s.kinds.entry(g.kind.clone()).or_default() += 1;
+        }
+        if shown == 0 {
+            s.objects_nothing_visible += 1;
+            if s.nothing_visible.len() < MAX_EXAMPLES {
+                s.nothing_visible.push(format!("{} ({})", object.key, object.name));
+            }
         }
         add(&m.measures, &mut s);
         // One colour option other than the default.
@@ -198,6 +214,23 @@ fn report(s: &Stats) -> String {
         md,
         "- textures named by materials: {}, not loaded: {}",
         s.textures, s.textures_missing
+    )
+    .unwrap();
+    let helpers: Vec<_> = s.helper_groups.iter().map(|(k, n)| format!("{k} {n}")).collect();
+    writeln!(
+        md,
+        "- helper groups a viewer hides by default: {}; {} objects have nothing else to show{}",
+        if helpers.is_empty() {
+            "none".to_owned()
+        } else {
+            helpers.join(", ")
+        },
+        s.objects_nothing_visible,
+        if s.nothing_visible.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", s.nothing_visible.join(", "))
+        }
     )
     .unwrap();
     let kinds: Vec<_> = s

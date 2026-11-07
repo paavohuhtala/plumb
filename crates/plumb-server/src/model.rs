@@ -610,7 +610,8 @@ fn image_url(t: &TextureInfo, extra: &str) -> String {
 /// A texture reference for the glTF material: URLs the viewer fetches itself.
 fn texture_json(t: &TextureInfo, property: &str) -> Json {
     let normal = property.eq_ignore_ascii_case("stdMatNormalMapTextureName") && matches!(t.format, 6 | 7);
-    let normal = if normal { "&normal=1" } else { "" };
+    // The image route reads `normal` as a boolean, which takes `true`, not `1`.
+    let normal = if normal { "&normal=true" } else { "" };
     let dxt = matches!(t.format, 4 | 5 | 8);
     let mut out = json!({
         "key": t.key.to_string(),
@@ -1008,6 +1009,7 @@ impl<'a> Builder<'a> {
         let hidden = kind.eq_ignore_ascii_case("Null");
         let shadow_kind = shadow_kind(&group.name, &material_name);
         let shadow = shadow_kind.is_some();
+        let helper = helper_kind(&group.name, &material_name, hidden, txmt.is_some());
         let mut textures = Vec::new();
         let mut plumb = Map::new();
         plumb.insert("subset".into(), json!(group.name));
@@ -1016,9 +1018,10 @@ impl<'a> Builder<'a> {
         plumb.insert("shadow".into(), json!(shadow));
         plumb.insert("shadowKind".into(), json!(shadow_kind));
         plumb.insert("hidden".into(), json!(hidden));
+        plumb.insert("helper".into(), json!(helper));
         plumb.insert(
             "defaultVisible".into(),
-            json!(!hidden && shadow_kind != Some("directional")),
+            json!(helper.is_none() && shadow_kind != Some("directional")),
         );
         plumb.insert("recoloured".into(), json!(recoloured));
         plumb.insert("materialName".into(), json!(material_name));
@@ -1086,6 +1089,7 @@ impl<'a> Builder<'a> {
             shadow,
             hidden,
             recoloured,
+            helper: helper.map(str::to_owned),
             textures,
         };
         Ok((self.materials.len() - 1, subset))
@@ -1100,8 +1104,35 @@ fn shadow_kind(group: &str, material: &str) -> Option<&'static str> {
         "groundshadow" => Some("ground"),
         "wallshadow" => Some("wall"),
         "northwallshadow" | "southwallshadow" | "eastwallshadow" | "westwallshadow" => Some("directional"),
-        g if g.contains("shadow") || material.to_ascii_lowercase().contains("shadow") => Some("other"),
-        _ => None,
+        g if g.contains("shadow") => Some("other"),
+        // A shadow's material is `<model>_shadows_alpha` or the like; a surface that merely has the word in its
+        // name, such as `paintingshadowbox_box_whiteframe`, is not one.
+        _ => {
+            let m = material.to_ascii_lowercase();
+            (m.contains("shadow") && m.ends_with("_alpha")).then_some("other")
+        }
+    }
+}
+
+/// Whether a group is a helper the game never draws as a surface: `null` (a Null material, parts the
+/// game shows and hides by state), `bounds` (the reflection volume of a mirror, whose
+/// `mirrorboundingboxmaterial` is no TXMT) or `unresolved` (no SHPE part names it, or its TXMT isn't in
+/// the install). A viewer hides them by default: drawn as an untextured surface they are an opaque
+/// white box or sheet over the object (survey of the Buy mode objects: 48 bounds groups, 126 null, 19
+/// unresolved).
+fn helper_kind(group: &str, material: &str, null: bool, resolved: bool) -> Option<&'static str> {
+    let named = |s: &str| {
+        let s = s.to_ascii_lowercase();
+        s.contains("boundingbox") || s.contains("bounding_box")
+    };
+    if null {
+        Some("null")
+    } else if named(group) || named(material) {
+        Some("bounds")
+    } else if !resolved {
+        Some("unresolved")
+    } else {
+        None
     }
 }
 
@@ -1144,6 +1175,49 @@ fn swaps(chain: &Chain, mmats: &[&Mmat]) -> HashMap<String, String> {
         }
     }
     out
+}
+
+/// The camera of the thumbnail CRES a model names with its `thumbnailExtension`, which the game uses in
+/// place of its default object thumbnail camera: the translation and rotation of the CRES's viewer node
+/// in the model's own space, the camera looking along the rotation of +Y, and its field of view in radians
+/// (the float at a fixed place in the node's opaque tail, kept only when it is a plausible angle).
+/// RE-confirmed: the camera of "The Tragic Stock-n-Stack Cube" looks at its bounding box's centre, and a
+/// 39.9 degree field of view frames it as its seed thumbnail does.
+fn thumbnail_camera(index: &Index, chain: &Chain) -> Option<Json> {
+    let items = chain.cres.extension_items("thumbnailExtension");
+    let item = items.first()?;
+    let name = match &item.value {
+        Value::Text(t) if !t.trim().is_empty() => t.trim(),
+        _ => item.name.trim(),
+    };
+    let cres_name = if name.to_ascii_lowercase().ends_with("_cres") {
+        name.to_owned()
+    } else {
+        format!("{name}_cres")
+    };
+    let near = GroupQuery::Group(SCENEGRAPH_GROUP);
+    let (key, data) = by_name(index, TypeId::CRES, &near, &cres_name).ok()??;
+    let rcol = Rcol::parse(&data).ok()?;
+    let node = rcol.blocks.iter().find_map(|b| match b {
+        Block::ViewerRefNode(n) => Some(n),
+        _ => None,
+    })?;
+    let t = &node.head.transform;
+    // Versions 13 and 14: near, far and three more floats, then the field of view, 60 bytes before the end.
+    let fov = if node.tail.len() >= 64 {
+        let at = node.tail.len() - 60;
+        let f = f32::from_le_bytes([node.tail[at], node.tail[at + 1], node.tail[at + 2], node.tail[at + 3]]);
+        (0.05..3.0).contains(&f).then_some(f)
+    } else {
+        None
+    };
+    Some(json!({
+        "cres": key.to_string(),
+        "node": t.ogn.name,
+        "translation": t.translation,
+        "rotation": t.rotation,
+        "fov": fov,
+    }))
 }
 
 /// Resolves a request and writes its glTF.
@@ -1231,6 +1305,7 @@ pub fn build(index: &Index, mmats: &At<ByObject>, request: &Request) -> Result<M
             "models": chain.models,
             "modelIndex": chain.model_index,
             "lod": request.lod,
+            "thumbnailCamera": thumbnail_camera(index, &chain),
             "colour": colour,
             "borrowed": borrowed,
             "recolourable": chain.recolourable(),
@@ -1338,6 +1413,33 @@ mod tests {
             Some("sofa_cushion_blue")
         );
         assert_eq!(slave_material("sofa_arm_blue", "seat", "cushion"), None);
+    }
+
+    #[test]
+    fn helper_groups_are_not_surfaces_a_viewer_draws() {
+        // Null materials, a mirror's bounding box (whose material is no TXMT) and groups without a material.
+        assert_eq!(helper_kind("x", "x_null", true, true), Some("null"));
+        assert_eq!(
+            helper_kind("subset0", "mirrorboundingboxmaterial", false, false),
+            Some("bounds")
+        );
+        assert_eq!(helper_kind("unknown", "", false, false), Some("unresolved"));
+        assert_eq!(
+            helper_kind("glowsphere", "bulb_glowsphere", false, false),
+            Some("unresolved")
+        );
+        assert_eq!(helper_kind("seat", "sofa_seat", false, true), None);
+    }
+
+    #[test]
+    fn shadows_are_found_by_their_group_or_an_alpha_shadow_material() {
+        assert_eq!(shadow_kind("groundshadow", "m"), Some("ground"));
+        assert_eq!(shadow_kind("southwallshadow", "m"), Some("directional"));
+        assert_eq!(shadow_kind("gshadow", "m"), Some("other"));
+        assert_eq!(shadow_kind("shadows", "mirror_shadows_alpha"), Some("other"));
+        assert_eq!(shadow_kind("quad", "mirror_shadows_alpha"), Some("other"));
+        // A surface that has the word in its material name is not a shadow.
+        assert_eq!(shadow_kind("box", "paintingshadowbox_box_whiteframe"), None);
     }
 
     #[test]

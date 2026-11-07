@@ -82,6 +82,9 @@ pub struct ModelSubset {
     pub hidden: bool,
     /// The colour option swapped this material in.
     pub recoloured: bool,
+    /// A group that is no surface of the object and that a viewer hides by default: `null` (a Null material),
+    /// `bounds` (a mirror's reflection volume) or `unresolved` (no material the install has).
+    pub helper: Option<String>,
     pub textures: Vec<ModelTexture>,
 }
 

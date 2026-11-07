@@ -66,6 +66,9 @@ pub fn model(info: &api::ModelInfo) -> String {
             if g.hidden {
                 flags.push("hidden");
             }
+            if let Some(h) = g.helper.as_deref().filter(|h| *h != "null") {
+                flags.push(h);
+            }
             if g.recoloured {
                 flags.push("recoloured");
             }

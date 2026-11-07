@@ -31,19 +31,22 @@ One glTF mesh per shape-ref node, one primitive per GMDC group (subset) with `PO
 | `txmt` | `{ key, type, name, properties }`: the TXMT's key, its shader family (`StandardMaterial`, `Null`, ...) and its properties by their original names with string values. The MATSHAD defaults are not merged in |
 | `order` | `stdMatLayer · 18 + stdMatAddLayer + 17 if blended`, higher draws later; with `group`, ties draw in group order |
 | `opacity` | The group's opacity word (`0xFFFFFFFF` ordinary, small on translucent parts) |
-| `shadow`, `shadowKind` | A drop shadow, by its group or material name. Kinds: `ground` (`groundshadow`), `wall` (`wallshadow`), `directional` (`north/south/east/westwallshadow`), `other` |
+| `shadow`, `shadowKind` | A drop shadow, by its group name or a `…shadow…_alpha` material name. Kinds: `ground` (`groundshadow`), `wall` (`wallshadow`), `directional` (`north/south/east/westwallshadow`), `other` |
 | `hidden` | A `Null` material: nothing draws it |
-| `defaultVisible` | Whether the game shows it without a wall along its edge: not `hidden`, not `directional` |
+| `helper` | A group that is no surface of the object, or null: `null` (a Null material), `bounds` (a mirror's reflection volume, whose `mirrorboundingboxmaterial` is no TXMT: 48 of the Buy mode objects have one) or `unresolved` (no SHPE part names the group, or its TXMT is not in the install: 19 groups). Drawn untextured they are an opaque white box or sheet, so a viewer hides them by default |
+| `defaultVisible` | Whether the game shows it without a wall along its edge: not a `helper`, not `directional` |
 | `recoloured` | A colour option replaced the material |
 | `cull` | `stdMatCullMode`, `cullClockwise` when the TXMT has none |
 | `textures` | By TXMT property (`stdMatBaseTextureName`, `stdMatNormalMapTextureName`, `stdMatSpecMaskTextureName`, `stdMatCutoutTextureName`, `stdMatEnvCubeTextureName`, ...), only those that are named and loaded |
 
-The standard `pbrMetallicRoughness`, `alphaMode` (BLEND for a blended TXMT, MASK for alpha test) and `doubleSided` are hints for viewers that don't know the game's shader. `asset.extras.plumb` holds `model`, `cres`, `key`, `guid`, `models` (the model names), `modelIndex`, `lod`, `colour`, `borrowed`, `recolourable` and the space and UV conventions above. Bounds are left to the client.
+The standard `pbrMetallicRoughness`, `alphaMode` (BLEND for a blended TXMT, MASK for alpha test) and `doubleSided` are hints for viewers that don't know the game's shader. `asset.extras.plumb` holds `model`, `cres`, `key`, `guid`, `models` (the model names), `modelIndex`, `lod`, `colour`, `borrowed`, `recolourable`, `thumbnailCamera` and the space and UV conventions above. Bounds are left to the client.
+
+`thumbnailCamera` is the camera of a model that names one for its thumbnail with a `thumbnailExtension` in its CRES (645 of the 1,789 Buy mode models): `{ cres, node, translation, rotation, fov }` from the viewer-ref node of the CRES it names. It is in the model's own space and looks along the rotation of +Y; `fov` is the vertical field of view in radians (about 0.696, 39.9°), null where the node gives no plausible one. The game frames the thumbnail with it instead of the default camera (r5-previews.md, Thumbnails). Without it a client frames the model's bounds with the default camera. Checked against the seed thumbnails: of 76 such models in a sample, the silhouette extent matches within 1.3% for 3 in 4, and with the default camera only 1 in 2 are within 10%.
 
 Textures are URLs, not embedded, since a browser can send the session token only with `fetch`:
 
 - A texture entry is `{ key, name, width, height, format, url, ktx?, normalMap? }`. `url` is `/api/image?key=<TXTR key>&v=<hash>` and answers a decoded PNG: RGBA, `v` down as stored, the largest mip level (`mip=N` for another). `ktx` is the same with `&fmt=ktx` for DXT textures: a KTX 1 container of every stored level, in the S3TC RGBA internal formats (DXT1 keeps its 1-bit alpha). The content type (`image/png`, `image/ktx`) tells which came back.
-- `stdMatNormalMapTextureName` names a height map; its `url` has `&normal=1` and answers an RGB tangent-space normal map built with the TXTR's bump scale (the slope along U and along V, `v` down; the construction follows Direct3D's and is **inferred**).
+- `stdMatNormalMapTextureName` names a height map; its `url` has `&normal=true` and answers an RGB tangent-space normal map built with the TXTR's bump scale (the slope along U and along V, `v` down; the construction follows Direct3D's and is **inferred**).
 - A cube map (`*-envcube`) has `faces`, six URLs (`&face=0..5`: +X, −X, +Y, −Y, +Z, −Z), and `ktxFaces` for DXT.
 - `/api/image` has an `ETag` and `Cache-Control: private, no-cache` as well; the `v` in the URL is the TXTR's content hash, so it changes with the texture.
 
@@ -58,4 +61,4 @@ Textures are URLs, not embedded, since a browser can send the session token only
 - Fat City Counters: its model name `counterDiner` has no CRES in the install.
 - Porcelain Oval Mirror: its GMND is the CEP replacement in Downloads (`_EnableColorOptionsGMND.package`), whose GMDC link into a local group matches no loaded package.
 
-The meshes: 4,023 of 8,844 groups are drop shadows, 126 `Null`, 67 have no loaded material, 7 of 9,288 named textures are not loaded. Shader families: StandardMaterial 8,408, Null 126, VertexAlpha 114, SimpleMirrorReflection 48, WaterAnimatingTextures 46, the deprecated `Phong*`, `Diffuse*` and others fewer.
+The meshes: 4,022 of 8,844 groups are drop shadows, 126 `Null`, 67 have no loaded material (48 mirror `bounds` volumes, 19 `unresolved`), 7 of 9,288 named textures are not loaded. Every object keeps a group to draw once the helpers and shadows are set aside. Shader families: StandardMaterial 8,408, Null 126, VertexAlpha 114, SimpleMirrorReflection 48, WaterAnimatingTextures 46, the deprecated `Phong*`, `Diffuse*` and others fewer.
