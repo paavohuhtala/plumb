@@ -48,6 +48,7 @@ import {
 } from "./lighting";
 import { parseMaterial, type Addressing, type MaterialSpec } from "./materialSpec";
 import {
+  isDirectionalShadow,
   readModelMaterial,
   standardTextures,
   textureFor,
@@ -235,7 +236,8 @@ export class ObjectViewer {
   }
 
   private applyShadows() {
-    for (const { mesh, info } of this.slots) if (info.shadow) mesh.visible = this.shadows;
+    for (const { mesh, info } of this.slots)
+      if (info.shadow) mesh.visible = this.shadows && !isDirectionalShadow(info.subset);
   }
 
   /** The bounds of all the model's groups in game axes, drop-shadow groups included as in the game's thumbnail

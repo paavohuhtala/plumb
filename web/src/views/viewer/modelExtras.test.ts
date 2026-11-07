@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readModelMaterial, standardTextures, textureFor } from "./modelExtras";
+import { isDirectionalShadow, readModelMaterial, standardTextures, textureFor } from "./modelExtras";
 
 describe("readModelMaterial", () => {
   it("reads the group's index and flags, the TXMT and its textures as the daemon writes them", () => {
@@ -61,6 +61,14 @@ describe("readModelMaterial", () => {
       hidden: false,
       textures: {},
     });
+  });
+});
+
+describe("isDirectionalShadow", () => {
+  it("names the four wall shadows by side, not the ground or plain wall shadow", () => {
+    for (const s of ["northwallshadow", "SouthWallShadow", "eastwallshadow", "westwallshadow"])
+      expect(isDirectionalShadow(s)).toBe(true);
+    for (const s of ["groundshadow", "wallshadow", "shadow"]) expect(isDirectionalShadow(s)).toBe(false);
   });
 });
 

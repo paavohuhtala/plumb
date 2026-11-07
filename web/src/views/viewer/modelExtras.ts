@@ -79,6 +79,10 @@ export function readModelMaterial(extras: unknown): ModelMaterial {
   };
 }
 
+/** The north, south, east and west wall shadows: the game hides them at load and shows one only where a wall runs
+ *  along its edge, so the viewer never does. The ground and wall shadows are the Shadows toggle's. */
+export const isDirectionalShadow = (subset: string) => /^(north|south|east|west)wallshadow$/i.test(subset.trim());
+
 /** The texture slots a material has and the property that names each. */
 export const TEXTURE_PROPERTIES = {
   base: "stdMatBaseTextureName",
