@@ -40,6 +40,8 @@ function forward(ws: boolean): ProxyOptions {
     target: daemon(),
     changeOrigin: true,
     ws,
+    // The daemon takes websockets from its own origin only.
+    rewriteWsOrigin: ws,
     configure: (_proxy, options) => {
       live = options;
     },

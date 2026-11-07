@@ -79,37 +79,56 @@ pub fn router(state: Shared) -> Router {
         .with_state(state)
 }
 
-/// Local only: the `Host` must be this daemon's loopback address, which stops DNS rebinding.
-/// The API and MCP need the session token as a bearer token, or as `?token=` for the websocket,
-/// which browsers open without headers; the frontend's files hold no data and need none.
+/// Local only: the `Host` must be this daemon's loopback address, which stops DNS rebinding,
+/// and a websocket opened from a page must come from the daemon's own. The API and MCP need
+/// the session token as a bearer token, or as `?token=` on a websocket upgrade, which browsers
+/// send without headers; the frontend's files hold no data and need none.
 async fn guard(State(state): State<Shared>, request: Request, next: Next) -> Response {
-    let host = request.headers().get(header::HOST).and_then(|h| h.to_str().ok());
-    let port = state.port;
-    let local = [
-        format!("127.0.0.1:{port}"),
-        format!("localhost:{port}"),
-        format!("[::1]:{port}"),
-    ];
+    let headers = request.headers();
+    let host = headers.get(header::HOST).and_then(|h| h.to_str().ok());
+    let local = local_hosts(state.port);
     if !host.is_some_and(|h| local.iter().any(|l| l == h)) {
         return error(StatusCode::FORBIDDEN, "not a local request");
+    }
+    let upgrade = headers
+        .get(header::UPGRADE)
+        .and_then(|h| h.to_str().ok())
+        .is_some_and(|u| u.eq_ignore_ascii_case("websocket"));
+    // Clients outside a browser send no `Origin`.
+    if upgrade
+        && let Some(origin) = headers.get(header::ORIGIN)
+        && !local
+            .iter()
+            .any(|l| origin.to_str().ok() == Some(format!("http://{l}").as_str()))
+    {
+        return error(StatusCode::FORBIDDEN, "a websocket from another site");
     }
     let path = request.uri().path();
     if !(path.starts_with("/api/") || path == "/mcp" || path == "/lsp") {
         return next.run(request).await;
     }
-    let bearer = request
-        .headers()
+    let bearer = headers
         .get(header::AUTHORIZATION)
         .and_then(|h| h.to_str().ok())
         .and_then(|h| h.strip_prefix("Bearer "));
     let query = request
         .uri()
         .query()
+        .filter(|_| upgrade)
         .and_then(|q| q.split('&').find_map(|p| p.strip_prefix("token=")));
     match bearer.or(query) {
         Some(token) if same(token.as_bytes(), state.token.as_bytes()) => next.run(request).await,
         _ => error(StatusCode::UNAUTHORIZED, "no session token or the wrong one"),
     }
+}
+
+/// The `Host`s this daemon answers to.
+fn local_hosts(port: u16) -> [String; 3] {
+    [
+        format!("127.0.0.1:{port}"),
+        format!("localhost:{port}"),
+        format!("[::1]:{port}"),
+    ]
 }
 
 /// Compares in time independent of where the inputs differ.
@@ -829,8 +848,9 @@ async fn annotate(
 
 async fn open_file(State(state): State<Shared>, Json(req): Json<api::OpenFile>) -> Result<StatusCode, Failure> {
     blocking(&state, move |ws| {
+        let roots: Vec<_> = ws.setup.annotations.iter().chain(&ws.setup.library).cloned().collect();
         crate::open::open(
-            &ws.setup.annotations,
+            &roots,
             ws.setup.editor.as_deref(),
             std::path::Path::new(&req.path),
             req.line,
@@ -922,11 +942,17 @@ async fn frontend(uri: axum::http::Uri) -> Response {
         [
             (header::CONTENT_TYPE, file.metadata.mimetype().to_owned()),
             (header::CACHE_CONTROL, cache.to_owned()),
+            (header::CONTENT_SECURITY_POLICY, CSP.to_owned()),
         ],
         file.data,
     )
         .into_response()
 }
+
+/// The web UI's own files only. Images come from object URLs (`blob:`) and small font subsets
+/// are inlined in the stylesheet (`data:`).
+const CSP: &str = "default-src 'self'; img-src 'self' blob:; font-src 'self' data:; \
+                   object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 #[cfg(test)]
 mod tests {
@@ -938,7 +964,7 @@ mod tests {
     use super::*;
     use crate::Setup;
 
-    fn app(test: &str) -> Router {
+    fn state(test: &str, port: u16) -> Shared {
         let dir = std::env::temp_dir().join(format!("plumb-server-{test}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let setup = Setup {
@@ -951,12 +977,88 @@ mod tests {
             library: vec![dir.join("library")],
             editor: None,
         };
-        router(Arc::new(AppState {
+        Arc::new(AppState {
             ws: Arc::new(Workspace::new(setup).unwrap()),
             token: "secret".into(),
-            port: 4000,
+            port,
             shutdown: Notify::new(),
-        }))
+        })
+    }
+
+    fn app(test: &str) -> Router {
+        router(state(test, 4000))
+    }
+
+    /// The daemon for `test` listening on a free port.
+    async fn serve(test: &str) -> Shared {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let state = state(test, listener.local_addr().unwrap().port());
+        let app = router(state.clone());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        state
+    }
+
+    /// Opens `path` on `state`'s daemon as a websocket with `headers`, or gives the status
+    /// the upgrade was refused with.
+    async fn connect(
+        state: &Shared,
+        path: &str,
+        headers: &[(&'static str, String)],
+    ) -> Result<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>, u16> {
+        use tokio_tungstenite::tungstenite::{Error, client::IntoClientRequest as _};
+        let mut request = format!("ws://127.0.0.1:{}{path}", state.port)
+            .into_client_request()
+            .unwrap();
+        for (name, value) in headers {
+            request.headers_mut().insert(*name, value.parse().unwrap());
+        }
+        match tokio_tungstenite::connect_async(request).await {
+            Ok((socket, _)) => Ok(socket),
+            Err(Error::Http(response)) => Err(response.status().as_u16()),
+            Err(e) => panic!("{e}"),
+        }
+    }
+
+    /// The type of the next event on `socket`.
+    async fn next_type(
+        socket: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+    ) -> String {
+        use futures_util::StreamExt as _;
+        let message = socket.next().await.unwrap().unwrap();
+        let event: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+        event["type"].as_str().unwrap().to_owned()
+    }
+
+    #[tokio::test]
+    async fn websockets_take_the_query_token_from_local_pages_only() {
+        let state = serve("ws-origin").await;
+        let own = format!("http://127.0.0.1:{}", state.port);
+        let events = "/api/events?token=secret";
+        let mut socket = connect(&state, events, &[]).await.unwrap();
+        assert_eq!(next_type(&mut socket).await, "hello");
+        let mut socket = connect(&state, events, &[("Origin", own.clone())]).await.unwrap();
+        assert_eq!(next_type(&mut socket).await, "hello");
+        let localhost = format!("http://localhost:{}", state.port);
+        assert!(connect(&state, events, &[("Origin", localhost)]).await.is_ok());
+        let elsewhere = [("Origin", "https://plumb.example".to_owned())];
+        assert_eq!(connect(&state, events, &elsewhere).await.err(), Some(403));
+        let other_port = [("Origin", "http://127.0.0.1:1".to_owned())];
+        assert_eq!(connect(&state, events, &other_port).await.err(), Some(403));
+        assert_eq!(
+            connect(&state, "/api/events", &[("Origin", own)]).await.err(),
+            Some(401)
+        );
+        let bearer = [("Authorization", "Bearer secret".to_owned())];
+        assert!(connect(&state, "/api/events", &bearer).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn serves_the_web_ui_under_a_content_security_policy() {
+        let response = app("csp").oneshot(get("/", "127.0.0.1:4000", None)).await.unwrap();
+        // Without a web UI build there is no page to protect.
+        if response.status() == StatusCode::OK {
+            assert_eq!(response.headers()[header::CONTENT_SECURITY_POLICY], CSP);
+        }
     }
 
     async fn call(app: &Router, request: Request<Body>) -> (StatusCode, Value) {
@@ -991,8 +1093,9 @@ mod tests {
         let (status, body) = call(&app, get("/api/status", "localhost:4000", Some("secret"))).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["game_index"]["packages"], 0);
+        // The query token is for websockets.
         let (status, _) = call(&app, get("/api/status?token=secret", host, None)).await;
-        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
         let (status, body) = call(&app, get("/api/overrides?key=nope", host, Some("secret"))).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert!(
@@ -1006,38 +1109,14 @@ mod tests {
     #[tokio::test]
     async fn serves_lsp_on_a_websocket() {
         use futures_util::{SinkExt as _, StreamExt as _};
-        use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest as _};
+        use tokio_tungstenite::tungstenite;
 
         let (status, _) = call(&app("lsp-token"), get("/lsp", "127.0.0.1:4000", None)).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let dir = std::env::temp_dir().join(format!("plumb-server-lsp-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let setup = Setup {
-            game_dir: dir.clone(),
-            user_dir: None,
-            paths: IndexPaths::new(&dir, None, Some(&dir.join("game.db"))).unwrap(),
-            game_language: None,
-            languages: Vec::new(),
-            annotations: vec![dir.join("annotations")],
-            library: vec![dir.join("library")],
-            editor: None,
-        };
-        let app = router(Arc::new(AppState {
-            ws: Arc::new(Workspace::new(setup).unwrap()),
-            token: "secret".into(),
-            port,
-            shutdown: Notify::new(),
-        }));
-        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-
-        let mut request = format!("ws://127.0.0.1:{port}/lsp").into_client_request().unwrap();
-        request
-            .headers_mut()
-            .insert("Authorization", "Bearer secret".parse().unwrap());
-        let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+        let state = serve("lsp").await;
+        let bearer = [("Authorization", "Bearer secret".to_owned())];
+        let mut socket = connect(&state, "/lsp", &bearer).await.unwrap();
         let body = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}"#;
         let frame = format!(
             "Content-Length: {}

@@ -439,7 +439,8 @@ pub struct Annotated {
     pub path: String,
 }
 
-/// A file to open in the user's editor: an annotation file now, project files later.
+/// A source text file to open in the user's editor: an annotation or library file now, project
+/// files later.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct OpenFile {
