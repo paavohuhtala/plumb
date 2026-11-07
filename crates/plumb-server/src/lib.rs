@@ -7,6 +7,7 @@ pub mod annotations;
 pub mod cache;
 pub mod catalog;
 pub mod colours;
+pub mod conflicts;
 pub mod daemon;
 pub mod entity;
 pub mod game_mods;

@@ -5,15 +5,39 @@ use std::sync::Arc;
 
 use anyhow::{Result, bail};
 use plumb_api as api;
-use plumb_db::{Index, UserEntry};
+use plumb_db::{Index, Layer, UserEntry};
 
 use crate::cache::At;
 use crate::workspace::NotFound;
 
-type Key = (u32, i64, u32, u32);
+pub(crate) type Key = (u32, i64, u32, u32);
 
-fn key(e: &UserEntry) -> Key {
-    (e.type_id.0, e.scope, e.instance, e.resource)
+/// The key copies collide on: the entry's key, except that a `*.bundle.package`'s local
+/// (`0xFFFFFFFF`) resources are its own, keyed by a scope below zero from its load position, so
+/// they meet no real or local group.
+///
+/// Inferred, mechanism not traced: EA's bonus bundles carry the same OBJD, GLOB, STR# and TTAB
+/// keys in `0xFFFFFFFF` and all work side by side in game, so the game resolves a bundle's local
+/// keys per package (docs/research/r3-resource-loading.md, "Local group `0xFFFFFFFF` and
+/// Groups.cache"). Bundles' resources in real groups follow the normal rules.
+pub(crate) fn key(e: &UserEntry) -> Key {
+    let scope = if e.scope == i64::from(u32::MAX) && is_bundle(&e.package) {
+        -1 - e.position
+    } else {
+        e.scope
+    };
+    (e.type_id.0, scope, e.instance, e.resource)
+}
+
+fn is_bundle(path: &str) -> bool {
+    path.to_ascii_lowercase().ends_with(".bundle.package")
+}
+
+/// Whether `copies` copies of `e`'s key in different mods make a conflict: whenever there are two
+/// or more. Research is checking the CAS types the game may merge or read per package (NmaP,
+/// `CDB467B8`, `ADEE8D84`, maybe 3IDR and GZPS); exceptions go here.
+pub(crate) fn counts_as_conflict(_e: &UserEntry, copies: usize) -> bool {
+    copies > 1
 }
 
 fn hex(h: &Option<[u8; 16]>) -> Option<String> {
@@ -23,8 +47,10 @@ fn hex(h: &Option<[u8; 16]>) -> Option<String> {
 /// The user entries, each package's first copy of a key only, and the copies of each key,
 /// the one in use first.
 pub struct Copies {
-    entries: Vec<UserEntry>,
-    by_key: HashMap<Key, Vec<usize>>,
+    pub(crate) entries: Vec<UserEntry>,
+    pub(crate) by_key: HashMap<Key, Vec<usize>>,
+    /// Each user package's file size in bytes.
+    pub(crate) sizes: HashMap<String, u64>,
     /// The keys two or more packages carry in copies that differ.
     pub differing: u32,
 }
@@ -36,9 +62,19 @@ impl Copies {
     }
 
     fn read(index: &Index) -> Result<Self> {
+        let sizes = index
+            .packages()?
+            .into_iter()
+            .filter(|p| p.layer == Layer::User)
+            .map(|p| (p.path, p.size))
+            .collect();
+        Ok(Self::new(index.user_entries()?, sizes))
+    }
+
+    /// The copies among `entries`, which are in load order from the first package.
+    pub(crate) fn new(entries: Vec<UserEntry>, sizes: HashMap<String, u64>) -> Self {
         let mut seen = std::collections::HashSet::new();
-        let entries: Vec<UserEntry> = index
-            .user_entries()?
+        let entries: Vec<UserEntry> = entries
             .into_iter()
             .filter(|e| seen.insert((e.package.clone(), key(e))))
             .collect();
@@ -49,19 +85,57 @@ impl Copies {
         for copies in by_key.values_mut() {
             copies.sort_by_key(|&i| std::cmp::Reverse(entries[i].position));
         }
-        let differing = by_key
-            .values()
-            .filter(|copies| copies.iter().any(|&i| entries[i].hash != entries[copies[0]].hash))
-            .count() as u32;
-        Ok(Self {
+        let mut c = Self {
             entries,
             by_key,
-            differing,
-        })
+            sizes,
+            differing: 0,
+        };
+        c.differing = c.conflicting().filter(|(_, _, identical)| !identical).count() as u32;
+        c
     }
 
-    fn copies(&self, e: &UserEntry) -> &[usize] {
+    pub(crate) fn copies(&self, e: &UserEntry) -> &[usize] {
         &self.by_key[&key(e)]
+    }
+
+    /// Whether `e`'s key is a conflict between mods.
+    fn shared(&self, e: &UserEntry) -> bool {
+        counts_as_conflict(e, self.copies(e).len())
+    }
+
+    /// The keys that are conflicts, with their copies and whether those are all identical.
+    pub(crate) fn conflicting(&self) -> impl Iterator<Item = (&Key, &[usize], bool)> {
+        self.by_key
+            .iter()
+            .filter(|(_, copies)| counts_as_conflict(&self.entries[copies[0]], copies.len()))
+            .map(|(k, copies)| {
+                let first = &self.entries[copies[0]].hash;
+                let identical = copies.iter().all(|&i| self.entries[i].hash == *first);
+                (k, copies.as_slice(), identical)
+            })
+    }
+
+    /// The conflict on the key with `copies`, for the API.
+    pub(crate) fn item(&self, index: &Index, copies: &[usize], identical: bool) -> Result<api::Conflict> {
+        let e = &self.entries[copies[0]];
+        let query = index.key_of(e.type_id, e.scope, e.instance, e.resource)?;
+        Ok(api::Conflict {
+            key: query.to_string(),
+            name: index.name_of(&query)?,
+            type_name: e.type_id.name(),
+            copies: copies
+                .iter()
+                .map(|&i| api::ConflictCopy {
+                    package: self.entries[i].package.clone(),
+                    hash: hex(&self.entries[i].hash),
+                    position: self.entries[i].position,
+                })
+                .collect(),
+            identical,
+            overrides_game: e.game.is_some(),
+            category: crate::conflicts::category(e.type_id),
+        })
     }
 }
 
@@ -99,7 +173,7 @@ pub fn mods(index: &Index, scan: &At<Copies>) -> Result<api::Mods> {
         if e.game.is_some() {
             row.overrides_game += 1;
         }
-        if copies.len() > 1 {
+        if c.shared(e) {
             row.conflicts += 1;
             let wins = copies[0] == i;
             if wins {
@@ -162,7 +236,7 @@ pub fn package(index: &Index, scan: &At<Copies>, path: &str, limit: usize) -> Re
         }
         found = true;
         let copies = c.copies(e);
-        let (list, more) = if copies.len() > 1 {
+        let (list, more) = if c.shared(e) {
             (&mut out.conflicts, &mut out.more.conflicts)
         } else if e.game.is_some() {
             (&mut out.overrides_game, &mut out.more.overrides_game)
@@ -208,39 +282,15 @@ pub fn package(index: &Index, scan: &At<Copies>, path: &str, limit: usize) -> Re
 /// The keys two or more mods carry, the ones whose copies differ first, at most `limit`.
 pub fn conflicts(index: &Index, scan: &At<Copies>, limit: usize) -> Result<api::Conflicts> {
     let c = Copies::at(index, scan)?;
-    let mut shared: Vec<(&Key, &Vec<usize>, bool)> = c
-        .by_key
-        .iter()
-        .filter(|(_, copies)| copies.len() > 1)
-        .map(|(k, copies)| {
-            let first = &c.entries[copies[0]].hash;
-            let identical = copies.iter().all(|&i| c.entries[i].hash == *first);
-            (k, copies, identical)
-        })
-        .collect();
+    let mut shared: Vec<(&Key, &[usize], bool)> = c.conflicting().collect();
     // Differing copies first, then by type and key, so pages are stable.
     shared.sort_by(|a, b| a.2.cmp(&b.2).then_with(|| a.0.cmp(b.0)));
     let identical = shared.iter().filter(|s| s.2).count() as u32;
     let more = shared.len().saturating_sub(limit) as u32;
-    let mut items = Vec::new();
-    for (_, copies, same) in shared.into_iter().take(limit) {
-        let e = &c.entries[copies[0]];
-        let query = index.key_of(e.type_id, e.scope, e.instance, e.resource)?;
-        items.push(api::Conflict {
-            key: query.to_string(),
-            name: index.name_of(&query)?,
-            type_name: e.type_id.name(),
-            copies: copies
-                .iter()
-                .map(|&i| api::ConflictCopy {
-                    package: c.entries[i].package.clone(),
-                    hash: hex(&c.entries[i].hash),
-                    position: c.entries[i].position,
-                })
-                .collect(),
-            identical: same,
-            overrides_game: e.game.is_some(),
-        });
-    }
+    let items = shared
+        .into_iter()
+        .take(limit)
+        .map(|(_, copies, same)| c.item(index, copies, same))
+        .collect::<Result<_>>()?;
     Ok(api::Conflicts { items, more, identical })
 }

@@ -708,6 +708,7 @@ const conflicts: Conflicts = {
       ],
       identical: false,
       overrides_game: true,
+      category: "behaviour",
     },
     {
       key: "plumb:TXTR/1C0532FA/77",
@@ -719,6 +720,7 @@ const conflicts: Conflicts = {
       ],
       identical: true,
       overrides_game: false,
+      category: "visual",
     },
   ],
   more: 0,
