@@ -18,7 +18,8 @@ use crate::workspace::{BadRequest, NotFound};
 pub struct Store {
     folders: Vec<PathBuf>,
     state: Mutex<Option<State>>,
-    /// Held while a file is read, edited and written, so concurrent edits don't lose one.
+    /// Held by an edit from reading the folders to writing the file, so concurrent edits each
+    /// start from the last one's result.
     writing: Mutex<()>,
 }
 
@@ -212,6 +213,10 @@ pub fn declare(
     let Some(first) = store.folders.first() else {
         bail!("no library folder is configured");
     };
+    // Held from the read to the write, and the folders read again under it, so the declaration
+    // edited and the file written include every earlier edit.
+    let _writing = lock(&store.writing);
+    store.invalidate();
     let snapshot = store.snapshot(index, generation)?;
     let mut reach = crate::source::Reach::new(index, groups, &tree_uri, None)?;
     let Ok(group) = u32::try_from(reach.tree_group) else {
@@ -288,34 +293,39 @@ pub fn declare(
         .semiglobal_name(i64::from(group))?
         .map(|n| n.chars().filter(char::is_ascii_alphanumeric).collect::<String>())
         .filter(|n| names.get(n) == Some(&group));
-    let _writing = lock(&store.writing);
     let path = match current.as_ref().filter(|c| c.at.path.starts_with(first)) {
-        Some(c) => {
-            let mut file = std::fs::read_to_string(&c.at.path)?;
-            let indent = indent_at(&file, c.at.start);
-            file.replace_range(c.at.start..c.at.end, &decl.text(&indent));
-            std::fs::write(&c.at.path, file)?;
-            c.at.path.to_path_buf()
-        }
-        None => {
-            let path = match (group == plumb_db::GLOBAL_GROUP, &type_name) {
-                (true, _) => first.join("global.sima"),
-                (false, Some(n)) => first.join("semiglobals").join(format!("{n}.sima")),
-                (false, None) => first.join("groups").join(format!("{group:08X}.sima")),
-            };
-            let file = match std::fs::read_to_string(&path) {
-                Ok(f) => f,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-                Err(e) => return Err(e.into()),
-            };
-            let file = add_declaration(&file, &path, group, type_name.as_deref(), &names, &decl);
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
-            std::fs::write(&path, file)?;
-            path
-        }
+        Some(c) => c.at.path.to_path_buf(),
+        None => match (group == plumb_db::GLOBAL_GROUP, &type_name) {
+            (true, _) => first.join("global.sima"),
+            (false, Some(n)) => first.join("semiglobals").join(format!("{n}.sima")),
+            (false, None) => first.join("groups").join(format!("{group:08X}.sima")),
+        },
     };
+    let file = match std::fs::read_to_string(&path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.into()),
+    };
+    // The offsets come from this read of the file, which an editor may have changed since.
+    let parsed = sima::library::LibraryFile::parse(&path, 0, &file);
+    let existing = parsed
+        .trees
+        .iter()
+        .filter(|t| t.instance == tree && in_group(t, group, &names))
+        .max_by_key(|t| t.at.end);
+    let file = match existing {
+        Some(t) => {
+            let mut file = file;
+            let indent = indent_at(&file, t.at.start);
+            file.replace_range(t.at.start..t.at.end, &decl.text(&indent));
+            file
+        }
+        None => add_declaration(&file, &parsed, group, type_name.as_deref(), &names, &decl),
+    };
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&path, file)?;
     store.invalidate();
     Ok(plumb_api::Annotated {
         tree: tree_uri,
@@ -329,26 +339,30 @@ fn indent_at(file: &str, at: usize) -> String {
     file[line..at].chars().take_while(|c| c.is_whitespace()).collect()
 }
 
-/// `file` with `decl` added: after the last declaration of the same group in it, or in a new
-/// block at the end (top level for the global group).
+/// Whether `decl` declares a tree of `group`.
+fn in_group(decl: &sima::library::TreeDecl, group: u32, names: &HashMap<String, u32>) -> bool {
+    use sima::library::GroupRef;
+    match &decl.group {
+        GroupRef::Global => group == plumb_db::GLOBAL_GROUP,
+        GroupRef::Id(g) => *g == group,
+        GroupRef::Named(n) => names.get(n) == Some(&group),
+    }
+}
+
+/// `file`, parsed as `parsed`, with `decl` added: after the last declaration of the same group
+/// in it, or in a new block at the end (top level for the global group).
 fn add_declaration(
     file: &str,
-    path: &std::path::Path,
+    parsed: &sima::library::LibraryFile,
     group: u32,
     type_name: Option<&str>,
     names: &HashMap<String, u32>,
     decl: &sima::library::TreeDecl,
 ) -> String {
-    use sima::library::GroupRef;
-    let parsed = sima::library::LibraryFile::parse(path, 0, file);
     let same = parsed
         .trees
         .iter()
-        .filter(|t| match &t.group {
-            GroupRef::Global => group == plumb_db::GLOBAL_GROUP,
-            GroupRef::Id(g) => *g == group,
-            GroupRef::Named(n) => names.get(n) == Some(&group),
-        })
+        .filter(|t| in_group(t, group, names))
         .max_by_key(|t| t.at.end);
     if let Some(last) = same {
         let indent = indent_at(file, last.at.start);
@@ -433,26 +447,123 @@ mod tests {
 
     #[test]
     fn declarations_join_their_group() {
-        let path = std::path::Path::new("t.sima");
         let names: HashMap<String, u32> = [("TVGlobals".to_owned(), 0x7F92_832C)].into();
+        let add_declaration = |file: &str, group, type_name, names: &HashMap<String, u32>, decl| {
+            let parsed = sima::library::LibraryFile::parse(std::path::Path::new("t.sima"), 0, file);
+            add_declaration(file, &parsed, group, type_name, names, decl)
+        };
         let new = decl(
             "#[group(0x7F92832C)]\nimpl X {\n    #[bhav(0x2016)]\n    extern fn fun(_: i16) -> bool;\n}\n",
             0x2016,
         );
         let file =
             "impl TVGlobals {\n    /// Most liked.\n    #[bhav(0x200A)]\n    extern fn best(_: i16) -> bool;\n}\n";
-        let added = add_declaration(file, path, 0x7F92_832C, Some("TVGlobals"), &names, &new);
+        let added = add_declaration(file, 0x7F92_832C, Some("TVGlobals"), &names, &new);
         assert_eq!(
             added,
             "impl TVGlobals {\n    /// Most liked.\n    #[bhav(0x200A)]\n    extern fn best(_: i16) -> bool;\n\n    #[bhav(0x2016)]\n    extern fn fun(_: i16) -> bool;\n}\n"
         );
         assert_eq!(decl(&added, 0x2016).name, "fun");
-        let other = add_declaration(file, path, 0x7F00_0001, None, &names, &new);
+        let other = add_declaration(file, 0x7F00_0001, None, &names, &new);
         assert!(other.ends_with("}\n\n#[group(0x7F000001)]\nimpl Group7F000001 {\n    #[bhav(0x2016)]\n    extern fn fun(_: i16) -> bool;\n}\n"));
         let global = decl("#[bhav(0x0123)]\nextern fn motive(_: i16) -> bool;\n", 0x0123);
         assert_eq!(
-            add_declaration("", path, plumb_db::GLOBAL_GROUP, None, &names, &global),
+            add_declaration("", plumb_db::GLOBAL_GROUP, None, &names, &global),
             "#[bhav(0x0123)]\nextern fn motive(_: i16) -> bool;\n"
         );
+    }
+
+    /// An index of one package: a GLOB naming the semi-global library `Thing Globals` and
+    /// `trees` of its trees, from 0x2000.
+    fn semiglobal_index(dir: &std::path::Path, trees: u16) -> (std::path::PathBuf, u32) {
+        use plumb_core::ResourceKey;
+        use plumb_core::TypeId;
+        use plumb_core::dbpf::{Compression, IndexFormat, PackageWriter};
+        use plumb_db::scan::{Found, Role};
+
+        let semiglobal = plumb_core::hash::group_hash(b"Thing Globals");
+        let mut writer = PackageWriter::new(IndexFormat::Long);
+        let glob = plumb_resources::Glob {
+            filename: [0; 64],
+            name: plumb_resources::glob::GlobName::Pascal {
+                name: b"Thing Globals".to_vec(),
+                filler_len: 0,
+            },
+        };
+        let key = |type_id, group, instance| ResourceKey::new(type_id, group, instance, 0);
+        writer
+            .add(key(TypeId::GLOB, 0x7F00_0001, 1), &glob.to_bytes(), Compression::None)
+            .unwrap();
+        for i in 0..trees {
+            let instance = 0x2000 + u32::from(i);
+            let src = format!("bhav 0x{instance:04X} \"Tree {i}\" {{\n    temp[0] = 1 -> true\n}}");
+            let bhav = simantics_asm::assemble(&src).unwrap().remove(0).bhav.to_bytes();
+            writer
+                .add(key(TypeId::BHAV, semiglobal, instance), &bhav, Compression::None)
+                .unwrap();
+        }
+        let package = dir.join("game/objects.package");
+        std::fs::create_dir_all(package.parent().unwrap()).unwrap();
+        std::fs::write(&package, writer.write().unwrap()).unwrap();
+        let db = dir.join("game.db");
+        let mut index = plumb_db::Index::open(&db).unwrap();
+        index
+            .update(&[Found {
+                path: package,
+                pack: "Base",
+                pack_order: 0,
+                rel: "Res/Objects/objects.package".to_owned(),
+                role: Role::Live,
+                position: Some(0),
+            }])
+            .unwrap();
+        index.derive(&[1]).unwrap();
+        (db, semiglobal)
+    }
+
+    #[test]
+    fn concurrent_declarations_all_land() {
+        const TREES: u16 = 16;
+        let dir = std::env::temp_dir().join(format!("plumb-library-declare-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (db, semiglobal) = semiglobal_index(&dir, TREES);
+        let library = dir.join("library");
+        let store = Store::new(vec![library.clone()]);
+        // Each tree named at once, then renamed at once: new declarations, then edits in place
+        // whose lengths move the others.
+        let rounds: [&dyn Fn(u16) -> String; 2] = [&|i| format!("first_{i}"), &|i| {
+            format!("renamed_{i}{}", "x".repeat(usize::from(i)))
+        }];
+        for name in rounds {
+            let indexes: Vec<plumb_db::Index> = (0..TREES).map(|_| plumb_db::Index::open(&db).unwrap()).collect();
+            let start = std::sync::Barrier::new(usize::from(TREES));
+            std::thread::scope(|s| {
+                for (i, index) in (0..TREES).zip(indexes) {
+                    let (store, start) = (&store, &start);
+                    let name = name(i);
+                    s.spawn(move || {
+                        let groups = index.groups().unwrap();
+                        let address = format!("plumb:tree/{semiglobal:08X}/{:X}#fn", 0x2000 + i);
+                        start.wait();
+                        declare(&index, &groups, store, 1, &address, "name", Some(&name)).unwrap();
+                    });
+                }
+            });
+            let path = library.join("semiglobals/ThingGlobals.sima");
+            let text = std::fs::read_to_string(&path).unwrap();
+            let parsed = sima::library::LibraryFile::parse(&path, 0, &text);
+            assert!(parsed.problems.is_empty(), "{:?}\n{text}", parsed.problems);
+            assert_eq!(parsed.trees.len(), usize::from(TREES), "{text}");
+            for i in 0..TREES {
+                let found: Vec<&str> = parsed
+                    .trees
+                    .iter()
+                    .filter(|t| t.instance == 0x2000 + i)
+                    .map(|t| t.name.as_str())
+                    .collect();
+                assert_eq!(found, [name(i).as_str()], "{text}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
