@@ -1,7 +1,7 @@
-//! `PLUMB_PATCH_REFPACK=1`: the game's RefPack decoder (`0xEC7728`, byte-by-byte copies) replaced by
+//! `refpack = "on"`: the game's RefPack decoder (`0xEC7728`, byte-by-byte copies) replaced by
 //! [`decode`](crate::decode). Its one caller, the DBPF resource read, guards it with SEH.
 //!
-//! `PLUMB_PATCH_REFPACK=verify` runs both on every stream instead: the game's into a scratch
+//! `refpack = "verify"` runs both on every stream instead: the game's into a scratch
 //! buffer, the clone into the game's buffer, and counts the streams whose result, consumed count
 //! or output differ. The first few differences are logged.
 
@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 use crate::decode::decode;
 use crate::detour::guarded;
 use crate::log;
+use crate::settings::RefPack;
 
-const VARIABLE: &str = "PLUMB_PATCH_REFPACK";
 const DECODER: usize = 0x00ec_7728;
 const DECODER_BYTES: [u8; 9] = [0x55, 0x8b, 0xec, 0x83, 0xec, 0x0c, 0x8b, 0x4d, 0x08];
 const LOGGED_DIFFERENCES: u64 = 8;
@@ -35,11 +35,11 @@ pub fn enabled() -> bool {
     MODE.load(Ordering::Relaxed) != 0
 }
 
-pub fn install() -> Result<Option<String>, String> {
-    let (mode, name) = match super::var(VARIABLE).as_deref() {
-        None | Some("0") => return Ok(None),
-        Some("verify") => (2, "verify against the game's decoder"),
-        Some(_) => (1, "replaced"),
+pub fn install(setting: RefPack) -> Result<Option<String>, String> {
+    let (mode, name) = match setting {
+        RefPack::Off => return Ok(None),
+        RefPack::Verify => (2, "verify against the game's decoder"),
+        RefPack::On => (1, "replaced"),
     };
     crate::game::expect_bytes("RefPack decoder", DECODER, &DECODER_BYTES)?;
     unsafe {

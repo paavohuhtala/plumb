@@ -25,13 +25,42 @@ const STEP_THREAD_PROLOGUE: [u8; 24] = [
 pub const VM_ERROR_THROW_INFO: usize = 0x012f_ef80;
 const VM_ERROR_THROW_INFO_BYTES: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x78, 0xef, 0x2f, 0x01];
 
+/// The game state machine, cached: `cdecl() -> manager`. Slot 0x14 returns the current state ID.
+pub const GAME_MANAGER: usize = 0x0079_9b65;
+const GAME_MANAGER_BYTES: [u8; 8] = [0xa1, 0xc0, 0x90, 0x48, 0x01, 0x85, 0xc0, 0x75];
+/// Where [`GAME_MANAGER`] caches the state machine (its `mov eax, [0x014890C0]`).
+const GAME_MANAGER_CACHE: usize = 0x0148_90c0;
+pub const GAME_STATE: usize = 0x14;
+
+/// Checks that this is the executable the plugin's addresses are for: the image base and the
+/// state machine, which everything uses. Each patch and hook checks its own sites too.
 pub fn check_executable() -> Result<(), String> {
     let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
     if base != IMAGE_BASE {
         return Err(format!("image base {base:#x}, expected {IMAGE_BASE:#x}"));
     }
+    expect_bytes("game manager", GAME_MANAGER, &GAME_MANAGER_BYTES)
+}
+
+/// Checks the VM sites the debugger hooks.
+pub fn check_vm() -> Result<(), String> {
     expect_bytes("step function", STEP_THREAD, &STEP_THREAD_PROLOGUE)?;
     expect_bytes("VM error throw info", VM_ERROR_THROW_INFO, &VM_ERROR_THROW_INFO_BYTES)
+}
+
+/// The current game state ID, without creating the state machine when it doesn't exist yet.
+/// Main thread.
+pub fn state_if_created() -> Option<u32> {
+    type Method0 = unsafe extern "thiscall" fn(usize) -> usize;
+    unsafe {
+        let manager = *(GAME_MANAGER_CACHE as *const usize);
+        if manager == 0 {
+            return None;
+        }
+        let vtable = *(manager as *const usize);
+        let get: Method0 = std::mem::transmute(*((vtable + GAME_STATE) as *const usize));
+        Some(get(manager) as u32)
+    }
 }
 
 pub(crate) fn expect_bytes(what: &str, address: usize, expected: &[u8]) -> Result<(), String> {

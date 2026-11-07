@@ -3,7 +3,6 @@
 //! Design: `docs/research/game-automation.md`.
 
 mod engine;
-mod main_thread;
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -13,16 +12,8 @@ use minhook::MinHook;
 use serde::Serialize;
 
 use crate::detour::guarded;
-use crate::log;
+use crate::{config, log, main_thread};
 
-/// Set by the launcher (`plumb game run`): `1` skips the intro movies.
-const SKIP_INTRO_VARIABLE: &str = "PLUMB_GAME_SKIP_INTRO";
-/// The same for games started without the launcher: `skip_intro = true` in `plumb-debugger.toml`
-/// ([`crate::settings`]), or this variable.
-const SKIP_INTRO_SETTING: &str = "PLUMB_PATCH_SKIP_INTRO";
-/// Set by the launcher: `1` skips the notice about packs without a sub-neighbourhood, a modal
-/// dialog that keeps the game paused until it is closed.
-const SKIP_NOTICE_VARIABLE: &str = "PLUMB_GAME_SKIP_NOTICE";
 const MAIN_THREAD_TIMEOUT: Duration = Duration::from_secs(10);
 
 static SKIP_INTRO: AtomicBool = AtomicBool::new(false);
@@ -41,15 +32,9 @@ type ModeSetFn = unsafe extern "thiscall" fn(usize, u32, u32) -> usize;
 /// Verifies the engine addresses and installs the hooks automation needs from the start.
 pub fn install() -> Result<(), String> {
     engine::verify()?;
-    SKIP_INTRO.store(
-        std::env::var(SKIP_INTRO_VARIABLE).is_ok_and(|v| v == "1")
-            || crate::patches::var(SKIP_INTRO_SETTING).and_then(|v| crate::settings::flag(&v)) == Some(true),
-        Ordering::Relaxed,
-    );
-    SKIP_NOTICE.store(
-        std::env::var(SKIP_NOTICE_VARIABLE).is_ok_and(|v| v == "1"),
-        Ordering::Relaxed,
-    );
+    let settings = &config::get().automation;
+    SKIP_INTRO.store(settings.skip_intro, Ordering::Relaxed);
+    SKIP_NOTICE.store(settings.skip_notice, Ordering::Relaxed);
     unsafe {
         let target = engine::MOVIE_START as *mut c_void;
         let original = MinHook::create_hook(target, movie_start_hook as MovieStartFn as *mut c_void)
@@ -62,7 +47,6 @@ pub fn install() -> Result<(), String> {
         ORIGINAL_PACK_NOTICE.store(original as usize, Ordering::Relaxed);
         MinHook::enable_hook(target).map_err(|status| format!("enable notice hook: {status:?}"))?;
     }
-    main_thread::install()?;
     log::line(format_args!(
         "automation ready; intro {}, pack notice {}",
         if SKIP_INTRO.load(Ordering::Relaxed) {
@@ -152,15 +136,10 @@ pub fn state() -> Result<State, String> {
     })
 }
 
-/// The game's main thread.
-pub fn main_thread() -> u32 {
-    main_thread::id()
-}
-
 /// The game state (0 before the state machine exists) and the last lot mode set, for the load
 /// profile's timeline. Main thread.
 pub fn screen() -> (u32, Option<u32>) {
-    let state = engine::game_state_if_created().unwrap_or(0);
+    let state = crate::game::state_if_created().unwrap_or(0);
     if state != 0 {
         hook_mode_manager();
     }

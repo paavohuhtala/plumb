@@ -121,7 +121,7 @@ Automation lives in the debugger plugin, on the game's main thread:
 - **Run a cheat line** through the cheat service. This covers `loadLot`, `quit`, property cheats and everything else in the console.
 - **Post a message**: create a standard message, set its type and data, and post it on the message server, as the UI's accelerators do.
 - **Report state**: the game state ID, the lot mode, and the clock's paused flag and speed, so clients wait on facts rather than timers.
-- **Skip the intro** when the launcher sets `PLUMB_GAME_SKIP_INTRO=1` or `plumb-debugger.toml` sets `skip_intro = true`, and **the pack notice** when the launcher sets `PLUMB_GAME_SKIP_NOTICE=1`.
+- **Skip the intro** and **the pack notice** with the plugin's `skip_intro` and `skip_notice` settings, which the launcher turns on ([debugger.md](../debugger.md#settings)).
 
 Requests reach the main thread through a hook on its message pump. Each engine function is checked against its expected first bytes at startup; automation stays off on a mismatch. Addresses and call details are in the local notes.
 

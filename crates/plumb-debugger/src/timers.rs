@@ -1,5 +1,6 @@
 //! Function timers for the load profile: inclusive time and calls of chosen game functions, given
-//! as `PLUMB_GAME_PROFILE_FUNCTIONS=<hex address>[=name],…` (`plumb game run --profile-function`).
+//! by the `automation.profile_functions` setting as `<hex address>[=name],…` (`plumb game run
+//! --profile-function`).
 //!
 //! Each target gets a stub, `push <index>; jmp entry`, as its detour. `entry` saves the caller's
 //! return address on a per-thread shadow stack, replaces it with `exit`, and jumps to the original
@@ -20,7 +21,6 @@ use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 
 use crate::log;
 
-const VARIABLE: &str = "PLUMB_GAME_PROFILE_FUNCTIONS";
 const MAX: usize = 64;
 const DEPTH: usize = 96;
 const STUB: usize = 10;
@@ -81,9 +81,10 @@ fn now() -> u64 {
 
 /// Installs the timers the launcher asked for. Called before the game's main thread runs.
 pub fn install(main_thread: u32) -> Result<(), String> {
-    let Ok(list) = std::env::var(VARIABLE) else {
+    let list = &crate::config::get().automation.profile_functions;
+    if list.is_empty() {
         return Ok(());
-    };
+    }
     MAIN_THREAD.store(main_thread, Ordering::Relaxed);
     let targets: Vec<(usize, String)> = list
         .split(',')
@@ -91,7 +92,7 @@ pub fn install(main_thread: u32) -> Result<(), String> {
         .map(|item| {
             let (address, name) = item.split_once('=').unwrap_or((item, ""));
             let address = usize::from_str_radix(address.trim().trim_start_matches("0x"), 16)
-                .map_err(|_| format!("bad address in {VARIABLE}: {item}"))?;
+                .map_err(|_| format!("bad address in profile_functions: {item}"))?;
             let name = if name.is_empty() {
                 format!("sub_{address:x}")
             } else {

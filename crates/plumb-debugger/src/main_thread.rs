@@ -1,9 +1,10 @@
-//! Runs plugin code on the game's main thread, between frames.
+//! Running plugin code on the game's main thread, between frames.
 //!
 //! The game pumps window messages with `PeekMessageA` once per frame on its main thread. A detour
-//! on it drains a queue of jobs before handing over to the original. Other threads queue a job
-//! and post `WM_NULL` to the main thread, so a job also runs while the game waits for messages.
-//! A job that hasn't started when its caller stops waiting is cancelled and never runs.
+//! on it calls the per-frame callbacks and drains a queue of jobs before handing over to the
+//! original. Other threads queue a job and post `WM_NULL` to the main thread, so a job also runs
+//! while the game waits for messages. A job that hasn't started when its caller stops waiting is
+//! cancelled and never runs.
 
 use std::collections::VecDeque;
 use std::ffi::c_void;
@@ -31,16 +32,19 @@ type Job = Box<dyn FnOnce() + Send>;
 type PeekFn = unsafe extern "system" fn(*mut MSG, HWND, u32, u32, u32) -> i32;
 
 static QUEUE: Mutex<VecDeque<Job>> = Mutex::new(VecDeque::new());
+static CALLBACKS: Mutex<Vec<fn(u32)>> = Mutex::new(Vec::new());
 static MAIN_THREAD: AtomicU32 = AtomicU32::new(0);
 static ORIGINAL_PEEK: AtomicUsize = AtomicUsize::new(0);
 static RUNNING: AtomicBool = AtomicBool::new(false);
+/// The game state as of the last pump; 0 before the state machine exists.
+static STATE: AtomicU32 = AtomicU32::new(0);
 
 // A job's progress.
 const QUEUED: u8 = 0;
 const STARTED: u8 = 1;
 const CANCELLED: u8 = 2;
 
-/// Hooks the message pump. Called while the game is still starting, before its main thread runs.
+/// Hooks the message pump.
 pub fn install() -> Result<(), String> {
     let main = main_thread_id().ok_or("no main thread found")?;
     MAIN_THREAD.store(main, Ordering::Relaxed);
@@ -63,6 +67,16 @@ pub fn install() -> Result<(), String> {
 /// The game's main thread, once [`install`] has found it.
 pub fn id() -> u32 {
     MAIN_THREAD.load(Ordering::Relaxed)
+}
+
+/// The game state as of the last pump; 0 before the state machine exists.
+pub fn state() -> u32 {
+    STATE.load(Ordering::Relaxed)
+}
+
+/// Calls `callback` with the game state on every pump.
+pub fn on_pump(callback: fn(u32)) {
+    CALLBACKS.lock().unwrap_or_else(|e| e.into_inner()).push(callback);
 }
 
 /// Runs `job` on the main thread and waits for its result. A job that hasn't started within
@@ -104,11 +118,11 @@ unsafe extern "system" fn peek_hook(msg: *mut MSG, window: HWND, first: u32, las
     if unsafe { GetCurrentThreadId() } == MAIN_THREAD.load(Ordering::Relaxed) && !RUNNING.swap(true, Ordering::Acquire)
     {
         guarded("the pump callbacks", (), || {
-            let state = super::engine::game_state_if_created().unwrap_or(0);
-            crate::testing::on_pump(state);
-            crate::profile::on_pump();
-            if crate::patches::any() {
-                crate::patches::on_pump(state);
+            let state = crate::game::state_if_created().unwrap_or(0);
+            STATE.store(state, Ordering::Relaxed);
+            let callbacks = CALLBACKS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            for callback in callbacks {
+                callback(state);
             }
         });
         loop {

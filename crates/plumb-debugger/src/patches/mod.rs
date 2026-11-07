@@ -1,53 +1,43 @@
 //! Load-time patches ([docs/research/load-times.md]). They speed up test runs; they belong in a
-//! separate plugin once that exists.
+//! separate plugin once that exists, so they use only the plugin's shared layer (settings, log,
+//! code writes, the main thread's pump) and install whether or not the debugger's VM hooks do.
 //!
-//! | Variable | Default | Patch |
+//! | Setting | Default | Patch |
 //! |---|---|---|
-//! | `PLUMB_PATCH_ALLOC=mimalloc\|off` | on | [`alloc`]: the game allocator replaced by mimalloc |
-//! | `PLUMB_PATCH_LOADSCREEN=<factor>` | off | [`loadscreen`]: the loading screens' animation plays faster |
-//! | `PLUMB_PATCH_REFPACK=1\|verify` | off | [`refpack`]: a faster RefPack decoder |
-//! | `PLUMB_PATCH_MEMORY_LOG=<minutes>` | off | [`memory`]: memory figures to `plumb-memory.log` |
+//! | `alloc = "mimalloc" \| "off"` | on | [`alloc`]: the game allocator replaced by mimalloc |
+//! | `loadscreen = <factor>` | off | [`loadscreen`]: the loading screens' animation plays faster |
+//! | `refpack = "on" \| "verify"` | off | [`refpack`]: a faster RefPack decoder |
+//! | `memory_log = <minutes>` | off | [`memory`]: memory figures to `plumb-memory.log` |
 //!
-//! A game started without the launcher reads the same settings from `plumb-debugger.toml` next to
-//! the plugin ([`config`]); the environment takes precedence. Each patch checks the bytes it
+//! The settings are the `[patches]` table ([`crate::settings`]). Each patch checks the bytes it
 //! changes or hooks first and stays off on a mismatch.
 
 pub mod alloc;
-pub mod config;
 pub mod loadscreen;
 pub mod memory;
 pub mod refpack;
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
-use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
 use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
-use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
 use crate::log;
+use crate::settings::Patches;
 
-/// The game state as of the last main-thread pump; 0 before the state machine exists.
-static STATE: AtomicU32 = AtomicU32::new(0);
+/// How often the patch counters are logged.
+const STATS_INTERVAL: Duration = Duration::from_secs(60);
 
-/// The value of a patch variable, if set and not empty: from the environment, else from
-/// `plumb-debugger.toml`.
-pub(crate) fn var(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .or_else(|| config::get(name))
-        .map(|v| v.trim().to_ascii_lowercase())
-        .filter(|v| !v.is_empty())
-}
+static LAST_STATS: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// Installs the patches that are on. Called before the game's main thread runs.
-pub fn install() {
+pub fn install(settings: &Patches) {
     let results = [
-        ("alloc", alloc::install()),
-        ("refpack", refpack::install()),
-        ("loadscreen", loadscreen::install()),
-        ("memory log", memory::install()),
+        ("alloc", alloc::install(settings.alloc)),
+        ("refpack", refpack::install(settings.refpack)),
+        ("loadscreen", loadscreen::install(settings.loadscreen)),
+        ("memory log", memory::install(settings.memory_log)),
     ];
     for (name, result) in results {
         match result {
@@ -56,6 +46,7 @@ pub fn install() {
             Err(problem) => log::line(format_args!("patch {name} unavailable: {problem}")),
         }
     }
+    *LAST_STATS.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
 }
 
 /// Whether any patch is on.
@@ -63,14 +54,16 @@ pub fn any() -> bool {
     alloc::enabled() || refpack::enabled() || loadscreen::enabled() || memory::enabled()
 }
 
-/// Called on the main thread between frames.
-pub fn on_pump(state: u32) {
-    STATE.store(state, Ordering::Relaxed);
-}
-
-/// The game state as of the last pump.
-pub fn state() -> u32 {
-    STATE.load(Ordering::Relaxed)
+/// Called from the plugin's own thread every few dozen milliseconds: the memory log, and the
+/// counters to the plugin log once a minute.
+pub fn tick() {
+    memory::tick();
+    let mut last = LAST_STATS.lock().unwrap_or_else(|e| e.into_inner());
+    if any() && last.is_some_and(|t| t.elapsed() >= STATS_INTERVAL) {
+        *last = Some(Instant::now());
+        drop(last);
+        log::line(format_args!("patches: {}", report()));
+    }
 }
 
 /// Each patch's mode and counters.
@@ -94,30 +87,4 @@ pub(crate) fn ms(ticks: u64) -> f64 {
     let mut frequency = 0i64;
     unsafe { QueryPerformanceFrequency(&mut frequency) };
     ticks as f64 * 1000.0 / frequency.max(1) as f64
-}
-
-/// Overwrites code at `address` after checking that it holds `expected`.
-pub(crate) unsafe fn patch_code(address: usize, expected: &[u8], new: &[u8]) -> Result<(), String> {
-    crate::game::expect_bytes("patch site", address, expected)?;
-    unsafe { write_protected(address, new) }
-}
-
-/// Writes `bytes` at `address`, lifting the page protection for the write.
-pub(crate) unsafe fn write_protected(address: usize, bytes: &[u8]) -> Result<(), String> {
-    unsafe {
-        let mut old = 0;
-        if VirtualProtect(address as _, bytes.len(), PAGE_EXECUTE_READWRITE, &mut old) == 0 {
-            return Err(format!("VirtualProtect {address:#x} failed"));
-        }
-        if bytes.len() == 4 && address.is_multiple_of(4) {
-            // A single aligned store, so a thread jumping through a pointer sees the old or the new one.
-            let value = u32::from_le_bytes(bytes.try_into().unwrap());
-            (*(address as *const AtomicU32)).store(value, Ordering::SeqCst);
-        } else {
-            std::ptr::copy_nonoverlapping(bytes.as_ptr(), address as *mut u8, bytes.len());
-        }
-        VirtualProtect(address as _, bytes.len(), old, &mut old);
-        FlushInstructionCache(GetCurrentProcess(), address as _, bytes.len());
-    }
-    Ok(())
 }

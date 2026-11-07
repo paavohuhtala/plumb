@@ -4,9 +4,8 @@
 //!
 //! Only the user the game runs as (and the system) can open the pipe, only from this machine, and
 //! the plugin creates the pipe's first instance itself, so no other process can claim the name
-//! first. Requests are capped at [`MAX_LINE`] bytes and the clients at [`MAX_CLIENTS`]. A game
-//! started without the launcher can turn the channel off with `control = false` in
-//! `plumb-debugger.toml`; the launcher turns it on with `PLUMB_GAME_CONTROL=1`.
+//! first. Requests are capped at [`MAX_LINE`] bytes and the clients at [`MAX_CLIENTS`]. The
+//! `automation.control` setting turns the channel off ([`crate::settings`]).
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -31,24 +30,18 @@ use windows_sys::Win32::System::Pipes::{
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId, OpenProcessToken};
 
-use crate::{automation, capture, detour, log, patches, profile, settings, testing};
+use crate::{automation, capture, config, detour, log, profile, testing};
 
 const BUFFER: u32 = 64 * 1024;
 /// The longest request line, in bytes.
 const MAX_LINE: usize = 64 * 1024;
 /// The most clients connected at once.
 const MAX_CLIENTS: usize = 8;
-/// Set by the launcher: `1` serves the channel whatever the settings file says.
-const VARIABLE: &str = "PLUMB_GAME_CONTROL";
 
 static CLIENTS: AtomicUsize = AtomicUsize::new(0);
 
 pub fn start() {
-    let on = match std::env::var(VARIABLE).ok().and_then(|v| settings::flag(&v)) {
-        Some(on) => on,
-        None => patches::config::control().unwrap_or(true),
-    };
-    if !on {
+    if !config::get().automation.control {
         log::line(format_args!("control channel off"));
         return;
     }

@@ -48,6 +48,18 @@ const PUSH_FRAME_BYTES: [u8; 10] = [0x55, 0x8b, 0xec, 0x6a, 0xff, 0x68, 0x88, 0x
 const THREAD_STEP: usize = 0x34;
 /// Set while a synchronous run is in progress; the run saves and restores it.
 const SYNC_RUN_FLAG: usize = 0x0140_b8d0;
+/// Where the synchronous run (`vm_RunTreeToCompletion`) saves and clears the flag:
+/// `mov al, [flag]; mov byte [flag], 0`.
+const SYNC_RUN_FLAG_SITE: usize = 0x0092_9beb;
+const SYNC_RUN_FLAG_SITE_BYTES: [u8; 12] = [0xa0, 0xd0, 0xb8, 0x40, 0x01, 0xc6, 0x05, 0xd0, 0xb8, 0x40, 0x01, 0x00];
+const _: () = assert!(
+    u32::from_le_bytes([
+        SYNC_RUN_FLAG_SITE_BYTES[1],
+        SYNC_RUN_FLAG_SITE_BYTES[2],
+        SYNC_RUN_FLAG_SITE_BYTES[3],
+        SYNC_RUN_FLAG_SITE_BYTES[4]
+    ]) == SYNC_RUN_FLAG as u32
+);
 
 // Object layout.
 const OBJECT_TABLE: usize = 0x1b8;
@@ -103,7 +115,8 @@ unsafe extern "C" {
 
 pub fn verify() -> Result<(), String> {
     expect_bytes("run tree now", RUN_TREE_NOW, &RUN_TREE_NOW_BYTES)?;
-    expect_bytes("push frame", PUSH_FRAME, &PUSH_FRAME_BYTES)
+    expect_bytes("push frame", PUSH_FRAME, &PUSH_FRAME_BYTES)?;
+    expect_bytes("synchronous run flag", SYNC_RUN_FLAG_SITE, &SYNC_RUN_FLAG_SITE_BYTES)
 }
 
 /// Whether `thread` looks like a VM thread: its vtable's step slot is the step function.
