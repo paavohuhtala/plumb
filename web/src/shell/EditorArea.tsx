@@ -1,5 +1,5 @@
 // The editor area: tabsets of routes. Drag a tab to an edge to split; double-click the preview tab to keep it.
-import { useCallback, useEffect, useRef } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef } from "react";
 import { Separator, TabCloseButton, Workspace, type Orientation, type TabRenderProps } from "react-resizable-panels";
 import { entityKind, keyTitle } from "../lib/keys";
 import {
@@ -18,19 +18,22 @@ import { categoryName } from "../lib/catalog";
 import { useCatalog, useObject, useTree } from "../lib/queries";
 import { href, isObjectPart, isResourcePart, isTreePart, type Route } from "../route";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
+import { Note } from "../ui/Note";
 import { Icon, type IconName } from "../ui/Icon";
-import { PackagePage } from "../views/package/PackagePage";
-import { ResourcePage } from "../views/resource/ResourcePage";
-import { HomePage } from "../views/home/HomePage";
-import { TreePage } from "../views/tree/TreePage";
-import { CatalogView } from "../views/catalog/CatalogView";
-import { DiffPage } from "../views/diff/DiffPage";
 import { useDocs } from "../views/docs/docs";
-import { DocsPage } from "../views/docs/DocsPage";
-import { LuaPage } from "../views/lua/LuaPage";
-import { ModsPage } from "../views/mods/ModsPage";
-import { ObjectPage } from "../views/object/ObjectPage";
 import styles from "./EditorArea.module.css";
+
+// The views load when a tab first shows one, so the page starts with the shell alone.
+const PackagePage = lazy(() => import("../views/package/PackagePage").then((m) => ({ default: m.PackagePage })));
+const ResourcePage = lazy(() => import("../views/resource/ResourcePage").then((m) => ({ default: m.ResourcePage })));
+const HomePage = lazy(() => import("../views/home/HomePage").then((m) => ({ default: m.HomePage })));
+const TreePage = lazy(() => import("../views/tree/TreePage").then((m) => ({ default: m.TreePage })));
+const CatalogView = lazy(() => import("../views/catalog/CatalogView").then((m) => ({ default: m.CatalogView })));
+const DiffPage = lazy(() => import("../views/diff/DiffPage").then((m) => ({ default: m.DiffPage })));
+const DocsPage = lazy(() => import("../views/docs/DocsPage").then((m) => ({ default: m.DocsPage })));
+const LuaPage = lazy(() => import("../views/lua/LuaPage").then((m) => ({ default: m.LuaPage })));
+const ModsPage = lazy(() => import("../views/mods/ModsPage").then((m) => ({ default: m.ModsPage })));
+const ObjectPage = lazy(() => import("../views/object/ObjectPage").then((m) => ({ default: m.ObjectPage })));
 
 const defaultModel = savedModel() ?? initialModel();
 
@@ -109,7 +112,9 @@ function TabContent({ tab }: { tab: EditorTab }) {
   return (
     <div className={styles.content}>
       <ErrorBoundary name="This tab" resetKey={href(tab.data.route)}>
-        <TabView tab={tab} />
+        <Suspense fallback={<Note kind="loading">Loading</Note>}>
+          <TabView tab={tab} />
+        </Suspense>
       </ErrorBoundary>
     </div>
   );

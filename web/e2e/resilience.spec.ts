@@ -69,7 +69,8 @@ test("a lost session is said so once, not retried for ever", async ({ page, visi
   await page.reload();
   // The banner is the first alert; the views whose requests failed say the same in their own places.
   await expect(page.getByRole("alert").first()).toContainText("no longer accepts this page");
-  // Queries aren't repeated for a token that stays refused.
+  // Views still loading ask once each; after they have, queries aren't repeated for a token that stays refused.
+  await page.waitForTimeout(1500);
   const settled = requests;
   await page.waitForTimeout(1500);
   expect(requests).toBe(settled);
