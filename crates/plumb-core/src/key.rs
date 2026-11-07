@@ -121,6 +121,17 @@ impl TypeId {
         KNOWN.iter().find(|(id, _)| *id == self).map(|(_, name)| *name)
     }
 
+    /// What a resource of this type is, in a few plain words for people who don't know the type codes
+    /// ("3D mesh", "Lighting script"); `None` for types without one.
+    pub fn summary(self) -> Option<&'static str> {
+        SUMMARIES.iter().find(|(id, _)| *id == self).map(|(_, text)| *text)
+    }
+
+    /// Every type with a summary.
+    pub fn summaries() -> impl Iterator<Item = (TypeId, &'static str)> {
+        SUMMARIES.iter().copied()
+    }
+
     /// The type a name gives: a known name, a FourCC, or a hex value.
     pub fn from_name(name: &str) -> Option<Self> {
         if let Some((id, _)) = KNOWN.iter().find(|(_, n)| n.eq_ignore_ascii_case(name)) {
@@ -152,6 +163,65 @@ const KNOWN: &[(TypeId, &str)] = &[
     (TypeId::MMAT, "MMAT"),
 ];
 
+/// Plain-language summaries for the types modders meet, as the editor shows them on hover.
+const SUMMARIES: &[(TypeId, &str)] = &[
+    // Behaviour
+    (TypeId::BHAV, "SimAntics behaviour tree (script)"),
+    (TypeId::BCON, "Constants for behaviour trees"),
+    (TypeId::TRCN, "Names of behaviour constants"),
+    (TypeId::TPRP, "Names of a tree's parameters and locals"),
+    (TypeId::OBJD, "Object definition"),
+    (TypeId::OBJF, "Which trees handle an object's engine events"),
+    (TypeId::TTAB, "Interactions (pie menu entries)"),
+    (TypeId::TTAS, "Interaction names"),
+    (TypeId::GLOB, "Link to a semi-global group of shared trees"),
+    (TypeId::SLOT, "Routing slots: where Sims stand to use an object"),
+    (TypeId::fourcc(b"NREF"), "Object name"),
+    (TypeId(0x9012_468B), "Lua script for an object"),
+    (TypeId(0x9012_468A), "Global Lua script"),
+    // Text
+    (TypeId::STR, "Text strings"),
+    (TypeId::fourcc(b"CTSS"), "Catalog name and description"),
+    (TypeId::fourcc(b"CATS"), "Catalog text"),
+    // Visual
+    (TypeId::GMDC, "3D mesh"),
+    (TypeId::GMND, "Mesh node: places a mesh in a model"),
+    (TypeId::SHPE, "Shape: the meshes and materials of a model"),
+    (TypeId::CRES, "Model (scene graph)"),
+    (TypeId::TXMT, "Material"),
+    (TypeId::TXTR, "Texture"),
+    (TypeId::LIFO, "Large texture image level"),
+    (TypeId::MMAT, "Colour option (material override)"),
+    (TypeId::ANIM, "Animation"),
+    (TypeId(0xC9C8_1B9B), "Ambient light"),
+    (TypeId(0xC9C8_1BA3), "Directional light"),
+    (TypeId(0xC9C8_1BA9), "Point light"),
+    (TypeId(0xC9C8_1BAD), "Spot light"),
+    (TypeId(0xADEE_8D84), "Lighting script"),
+    (TypeId(0xCD7F_E87A), "Material shader"),
+    (TypeId(0xEA51_18B0), "Visual effects list"),
+    (TypeId::IMG, "Image (JPG, TGA or PNG)"),
+    // Catalog and CAS
+    (TypeId::THREE_IDR, "List of linked resources"),
+    (TypeId::GZPS, "Property set of a CAS or catalog item"),
+    (TypeId::BINX, "Catalog entry index"),
+    (TypeId::AGED, "Age data (Create-a-Sim)"),
+    (TypeId(0xCCA8_E925), "Object XML"),
+    // Packages
+    (TypeId::DIR, "Directory of compressed resources"),
+    (TypeId::fourcc(b"NmaP"), "Name map: resource names in a package"),
+    (TypeId(0xCDB4_67B8), "Content registry record"),
+    (TypeId::VERS, "Version information"),
+    // Saves
+    (TypeId(0xAACE_2EFB), "Sim description"),
+    (TypeId(0xCC36_4C2A), "Sim relationship"),
+    (TypeId::fourcc(b"FAMI"), "Family"),
+    (TypeId::fourcc(b"NGBH"), "Neighbourhood data"),
+    (TypeId(0x0BF9_99E7), "Lot description"),
+    (TypeId(0xAC8A_7A2E), "Neighbourhood ID"),
+    (TypeId(0xCD95_548E), "Wants and fears"),
+];
+
 impl fmt::Display for TypeId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.name())
@@ -167,6 +237,17 @@ impl fmt::Debug for TypeId {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn summaries_name_each_type_once() {
+        let mut ids: Vec<u32> = TypeId::summaries().map(|(t, _)| t.0).collect();
+        let n = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), n);
+        assert_eq!(TypeId::GMDC.summary(), Some("3D mesh"));
+        assert_eq!(TypeId(0x0000_0001).summary(), None);
+    }
 
     #[test]
     fn fourcc_names() {

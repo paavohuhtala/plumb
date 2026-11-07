@@ -64,6 +64,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/library", get(library))
         .route("/api/libraries", get(libraries))
         .route("/api/types", get(types))
+        .route("/api/type-summaries", get(type_summaries))
         .route("/api/resources", get(resources))
         .route("/api/agents", get(agents))
         .route("/api/callers", get(callers))
@@ -563,6 +564,19 @@ async fn search_page(
 async fn libraries(State(state): State<Shared>) -> Result<Json<Vec<api::LibrarySummary>>, Failure> {
     let libraries = blocking(&state, |ws| ws.libraries()).await?;
     Ok(Json(libraries.to_vec()))
+}
+
+/// Every resource type with a plain-language summary.
+async fn type_summaries() -> Json<Vec<api::TypeSummary>> {
+    Json(
+        plumb_core::TypeId::summaries()
+            .map(|(t, summary)| api::TypeSummary {
+                type_name: t.name(),
+                type_id: t.0,
+                summary: summary.to_owned(),
+            })
+            .collect(),
+    )
 }
 
 async fn types(State(state): State<Shared>) -> Result<Json<Vec<api::ResourceType>>, Failure> {

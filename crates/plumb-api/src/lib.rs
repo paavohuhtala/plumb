@@ -259,6 +259,16 @@ pub struct ResourceType {
     pub count: u32,
 }
 
+/// What a resource type is, in plain words, for the editor's hover labels.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TypeSummary {
+    /// The name the API uses for the type elsewhere: a known name, FourCC or hex.
+    pub type_name: String,
+    pub type_id: u32,
+    pub summary: String,
+}
+
 /// The winning copy of a key, in a listing of one type.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
