@@ -19,6 +19,8 @@ pub struct BhavStats {
     pub bhavs: usize,
     pub parse_errors: usize,
     pub round_trip_mismatches: usize,
+    /// Packages and resources that couldn't be read.
+    pub skipped: Vec<String>,
     pub examples: Vec<String>,
     pub format: Histogram,
     pub tree_type: Histogram,
@@ -51,6 +53,7 @@ impl BhavStats {
         self.bhavs += other.bhavs;
         self.parse_errors += other.parse_errors;
         self.round_trip_mismatches += other.round_trip_mismatches;
+        self.skipped.extend(other.skipped);
         for e in other.examples {
             if self.examples.len() < 20 {
                 self.examples.push(e);
@@ -156,19 +159,30 @@ pub fn run(config: &Config, out_dir: &Path) -> Result<()> {
     std::fs::create_dir_all(out_dir)?;
     let json = serde_json::json!({ "install": maxis, "downloads": downloads, "formats_by_source": by_source });
     std::fs::write(out_dir.join("bhav.json"), serde_json::to_string_pretty(&json)?)?;
-    let md = report(&maxis, &downloads, &by_source);
+    let skipped = [maxis.skipped.as_slice(), &downloads.skipped].concat();
+    let md = report(&maxis, &downloads, &by_source) + &super::skipped_section(&skipped);
     std::fs::write(out_dir.join("bhav.md"), &md)?;
     println!("{md}");
-    Ok(())
+    super::verdict(&skipped, maxis.round_trip_mismatches + downloads.round_trip_mismatches)
 }
 
 fn survey_package(file: &PackageFile) -> BhavStats {
     let mut stats = BhavStats::default();
-    let Ok(package) = Package::open(&file.path) else {
-        return stats;
+    let package = match Package::open(&file.path) {
+        Ok(package) => package,
+        Err(e) => {
+            stats.skipped.push(super::unreadable(file, None, e));
+            return stats;
+        }
     };
     for entry in package.entries_of_type(TypeId::BHAV) {
-        let Ok(data) = package.read(entry) else { continue };
+        let data = match package.read(entry) {
+            Ok(data) => data,
+            Err(e) => {
+                stats.skipped.push(super::unreadable(file, Some(&entry.key), e));
+                continue;
+            }
+        };
         let context = || format!("{} {} {}", file.source, file.relative_path(), entry.key);
         match Bhav::parse(&data) {
             Ok(bhav) => {

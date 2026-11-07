@@ -28,6 +28,8 @@ pub struct UnpackStats {
     /// Packages without BHAVs, skipped without `--all`.
     pub skipped: usize,
     pub unreadable: usize,
+    /// The unreadable packages, and why.
+    pub unreadable_packages: Vec<String>,
     /// Packages unpack refused (duplicate keys).
     pub refused: usize,
     /// Packages whose tree fails to build or loses or changes a resource.
@@ -58,6 +60,7 @@ impl UnpackStats {
         self.packages += other.packages;
         self.skipped += other.skipped;
         self.unreadable += other.unreadable;
+        self.unreadable_packages.extend(other.unreadable_packages);
         self.refused += other.refused;
         self.mismatches += other.mismatches;
         self.resources += other.resources;
@@ -96,10 +99,14 @@ pub fn run(config: &Config, out_dir: &Path, all: bool, sima: bool) -> Result<()>
 
     std::fs::create_dir_all(out_dir)?;
     std::fs::write(out_dir.join("unpack.json"), serde_json::to_string_pretty(&by_source)?)?;
-    let md = report(&by_source, started.elapsed().as_secs_f64(), sima);
+    let skipped: Vec<String> = by_source
+        .values()
+        .flat_map(|s| s.unreadable_packages.iter().cloned())
+        .collect();
+    let md = report(&by_source, started.elapsed().as_secs_f64(), sima) + &super::skipped_section(&skipped);
     std::fs::write(out_dir.join("unpack.md"), &md)?;
     println!("{md}");
-    Ok(())
+    super::verdict(&skipped, by_source.values().map(|s| s.mismatches).sum())
 }
 
 fn survey_package(file: &PackageFile, base: &PackageSymbols, all: bool, sima: bool) -> UnpackStats {
@@ -108,9 +115,13 @@ fn survey_package(file: &PackageFile, base: &PackageSymbols, all: bool, sima: bo
         ..Default::default()
     };
     let context = format!("{} {}", file.source, file.relative_path());
-    let Ok(original) = Package::open(&file.path) else {
-        stats.unreadable = 1;
-        return stats;
+    let original = match Package::open(&file.path) {
+        Ok(original) => original,
+        Err(e) => {
+            stats.unreadable = 1;
+            stats.unreadable_packages.push(super::unreadable(file, None, e));
+            return stats;
+        }
     };
     if !all && original.entries_of_type(TypeId::BHAV).next().is_none() {
         stats.skipped = 1;
@@ -258,6 +269,7 @@ fn report(by_source: &BTreeMap<String, UnpackStats>, seconds: f64, sima: bool) -
         row(w, source, s);
         total.merge(UnpackStats {
             examples: Vec::new(),
+            unreadable_packages: Vec::new(),
             kept_raw: s.kept_raw.clone(),
             raw_files: s.raw_files.clone(),
             ..*s

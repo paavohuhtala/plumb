@@ -28,6 +28,8 @@ pub struct SasmStats {
     pub nodes: usize,
     pub assemble_errors: usize,
     pub mismatches: usize,
+    /// Packages and resources that couldn't be read.
+    pub skipped: Vec<String>,
     pub text_bytes: usize,
     pub resource_bytes: usize,
     pub examples: Vec<String>,
@@ -53,6 +55,7 @@ impl SasmStats {
         self.nodes += other.nodes;
         self.assemble_errors += other.assemble_errors;
         self.mismatches += other.mismatches;
+        self.skipped.extend(other.skipped);
         self.text_bytes += other.text_bytes;
         self.resource_bytes += other.resource_bytes;
         for e in other.examples {
@@ -157,20 +160,33 @@ pub fn run(config: &Config, out_dir: &Path) -> Result<()> {
     std::fs::create_dir_all(out_dir)?;
     let json = serde_json::json!({ "install": install, "downloads": downloads });
     std::fs::write(out_dir.join("sasm.json"), serde_json::to_string_pretty(&json)?)?;
-    let md = report(&install, &downloads, elapsed.as_secs_f64());
+    let skipped = [install.skipped.as_slice(), &downloads.skipped].concat();
+    let md = report(&install, &downloads, elapsed.as_secs_f64()) + &super::skipped_section(&skipped);
     std::fs::write(out_dir.join("sasm.md"), &md)?;
     println!("{md}");
-    Ok(())
+    // Text that doesn't assemble again fails the round trip as much as different bytes do.
+    let failed = install.mismatches + downloads.mismatches + install.assemble_errors + downloads.assemble_errors;
+    super::verdict(&skipped, failed)
 }
 
 fn survey_package(file: &PackageFile) -> SasmStats {
     let mut stats = SasmStats::default();
-    let Ok(package) = Package::open(&file.path) else {
-        return stats;
+    let package = match Package::open(&file.path) {
+        Ok(package) => package,
+        Err(e) => {
+            stats.skipped.push(super::unreadable(file, None, e));
+            return stats;
+        }
     };
     let symbols = PackageSymbols::new(&package);
     for entry in package.entries_of_type(TypeId::BHAV) {
-        let Ok(data) = package.read(entry) else { continue };
+        let data = match package.read(entry) {
+            Ok(data) => data,
+            Err(e) => {
+                stats.skipped.push(super::unreadable(file, Some(&entry.key), e));
+                continue;
+            }
+        };
         let Ok(bhav) = Bhav::parse(&data) else { continue };
         let context = || format!("{} {} {}", file.source, file.relative_path(), entry.key);
         stats.bhavs += 1;

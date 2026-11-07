@@ -76,34 +76,53 @@ fn merge(into: &mut Stats, from: Stats) {
 
 pub fn run(config: &Config, out_dir: &Path) -> Result<()> {
     let files = corpus::collect(config);
-    let per_file: Vec<(bool, Stats)> = files
+    let per_file: Vec<(bool, Stats, Vec<String>)> = files
         .par_iter()
-        .map(|f| (f.source == "Downloads", survey_package(f)))
+        .map(|f| {
+            let (stats, skipped) = survey_package(f);
+            (f.source == "Downloads", stats, skipped)
+        })
         .collect();
     let (mut install, mut downloads) = (Stats::new(), Stats::new());
-    for (is_download, stats) in per_file {
+    let mut skipped = Vec::new();
+    for (is_download, stats, unreadable) in per_file {
         merge(if is_download { &mut downloads } else { &mut install }, stats);
+        skipped.extend(unreadable);
     }
 
     std::fs::create_dir_all(out_dir)?;
-    let json = serde_json::json!({ "install": install, "downloads": downloads });
+    let json = serde_json::json!({ "install": install, "downloads": downloads, "skipped": skipped });
     std::fs::write(out_dir.join("resources.json"), serde_json::to_string_pretty(&json)?)?;
-    let md = report(&install, &downloads);
+    let md = report(&install, &downloads) + &super::skipped_section(&skipped);
     std::fs::write(out_dir.join("resources.md"), &md)?;
     println!("{md}");
-    Ok(())
+    let mismatches = install
+        .values()
+        .chain(downloads.values())
+        .map(|s| s.round_trip_mismatches)
+        .sum();
+    super::verdict(&skipped, mismatches)
 }
 
-fn survey_package(file: &PackageFile) -> Stats {
+/// The package's statistics, and the package or the resources that couldn't be read.
+fn survey_package(file: &PackageFile) -> (Stats, Vec<String>) {
     let mut stats = Stats::new();
-    let Ok(package) = Package::open(&file.path) else {
-        return stats;
+    let mut skipped = Vec::new();
+    let package = match Package::open(&file.path) {
+        Ok(package) => package,
+        Err(e) => return (stats, vec![super::unreadable(file, None, e)]),
     };
     for entry in &package.entries {
         if !TYPES.contains(&entry.key.type_id) {
             continue;
         }
-        let Ok(data) = package.read(entry) else { continue };
+        let data = match package.read(entry) {
+            Ok(data) => data,
+            Err(e) => {
+                skipped.push(super::unreadable(file, Some(&entry.key), e));
+                continue;
+            }
+        };
         let s = stats.entry(entry.key.type_id.name()).or_default();
         s.resources += 1;
         let context = || format!("{} {} {}", file.source, file.relative_path(), entry.key);
@@ -126,7 +145,7 @@ fn survey_package(file: &PackageFile) -> Stats {
     for s in stats.values_mut() {
         s.examples.truncate(MAX_EXAMPLES);
     }
-    stats
+    (stats, skipped)
 }
 
 /// Parses one resource and returns its re-serialized bytes and tags.
