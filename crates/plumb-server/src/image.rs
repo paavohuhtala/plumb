@@ -44,22 +44,161 @@ pub fn meta(index: &Index, key: &str, copy: Option<&str>) -> Result<api::Texture
 
 /// Mip level `mip` (0, the full size, by default) of a texture's first image, as PNG.
 pub fn png(index: &Index, key: &str, copy: Option<&str>, mip: usize) -> Result<Vec<u8>> {
+    Ok(render(
+        index,
+        key,
+        copy,
+        Options {
+            mip,
+            ..Options::default()
+        },
+    )?
+    .bytes)
+}
+
+/// Which image of a texture to render, and how.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Options {
+    /// The mip level, 0 the full size.
+    pub mip: usize,
+    /// The image of a cube map: +X, -X, +Y, -Y, +Z, -Z.
+    pub face: usize,
+    /// The stored DXT levels in a KTX container, every mip level, rather than one decoded PNG.
+    pub ktx: bool,
+    /// A height map as a tangent-space normal map.
+    pub normal: bool,
+}
+
+/// An encoded image and its media type.
+pub struct Rendered {
+    pub kind: &'static str,
+    pub bytes: Vec<u8>,
+}
+
+/// One image of a texture: a decoded PNG of one mip level (RGBA, V down as stored), that level
+/// of a height map converted to a normal map, or with `ktx` all the levels as stored.
+pub fn render(index: &Index, key: &str, copy: Option<&str>, o: Options) -> Result<Rendered> {
     let (query, t) = texture(index, key, copy)?;
+    let Some(levels) = t.textures.get(o.face) else {
+        bail!(BadRequest(format!(
+            "{query} has {} images, none at {}",
+            t.textures.len(),
+            o.face
+        )));
+    };
     let sizes = t.levels();
-    let (Some(&(w, h)), Some(level)) = (sizes.get(mip), t.textures.first().and_then(|l| l.get(mip))) else {
-        bail!(BadRequest(format!("{query} has no mip level {mip}")));
+    let level_data = |mip: usize| -> Result<Vec<u8>> {
+        match levels.get(mip) {
+            Some(Level::Inline(data)) => Ok(data.clone()),
+            Some(Level::Lifo(name)) => Ok(lifo(index, &query, name)?.data),
+            None => bail!(BadRequest(format!("{query} has no mip level {mip}"))),
+        }
     };
-    let pixels = match level {
-        Level::Inline(data) => data.clone(),
-        Level::Lifo(name) => lifo(index, &query, name)?.data,
+    if o.ktx {
+        let Some(internal) = ktx_format(t.format) else {
+            bail!(BadRequest(format!("{query} isn't DXT, so it has no KTX form")));
+        };
+        let mut images = Vec::new();
+        for mip in 0..sizes.len().min(levels.len()) {
+            images.push(level_data(mip)?);
+        }
+        let (w, h) = sizes[0];
+        return Ok(Rendered {
+            kind: "image/ktx",
+            bytes: ktx(internal, w, h, &images),
+        });
+    }
+    let (Some(&(w, h)), true) = (sizes.get(o.mip), o.mip < levels.len()) else {
+        bail!(BadRequest(format!("{query} has no mip level {}", o.mip)));
     };
+    let pixels = level_data(o.mip)?;
     let rgba = txtr::decode(t.format, w, h, &pixels).with_context(|| format!("decoding {query}"))?;
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, w, h);
-    encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
-    encoder.write_header()?.write_image_data(&rgba)?;
-    Ok(out)
+    if o.normal {
+        if !matches!(t.format, 6 | 7) {
+            bail!(BadRequest(format!("{query} is no height map")));
+        }
+        encoder.set_color(png::ColorType::Rgb);
+        encoder
+            .write_header()?
+            .write_image_data(&normal_map(&rgba, w, h, t.bump_scale))?;
+    } else {
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.write_header()?.write_image_data(&rgba)?;
+    }
+    Ok(Rendered {
+        kind: "image/png",
+        bytes: out,
+    })
+}
+
+/// The OpenGL internal format of a DXT texture, in the variants that keep the alpha: DXT1 with
+/// its 1-bit alpha.
+fn ktx_format(format: u32) -> Option<u32> {
+    match format {
+        4 => Some(0x83F1),
+        5 => Some(0x83F2),
+        8 => Some(0x83F3),
+        _ => None,
+    }
+}
+
+/// A KTX 1 container of compressed `levels`, the largest first.
+fn ktx(internal_format: u32, width: u32, height: u32, levels: &[Vec<u8>]) -> Vec<u8> {
+    let mut out = vec![
+        0xAB, b'K', b'T', b'X', b' ', b'1', b'1', 0xBB, b'\r', b'\n', 0x1A, b'\n',
+    ];
+    for word in [
+        0x0403_0201, // endianness
+        0,           // glType
+        1,           // glTypeSize
+        0,           // glFormat
+        internal_format,
+        0x1908, // glBaseInternalFormat, RGBA
+        width,
+        height,
+        0, // depth
+        0, // array elements
+        1, // faces
+        levels.len() as u32,
+        0, // key/value bytes
+    ] {
+        out.extend_from_slice(&u32::to_le_bytes(word));
+    }
+    for level in levels {
+        out.extend_from_slice(&(level.len() as u32).to_le_bytes());
+        out.extend_from_slice(level);
+        while out.len() % 4 != 0 {
+            out.push(0);
+        }
+    }
+    out
+}
+
+/// A tangent-space normal map from the luminance of RGBA rows: the slope of the height times the
+/// texture's bump scale, along U and along V (down), with wrapping edges. The game builds its
+/// own with Direct3D; this is the same construction (inferred).
+fn normal_map(rgba: &[u8], w: u32, h: u32, scale: f32) -> Vec<u8> {
+    let (w, h) = (w as usize, h as usize);
+    let height = |x: isize, y: isize| -> f32 {
+        let x = x.rem_euclid(w as isize) as usize;
+        let y = y.rem_euclid(h as isize) as usize;
+        f32::from(rgba[4 * (y * w + x)]) / 255.0
+    };
+    let mut out = Vec::with_capacity(w * h * 3);
+    for y in 0..h as isize {
+        for x in 0..w as isize {
+            let dx = (height(x + 1, y) - height(x - 1, y)) * 0.5 * scale;
+            let dy = (height(x, y + 1) - height(x, y - 1)) * 0.5 * scale;
+            let len = (dx * dx + dy * dy + 1.0).sqrt();
+            for c in [-dx / len, -dy / len, 1.0 / len] {
+                out.push(((c * 0.5 + 0.5) * 255.0).round() as u8);
+            }
+        }
+    }
+    out
 }
 
 /// The LIFO a texture names.

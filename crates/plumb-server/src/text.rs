@@ -33,6 +33,72 @@ fn changes(out: &mut String, changes: &api::Changes) {
     }
 }
 
+/// What a model request resolved to: the shapes, subsets, materials and textures of the glTF.
+pub fn model(info: &api::ModelInfo) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "{} ({})", info.model, info.cres);
+    let models: Vec<_> = info.models.iter().enumerate().filter(|(_, m)| !m.is_empty()).collect();
+    if !models.is_empty() {
+        let names: Vec<_> = models.iter().map(|(i, m)| format!("{i} {m}")).collect();
+        let _ = writeln!(out, "model names: {} (drawing {})", names.join(", "), info.model_index);
+    }
+    let _ = writeln!(out, "lod {}", info.lod);
+    if let Some(colour) = &info.colour {
+        let _ = writeln!(out, "colour option {colour}");
+    }
+    if !info.borrowed.is_empty() {
+        let _ = writeln!(out, "borrows materials of {}", info.borrowed.join(", "));
+    }
+    let _ = writeln!(
+        out,
+        "{} nodes, {} bytes of glTF, etag {}",
+        info.nodes,
+        info.glb_bytes,
+        &info.etag[..8]
+    );
+    for s in &info.shapes {
+        let _ = writeln!(out, "\nnode {}: {}, {}, {}", s.node, s.shpe, s.gmnd, s.gmdc);
+        for g in &s.subsets {
+            let mut flags = Vec::new();
+            if g.shadow {
+                flags.push("shadow");
+            }
+            if g.hidden {
+                flags.push("hidden");
+            }
+            if g.recoloured {
+                flags.push("recoloured");
+            }
+            let flags = if flags.is_empty() {
+                String::new()
+            } else {
+                format!(" [{}]", flags.join(", "))
+            };
+            let material = match &g.txmt {
+                Some(key) => format!("{} {} ({key})", g.kind, g.material),
+                None if g.material.is_empty() => "no material".to_owned(),
+                None => format!("{} (not loaded)", g.material),
+            };
+            let _ = writeln!(
+                out,
+                "  {}: {} vertices, {} triangles, {material}{flags}",
+                g.name, g.vertices, g.triangles
+            );
+            for t in &g.textures {
+                match &t.key {
+                    Some(key) => {
+                        let _ = writeln!(out, "    {} {key}", t.property);
+                    }
+                    None => {
+                        let _ = writeln!(out, "    {} {} (not loaded)", t.property, t.name);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 pub fn overrides(stack: &api::OverrideStack) -> String {
     let mut out = String::new();
     if stack.copies.is_empty() {

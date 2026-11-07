@@ -241,6 +241,22 @@ fn tools() -> Vec<Tool> {
             },
         ),
         tool(
+            "model",
+            Http::Query,
+            "An object's static 3D model as the daemon's /api/model route serves it in binary glTF: the shapes, mesh groups (subsets) with vertex and triangle counts, and each group's material, shader family and textures, by OBJD key, model name index, colour option family and level of detail. Same as `plumb resource model`.",
+            |ws, a: api::ModelRequest| {
+                ws.with_index(|index| {
+                    let built = crate::model::cached(
+                        index,
+                        &ws.mmats.at(ws.generation()),
+                        &ws.models.at(ws.generation()),
+                        &crate::model::Request::of(&a),
+                    )?;
+                    Ok(text::model(&built.info))
+                })
+            },
+        ),
+        tool(
             "game_mods",
             Http::Query,
             "The mods installed in the game folder: every game package that isn't Maxis's, as known mods by name, replaced Maxis files, added packages, packages that are probably not Maxis's, and premade neighbourhoods, each with the signals behind the verdict and how sure it is. Same as `plumb resource game-mods`.",

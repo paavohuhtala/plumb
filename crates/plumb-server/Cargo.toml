@@ -35,6 +35,7 @@ toml_edit.workspace = true
 walkdir.workspace = true
 tokio.workspace = true
 ureq.workspace = true
+xxhash-rust.workspace = true
 
 [dev-dependencies]
 plumb-save = { workspace = true, features = ["fixture"] }

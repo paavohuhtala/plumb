@@ -11,6 +11,9 @@ pub struct Txtr {
     pub width: u32,
     pub height: u32,
     pub format: u32,
+    /// What the game multiplies a height map by to build its normal map (10.0 when the version
+    /// stores none).
+    pub bump_scale: f32,
     /// Images: 1, or 6 for a cube map; each a mip chain, level 0 first.
     pub textures: Vec<Vec<Level>>,
 }
@@ -87,6 +90,7 @@ impl Txtr {
         }
         let chain = mip_chain(width, height, mip_levels);
         let mut textures = Vec::new();
+        let mut bump_scale = 10.0;
         for _ in 0..count {
             let mut levels = Vec::new();
             if version >= 9 {
@@ -112,7 +116,7 @@ impl Txtr {
                 r.u32()?; // colour
             }
             if version >= 8 {
-                r.f32()?; // bump scale
+                bump_scale = r.f32()?;
             }
             textures.push(levels);
         }
@@ -121,6 +125,7 @@ impl Txtr {
             width,
             height,
             format,
+            bump_scale,
             textures,
         })
     }

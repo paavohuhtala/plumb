@@ -44,6 +44,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/texture", get(texture))
         .route("/api/image", get(image))
         .route("/api/material", get(material))
+        .route("/api/model", get(model))
         .route("/api/colours", get(colours))
         .route("/api/thumbnail", get(thumbnail))
         .route("/api/source", get(source))
@@ -385,14 +386,72 @@ struct ImageQuery {
     key: String,
     copy: Option<String>,
     mip: Option<usize>,
+    /// The image of a cube map, 0 to 5: +X, -X, +Y, -Y, +Z, -Z.
+    face: Option<usize>,
+    /// `ktx` for the stored DXT levels in a KTX container; PNG otherwise.
+    fmt: Option<String>,
+    /// A height map as a tangent-space normal map.
+    normal: Option<bool>,
+    /// The content hash the model gave: not read, it makes the URL change with the texture.
+    #[allow(dead_code)]
+    v: Option<String>,
 }
 
-async fn image(State(state): State<Shared>, Query(q): Query<ImageQuery>) -> Result<Response, Failure> {
-    let png = blocking(&state, move |ws| {
-        ws.with_index(|index| crate::image::png(index, &q.key, q.copy.as_deref(), q.mip.unwrap_or(0)))
+/// A texture as PNG, or as KTX when asked and it is stored as DXT. The answer is cacheable by its
+/// ETag.
+async fn image(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<ImageQuery>,
+) -> Result<Response, Failure> {
+    let options = crate::image::Options {
+        mip: q.mip.unwrap_or(0),
+        face: q.face.unwrap_or(0),
+        ktx: q.fmt.as_deref() == Some("ktx"),
+        normal: q.normal.unwrap_or(false),
+    };
+    let rendered = blocking(&state, move |ws| {
+        ws.with_index(|index| crate::image::render(index, &q.key, q.copy.as_deref(), options))
     })
     .await?;
-    Ok(([(header::CONTENT_TYPE, "image/png")], png).into_response())
+    Ok(cached_response(&headers, rendered.kind, rendered.bytes))
+}
+
+/// `body` with a content ETag, or 304 when the request has it.
+fn cached_response(headers: &HeaderMap, kind: &'static str, body: Vec<u8>) -> Response {
+    let etag = format!("\"{:032x}\"", xxhash_rust::xxh3::xxh3_128(&body));
+    let same = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag));
+    let cache = [
+        (header::ETAG, etag),
+        (header::CACHE_CONTROL, "private, no-cache".to_owned()),
+    ];
+    if same {
+        return (StatusCode::NOT_MODIFIED, cache).into_response();
+    }
+    (cache, [(header::CONTENT_TYPE, kind)], body).into_response()
+}
+
+/// An object's static model as binary glTF. See `docs/model-api.md`.
+async fn model(
+    State(state): State<Shared>,
+    headers: HeaderMap,
+    Args(q): Args<api::ModelRequest>,
+) -> Result<Response, Failure> {
+    let built = blocking(&state, move |ws| {
+        ws.with_index(|index| {
+            crate::model::cached(
+                index,
+                &ws.mmats.at(ws.generation()),
+                &ws.models.at(ws.generation()),
+                &crate::model::Request::of(&q),
+            )
+        })
+    })
+    .await?;
+    Ok(cached_response(&headers, "model/gltf-binary", built.glb.clone()))
 }
 
 /// The decompressed contents of the winning copy of `key`, or of the copy `copy`.

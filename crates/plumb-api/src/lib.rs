@@ -84,6 +84,9 @@ pub use game::*;
 mod patterns;
 pub use patterns::*;
 
+mod model;
+pub use model::*;
+
 /// What the daemon serves.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]

@@ -1111,6 +1111,7 @@ dependencies = [
  "tower",
  "ureq",
  "walkdir",
+ "xxhash-rust",
 ]
 
 [[package]]

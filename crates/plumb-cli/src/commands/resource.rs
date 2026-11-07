@@ -82,6 +82,15 @@ pub enum Command {
     /// where it is known, with the signals behind each verdict.
     #[command(alias = "game_mods")]
     GameMods,
+    /// An object's static 3D model: the shapes, subsets, materials and textures of the glTF the
+    /// daemon serves at /api/model.
+    Model {
+        #[command(flatten)]
+        args: api::ModelRequest,
+        /// Also write the binary glTF here.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
     /// A texture (TXTR) as a PNG file.
     Image {
         /// A TXTR key, e.g. `TXTR/1C0532FA/FF9696D7/D14C2A38`.
@@ -196,6 +205,19 @@ impl Command {
                     }
                 }
             }
+            Self::Model { args, out: glb } => {
+                if let Some(path) = &glb {
+                    cx.check_output(path)?;
+                }
+                let mmats = plumb_server::cache::Cached::default();
+                let built = plumb_server::model::build(&index, &mmats.at(0), &plumb_server::model::Request::of(&args))
+                    .map_err(plumb_server::model::Problem::into_error)?;
+                if let Some(path) = glb {
+                    std::fs::write(&path, &built.glb).with_context(|| format!("writing {}", path.display()))?;
+                    eprintln!("{} bytes of glTF to {}", built.glb.len(), path.display());
+                }
+                out.print(&built.info, text::model)
+            }
             Self::Libraries => {
                 let catalog = Catalog::read(&index)?;
                 out.print(
@@ -259,6 +281,7 @@ impl Command {
         }
         match self {
             Self::Read { args, .. } => json(args),
+            Self::Model { args, .. } => json(args),
             Self::References(a) => json(a),
             Self::Overrides(a) => json(a),
             Self::History(a) => json(a),
@@ -398,6 +421,7 @@ mod tests {
         ),
         ("game_mods", &[]),
         ("history", &[("key", "OBJD/7F03B3AF/41A7")]),
+        ("model", &[("key", "OBJD/7F7EDDE7/41DA")]),
         ("hoods", &[]),
         ("hood", &[("uri", "N001")]),
         ("sims", &[("uri", "N001")]),
