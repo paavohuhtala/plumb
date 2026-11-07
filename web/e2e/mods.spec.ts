@@ -75,12 +75,20 @@ test("a patch reads as intended when it applies, and says why when it doesn't", 
   await visit({ view: "mods", show: "conflicts" });
   const editors = page.getByRole("region", { name: "Editors" });
   // A group whose mods share a folder is named by it.
-  const hair = editors.getByRole("button", { name: /^Hair, 2 mods/ });
+  const hair = editors.getByRole("button", { name: /^Hair, 6 mods/ });
   await expect(hair).toBeVisible();
   // A patch's resources aren't called conflicts.
   await hair.click();
-  await expect(editors.getByRole("table", { name: "Resources of Hair, 2 mods" })).toBeVisible();
+  await expect(editors.getByRole("table", { name: "Resources of Hair, 6 mods" })).toBeVisible();
   await expect(editors.getByRole("table", { name: /^Conflicts of Hair/ })).toHaveCount(0);
+  // A group is one set of mods, so who is used and overridden is said once, not on every row.
+  const resources = editors.getByRole("table", { name: "Resources of Hair, 6 mods" });
+  await expect(resources.getByRole("columnheader", { name: "Used" })).toHaveCount(0);
+  const sets = hair.locator("xpath=following::dl[1]");
+  await expect(sets).toContainText("Usedhair-patch");
+  await expect(sets).toContainText("Overriddenhair-base, a, b and 2 more");
+  await sets.getByRole("button", { name: "and 2 more" }).click();
+  await expect(sets.getByRole("button", { name: "d", exact: true })).toBeVisible();
   const works = editors.getByText("hair-patch patches hair-base", { exact: true });
   await expect(works).toBeVisible();
   await expect(works).toHaveAttribute("title", "adds nothing\nsame keys as the base");

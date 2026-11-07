@@ -738,7 +738,7 @@ const conflictGroups: ConflictGroups = {
       ],
     },
     {
-      packages: [HAIR_BASE, HAIR_PATCH],
+      packages: [HAIR_BASE, ...EXTRA, HAIR_PATCH],
       folder: "Hair",
       patch: { patch: HAIR_PATCH, base: HAIR_BASE, applies: true, signals: ["adds nothing", "same keys as the base"] },
       categories: ["visual"],
@@ -747,7 +747,7 @@ const conflictGroups: ConflictGroups = {
           key: "plumb:TXTR/1C0532FA/90",
           name: "hair-brown",
           category: "visual",
-          copies: [copyIn(HAIR_PATCH, 7), copyIn(HAIR_BASE, 6, OLDER)],
+          copies: [copyIn(HAIR_PATCH, 7), copyIn(HAIR_BASE, 6, OLDER), ...EXTRA.map((p, i) => copyIn(p, 3 - i, OLDER))],
         }),
       ],
     },

@@ -63,18 +63,38 @@ function Overridden({ packages, nameOf }: { packages: string[]; nameOf: (p: stri
   );
 }
 
-/** Resources with the mod whose copy the game uses and those it overrides; conflicts also carry a category and a
- *  way to compare the copies. */
+/** The mods of every resource in a group, once: the copy the game uses, and those it overrides. */
+function ModSets({ item, nameOf }: { item: Conflict; nameOf: (p: string) => string }) {
+  const [winner, ...overridden] = item.copies;
+  return (
+    <dl className={styles.sets}>
+      <dt title="The copy the game loads; it loads last.">Used</dt>
+      <dd>{winner && <ModLinks packages={[winner.package]} nameOf={nameOf} />}</dd>
+      <dt>Overridden</dt>
+      <dd>
+        <Overridden packages={overridden.map((o) => o.package)} nameOf={nameOf} />
+      </dd>
+    </dl>
+  );
+}
+
+/** The mods behind each copy, in load order: what tells whether two resources are carried by the same mods. */
+const modsOf = (k: Conflict) => k.copies.map((c) => c.package).join("|");
+
+/** Resources, each with its type; conflicts also carry a category and a way to compare the copies. The mods whose
+ *  copies are used and overridden are a column of each row, unless `mods` is off because the group shows them once. */
 function Resources({
   items,
   nameOf,
   label,
   conflicts,
+  mods,
 }: {
   items: Conflict[];
   nameOf: (p: string) => string;
   label: string;
   conflicts: boolean;
+  mods: boolean;
 }) {
   return (
     <table className={`${styles.table} ${styles.aligned}`} aria-label={label}>
@@ -82,8 +102,8 @@ function Resources({
         <col />
         <col style={{ width: 70 }} />
         {conflicts && <col style={{ width: 90 }} />}
-        <col style={{ width: 160 }} />
-        <col style={{ width: 240 }} />
+        {mods && <col style={{ width: 160 }} />}
+        {mods && <col style={{ width: 240 }} />}
         {conflicts && <col style={{ width: 90 }} />}
       </colgroup>
       <thead>
@@ -91,8 +111,8 @@ function Resources({
           <th>Resource</th>
           <th>Type</th>
           {conflicts && <th>Category</th>}
-          <th title="The copy the game loads; it loads last.">Used</th>
-          <th>Overridden</th>
+          {mods && <th title="The copy the game loads; it loads last.">Used</th>}
+          {mods && <th>Overridden</th>}
           {conflicts && <th aria-label="Compare" />}
         </tr>
       </thead>
@@ -116,10 +136,12 @@ function Resources({
               </td>
               <td className={styles.type}>{k.type_name}</td>
               {conflicts && <td className={styles.dim}>{categoryName(k.category)}</td>}
-              <td>{winner && <ModLinks packages={[winner.package]} nameOf={nameOf} />}</td>
-              <td>
-                <Overridden packages={overridden.map((o) => o.package)} nameOf={nameOf} />
-              </td>
+              {mods && <td>{winner && <ModLinks packages={[winner.package]} nameOf={nameOf} />}</td>}
+              {mods && (
+                <td>
+                  <Overridden packages={overridden.map((o) => o.package)} nameOf={nameOf} />
+                </td>
+              )}
               {conflicts && (
                 <td className={styles.act}>
                   {compare && (
@@ -160,6 +182,8 @@ function Group({
   }, [focused]);
   const label = groupLabel(group, nameOf);
   const patch = group.patch;
+  // A group is one set of mods, so the copy used is the same on every row; if some row differs, rows say it.
+  const uniform = group.items.length > 0 && group.items.every((k) => modsOf(k) === modsOf(group.items[0]));
   return (
     <div ref={head} className={styles.group} data-patch={patch ? (patch.applies ? "applies" : "inert") : undefined}>
       <button type="button" className={styles.groupHead} aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -183,6 +207,7 @@ function Group({
           {patchText(patch, nameOf)}
         </p>
       )}
+      {open && uniform && <ModSets item={group.items[0]} nameOf={nameOf} />}
       {open && (
         <Resources
           items={group.items}
@@ -190,6 +215,7 @@ function Group({
           // A patch's overrides are intended, so its resources aren't called conflicts.
           label={`${patch ? "Resources" : "Conflicts"} of ${label}`}
           conflicts
+          mods={!uniform}
         />
       )}
     </div>
@@ -214,7 +240,7 @@ function Duplicates({ total, nameOf }: { total: number; nameOf: (p: string) => s
           <p className={styles.explain}>Every mod carries the same copy, so which one is used makes no difference.</p>
           <QueryState query={duplicates} loading="Reading duplicates" className={styles.note} />
           {items.length > 0 && (
-            <Resources items={items} nameOf={nameOf} label="Harmless duplicates" conflicts={false} />
+            <Resources items={items} nameOf={nameOf} label="Harmless duplicates" conflicts={false} mods />
           )}
           {duplicates.hasNextPage && (
             <p className={styles.explain}>
