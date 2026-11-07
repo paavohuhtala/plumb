@@ -137,67 +137,22 @@ pub struct BuildReport {
     pub warnings: Vec<Diagnostic>,
 }
 
-/// Builds a tree into a package. `base` must be given when the manifest asks for game names or to
-/// omit unchanged resources. A tree with problems fails with its [`Diagnostics`].
-pub fn build(tree: &SourceTree, base: Option<&PackageSymbols>) -> Result<(PackageWriter, BuildReport)> {
-    build_with(tree, base, None)
+/// How [`build`] builds a tree.
+#[derive(Default, Clone, Copy)]
+pub struct BuildOptions<'a> {
+    /// The game. Needed when the manifest asks for game names, by folders with an `[inherit]`
+    /// table whatever the manifest's names, and by [`Built::package`] to omit unchanged
+    /// resources.
+    pub base: Option<&'a PackageSymbols<'a>>,
+    /// Compiles `.sima` files once the `.sasm` ones are assembled; a tree with `.sima` files
+    /// needs it.
+    pub sima: Option<&'a dyn Sima>,
+    /// The colour options folders that inherit re-key for their clone; without them a clone gets
+    /// none.
+    pub colours: Option<&'a ColourOptions>,
 }
 
-/// [`build`], compiling `.sima` files with `sima`.
-pub fn build_with(
-    tree: &SourceTree,
-    base: Option<&PackageSymbols>,
-    sima: Option<&dyn Sima>,
-) -> Result<(PackageWriter, BuildReport)> {
-    build_inheriting(tree, base, sima, None)
-}
-
-/// [`build_with`], re-keying the `colours` of the objects folders inherit from.
-pub fn build_inheriting(
-    tree: &SourceTree,
-    base: Option<&PackageSymbols>,
-    sima: Option<&dyn Sima>,
-    colours: Option<&ColourOptions>,
-) -> Result<(PackageWriter, BuildReport)> {
-    let Built {
-        manifest,
-        mut resources,
-        mut report,
-        ..
-    } = build_resources_inheriting(tree, base, sima, colours)?;
-    let all = resources.len();
-    for key in &report.unchanged {
-        resources.remove(key);
-    }
-    if manifest.omit_unchanged {
-        let game =
-            base.ok_or_else(|| Diagnostic::file(MANIFEST, "asks to omit unchanged resources; the game is needed"))?;
-        // Name tables the game reads only in US English are compared by those strings.
-        let object_groups: HashSet<u32> = resources
-            .keys()
-            .filter(|k| k.type_id == TypeId::OBJD)
-            .map(|k| k.group)
-            .collect();
-        resources.retain(|key, data| {
-            game.get(key).is_none_or(|g| {
-                let g = english_only(key, &g, object_groups.contains(&key.group)).map_or(g, Cow::Owned);
-                *g != **data
-            })
-        });
-    }
-    report.omitted = all - resources.len();
-    let mut writer = PackageWriter::new(manifest.index);
-    for (key, data) in &resources {
-        let compression = if NEVER_COMPRESSED.contains(&key.type_id) {
-            Compression::None
-        } else {
-            Compression::RefPack
-        };
-        writer.add(*key, data, compression)?;
-    }
-    Ok((writer, report))
-}
-
+/// What a tree builds into.
 pub struct Built<'t> {
     pub manifest: Manifest,
     /// Uncompressed: raw files as they are, `.sasm` assembled, `.sima` compiled.
@@ -205,6 +160,50 @@ pub struct Built<'t> {
     /// The file each resource comes from.
     pub origin: BTreeMap<ResourceKey, &'t str>,
     pub report: BuildReport,
+}
+
+impl Built<'_> {
+    /// The package of the resources, without those [`BuildReport::unchanged`] lists and, if the
+    /// manifest asks, those the same as the game's; `game` is needed then.
+    pub fn package(self, game: Option<&PackageSymbols>) -> Result<(PackageWriter, BuildReport)> {
+        let Built {
+            manifest,
+            mut resources,
+            mut report,
+            ..
+        } = self;
+        let all = resources.len();
+        for key in &report.unchanged {
+            resources.remove(key);
+        }
+        if manifest.omit_unchanged {
+            let game =
+                game.ok_or_else(|| Diagnostic::file(MANIFEST, "asks to omit unchanged resources; the game is needed"))?;
+            // Name tables the game reads only in US English are compared by those strings.
+            let object_groups: HashSet<u32> = resources
+                .keys()
+                .filter(|k| k.type_id == TypeId::OBJD)
+                .map(|k| k.group)
+                .collect();
+            resources.retain(|key, data| {
+                game.get(key).is_none_or(|g| {
+                    let g = english_only(key, &g, object_groups.contains(&key.group)).map_or(g, Cow::Owned);
+                    *g != **data
+                })
+            });
+        }
+        report.omitted = all - resources.len();
+        let mut writer = PackageWriter::new(manifest.index);
+        for (key, data) in &resources {
+            let compression = if NEVER_COMPRESSED.contains(&key.type_id) {
+                Compression::None
+            } else {
+                Compression::RefPack
+            };
+            writer.add(*key, data, compression)?;
+        }
+        Ok((writer, report))
+    }
 }
 
 /// A file of trees, `.sasm` or `.sima`.
@@ -511,31 +510,12 @@ pub fn file_resources<'t>(
     Ok((g.origin, resources))
 }
 
-/// The resources a tree builds into, and the instances allocated for trees without one. Fails
-/// with every problem found. Trees are allocated and assembled only once every `group.toml` and
-/// `.sasm` header reads, so a broken file doesn't make every call to its trees a problem too.
-pub fn build_resources<'t>(tree: &'t SourceTree, base: Option<&PackageSymbols>) -> Result<Built<'t>, Diagnostics> {
-    build_resources_with(tree, base, None)
-}
-
-/// [`build_resources`], compiling `.sima` files with `sima` once the `.sasm` ones are assembled.
-pub fn build_resources_with<'t>(
-    tree: &'t SourceTree,
-    base: Option<&PackageSymbols>,
-    sima: Option<&dyn Sima>,
-) -> Result<Built<'t>, Diagnostics> {
-    build_resources_inheriting(tree, base, sima, None)
-}
-
-/// [`build_resources_with`], re-keying the `colours` of the objects folders inherit from. A folder
-/// with an `[inherit]` table needs `base`, the game, whatever the manifest's names; without
-/// `colours` it gets no colour options.
-pub fn build_resources_inheriting<'t>(
-    tree: &'t SourceTree,
-    base: Option<&PackageSymbols>,
-    sima: Option<&dyn Sima>,
-    colours: Option<&ColourOptions>,
-) -> Result<Built<'t>, Diagnostics> {
+/// The resources a tree builds into, and the instances allocated for trees without one; turn
+/// them into a package with [`Built::package`]. Fails with every problem found. Trees are
+/// allocated and assembled only once every `group.toml` and `.sasm` header reads, so a broken
+/// file doesn't make every call to its trees a problem too.
+pub fn build<'t>(tree: &'t SourceTree, options: &BuildOptions) -> Result<Built<'t>, Diagnostics> {
+    let BuildOptions { base, sima, colours } = *options;
     let game = base;
     let manifest = Manifest::of(tree)?;
     let base = match manifest.names {
@@ -1111,7 +1091,7 @@ mod tests {
             ("bhav/hello.sasm", NEW_TREES),
             ("ttab/81.toml", ttab),
         ]);
-        let built = build_resources(&t, None).unwrap();
+        let built = build(&t, &BuildOptions::default()).unwrap();
         let key = |i| ResourceKey::new(TypeId::BHAV, LOCAL_GROUP, i, 0);
         assert!(built.resources.contains_key(&key(0x1001)) && built.resources.contains_key(&key(0x1002)));
         let ttab =
@@ -1135,7 +1115,7 @@ mod tests {
         );
         t.files
             .insert("o/ttab/81.toml".into(), b"instance = 0x81\nformat = 0x54\n".to_vec());
-        let again = build_resources(&t, None).unwrap();
+        let again = build(&t, &BuildOptions::default()).unwrap();
         assert!(again.report.allocated.is_empty());
         let (_, text) = &again.report.sidecars[0];
         assert!(
@@ -1146,7 +1126,7 @@ mod tests {
         // A copy of the file with its sidecar claims the same instances.
         t.files.insert("o/bhav/copy.sasm".into(), NEW_TREES.as_bytes().to_vec());
         t.files.insert("o/bhav/copy.sasm.meta".into(), t.files[path].clone());
-        let err = build_resources(&t, None).err().unwrap().to_string();
+        let err = build(&t, &BuildOptions::default()).err().unwrap().to_string();
         assert!(err.contains("also builds") && err.contains("delete its entry"), "{err}");
     }
 
@@ -1157,7 +1137,7 @@ mod tests {
             ("str/12d.toml", "instance = 0x12D\r\nformat = \r\n"),
             ("raw/nonsense.bin", ""),
         ]);
-        let err = build_resources(&t, None).err().unwrap();
+        let err = build(&t, &BuildOptions::default()).err().unwrap();
         let found: Vec<_> = err
             .0
             .iter()
@@ -1178,7 +1158,7 @@ mod tests {
             ),
             ("bhav/1001 b.sasm", "bhav 0x1001 \"B {\n"),
         ]);
-        let err = build_resources(&t, None).err().unwrap();
+        let err = build(&t, &BuildOptions::default()).err().unwrap();
         assert_eq!(err.0.len(), 1, "{err}");
         assert_eq!(err.0[0].file, "o/bhav/1001 b.sasm");
 
@@ -1190,19 +1170,19 @@ mod tests {
         let ttab =
             "instance = 0x81\nformat = 0x54\n[[interaction]]\naction = 0x1000\n[[interaction]]\naction = \"Nope\"\n";
         let mut t = tree(&[("ttab/81.toml", ttab)]);
-        let err = build_resources(&t, None).err().unwrap();
+        let err = build(&t, &BuildOptions::default()).err().unwrap();
         let at = err.0[0].at.as_ref().expect("located");
         assert_eq!(&ttab[at.span.clone()], "\"Nope\"", "{err}");
 
         let objd = "instance = 0x41A7\nversion = 0x8C\ntype = \"normal\"\nguid = 1\nprice = \"cheap\"\n";
         t.files.insert("o/objd/1.toml".into(), objd.as_bytes().to_vec());
-        let err = build_resources(&t, None).err().unwrap();
+        let err = build(&t, &BuildOptions::default()).err().unwrap();
         let at = err.0[0].at.as_ref().expect("located");
         assert_eq!((at.line, &objd[at.span.clone()]), (5, "\"cheap\""), "{err}");
     }
 
     fn built_origin(t: &SourceTree) -> Vec<(&str, TypeId)> {
-        let built = build_resources(t, None).unwrap();
+        let built = build(t, &BuildOptions::default()).unwrap();
         built.origin.iter().map(|(k, p)| (*p, k.type_id)).collect()
     }
 
@@ -1237,7 +1217,7 @@ mod tests {
             format!("group = 0x{GLOBAL_GROUP:08X}\n").into_bytes(),
         );
         t.files.insert("g/bhav/x.sasm".into(), NEW_TREES.as_bytes().to_vec());
-        let err = build_resources(&t, None).err().unwrap().to_string();
+        let err = build(&t, &BuildOptions::default()).err().unwrap().to_string();
         assert!(err.contains("global trees"), "{err}");
     }
 

@@ -169,8 +169,15 @@ fn check_object(
     stats.shallow_files = shallow.tree.files.len();
     stats.deep_files = deep.tree.files.len();
 
-    let built = source::build_resources_inheriting(&shallow.tree, Some(game), None, Some(colours))
-        .map_err(|e| format!("shallow build: {e}"))?;
+    let built = source::build(
+        &shallow.tree,
+        &source::BuildOptions {
+            base: Some(game),
+            sima: None,
+            colours: Some(colours),
+        },
+    )
+    .map_err(|e| format!("shallow build: {e}"))?;
     stats.inherited = built.report.inherited;
     stats.recolored = built.report.recolored;
     for w in &built.report.warnings {
@@ -204,9 +211,16 @@ fn check_object(
 }
 
 fn build(tree: &SourceTree, game: &PackageSymbols, colours: Option<&ColourOptions>) -> Result<Contents, String> {
-    source::build_resources_inheriting(tree, Some(game), None, colours)
-        .map(|b| contents(b.resources))
-        .map_err(|e| e.to_string())
+    source::build(
+        tree,
+        &source::BuildOptions {
+            base: Some(game),
+            sima: None,
+            colours,
+        },
+    )
+    .map(|b| contents(b.resources))
+    .map_err(|e| e.to_string())
 }
 
 fn contents(resources: BTreeMap<ResourceKey, Cow<[u8]>>) -> Contents {

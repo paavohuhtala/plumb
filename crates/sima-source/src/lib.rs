@@ -422,7 +422,14 @@ pub struct Converted {
 /// Turns the `.sasm` files of `tree` that hold one tree, or those of them at or under `paths`,
 /// into `.sima` files where the trees build back to equivalent trees ([`plumb_source::to_sima`]).
 pub fn convert(tree: &mut SourceTree, base: Option<&PackageSymbols>, paths: Option<&[String]>) -> Result<Converted> {
-    let built = plumb_source::build_resources_with(tree, base, Some(&Compiler))?;
+    let built = plumb_source::build(
+        tree,
+        &plumb_source::BuildOptions {
+            base,
+            sima: Some(&Compiler),
+            colours: None,
+        },
+    )?;
     let resources: BTreeMap<ResourceKey, Cow<[u8]>> = built
         .resources
         .iter()

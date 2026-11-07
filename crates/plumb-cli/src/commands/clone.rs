@@ -89,12 +89,12 @@ impl Clone {
             index: game_package.header.index_format(),
         };
         let cloned = inherit::clone_object(&game, Some(&colours), &spec)?;
-        let built = source::build_resources_inheriting(
-            &cloned.tree,
-            Some(&game),
-            Some(&sima_source::Compiler),
-            Some(&colours),
-        )?;
+        let options = source::BuildOptions {
+            base: Some(&game),
+            sima: Some(&sima_source::Compiler),
+            colours: Some(&colours),
+        };
+        let built = source::build(&cloned.tree, &options)?;
         cloned.tree.write(&self.out)?;
         for ((tile, name), guid) in tiles.iter().zip(&names).zip(&guids) {
             println!("OBJD 0x{:04X} 0x{:08X} → 0x{guid:08X} {name}", tile.instance, tile.guid);
@@ -133,7 +133,14 @@ impl Clone {
 /// for it under the game object's group.
 fn tree_object(dir: &Path, game: &PackageSymbols) -> Result<(u32, Contents)> {
     let tree = SourceTree::read(dir)?;
-    let built = source::build_resources_with(&tree, Some(game), Some(&sima_source::Compiler))?;
+    let built = source::build(
+        &tree,
+        &source::BuildOptions {
+            base: Some(game),
+            sima: Some(&sima_source::Compiler),
+            colours: None,
+        },
+    )?;
     let objds: Vec<(ResourceKey, Objd)> = built
         .resources
         .iter()

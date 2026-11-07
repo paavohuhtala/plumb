@@ -2,7 +2,7 @@
 
 use plumb_core::{Package, TypeId};
 use plumb_source::sima::Sima;
-use plumb_source::{GROUP_FILE, MANIFEST, PackageSymbols, SourceTree};
+use plumb_source::{BuildOptions, GROUP_FILE, MANIFEST, PackageSymbols, SourceTree, UnpackOptions};
 use sima_source::Compiler;
 
 /// An object whose tree "A" reads what "B" leaves in temp 0, and "B" alone.
@@ -30,14 +30,24 @@ fn sasm_tree() -> SourceTree {
 }
 
 fn package(tree: &SourceTree) -> Package {
-    let (writer, _) = plumb_source::build(tree, None).unwrap();
+    let (writer, _) = plumb_source::build(tree, &Default::default())
+        .unwrap()
+        .package(None)
+        .unwrap();
     Package::parse(writer.write().unwrap()).unwrap()
 }
 
 #[test]
 fn unpacked_sima_builds_to_equivalent_trees() {
     let package = package(&sasm_tree());
-    let unpacked = plumb_source::unpack_with(&package, None, None, Some(&Compiler)).unwrap();
+    let unpacked = plumb_source::unpack(
+        &package,
+        &UnpackOptions {
+            sima: Some(&Compiler),
+            ..Default::default()
+        },
+    )
+    .unwrap();
     assert_eq!((unpacked.sima, unpacked.sasm), (2, 0), "{:?}", unpacked.kept_sasm);
     let a = unpacked
         .tree
@@ -47,7 +57,7 @@ fn unpacked_sima_builds_to_equivalent_trees() {
         .map(|(_, d)| String::from_utf8_lossy(d).into_owned())
         .unwrap();
     assert!(a.contains("= b()?;"), "{a}");
-    let built = plumb_source::build_resources_with(&unpacked.tree, None, Some(&Compiler)).unwrap();
+    let built = plumb_source::build(&unpacked.tree, &with_sima()).unwrap();
     let symbols = PackageSymbols::new(&package);
     for key in package.entries_of_type(TypeId::BHAV).map(|e| e.key) {
         assert_eq!(
@@ -67,7 +77,7 @@ fn converting_one_tree_keeps_its_callee_as_sasm() {
     // "A" binds the result of "B", which is `.sasm` and called only from "A".
     let text = String::from_utf8_lossy(&tree.files["o/bhav/1000 a.sima"]).into_owned();
     assert!(text.contains("= b()?;"), "{text}");
-    plumb_source::build_resources_with(&tree, None, Some(&Compiler)).unwrap();
+    plumb_source::build(&tree, &with_sima()).unwrap();
 }
 
 #[test]
@@ -77,11 +87,9 @@ fn a_tree_has_one_source() {
         "o/bhav/1001 b.sima".to_owned(),
         b"#[bhav(0x1001, name = \"B\")]\nfn b() -> bool {\n    true\n}\n".to_vec(),
     );
-    let e = plumb_source::build_resources_with(&tree, None, Some(&Compiler))
-        .err()
-        .unwrap();
+    let e = plumb_source::build(&tree, &with_sima()).err().unwrap();
     assert!(e.to_string().contains("a tree has one source"), "{e}");
-    let e = plumb_source::build_resources(&tree, None).err().unwrap();
+    let e = plumb_source::build(&tree, &Default::default()).err().unwrap();
     assert!(e.to_string().contains("needs Plumb's Sima compiler"), "{e}");
 }
 
@@ -92,7 +100,7 @@ fn sima_trees_without_an_instance_are_allocated() {
         "o/bhav/wave.sima".to_owned(),
         b"fn wave() -> bool {\n    me.attr[1] = 1;\n    true\n}\n".to_vec(),
     );
-    let built = plumb_source::build_resources_with(&tree, None, Some(&Compiler)).unwrap();
+    let built = plumb_source::build(&tree, &with_sima()).unwrap();
     let (path, key, name) = &built.report.allocated[0];
     assert_eq!(
         (path.as_str(), key.instance, name.as_str()),
@@ -118,7 +126,7 @@ fn a_sima_tree_without_declared_results_returns_what_its_callers_read() {
     ] {
         tree.files.insert(path.to_owned(), text.as_bytes().to_vec());
     }
-    let built = plumb_source::build_resources_with(&tree, None, Some(&Compiler)).unwrap();
+    let built = plumb_source::build(&tree, &with_sima()).unwrap();
     let (_, a) = built
         .resources
         .iter()
@@ -177,5 +185,13 @@ fn converting_keeps_the_comments_of_the_sasm() {
     ] {
         assert!(text.contains(comment), "{comment:?} in\n{text}");
     }
-    plumb_source::build_resources_with(&tree, None, Some(&Compiler)).unwrap();
+    plumb_source::build(&tree, &with_sima()).unwrap();
+}
+
+/// Build options with Sima's compiler.
+fn with_sima() -> BuildOptions<'static> {
+    BuildOptions {
+        sima: Some(&Compiler),
+        ..BuildOptions::default()
+    }
 }

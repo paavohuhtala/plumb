@@ -219,6 +219,6 @@ mod tests {
         };
         add_to(&mut tree);
         assert_eq!(tree.files.len(), FILES.len() + 1);
-        plumb_source::build(&tree, None).unwrap();
+        plumb_source::build(&tree, &Default::default()).unwrap();
     }
 }

@@ -13,7 +13,7 @@ use rayon::prelude::*;
 use simantics_asm::forms::{self, ttab::Notes};
 use simantics_asm::{Context, assemble_with, disassemble};
 
-use crate::build::build_resources_with;
+use crate::build::{BuildOptions, build};
 use crate::diag::Diagnostics;
 use crate::naming::{group_folder, group_toml, instance_token, keyed_file, raw_name, text_file};
 use crate::registry::{self, FormSpec, Kind};
@@ -40,24 +40,25 @@ pub struct Unpacked {
     pub english_only: usize,
 }
 
-/// Unpacks `package`. With a `base`, names resolve against it too and the manifest says so.
-pub fn unpack(package: &Package, base: Option<&PackageSymbols>) -> Result<Unpacked> {
-    unpack_groups(package, base, None)
+/// How [`unpack`] unpacks a package.
+#[derive(Default, Clone, Copy)]
+pub struct UnpackOptions<'a> {
+    /// Names resolve against it too, and the manifest says so.
+    pub base: Option<&'a PackageSymbols<'a>>,
+    /// Only the resources of these groups.
+    pub groups: Option<&'a [u32]>,
+    /// Writes each BHAV as `.sima` instead of `.sasm` where the tree builds back from it to an
+    /// equivalent tree ([`to_sima`]).
+    pub sima: Option<&'a dyn Sima>,
 }
 
-/// Like [`unpack`], only the resources of `groups` if given.
-pub fn unpack_groups(package: &Package, base: Option<&PackageSymbols>, only: Option<&[u32]>) -> Result<Unpacked> {
-    unpack_with(package, base, only, None)
-}
-
-/// Like [`unpack_groups`], writing each BHAV as `.sima` instead of `.sasm` when `sima` is given
-/// and the tree builds back from it to an equivalent tree ([`prefer_sima`]).
-pub fn unpack_with(
-    package: &Package,
-    base: Option<&PackageSymbols>,
-    only: Option<&[u32]>,
-    sima: Option<&dyn Sima>,
-) -> Result<Unpacked> {
+/// Unpacks `package` into a source tree.
+pub fn unpack(package: &Package, options: &UnpackOptions) -> Result<Unpacked> {
+    let UnpackOptions {
+        base,
+        groups: only,
+        sima,
+    } = *options;
     if let Some(Anomaly::DuplicateKey(key)) = package.anomalies.iter().find(|a| matches!(a, Anomaly::DuplicateKey(_))) {
         bail!("{key} occurs twice; a source tree holds one resource per key");
     }
@@ -194,7 +195,12 @@ pub fn to_sima(
     }
     loop {
         let mut failed: BTreeMap<ResourceKey, String> = BTreeMap::new();
-        match build_resources_with(tree, base, Some(compiler)) {
+        let options = BuildOptions {
+            base,
+            sima: Some(compiler),
+            ..BuildOptions::default()
+        };
+        match build(tree, &options) {
             Err(Diagnostics(found)) => {
                 for d in found {
                     match sima.iter().find(|(_, p)| p.sima_path == d.file) {
@@ -268,7 +274,7 @@ pub struct ResourceFile {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Form {
-    /// A BHAV as `.sasm`; [`unpack_with`] may write it as `.sima` instead.
+    /// A BHAV as `.sasm`; [`unpack`] may write it as `.sima` instead.
     Sasm,
     /// A TOML form, or a material override's XML.
     Toml,
@@ -587,9 +593,9 @@ mod tests {
         ] {
             tree.files.insert(path.to_owned(), text.as_bytes().to_vec());
         }
-        let (writer, _) = build(&tree, None).unwrap();
+        let (writer, _) = build(&tree, &BuildOptions::default()).unwrap().package(None).unwrap();
         let package = Package::parse(writer.write().unwrap()).unwrap();
-        let unpacked = unpack(&package, None).unwrap();
+        let unpacked = unpack(&package, &UnpackOptions::default()).unwrap();
         let symbols = PackageSymbols::new(&package);
         let layout = Layout::new(&package, &symbols, None);
         let path = |type_id| {
@@ -622,10 +628,10 @@ mod tests {
             tree.files
                 .insert(format!("{folder}/objd/1.toml"), objd(name).into_bytes());
         }
-        let (writer, _) = build(&tree, None).unwrap();
+        let (writer, _) = build(&tree, &BuildOptions::default()).unwrap().package(None).unwrap();
         let bytes = writer.write().unwrap();
         let package = Package::parse(bytes.clone()).unwrap();
-        let unpacked = unpack(&package, None).unwrap();
+        let unpacked = unpack(&package, &UnpackOptions::default()).unwrap();
         let mut groups: Vec<_> = unpacked
             .tree
             .files
@@ -637,7 +643,10 @@ mod tests {
             groups,
             ["objects/lamp", "objects/lamp-7f000003", "objects/lamp-7f000003-2"]
         );
-        let (rebuilt, _) = build(&unpacked.tree, None).unwrap();
+        let (rebuilt, _) = build(&unpacked.tree, &BuildOptions::default())
+            .unwrap()
+            .package(None)
+            .unwrap();
         assert_eq!(rebuilt.write().unwrap(), bytes);
     }
 
@@ -662,7 +671,7 @@ mod tests {
         let key = ResourceKey::new(TypeId::BHAV, 0x7F00_0001, 0x1000, 0);
         writer.add_stored(key, &raw, Some(0xFF_FFFF)).unwrap();
         let package = Package::parse(writer.write().unwrap()).unwrap();
-        let err = unpack(&package, None).unwrap_err();
+        let err = unpack(&package, &UnpackOptions::default()).unwrap_err();
         assert!(
             matches!(
                 err.downcast_ref(),
@@ -688,11 +697,11 @@ mod tests {
         ] {
             tree.files.insert(path.to_owned(), text.as_bytes().to_vec());
         }
-        let (writer, _) = build(&tree, None).unwrap();
+        let (writer, _) = build(&tree, &BuildOptions::default()).unwrap().package(None).unwrap();
         let package = Package::parse(writer.write().unwrap()).unwrap();
         let entry = package.entries_of_type(TypeId::LIGHTING_SCRIPT).next().unwrap();
         assert_eq!(&*package.read(entry).unwrap(), script.replace('\n', "\r\n").as_bytes());
-        let unpacked = unpack(&package, None).unwrap();
+        let unpacked = unpack(&package, &UnpackOptions::default()).unwrap();
         let file = |dir: &str| {
             let (path, data) = unpacked.tree.files.iter().find(|(p, _)| p.contains(dir)).unwrap();
             (

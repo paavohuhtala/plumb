@@ -128,7 +128,14 @@ fn survey_package(file: &PackageFile, base: &PackageSymbols, all: bool, sima: bo
         return stats;
     }
     let compiler = sima.then_some(&sima_source::Compiler as &dyn Sima);
-    let unpacked = match source::unpack_with(&original, Some(base), None, compiler) {
+    let unpacked = match source::unpack(
+        &original,
+        &source::UnpackOptions {
+            base: Some(base),
+            groups: None,
+            sima: compiler,
+        },
+    ) {
         Ok(u) => u,
         Err(e) => {
             stats.refused = 1;
@@ -185,7 +192,15 @@ fn rebuild_matches(
     base: &PackageSymbols,
     compiler: Option<&dyn Sima>,
 ) -> Result<usize, String> {
-    let built = source::build_resources_with(tree, Some(base), compiler).map_err(|e| format!("build failed: {e:#}"))?;
+    let built = source::build(
+        tree,
+        &source::BuildOptions {
+            base: Some(base),
+            sima: compiler,
+            colours: None,
+        },
+    )
+    .map_err(|e| format!("build failed: {e:#}"))?;
     let symbols = PackageSymbols::layered(original, Some(base));
     let mut identical = 0;
     let rebuilt = built.resources;

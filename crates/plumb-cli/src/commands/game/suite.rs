@@ -97,7 +97,7 @@ pub(super) fn build_package(dir: &Path) -> Result<Vec<u8>> {
         manifest.names == plumb_source::Names::Package && !manifest.omit_unchanged,
         "a test package's source tree must use names = \"package\""
     );
-    let (writer, _) = plumb_source::build(&tree, None)?;
+    let (writer, _) = plumb_source::build(&tree, &Default::default())?.package(None)?;
     Ok(writer.write()?)
 }
 

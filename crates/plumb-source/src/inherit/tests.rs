@@ -4,8 +4,8 @@
 use plumb_core::Package;
 
 use super::*;
-use crate::build::{build_inheriting, build_resources_inheriting, build_with};
-use crate::unpack::unpack_groups;
+use crate::build::{BuildOptions, build};
+use crate::unpack::{UnpackOptions, unpack};
 
 const TV: u32 = 0x1111_0001;
 const VARIANT: u32 = 0x1111_0002;
@@ -20,7 +20,10 @@ fn package(files: &[(&str, &str)]) -> Package {
     for (path, text) in files {
         tree.files.insert((*path).to_owned(), text.as_bytes().to_vec());
     }
-    let (writer, _) = crate::build(&tree, None).unwrap();
+    let (writer, _) = crate::build(&tree, &BuildOptions::default())
+        .unwrap()
+        .package(None)
+        .unwrap();
     Package::parse(writer.write().unwrap()).unwrap()
 }
 
@@ -125,7 +128,15 @@ fn spec(guids: &[u32], deep: bool) -> CloneSpec<'_> {
 type Contents = BTreeMap<ResourceKey, Vec<u8>>;
 
 fn built(tree: &SourceTree, game: &PackageSymbols, colours: Option<&ColourOptions>) -> Contents {
-    let built = build_resources_inheriting(tree, Some(game), None, colours).unwrap_or_else(|e| panic!("{e}"));
+    let built = build(
+        tree,
+        &BuildOptions {
+            base: Some(game),
+            sima: None,
+            colours,
+        },
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
     built.resources.into_iter().map(|(k, d)| (k, d.into_owned())).collect()
 }
 
@@ -195,9 +206,16 @@ fn shallow_forked_and_deep_clones_build_the_same() {
     let from_deep = built(&deep.tree, &game, Some(&colours));
     assert_eq!(english(&from_shallow), english(&from_deep));
     // Forks the same as what they inherit are what a deep clone is made of.
-    let report = build_resources_inheriting(&deep.tree, Some(&game), None, Some(&colours))
-        .unwrap()
-        .report;
+    let report = build(
+        &deep.tree,
+        &BuildOptions {
+            base: Some(&game),
+            sima: None,
+            colours: Some(&colours),
+        },
+    )
+    .unwrap()
+    .report;
     assert!(!report.warnings.iter().any(|w| w.message.contains("revert")));
 
     let mut forked = shallow.tree;
@@ -227,7 +245,15 @@ fn clones_inherit_the_group_with_their_own_identity() {
     let game = PackageSymbols::new(&f.game);
     let colours = f.colours();
     let shallow = clone_object(&game, Some(&colours), &spec(&[CLONE], false)).unwrap();
-    let built = build_resources_inheriting(&shallow.tree, Some(&game), None, Some(&colours)).unwrap();
+    let built = build(
+        &shallow.tree,
+        &BuildOptions {
+            base: Some(&game),
+            sima: None,
+            colours: Some(&colours),
+        },
+    )
+    .unwrap();
     let r = &built.resources;
 
     // Every resource of the base's group but the variant's own is copied byte for byte.
@@ -352,9 +378,16 @@ fn a_fork_and_its_revert_build_what_was_built() {
     let (path, _) = forked.files.iter().next().unwrap();
     assert!(path.starts_with("objects/retro-tv/ttab/0081"), "{path}");
     clone.tree.files.extend(forked.files.clone());
-    let report = build_resources_inheriting(&clone.tree, Some(&game), None, Some(&colours))
-        .unwrap()
-        .report;
+    let report = build(
+        &clone.tree,
+        &BuildOptions {
+            base: Some(&game),
+            sima: None,
+            colours: Some(&colours),
+        },
+    )
+    .unwrap()
+    .report;
     assert!(
         report
             .warnings
@@ -387,10 +420,17 @@ fn the_build_checks_identity() {
     let f = Fixture::new();
     let game = PackageSymbols::new(&f.game);
     let errors = |tree: &SourceTree| {
-        build_resources_inheriting(tree, Some(&game), None, None)
-            .err()
-            .unwrap()
-            .to_string()
+        build(
+            tree,
+            &BuildOptions {
+                base: Some(&game),
+                sima: None,
+                colours: None,
+            },
+        )
+        .err()
+        .unwrap()
+        .to_string()
     };
 
     // A tile whose OBJD is inherited would carry the base's GUID.
@@ -412,7 +452,7 @@ fn the_build_checks_identity() {
         .insert(path, text.replace("0x11110001", "0x12345678").into_bytes());
     assert!(errors(&missing.tree).contains("no object in the game has the GUID 0x12345678"));
     let fresh = clone_object(&game, None, &spec(&[CLONE], false)).unwrap();
-    let no_game = build_resources_inheriting(&fresh.tree, None, None, None);
+    let no_game = build(&fresh.tree, &BuildOptions::default());
     assert!(no_game.err().unwrap().to_string().contains("the game is needed"));
 }
 
@@ -434,12 +474,30 @@ fn an_override_builds_only_its_forks() {
     ] {
         shallow.files.insert(path.to_owned(), text.as_bytes().to_vec());
     }
-    let (writer, report) = build_inheriting(&shallow, Some(&game), None, None).unwrap();
+    let (writer, report) = build(
+        &shallow,
+        &BuildOptions {
+            base: Some(&game),
+            sima: None,
+            colours: None,
+        },
+    )
+    .unwrap()
+    .package(Some(&game))
+    .unwrap();
     assert_eq!((report.inherited, report.recolored), (0, 0));
     let shallow = Package::parse(writer.write().unwrap()).unwrap();
 
     // Deep, as `plumb extract` writes it: every resource, the unchanged ones left out.
-    let mut deep = unpack_groups(&f.game, None, Some(&[TV_GROUP])).unwrap().tree;
+    let mut deep = unpack(
+        &f.game,
+        &UnpackOptions {
+            groups: Some(&[TV_GROUP]),
+            ..UnpackOptions::default()
+        },
+    )
+    .unwrap()
+    .tree;
     let path = deep.files.keys().find(|p| p.contains("/bcon/")).unwrap().clone();
     let text = String::from_utf8(deep.files[&path].clone()).unwrap();
     assert!(text.contains("value = 4"));
@@ -448,7 +506,17 @@ fn an_override_builds_only_its_forks() {
     let mut manifest = Manifest::of(&deep).unwrap();
     manifest.omit_unchanged = true;
     deep.files.insert(MANIFEST.to_owned(), manifest.to_toml().into_bytes());
-    let (writer, _) = build_with(&deep, Some(&game), None).unwrap();
+    let (writer, _) = build(
+        &deep,
+        &BuildOptions {
+            base: Some(&game),
+            sima: None,
+            colours: None,
+        },
+    )
+    .unwrap()
+    .package(Some(&game))
+    .unwrap();
     let deep = Package::parse(writer.write().unwrap()).unwrap();
 
     let contents = |p: &Package| -> Contents {
