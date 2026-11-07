@@ -18,6 +18,9 @@ pub struct Cursor<'a> {
     pub aliases: Vec<String>,
 }
 
+/// The most digits [`Cursor::scaled`] reads, so the whole and fractional parts fit an `i64`.
+const MAX_DECIMAL_DIGITS: usize = 18;
+
 fn is_ident_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
@@ -182,18 +185,29 @@ impl<'a> Cursor<'a> {
         self.pos += len;
         let (whole, frac) = text.split_once('.').unwrap_or((text, ""));
         let bad = || self.error_at(start, format!("expected a multiple of 1/{den}"));
-        let mut value: i64 = whole.parse().map_err(|_| bad())?;
-        value *= den;
-        let mut scale = 1i64;
-        let mut numer = 0i64;
-        for d in frac.bytes() {
-            numer = numer * 10 + (d - b'0') as i64;
-            scale = scale.checked_mul(10).ok_or_else(bad)?;
+        if whole.len() + frac.len() > MAX_DECIMAL_DIGITS {
+            return Err(self.error_at(start, format!("a decimal has at most {MAX_DECIMAL_DIGITS} digits")));
         }
-        if numer * den % scale != 0 {
+        if !frac.bytes().all(|b| b.is_ascii_digit()) {
             return Err(bad());
         }
-        value += numer * den / scale;
+        let out_of_range = || self.error_at(start, "number out of range");
+        // At most 18 digits fit an i64, so only the products by `den` can overflow.
+        let whole: i64 = whole.parse().map_err(|_| bad())?;
+        let numer: i64 = if frac.is_empty() {
+            0
+        } else {
+            frac.parse().map_err(|_| bad())?
+        };
+        let scale = 10i64.pow(frac.len() as u32);
+        let numer = numer.checked_mul(den).ok_or_else(out_of_range)?;
+        if numer % scale != 0 {
+            return Err(bad());
+        }
+        let value = whole
+            .checked_mul(den)
+            .and_then(|v| v.checked_add(numer / scale))
+            .ok_or_else(out_of_range)?;
         Ok(if negative { -value } else { value })
     }
 
@@ -295,5 +309,41 @@ impl<'a> Cursor<'a> {
             column,
             message: message.into(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scaled(text: &str, den: i64) -> Result<i64, String> {
+        Cursor::new(text).scaled(den).map_err(|e| e.message)
+    }
+
+    #[test]
+    fn scaled_decimals() {
+        assert_eq!(scaled("-1", 4), Ok(-4));
+        assert_eq!(scaled("0.5", 2), Ok(1));
+        assert_eq!(scaled("1.25", 4), Ok(5));
+        assert_eq!(scaled("3.", 10), Ok(30));
+        assert_eq!(scaled("0.00000000000000001", 100_000_000_000_000_000), Ok(1));
+        assert_eq!(scaled("0.3", 4), Err("expected a multiple of 1/4".to_owned()));
+        assert_eq!(scaled("1.2.5", 4), Err("expected a multiple of 1/4".to_owned()));
+        assert_eq!(scaled(".5", 2), Err("expected a multiple of 1/2".to_owned()));
+    }
+
+    #[test]
+    fn scaled_overflow_is_an_error() {
+        let too_long = Err(format!("a decimal has at most {MAX_DECIMAL_DIGITS} digits"));
+        assert_eq!(scaled("1234567890123456789", 1), too_long);
+        assert_eq!(scaled("0.1234567890123456789", 1), too_long);
+        assert_eq!(scaled(&format!("1.{}", "5".repeat(40)), 2), too_long);
+        assert_eq!(scaled(&"9".repeat(40), 1), too_long);
+        let out_of_range = Err("number out of range".to_owned());
+        assert_eq!(scaled("999999999999999999", 100), out_of_range);
+        assert_eq!(scaled("-999999999999999999", 100), out_of_range);
+        assert_eq!(scaled("0.99999999999999999", 1000), out_of_range);
+        assert_eq!(scaled("92233720368547758", 1000), out_of_range);
+        assert_eq!(scaled("92233720368547758", 100), Ok(9_223_372_036_854_775_800));
     }
 }
