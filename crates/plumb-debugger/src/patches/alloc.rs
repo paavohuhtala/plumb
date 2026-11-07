@@ -8,8 +8,9 @@
 //!
 //! The patch points the allocate and free slots at its own functions:
 //!
-//! - Allocations with flags 0 come from mimalloc, 16-byte aligned. Allocations with other flags
-//!   and aligned allocations stay with the game's allocator.
+//! - Allocations with flags 0 come from mimalloc, which aligns them as the game's allocator does
+//!   (8 bytes at least). Allocations with other flags and aligned allocations stay with the
+//!   game's allocator.
 //! - A free goes to mimalloc when mimalloc owns the block and to the game's free otherwise, so
 //!   blocks allocated before the patch, or by the original allocator since, are freed where they
 //!   came from.
@@ -32,7 +33,6 @@ const ALLOC_THUNK: usize = 0x0041_a02d;
 const ALLOC_SLOT: usize = 0x01eb_d56c;
 const FREE_THUNK: usize = 0x0041_94d3;
 const FREE_SLOT: usize = 0x01eb_7ae4;
-const ALIGNMENT: usize = 16;
 /// mimalloc's `mi_option_arena_reserve`, in KiB.
 const OPTION_ARENA_RESERVE: i32 = 23;
 const ARENA_RESERVE_KIB: i32 = 64 * 1024;
@@ -93,7 +93,7 @@ unsafe extern "thiscall" fn alloc(this: usize, size: usize, flags: u32) -> *mut 
         return unsafe { original(this, size, flags) };
     }
     ALLOCS.fetch_add(1, Ordering::Relaxed);
-    let block = unsafe { mi::mi_malloc_aligned(size, ALIGNMENT) };
+    let block = unsafe { mi::mi_malloc(size) };
     if block.is_null() {
         FAILED.fetch_add(1, Ordering::Relaxed);
     }
@@ -125,20 +125,7 @@ pub fn report() -> Value {
         "working_set_mb": counters.WorkingSetSize as f64 / 1e6,
     });
     if enabled() {
-        let (mut elapsed, mut user, mut system, mut rss, mut peak_rss, mut commit, mut peak_commit, mut faults) =
-            (0, 0, 0, 0, 0, 0, 0, 0);
-        unsafe {
-            mi::mi_process_info(
-                &mut elapsed,
-                &mut user,
-                &mut system,
-                &mut rss,
-                &mut peak_rss,
-                &mut commit,
-                &mut peak_commit,
-                &mut faults,
-            )
-        };
+        let (commit, peak_commit) = mimalloc_commit();
         memory["mimalloc_commit_mb"] = json!(commit as f64 / 1e6);
         memory["mimalloc_peak_commit_mb"] = json!(peak_commit as f64 / 1e6);
     }
@@ -153,6 +140,49 @@ pub fn report() -> Value {
         "slots_intact": slots_intact(),
         "memory": memory,
     })
+}
+
+/// Counters for the memory log.
+pub struct Stats {
+    pub allocs: u64,
+    pub foreign_frees: u64,
+    pub commit: usize,
+    pub peak_commit: usize,
+    pub intact: bool,
+}
+
+/// The counters and mimalloc's commit, when the patch is on.
+pub fn stats() -> Option<Stats> {
+    if !enabled() {
+        return None;
+    }
+    let (commit, peak_commit) = mimalloc_commit();
+    Some(Stats {
+        allocs: ALLOCS.load(Ordering::Relaxed),
+        foreign_frees: FOREIGN_FREES.load(Ordering::Relaxed),
+        commit,
+        peak_commit,
+        intact: slots_intact(),
+    })
+}
+
+/// mimalloc's committed bytes and their peak.
+fn mimalloc_commit() -> (usize, usize) {
+    let (mut elapsed, mut user, mut system, mut rss, mut peak_rss, mut commit, mut peak_commit, mut faults) =
+        (0, 0, 0, 0, 0, 0, 0, 0);
+    unsafe {
+        mi::mi_process_info(
+            &mut elapsed,
+            &mut user,
+            &mut system,
+            &mut rss,
+            &mut peak_rss,
+            &mut commit,
+            &mut peak_commit,
+            &mut faults,
+        )
+    };
+    (commit, peak_commit)
 }
 
 /// Whether both slots still point at the patch's functions.

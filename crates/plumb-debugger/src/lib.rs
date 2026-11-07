@@ -34,6 +34,8 @@ static MODULE: AtomicUsize = AtomicUsize::new(0);
 const SAMPLE_NODES: u32 = 32;
 /// How often the statistics line is written.
 const STATS_INTERVAL: Duration = Duration::from_secs(10);
+/// How often the patch counters are logged.
+const PATCH_STATS_INTERVAL: Duration = Duration::from_secs(60);
 
 /// # Safety
 /// Called by the Windows loader only.
@@ -87,6 +89,7 @@ fn run() {
 
     let mut was_down = false;
     let mut last_stats = std::time::Instant::now();
+    let mut last_patch_stats = std::time::Instant::now();
     loop {
         std::thread::sleep(Duration::from_millis(50));
         let down = key_down(VK_CONTROL) && key_down(VK_SHIFT) && key_down(VK_F9);
@@ -94,10 +97,12 @@ fn run() {
             hooks::request_samples(SAMPLE_NODES);
         }
         was_down = down;
+        patches::memory::tick();
         if last_stats.elapsed() >= STATS_INTERVAL {
             hooks::log_stats(last_stats.elapsed());
-            if patches::any() {
+            if patches::any() && last_patch_stats.elapsed() >= PATCH_STATS_INTERVAL {
                 log::line(format_args!("patches: {}", patches::report()));
+                last_patch_stats = std::time::Instant::now();
             }
             last_stats = std::time::Instant::now();
         }
