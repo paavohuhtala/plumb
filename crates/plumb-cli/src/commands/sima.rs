@@ -2,13 +2,15 @@
 
 use std::sync::Arc;
 
+use ::sima::program::Program;
 use plumb_core::ResourceKey;
 use plumb_resources::Bhav;
 use plumb_source::{PackageSymbols, Resources};
 use sima::library::Declarations;
 use sima::print::Printed;
 use sima::types::Types;
-use sima_decompile::{Annotations, Decompiled, Env, OwnerEnv, Results};
+use sima_decompile::{Annotations, Decompiled};
+use sima_program::{OwnerEnv, Results};
 
 /// The whole-package [`Results`] the survey decompiles with.
 pub fn package_results(resources: &dyn Resources, symbols: &PackageSymbols) -> Arc<Results> {
@@ -166,7 +168,7 @@ pub fn round_trip(printed: &Printed, d: &Decompiled, env: &OwnerEnv, bhav: &Bhav
     let mut nodes = 0;
     let compile = match parsed.functions.first() {
         None => Err("no function".to_owned()),
-        Some(f) => sima_compile::compile(f, &Callees(env))
+        Some(f) => sima_compile::compile(f, env)
             .map_err(|e| format!("compile: {}", e.message))
             .and_then(|c| {
                 nodes = c.bhav.nodes.len();
@@ -214,28 +216,6 @@ fn formats(parsed: &sima::ast::File, text: &str, env: &OwnerEnv, types: Option<A
         return Err("formatting loses a comment".to_owned());
     }
     Ok(())
-}
-
-/// The trees and results the compiler takes from an environment.
-struct Callees<'a, 'b>(&'a OwnerEnv<'b>);
-
-impl sima_compile::Callees for Callees<'_, '_> {
-    fn tree(&self, name: &str) -> Option<u16> {
-        self.0.tree_named(name)
-    }
-
-    fn results(&self, tree: u16) -> Option<Vec<u16>> {
-        let mask = self.0.result_temps(tree)?;
-        (mask != 0).then(|| (0..8).filter(|k| mask & (1 << k) != 0).collect())
-    }
-
-    fn yields(&self, tree: u16) -> Option<bool> {
-        self.0.callee_yields(tree)
-    }
-
-    fn wrapper(&self, name: &str) -> Option<std::sync::Arc<::sima::wrapper::Wrapper>> {
-        self.0.wrapper(name)
-    }
 }
 
 /// The first line where two texts differ.

@@ -11,8 +11,6 @@ mod calls;
 mod chance;
 mod check;
 mod copies;
-pub mod env;
-pub use env::{OwnerEnv, Results};
 mod fors;
 mod graph;
 mod lets;
@@ -34,59 +32,15 @@ use std::sync::Arc;
 use plumb_resources::bhav::Bhav;
 use sima::ast::{self, Block, Function, Header, Marks, NodeExpr, Stmt, StmtKind};
 use sima::library::TreeDecl;
-use simantics_asm::Context;
 
-use simantics_asm::symbols::{Scope, identifier};
-use simantics_ir::dataflow::CallSummary;
+use simantics_asm::symbols::Scope;
 use simantics_ir::{Effects, Op, Tree, effects};
+
+pub use sima::program::{Program, function_name};
 
 use graph::{Graph, Kind};
 use node::{Form, Nodes};
 use structure::PLACEMENTS;
-
-/// What the decompiler knows of the program around a tree.
-pub trait Env {
-    /// Names for data, trees, constants and strings.
-    fn context(&self) -> Context<'_>;
-    /// The parameter count of the tree a call reaches, when known.
-    fn callee_args(&self, _tree: u16) -> Option<u8> {
-        None
-    }
-    /// The function name a call uses, when the callee has one.
-    fn callee_name(&self, _tree: u16) -> Option<String> {
-        None
-    }
-    /// Whether the tree a call reaches can yield, when known.
-    fn callee_yields(&self, _tree: u16) -> Option<bool> {
-        None
-    }
-    /// What the tree a call reaches does to the caller's temps, when known; without it a call
-    /// reads and may write every temp.
-    fn callee_summary(&self, _tree: u16) -> Option<CallSummary> {
-        None
-    }
-    /// The temps, as a mask, that the tree a call of this ID reaches writes on every path that
-    /// returns true and that its callers read after it does: its results. The decompiled tree
-    /// asks this of its own ID.
-    fn result_temps(&self, _tree: u16) -> Option<u8> {
-        None
-    }
-    /// The library's declaration of the tree a call of this ID reaches: `Ok` where it
-    /// describes the tree, which the decompiled tree then follows, and otherwise why not. The
-    /// decompiled tree asks this of its own ID too.
-    fn declaration(&self, _tree: u16) -> Option<Result<Arc<TreeDecl>, String>> {
-        None
-    }
-    /// The types the library declares, whose interfaces' methods Run Tree by Name nodes call.
-    fn types(&self) -> Option<&sima::types::Types> {
-        None
-    }
-    /// The library's `#[inline]` wrappers whose names no tree has, which nodes are recognised
-    /// as calls of.
-    fn wrappers(&self) -> Vec<Arc<sima::wrapper::Wrapper>> {
-        Vec::new()
-    }
-}
 
 /// Measurements of one decompiled tree.
 #[derive(Debug, Clone, Copy, Default)]
@@ -175,7 +129,7 @@ struct Prepared {
 }
 
 impl Prepared {
-    fn new(bhav: &Bhav, env: &dyn Env) -> Self {
+    fn new(bhav: &Bhav, env: &dyn Program) -> Self {
         let tree = Tree::from_bhav(bhav);
         let fx: Vec<Effects> = tree
             .nodes
@@ -214,13 +168,13 @@ impl Prepared {
 }
 
 /// Decompiles the tree `instance`, as far as the decompiler goes.
-pub fn decompile(instance: u16, bhav: &Bhav, env: &dyn Env) -> Decompiled {
+pub fn decompile(instance: u16, bhav: &Bhav, env: &dyn Program) -> Decompiled {
     decompile_level(instance, bhav, env, 2)
 }
 
 /// Decompiles the tree `instance` to `level` (`docs/sima-design.md`, "Decompiler"): 1 is
 /// structured code over raw slots, 2 adds variables.
-pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> Decompiled {
+pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Program, level: u8) -> Decompiled {
     decompile_annotated(instance, bhav, env, level, &Annotations::default())
 }
 
@@ -228,7 +182,7 @@ pub fn decompile_level(instance: u16, bhav: &Bhav, env: &dyn Env, level: u8) -> 
 pub fn decompile_annotated(
     instance: u16,
     bhav: &Bhav,
-    env: &dyn Env,
+    env: &dyn Program,
     level: u8,
     annotations: &Annotations,
 ) -> Decompiled {
@@ -469,7 +423,7 @@ fn declarations(
     instance: u16,
     own: Option<Result<Arc<TreeDecl>, String>>,
     tree: &Tree,
-    env: &dyn Env,
+    env: &dyn Program,
 ) -> Vec<(u16, Result<Arc<TreeDecl>, String>)> {
     let mut ids: Vec<u16> = tree
         .nodes
@@ -489,7 +443,7 @@ fn declarations(
 
 /// Checks that `function`, lowered by the reference's rules, runs the nodes of the tree
 /// `instance` edge for edge, as its decompilation does. The error says where they differ.
-pub fn check(function: &Function, instance: u16, bhav: &Bhav, env: &dyn Env) -> Result<(), String> {
+pub fn check(function: &Function, instance: u16, bhav: &Bhav, env: &dyn Program) -> Result<(), String> {
     let nodes = Nodes {
         bhav,
         env,
@@ -578,51 +532,12 @@ impl Shape {
     }
 }
 
-/// Sima's keywords, which a generated name must avoid.
-const KEYWORDS: &[&str] = &[
-    "as",
-    "assert",
-    "await",
-    "break",
-    "const",
-    "continue",
-    "defer",
-    "else",
-    "enum",
-    "extern",
-    "false",
-    "fn",
-    "for",
-    "goto",
-    "if",
-    "impl",
-    "in",
-    "interaction",
-    "interface",
-    "let",
-    "loop",
-    "match",
-    "me",
-    "mod",
-    "mut",
-    "object",
-    "pub",
-    "return",
-    "self",
-    "semiglobal",
-    "static",
-    "struct",
-    "table",
-    "test",
-    "true",
-    "type",
-    "use",
-    "where",
-    "while",
-    "wrap",
-];
-
 /// Whether code reads or writes Me's data.
+/// Whether the tree `instance` uses Me's data, as its structured code reads it.
+pub fn tree_uses_me(instance: u16, bhav: &Bhav, program: &dyn Program) -> bool {
+    uses_me(&mut decompile_level(instance, bhav, program, 1).function.body)
+}
+
 fn uses_me(body: &mut Block) -> bool {
     let mut me = false;
     body.visit_places(&mut |_, p| {
@@ -631,11 +546,6 @@ fn uses_me(body: &mut Block) -> bool {
         }
     });
     me
-}
-
-/// A function name for a tree name, if it makes one.
-pub fn function_name(name: &str) -> Option<String> {
-    identifier(name).filter(|n| !KEYWORDS.contains(&n.as_str()))
 }
 
 fn to_cond(c: &graph::Cond, expr: &dyn Fn(u32) -> NodeExpr) -> ast::Cond {

@@ -1,6 +1,7 @@
-//! The decompiler's view of a program in a set of resources, for one owner: the object whose
-//! tree table a tree's calls resolve against. The CLI, the surveys and the daemon all decompile
-//! through it, so they print the same Sima for the same tree.
+//! The program in a set of resources ([`sima::program::Program`]), for one owner: the object
+//! whose tree table a tree's calls resolve against. The CLI, the surveys, the daemon and the
+//! language server decompile and compile through it, so they read the same facts for the same
+//! tree.
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
@@ -18,7 +19,7 @@ use simantics_ir::semantics::Push;
 use simantics_ir::summary::{self, Summary};
 use simantics_ir::{Op, Tree, effects};
 
-use crate::{Env, function_name};
+use sima::program::{Program, function_name};
 
 /// More trees than this in a call graph leave a call's summary unknown.
 const SUMMARY_TREES: usize = 2000;
@@ -114,10 +115,11 @@ impl<'a> OwnerEnv<'a> {
 
     /// The generated binding of the tree a call of `tree` runs, as a declaration that this
     /// environment follows as it is: the tree's name as a function name (or `bhav_xxxx`),
-    /// a `_: i16` per parameter, `me` where the tree uses Me's data, the results callers read,
+    /// a `_: i16` per parameter, `me` where `uses_me` finds the tree uses Me's data (as
+    /// `sima_decompile::tree_uses_me` does), the results callers read,
     /// as `Option` unless the tree never returns false, and `#[effects(!yield)]` where it can't
     /// yield, so an override that yields shows. Its location is empty.
-    pub fn binding(&self, tree: u16) -> Option<TreeDecl> {
+    pub fn binding(&self, tree: u16, uses_me: &dyn Fn(u16, &Bhav) -> bool) -> Option<TreeDecl> {
         let bhav = self.callee(tree)?;
         let group = match Scope::of_tree(u32::from(tree))? {
             Scope::Global => GroupRef::Global,
@@ -128,7 +130,7 @@ impl<'a> OwnerEnv<'a> {
             .tree_identifier(tree)
             .filter(|id| function_name(id).as_deref() == Some(id.as_str()) && self.tree_named(id) == Some(tree))
             .unwrap_or_else(|| format!("bhav_{tree:04x}"));
-        let me = crate::uses_me(&mut crate::decompile_level(tree, &bhav, self, 1).function.body);
+        let me = uses_me(tree, &bhav);
         let mask = self.result_temps(tree).unwrap_or(0);
         let temps: Vec<u16> = (0..8).filter(|k| mask & (1 << k) != 0).collect();
         let results = (!temps.is_empty()).then(|| ResultsDecl {
@@ -334,7 +336,15 @@ impl<'a> OwnerEnv<'a> {
     }
 }
 
-impl Env for OwnerEnv<'_> {
+impl Program for OwnerEnv<'_> {
+    fn tree_named(&self, name: &str) -> Option<u16> {
+        OwnerEnv::tree_named(self, name)
+    }
+
+    fn wrapper(&self, name: &str) -> Option<Arc<sima::wrapper::Wrapper>> {
+        OwnerEnv::wrapper(self, name)
+    }
+
     fn types(&self) -> Option<&sima::types::Types> {
         self.types.as_deref()
     }

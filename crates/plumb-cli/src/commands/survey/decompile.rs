@@ -565,7 +565,7 @@ fn synthetic_types(d: &sima_decompile::Decompiled, object: Option<String>) -> si
 }
 
 /// A library declaring every tree of `package`: each tree's generated binding
-/// ([`sima_decompile::OwnerEnv::binding`]), renamed after its group and ID, with parameters
+/// ([`sima_program::OwnerEnv::binding`]), renamed after its group and ID, with parameters
 /// `o: Object`, `local0`, `p2: bool`, `_`, `p4: E`, `p6`, … (the first two clash with names
 /// the decompiler makes up) and `me` typed on even IDs, printed as declarations; an object type
 /// for each object, its attribute 0 `flag0: bool`; and the literal enum `E`.
@@ -733,7 +733,7 @@ fn synthetic_wrappers(package: &Package, out: &mut String) {
     }
 }
 
-fn synthetic_library(package: &Package, symbols: &PackageSymbols, results: &Arc<sima_decompile::Results>) -> String {
+fn synthetic_library(package: &Package, symbols: &PackageSymbols, results: &Arc<sima_program::Results>) -> String {
     let mut groups: BTreeMap<u32, Vec<u16>> = BTreeMap::new();
     for entry in package.entries_of_type(TypeId::BHAV) {
         let (group, instance) = (entry.key.group, entry.key.instance);
@@ -774,9 +774,11 @@ fn synthetic_library(package: &Package, symbols: &PackageSymbols, results: &Arc<
             writeln!(out, "#[group(0x{group:08X})]\nimpl G{group:08X} {{").unwrap();
         }
         for id in trees {
-            let env = sima_decompile::OwnerEnv::for_tree(package, symbols, group, u32::from(id))
-                .with_results(results.clone());
-            let Some(mut d) = env.binding(id) else { continue };
+            let env =
+                sima_program::OwnerEnv::for_tree(package, symbols, group, u32::from(id)).with_results(results.clone());
+            let Some(mut d) = env.binding(id, &|t, b| sima_decompile::tree_uses_me(t, b, &env)) else {
+                continue;
+            };
             d.name = format!("d{group:08x}_{id:04x}");
             d.doc = Some(format!("Tree 0x{id:04X}."));
             for (i, p) in d.params.iter_mut().enumerate() {

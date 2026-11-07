@@ -16,7 +16,7 @@ use simantics_asm::owner::{DataRef, LITERAL, PARAM};
 use simantics_asm::prim::{Field, Kind};
 use simantics_ir::semantics::{Slot, effects};
 
-use crate::Env;
+use crate::Program;
 use crate::node::{Form, Nodes};
 
 /// A wrapper as the decompiler matches it.
@@ -79,7 +79,7 @@ fn key(e: &NodeExpr) -> Key {
 /// An environment that names nothing, for decompiling a wrapper's node.
 struct Bare;
 
-impl Env for Bare {
+impl Program for Bare {
     fn context(&self) -> Context<'_> {
         Context::empty()
     }
@@ -147,7 +147,7 @@ fn canonical(i: &Intrinsic) -> Option<(Intrinsic, Vec<(&'static Field, u16)>)> {
 
 /// Replaces every node of `f` that a wrapper's body is with a call of the wrapper; the number
 /// of calls.
-pub fn introduce(f: &mut Function, env: &dyn Env) -> usize {
+pub fn introduce(f: &mut Function, env: &dyn Program) -> usize {
     let wrappers = env.wrappers();
     if wrappers.is_empty() {
         return 0;

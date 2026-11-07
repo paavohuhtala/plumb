@@ -142,7 +142,7 @@ Every change is additive.
 Crate ownership:
 
 - `sima` gains the declaration parser and the type grammar;
-- `sima-decompile` applies declarations and types through `Env`, which gains `fn library(&self) -> Option<&Library>`, and exposes web resolution for addresses;
+- `sima-decompile` applies declarations and types through the program facts (`sima::program::Program`, given by `sima-program`'s `OwnerEnv`), and exposes web resolution for addresses;
 - the daemon loads and watches the `library/` folders beside the annotation store, and owns the new `annotate` targets.
 
 ## Order of work

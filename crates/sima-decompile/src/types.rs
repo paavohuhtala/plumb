@@ -15,7 +15,7 @@ use sima::ast::{Assign, Block, Callee, Cond, DefSite, Function, NodeExpr, Place,
 use sima::print::SlotKind;
 use simantics_asm::owner::{LITERAL, PARAM, STACK_ID, TEMP};
 
-use crate::Env;
+use crate::Program;
 use crate::vars::Webs;
 
 /// What annotations say about a tree's variables, by address: the slot and the lowest node
@@ -66,7 +66,7 @@ enum State {
 
 /// Gives the loops' objects their annotated types and the variables `let` declares their
 /// types; returns the conflicts.
-pub fn introduce(f: &mut Function, annotations: &Annotations, webs: &Webs, env: &dyn Env) -> Vec<Conflict> {
+pub fn introduce(f: &mut Function, annotations: &Annotations, webs: &Webs, env: &dyn Program) -> Vec<Conflict> {
     let annotated = |kind: SlotKind, index: u16, site: DefSite| {
         annotations
             .types
@@ -290,7 +290,7 @@ fn methods(b: &Block, out: &mut Vec<String>) {
 
 struct Walk<'a> {
     f: &'a Function,
-    env: &'a dyn Env,
+    env: &'a dyn Program,
     webs: &'a Webs,
     annotated: &'a dyn Fn(SlotKind, u16, DefSite) -> Option<Type>,
 }

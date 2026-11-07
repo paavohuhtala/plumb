@@ -230,7 +230,10 @@ pub fn declare(
     let types = crate::source::types(index, &symbols, Some(&snapshot.declarations))?;
     let env = reach.env(&view, &symbols, Some(types.clone()));
     let tree = reach.instance as u16;
-    let binding = || env.owner.binding(tree);
+    let binding = || {
+        env.owner
+            .binding(tree, &|t, b| sima_decompile::tree_uses_me(t, b, &env.owner))
+    };
     let current = env.owner.declared(tree).cloned();
     let mut decl = match &current {
         Some(d) => (**d).clone(),
@@ -241,7 +244,7 @@ pub fn declare(
     };
     let text = text.map(str::trim).filter(|t| !t.is_empty());
     let name = |t: &str, what: &str| -> Result<String> {
-        if sima_decompile::function_name(t).as_deref() == Some(t) {
+        if sima::program::function_name(t).as_deref() == Some(t) {
             Ok(t.to_owned())
         } else {
             Err(bad(format!(

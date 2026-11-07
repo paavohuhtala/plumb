@@ -982,6 +982,7 @@ dependencies = [
  "sima",
  "sima-compile",
  "sima-decompile",
+ "sima-program",
  "sima-source",
  "simantics-asm",
  "simantics-ir",
@@ -1095,6 +1096,7 @@ dependencies = [
  "serde_path_to_error",
  "sima",
  "sima-decompile",
+ "sima-program",
  "simantics-asm",
  "simantics-ir",
  "tokio",
@@ -1546,6 +1548,7 @@ name = "sima"
 version = "0.1.0"
 dependencies = [
  "simantics-asm",
+ "simantics-ir",
 ]
 
 [[package]]
@@ -1563,11 +1566,21 @@ dependencies = [
 name = "sima-decompile"
 version = "0.1.0"
 dependencies = [
+ "plumb-resources",
+ "sima",
+ "sima-compile",
+ "simantics-asm",
+ "simantics-ir",
+]
+
+[[package]]
+name = "sima-program"
+version = "0.1.0"
+dependencies = [
  "plumb-core",
  "plumb-resources",
  "plumb-source",
  "sima",
- "sima-compile",
  "simantics-asm",
  "simantics-ir",
 ]
@@ -1583,6 +1596,7 @@ dependencies = [
  "sima",
  "sima-compile",
  "sima-decompile",
+ "sima-program",
  "simantics-asm",
 ]
 

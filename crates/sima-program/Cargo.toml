@@ -1,0 +1,16 @@
+[package]
+name = "sima-program"
+description = "The program around a tree in a set of resources: what its calls reach"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+plumb-core.workspace = true
+plumb-resources.workspace = true
+plumb-source.workspace = true
+sima.workspace = true
+simantics-asm.workspace = true
+simantics-ir.workspace = true
+
+[dev-dependencies]

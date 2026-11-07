@@ -21,6 +21,7 @@ plumb-source = { path = "crates/plumb-source" }
 sima = { path = "crates/sima" }
 sima-compile = { path = "crates/sima-compile" }
 sima-decompile = { path = "crates/sima-decompile" }
+sima-program = { path = "crates/sima-program" }
 sima-source = { path = "crates/sima-source" }
 simantics-asm = { path = "crates/simantics-asm" }
 simantics-ir = { path = "crates/simantics-ir" }

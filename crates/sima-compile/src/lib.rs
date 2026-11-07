@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use plumb_resources::bhav::{Bhav, FILENAME_LEN, Node};
 use sima::ast::{Assign, Block, Callee, Cond, File, Function, NodeExpr, OnFalse, Otherwise, Place, Stmt, StmtKind};
 use sima::print::Span;
+pub use sima::program::Program;
 use simantics_asm::operands::{EXPRESSION, Expr};
 use simantics_asm::owner::{DataRef, LITERAL, STACK_ID, TEMP};
 
@@ -52,7 +53,7 @@ pub struct Compiled {
 
 /// Compiles every function of a file. `tree` resolves a callee's name to its ID when the file
 /// doesn't declare it.
-pub fn compile_file(file: &File, tree: &dyn Callees) -> Result<Vec<Compiled>, Error> {
+pub fn compile_file(file: &File, tree: &dyn Program) -> Result<Vec<Compiled>, Error> {
     let own: HashMap<&str, u16> = file
         .functions
         .iter()
@@ -60,17 +61,20 @@ pub fn compile_file(file: &File, tree: &dyn Callees) -> Result<Vec<Compiled>, Er
         .collect();
     struct Own<'a> {
         own: HashMap<&'a str, u16>,
-        rest: &'a dyn Callees,
+        rest: &'a dyn Program,
     }
-    impl Callees for Own<'_> {
-        fn tree(&self, name: &str) -> Option<u16> {
-            self.own.get(name).copied().or_else(|| self.rest.tree(name))
+    impl Program for Own<'_> {
+        fn context(&self) -> simantics_asm::Context<'_> {
+            self.rest.context()
+        }
+        fn tree_named(&self, name: &str) -> Option<u16> {
+            self.own.get(name).copied().or_else(|| self.rest.tree_named(name))
         }
         fn results(&self, tree: u16) -> Option<Vec<u16>> {
             self.rest.results(tree)
         }
-        fn yields(&self, tree: u16) -> Option<bool> {
-            self.rest.yields(tree)
+        fn callee_yields(&self, tree: u16) -> Option<bool> {
+            self.rest.callee_yields(tree)
         }
         fn wrapper(&self, name: &str) -> Option<std::sync::Arc<sima::wrapper::Wrapper>> {
             self.rest.wrapper(name)
@@ -80,32 +84,8 @@ pub fn compile_file(file: &File, tree: &dyn Callees) -> Result<Vec<Compiled>, Er
     file.functions.iter().map(|f| compile(f, &resolve)).collect()
 }
 
-/// What the compiler knows of the functions a function calls.
-pub trait Callees {
-    /// The tree a function name stands for.
-    fn tree(&self, name: &str) -> Option<u16>;
-    /// The result temps, in order, of the tree a call of `tree` reaches.
-    fn results(&self, _tree: u16) -> Option<Vec<u16>> {
-        None
-    }
-    /// Whether the tree a call of `tree` reaches can yield, where that is known.
-    fn yields(&self, _tree: u16) -> Option<bool> {
-        None
-    }
-    /// The `#[inline]` wrapper a name stands for, where no tree has the name.
-    fn wrapper(&self, _name: &str) -> Option<std::sync::Arc<sima::wrapper::Wrapper>> {
-        None
-    }
-}
-
-impl<F: Fn(&str) -> Option<u16>> Callees for F {
-    fn tree(&self, name: &str) -> Option<u16> {
-        self(name)
-    }
-}
-
 /// Compiles one function.
-pub fn compile(f: &Function, tree: &dyn Callees) -> Result<Compiled, Error> {
+pub fn compile(f: &Function, tree: &dyn Program) -> Result<Compiled, Error> {
     let err = |message: String| Error {
         function: f.name.clone(),
         message,
@@ -205,13 +185,13 @@ fn first_anchor(s: &Stmt) -> Option<u32> {
 }
 
 /// The function's nodes with variables in `slots`, and their source spans.
-fn lower(f: &Function, tree: &dyn Callees, slots: &[u16], skip: &[bool]) -> Result<(Vec<Node>, Vec<Span>), String> {
+fn lower(f: &Function, tree: &dyn Program, slots: &[u16], skip: &[bool]) -> Result<(Vec<Node>, Vec<Span>), String> {
     lower_with(f, tree, slots, skip, &[]).map(|(n, s, _)| (n, s))
 }
 
 /// Which `for` loops, in lowering order, need no reset: every write of the stack object that
 /// reaches them is `stack.id = 0`.
-fn resets_to_drop(f: &Function, tree: &dyn Callees, slots: &[u16], skip: &[bool]) -> Result<Vec<bool>, String> {
+fn resets_to_drop(f: &Function, tree: &dyn Program, slots: &[u16], skip: &[bool]) -> Result<Vec<bool>, String> {
     let (nodes, _, resets) = lower_with(f, tree, slots, skip, &[])?;
     if resets.is_empty() {
         return Ok(Vec::new());
@@ -259,7 +239,7 @@ type Lowered = (Vec<Node>, Vec<Span>, Vec<Option<usize>>);
 /// the resets `elide` marks.
 fn lower_with(
     f: &Function,
-    tree: &dyn Callees,
+    tree: &dyn Program,
     slots: &[u16],
     skip: &[bool],
     elide: &[bool],
@@ -319,7 +299,7 @@ struct Lower<'a> {
     labels: HashMap<String, usize>,
     /// Enclosing loops and blocks: label, a loop's head, the vertex after it.
     loops: Vec<(Option<String>, Option<usize>, usize)>,
-    tree: &'a dyn Callees,
+    tree: &'a dyn Program,
     /// Per `for` loop, in lowering order, whether its reset is left out.
     elide: &'a [bool],
     /// Per `for` loop, its reset's vertex.
@@ -336,7 +316,7 @@ impl Lower<'_> {
     }
 
     fn node(&mut self, e: &NodeExpr, t: usize, f: usize) -> Result<usize, String> {
-        let op = encode::node(e, &|n| self.tree.tree(n), self.slots)?;
+        let op = encode::node(e, &|n| self.tree.tree_named(n), self.slots)?;
         let marks = match e {
             NodeExpr::Call(c) => c.marks,
             NodeExpr::Intrinsic(i) => i.marks,
@@ -372,7 +352,7 @@ impl Lower<'_> {
             operands: op.operands,
         };
         let e = simantics_ir::effects(&node, None);
-        e.push.yields(e.yields, |id| self.tree.yields(id))
+        e.push.yields(e.yields, |id| self.tree.callee_yields(id))
     }
 
     fn block(&mut self, b: &Block, next: usize) -> Result<usize, String> {
@@ -410,7 +390,7 @@ impl Lower<'_> {
                 let temps = match &call.callee {
                     Callee::Method { .. } => call.dynamic.0.as_ref().map(|d| d.results.clone()),
                     Callee::Id(id) => self.tree.results(*id),
-                    Callee::Name(n) => self.tree.tree(n).and_then(|id| self.tree.results(id)),
+                    Callee::Name(n) => self.tree.tree_named(n).and_then(|id| self.tree.results(id)),
                 }
                 .ok_or_else(|| "the callee's results aren't known".to_owned())?;
                 if temps.len() != l.binds.len() {

@@ -1,13 +1,13 @@
 //! Decompiler tests against `.sasm` fixtures: the printed Sima, and the structural check.
 
 use sima::ast::{Block, Cond, StmtKind};
-use sima_decompile::{Decompiled, Env, check, decompile};
+use sima_decompile::{Decompiled, Program, check, decompile};
 use simantics_asm::{Context, assemble};
 
 /// No program around the tree: calls don't resolve, so they may yield.
 struct Alone;
 
-impl Env for Alone {
+impl Program for Alone {
     fn context(&self) -> Context<'_> {
         Context::empty()
     }
@@ -17,7 +17,7 @@ impl Env for Alone {
 /// with none.
 struct Calm;
 
-impl Env for Calm {
+impl Program for Calm {
     fn context(&self) -> Context<'_> {
         Context::empty()
     }
@@ -71,7 +71,7 @@ fn trees_nested_too_deep_are_refused() {
     run(&nested_ifs(20), &Alone);
 }
 
-fn run(src: &str, env: &dyn Env) -> (String, Decompiled) {
+fn run(src: &str, env: &dyn Program) -> (String, Decompiled) {
     let a = assemble(src).unwrap_or_else(|e| panic!("{e}"));
     let d = decompile(a[0].instance as u16, &a[0].bhav, env);
     assert_eq!(d.check, Ok(()), "{}", sima::print::function(&d.function, env.context()));
@@ -415,7 +415,7 @@ struct Named {
     frame: simantics_asm::symbols::Frame,
 }
 
-impl Env for Named {
+impl Program for Named {
     fn context(&self) -> Context<'_> {
         Context {
             symbols: &self.symbols,
@@ -547,7 +547,7 @@ fn slots_are_split_into_webs() {
 /// A callee that writes temp 0 and reads nothing.
 struct Writes;
 
-impl Env for Writes {
+impl Program for Writes {
     fn context(&self) -> Context<'_> {
         Context::empty()
     }
@@ -582,7 +582,7 @@ bhav 0x1003 "Calls" {
     temp[1] = temp[0]                            -> true
 }
 "#;
-    let web = |env: &dyn Env| run(SRC, env).1.webs.get(&(2, SlotKind::Temp, 0)).copied();
+    let web = |env: &dyn Program| run(SRC, env).1.webs.get(&(2, SlotKind::Temp, 0)).copied();
     // Unknown, the callee may read temp 0 and leave it be: one variable.
     assert_eq!(web(&Alone), Some(DefSite::Node(0)));
     // It overwrites temp 0: the read after it is the call's result.

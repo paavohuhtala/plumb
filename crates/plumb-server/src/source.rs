@@ -13,7 +13,9 @@ use plumb_db::Index;
 use plumb_resources::Bhav;
 use plumb_source::{PackageSymbols, Resources};
 use sima::print::Ref;
-use sima_decompile::{Env, OwnerEnv, Unresolved, function_name};
+use sima::program::{Program, function_name};
+use sima_decompile::Unresolved;
+use sima_program::OwnerEnv;
 use simantics_asm::Context;
 use simantics_asm::symbols::{Scope, Symbols};
 use simantics_ir::summary::Summary;
@@ -59,7 +61,7 @@ pub struct Sources<'a> {
     pub generation: u64,
     /// The temps shared trees return results in over the whole load order, once computed;
     /// without it they are computed over the scopes a tree reaches.
-    pub results: Option<std::sync::Arc<sima_decompile::Results>>,
+    pub results: Option<std::sync::Arc<sima_program::Results>>,
 }
 
 /// The source `request` names. Comments from the tree's annotations print above their nodes
@@ -671,7 +673,7 @@ pub(crate) struct Reach {
     /// A copy of the tree to read instead of the winning one.
     pub copy: Option<Bhav>,
     /// The temps shared trees return results in over the whole load order.
-    pub results: Option<std::sync::Arc<sima_decompile::Results>>,
+    pub results: Option<std::sync::Arc<sima_program::Results>>,
     /// The library's declarations, when it has any.
     pub declarations: Option<std::sync::Arc<sima::library::Declarations>>,
 }
@@ -1116,7 +1118,7 @@ fn tree_name(bhav: &Bhav) -> String {
     String::from_utf8_lossy(&bhav.filename[..len]).into_owned()
 }
 
-impl Env for SourceEnv<'_> {
+impl Program for SourceEnv<'_> {
     fn context(&self) -> Context<'_> {
         self.owner.context()
     }

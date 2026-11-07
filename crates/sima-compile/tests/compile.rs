@@ -3,12 +3,12 @@
 
 use plumb_resources::bhav::Bhav;
 use sima_compile::{compile, equiv::equivalent};
-use sima_decompile::{Env, decompile};
+use sima_decompile::{Program, decompile};
 use simantics_asm::{Context, assemble};
 
 struct Alone;
 
-impl Env for Alone {
+impl Program for Alone {
     fn context(&self) -> Context<'_> {
         Context::empty()
     }
@@ -324,7 +324,7 @@ n4:
 #[test]
 fn results_in_temps_round_trip() {
     struct Results;
-    impl Env for Results {
+    impl Program for Results {
         fn context(&self) -> Context<'_> {
             Context::empty()
         }
@@ -394,7 +394,7 @@ n4:
 #[test]
 fn a_call_binds_its_results() {
     struct Pair;
-    impl Env for Pair {
+    impl Program for Pair {
         fn context(&self) -> Context<'_> {
             Context::empty()
         }
@@ -403,9 +403,9 @@ fn a_call_binds_its_results() {
         }
     }
     struct Callees;
-    impl sima_compile::Callees for Callees {
-        fn tree(&self, _: &str) -> Option<u16> {
-            None
+    impl sima_compile::Program for Callees {
+        fn context(&self) -> Context<'_> {
+            Context::empty()
         }
         fn results(&self, tree: u16) -> Option<Vec<u16>> {
             (tree == 0x1001).then(|| vec![1, 2])
@@ -547,7 +547,7 @@ extern fn helper(target: Object, kind: i16) -> bool;
             if tree < 0x1000 { 0x7FD4_6CD0 } else { 0x7F00_0001 }
         }
     }
-    impl Env for Declared {
+    impl Program for Declared {
         fn context(&self) -> Context<'_> {
             Context::empty()
         }
@@ -592,7 +592,7 @@ fn variables_take_types_from_parameters_copies_and_annotations() {
     use sima::library::{Declarations, Library, LibraryFile, TreeDecl};
     use sima::print::SlotKind;
     struct Declared(Declarations);
-    impl Env for Declared {
+    impl Program for Declared {
         fn context(&self) -> Context<'_> {
             Context::empty()
         }
@@ -650,7 +650,7 @@ fn bool_places_and_enum_variants() {
     use sima::library::{Declarations, Library, LibraryFile, TreeDecl};
     use sima::types::Types;
     struct Declared(Declarations);
-    impl Env for Declared {
+    impl Program for Declared {
         fn context(&self) -> Context<'_> {
             Context::empty()
         }
@@ -754,7 +754,7 @@ fn bcon_entries_print_as_variants_and_fields() {
     use sima::types::Types;
     use simantics_asm::symbols::{Frame, Layer, Symbols};
     struct Owned(Symbols, Frame);
-    impl Env for Owned {
+    impl Program for Owned {
         fn context(&self) -> Context<'_> {
             Context {
                 symbols: &self.0,
@@ -844,7 +844,7 @@ fn run_tree_by_name_calls_interface_methods() {
     use sima::types::Types;
     use simantics_asm::symbols::{Frame, Layer, Symbols};
     struct Typed(Symbols, Frame, Arc<Types>);
-    impl Env for Typed {
+    impl Program for Typed {
         fn context(&self) -> Context<'_> {
             Context {
                 symbols: &self.0,
@@ -986,7 +986,7 @@ fn methods_take_arguments() {
     use sima::types::Types;
     use simantics_asm::symbols::{Frame, Layer, Symbols};
     struct Typed(Symbols, Frame, Arc<Types>);
-    impl Env for Typed {
+    impl Program for Typed {
         fn context(&self) -> Context<'_> {
             Context {
                 symbols: &self.0,
@@ -1079,7 +1079,7 @@ fn loop_objects_take_the_type_of_their_methods() {
     use sima::types::Types;
     use simantics_asm::symbols::{Frame, Layer, Symbols};
     struct Typed(Symbols, Frame, Arc<Types>);
-    impl Env for Typed {
+    impl Program for Typed {
         fn context(&self) -> Context<'_> {
             Context {
                 symbols: &self.0,
@@ -1230,17 +1230,12 @@ fn wrappers_round_trip() {
     use sima::library::{Declarations, Library, LibraryFile};
     use sima::wrapper::Wrapper;
     struct Wrapped(Arc<Declarations>);
-    impl Env for Wrapped {
+    impl Program for Wrapped {
         fn context(&self) -> Context<'_> {
             Context::empty()
         }
         fn wrappers(&self) -> Vec<Arc<Wrapper>> {
             self.0.wrappers().cloned().collect()
-        }
-    }
-    impl sima_compile::Callees for Wrapped {
-        fn tree(&self, _: &str) -> Option<u16> {
-            None
         }
         fn wrapper(&self, name: &str) -> Option<Arc<Wrapper>> {
             self.0.wrapper(name).cloned()
@@ -1338,9 +1333,9 @@ fn wrapper_errors_name_the_problem() {
     let d = Library { files: vec![file] }.resolve(&|_| None);
     let callees = |name: &str| d.wrapper(name).cloned();
     struct C<'a>(&'a dyn Fn(&str) -> Option<std::sync::Arc<sima::wrapper::Wrapper>>);
-    impl sima_compile::Callees for C<'_> {
-        fn tree(&self, _: &str) -> Option<u16> {
-            None
+    impl sima_compile::Program for C<'_> {
+        fn context(&self) -> Context<'_> {
+            Context::empty()
         }
         fn wrapper(&self, name: &str) -> Option<std::sync::Arc<sima::wrapper::Wrapper>> {
             (self.0)(name)

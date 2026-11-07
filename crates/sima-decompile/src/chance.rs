@@ -7,10 +7,10 @@ use simantics_ir::dataflow::{Flow, SlotSet, liveness};
 use simantics_ir::semantics::Push;
 use simantics_ir::{Effects, Slot, Tree};
 
-use crate::Env;
+use crate::Program;
 
 /// Rewrites the rolls in `f`; returns how many it rewrote.
-pub fn introduce(f: &mut Function, tree: &Tree, fx: &[Effects], env: &dyn Env) -> usize {
+pub fn introduce(f: &mut Function, tree: &Tree, fx: &[Effects], env: &dyn Program) -> usize {
     if tree.nodes.is_empty() {
         return 0;
     }

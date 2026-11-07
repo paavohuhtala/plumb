@@ -5,10 +5,10 @@ use std::borrow::Cow;
 use sima::ast::{Block, CallArgs, Callee, Cond, Function, Marks, NodeExpr, OnFalse, Origin, Stmt, StmtKind};
 use sima::wrapper::{self, Wrapper};
 
-use crate::Callees;
+use sima::program::Program;
 
 /// `f` with every wrapper call expanded; `f` itself when it calls none.
-pub fn expand<'f>(f: &'f Function, callees: &dyn Callees) -> Result<Cow<'f, Function>, String> {
+pub fn expand<'f>(f: &'f Function, callees: &dyn Program) -> Result<Cow<'f, Function>, String> {
     if !calls_wrapper(&f.body, callees) {
         return Ok(Cow::Borrowed(f));
     }
@@ -18,14 +18,14 @@ pub fn expand<'f>(f: &'f Function, callees: &dyn Callees) -> Result<Cow<'f, Func
 }
 
 /// The wrapper a call names: a name no tree has.
-fn wrapper_of(callee: &Callee, callees: &dyn Callees) -> Option<std::sync::Arc<Wrapper>> {
+fn wrapper_of(callee: &Callee, callees: &dyn Program) -> Option<std::sync::Arc<Wrapper>> {
     match callee {
-        Callee::Name(n) if callees.tree(n).is_none() => callees.wrapper(n),
+        Callee::Name(n) if callees.tree_named(n).is_none() => callees.wrapper(n),
         _ => None,
     }
 }
 
-fn calls_wrapper(b: &Block, callees: &dyn Callees) -> bool {
+fn calls_wrapper(b: &Block, callees: &dyn Program) -> bool {
     let mut found = false;
     let mut look = |e: &NodeExpr| {
         found |= matches!(e, NodeExpr::Call(c) if wrapper_of(&c.callee, callees).is_some());
@@ -60,7 +60,7 @@ fn cond_visit(c: &Cond, f: &mut dyn FnMut(&NodeExpr)) {
     }
 }
 
-fn block(b: &mut Block, callees: &dyn Callees) -> Result<(), String> {
+fn block(b: &mut Block, callees: &dyn Program) -> Result<(), String> {
     let mut out = Vec::with_capacity(b.stmts.len());
     for mut s in std::mem::take(&mut b.stmts) {
         for inner in s.kind.blocks_mut() {
@@ -121,7 +121,7 @@ fn block(b: &mut Block, callees: &dyn Callees) -> Result<(), String> {
     Ok(())
 }
 
-fn cond(c: &mut Cond, callees: &dyn Callees) -> Result<(), String> {
+fn cond(c: &mut Cond, callees: &dyn Program) -> Result<(), String> {
     match c {
         Cond::Node(NodeExpr::Call(call)) => {
             let Some(w) = wrapper_of(&call.callee, callees) else {

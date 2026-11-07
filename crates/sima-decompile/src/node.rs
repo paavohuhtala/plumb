@@ -10,7 +10,7 @@ use simantics_asm::prim::{Field, Kind, Prim, Value};
 use simantics_asm::symbols::Scope;
 use simantics_ir::{Node, Op};
 
-use crate::Env;
+use crate::Program;
 
 /// A node's Sima form.
 pub enum Form {
@@ -20,7 +20,7 @@ pub enum Form {
 
 pub struct Nodes<'a> {
     pub bhav: &'a Bhav,
-    pub env: &'a dyn Env,
+    pub env: &'a dyn Program,
     pub own_scope: Option<Scope>,
 }
 

@@ -10,15 +10,15 @@ use sima::ast::{
 };
 use simantics_asm::owner::TEMP;
 
-use crate::Env;
+use crate::Program;
 
 /// Rewrites the calls in `f`; returns how many it rewrote.
-pub fn introduce(f: &mut Function, env: &dyn Env) -> usize {
+pub fn introduce(f: &mut Function, env: &dyn Program) -> usize {
     let slotted: Vec<bool> = f.vars.iter().map(|v| v.slot.is_some()).collect();
     rewrite(&mut f.body, env, &slotted)
 }
 
-fn rewrite(b: &mut Block, env: &dyn Env, slotted: &[bool]) -> usize {
+fn rewrite(b: &mut Block, env: &dyn Program, slotted: &[bool]) -> usize {
     let mut count = 0;
     for s in &mut b.stmts {
         for inner in s.kind.blocks_mut() {
@@ -41,7 +41,7 @@ fn rewrite(b: &mut Block, env: &dyn Env, slotted: &[bool]) -> usize {
 }
 
 /// The call at `i` with the `let`s after it that bind its results, and how many those are.
-fn let_call(stmts: &[Stmt], i: usize, env: &dyn Env, slotted: &[bool]) -> Option<(LetCall, usize)> {
+fn let_call(stmts: &[Stmt], i: usize, env: &dyn Program, slotted: &[bool]) -> Option<(LetCall, usize)> {
     let s = &stmts[i];
     if s.label.is_some() {
         return None;
@@ -70,7 +70,7 @@ fn let_call(stmts: &[Stmt], i: usize, env: &dyn Env, slotted: &[bool]) -> Option
 }
 
 /// `if f(…) { let x = temp[0]; … } else { … }` as `if let`.
-fn if_let(s: &Stmt, env: &dyn Env, slotted: &[bool]) -> Option<LetCall> {
+fn if_let(s: &Stmt, env: &dyn Program, slotted: &[bool]) -> Option<LetCall> {
     let StmtKind::If(Cond::Node(call), then, otherwise) = &s.kind else {
         return None;
     };
@@ -92,7 +92,7 @@ fn if_let(s: &Stmt, env: &dyn Env, slotted: &[bool]) -> Option<LetCall> {
 }
 
 /// The temps a call's results are in.
-fn result_temps(call: &NodeExpr, env: &dyn Env) -> Option<Vec<u16>> {
+fn result_temps(call: &NodeExpr, env: &dyn Program) -> Option<Vec<u16>> {
     let NodeExpr::Call(c) = call else { return None };
     let temps: Vec<u16> = match &c.callee {
         Callee::Method { .. } => c.dynamic.0.as_ref()?.results.clone(),

@@ -12,5 +12,6 @@ plumb-source.workspace = true
 sima.workspace = true
 sima-compile.workspace = true
 sima-decompile.workspace = true
+sima-program.workspace = true
 simantics-asm.workspace = true
 anyhow.workspace = true

@@ -12,8 +12,10 @@ use plumb_resources::Bhav;
 use plumb_source::sima::{Compiled, Declared, Map, Sima, SimaFile};
 use plumb_source::{Diagnostic, GLOBAL_GROUP, PackageSymbols, Resources, SourceTree};
 use sima::ast::{Block, Callee, Function, NodeExpr, StmtKind};
+use sima::program::Program;
 use sima::types::Types;
-use sima_decompile::{Annotations, Env, OwnerEnv, Results};
+use sima_decompile::Annotations;
+use sima_program::{OwnerEnv, Results};
 use simantics_asm::Scope;
 
 mod carry;
@@ -311,8 +313,12 @@ struct Callees<'a, 'b> {
     binds: &'a HashMap<(u32, u16), usize>,
 }
 
-impl sima_compile::Callees for Callees<'_, '_> {
-    fn tree(&self, name: &str) -> Option<u16> {
+impl Program for Callees<'_, '_> {
+    fn context(&self) -> simantics_asm::Context<'_> {
+        self.env.context()
+    }
+
+    fn tree_named(&self, name: &str) -> Option<u16> {
         self.env.tree_named(name)
     }
 
@@ -334,7 +340,7 @@ impl sima_compile::Callees for Callees<'_, '_> {
         }
     }
 
-    fn yields(&self, tree: u16) -> Option<bool> {
+    fn callee_yields(&self, tree: u16) -> Option<bool> {
         self.env.callee_yields(tree)
     }
 

@@ -8,7 +8,8 @@ use anyhow::Result;
 use plumb_core::ResourceKey;
 use plumb_source::sima::{Compiled, Declared, Sima, SimaFile};
 use plumb_source::{Diagnostic, Diagnostics, PackageSymbols, Resources, SourceTree};
-use sima_decompile::{Env, OwnerEnv};
+use sima::program::Program;
+use sima_program::OwnerEnv;
 
 use crate::{Compiler, first_tree, types};
 

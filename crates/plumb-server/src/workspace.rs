@@ -56,7 +56,7 @@ pub struct Workspace {
     pub(crate) mod_copies: Cached<crate::mods::Copies>,
     pub(crate) thumbnail_seeds: Cached<crate::thumbnail::Seeds>,
     /// The temps each shared tree returns results in, over the whole load order.
-    results: Cached<sima_decompile::Results>,
+    results: Cached<sima_program::Results>,
     libraries: Cached<Vec<api::LibrarySummary>>,
     types: Cached<Vec<api::ResourceType>>,
     info: RwLock<(Option<api::IndexInfo>, Option<api::IndexInfo>)>,
@@ -135,13 +135,13 @@ impl Workspace {
     }
 
     /// The temps every shared tree returns results in, computed over every live BHAV.
-    fn compute_results(&self) -> Result<Arc<sima_decompile::Results>> {
+    fn compute_results(&self) -> Result<Arc<sima_program::Results>> {
         let groups = self.groups()?;
         self.results.get_or_try_init(self.generation(), || {
             self.with_index(|index| {
                 let view = index.type_view(TypeId::BHAV)?;
                 let semiglobal_of = |g: u32| groups.semiglobal_of(i64::from(g)).and_then(|s| u32::try_from(s).ok());
-                Ok(sima_decompile::Results::new(&view, None, &semiglobal_of))
+                Ok(sima_program::Results::new(&view, None, &semiglobal_of))
             })
         })
     }
