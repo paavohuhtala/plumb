@@ -301,9 +301,11 @@ The mask always fits one segment (at worst about 1/128 larger than the raw mask)
   - Whether the game itself uses the 7.1 seeds, given that its own key includes the resource, is open.
   - `Res/Overrides` copies live in other groups than the pack originals, so their own key finds no seed. The seed exists under the key of the copy with the same GUID in the stuff pack's `StuffPack/Objects/SPObjects.package` (30 of the 34 Buy mode overrides objects).
   - Of the other Buy mode objects in the shipped game, only Kitchen & Bath objects (SP7 seeds 23 of its 40), the base game's holiday bundle `H06.bundle.package` and the diner counter have no seed.
-- **Maxis floor and wall:** instance = `CRC-32/MPEG-2(lower(pattern name))`, resource 0 (**Verified** against a cache).
-  - Terrain paints use the texture name, with resource = CRC-24 of the same name.
-  - Custom floors and walls have a non-zero resource word whose input is open.
+- **Floor, wall and terrain paint:** both words hash one string, the item's key name: instance = `CRC-32/MPEG-2(name)`, resource = `CRC-24(name)` (**RE**, `docs/local/r5/`). The name is lowercase:
+  - an XOBJ pattern's `guid` as 8 hex digits, e.g. `0ec86e7c`. That covers the whole live catalog and custom patterns. **Verified**: 2,148 of the 2,396 floor and wall XOBJs in the install have a thumbnail under this key across the seed caches and a game-written cache, and every non-zero resource word (1,721) is the CRC-24 of the same string. The rest have no cached thumbnail.
+  - a script pattern's name (`floorPatterns.txt`, `wallPatterns.txt`);
+  - a terrain paint's texture name.
+  - Resource words read as 0 in the seed caches that use index 7.1, as for objects.
 - **Fence and roof:** instance = the XML `guid`.
 
 **How the game renders them:**
@@ -324,12 +326,17 @@ The mask always fits one segment (at worst about 1/128 larger than the raw mask)
 
 ## Floors and walls in the data
 
-- **Base patterns** are defined in `Res/Catalog/Scripts/floorPatterns.txt` and `wallPatterns.txt` (`floorPattern "name"`, `material "…"`, sort, surface type).
-- **Newer and custom patterns** are XOBJ XML (`0xCCA8E925`) in `Catalog/Patterns/catpatterns.bundle.package` and `Catalog/Bins/*.bundle.package`. Their keys include `type` (floor or wall), `material`, `guid`, `subsort` and `surfacetype`.
+- **Script patterns** are defined in `Res/Catalog/Scripts/floorPatterns.txt` and `wallPatterns.txt` (`floorPattern "name"`, `material "…"`, sort, surface type). None of them is both in the catalog and not deprecated, so the live catalog is entirely XOBJ-defined (**Verified**).
+- **XOBJ patterns** are XML (`0xCCA8E925`) in `Catalog/Patterns/catpatterns.bundle.package` and `Catalog/Bins/*.bundle.package`. Each is a full catalog record (**Verified**):
+  - `type` (floor or wall), `name`, `description`, `filename`, `material`, `guid`, `cost`, `brightness`, `crapscore` (floors only), `nicenessmultiplier`, `routingcost`, `subsort`, `surfacetype`, `deprecated`, `showincatalog`, `version`;
+  - `resourcegroupid`, `resourceid` and `resourcerestypeid`, which point at the XOBJ itself.
+- **Counts:** the bundles are DBPF 1.1 with index 7.1 (20-byte entries, no resource word). The base game's `catpatterns.bundle.package` holds 476 floor and wall XOBJs, and the 14 packs' bundles 2,185 distinct ones. The UC has 2,354 patterns, of which 2,217 are offered (670 floors, 1,547 walls), and every offered one resolves to a TXTR (**Verified**).
 - **Resolution:** `material` → `<material>_txmt` (group `0x1C0532FA`) → `stdMatBaseTextureName` → `<texture>_txtr`.
   - For Maxis content these live in `Sims3D/Objects0x.package` or an EP's `3D/Objects0x.package`.
   - For bundle patterns they live in the same bundle.
   - Example: `floor_carpetleaves_txmt` → `floor-carpetleaves_txtr`.
+  - Wall patterns whose name ends in `_base` use TXMTs named `wall_<name>_base`.
+- **Floor scales** (offered floors): 619 at 1, 79 at 2, 13 at 5, a few others (**Verified**).
 - **Texture sizes:** floors 256² or 512² (one tile at scale 1); walls 256×512; paints 4×4 solid swatches.
 - **Floor geometry in a lot:** four triangles per tile, one per quarter, which is how diagonal floors work.
 - **Wall geometry:** six vertices per segment, bent at the midpoint on slopes.
