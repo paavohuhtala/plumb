@@ -7,7 +7,8 @@ import type { Category } from "../src/api/Category";
 import type { ColourOptions } from "../src/api/ColourOptions";
 import type { Conflicts } from "../src/api/Conflicts";
 import type { Entry } from "../src/api/Entry";
-import type { ConflictGroups, GroupedConflict } from "../src/lib/conflictGroups";
+import type { Conflict } from "../src/api/Conflict";
+import type { ConflictGroups } from "../src/api/ConflictGroups";
 import type { GameMods } from "../src/api/GameMods";
 import type { Graph } from "../src/api/Graph";
 import type { Languages } from "../src/api/Languages";
@@ -709,6 +710,7 @@ const conflicts: Conflicts = {
       ],
       identical: false,
       overrides_game: true,
+      category: "behaviour",
     },
     {
       key: "plumb:TXTR/1C0532FA/77",
@@ -720,13 +722,14 @@ const conflicts: Conflicts = {
       ],
       identical: true,
       overrides_game: false,
+      category: "visual",
     },
   ],
   more: 0,
   identical: 1,
 };
 
-const grouped = (over: Partial<GroupedConflict> & Pick<GroupedConflict, "key" | "category">): GroupedConflict => ({
+const grouped = (over: Partial<Conflict> & Pick<Conflict, "key" | "category">): Conflict => ({
   name: null,
   type_name: over.key.replace(/^plumb:/, "").split("/")[0],
   copies: [],
@@ -750,33 +753,33 @@ const conflictGroups: ConflictGroups = {
       packages: [FIX, SET],
       folder: null,
       patch: null,
-      categories: ["Behaviour", "Text"],
+      categories: ["behaviour", "text"],
       items: [
         grouped({
           key: `plumb:BCON/${TV}/1001`,
           name: "Tuning",
-          category: "Behaviour",
+          category: "behaviour",
           overrides_game: true,
           copies: [copyIn(SET, 1), copyIn(FIX, 0, OLDER)],
         }),
         grouped({
           key: `plumb:STR#/${TV}/0300`,
           name: "Channel names",
-          category: "Text",
+          category: "text",
           copies: [copyIn(SET, 5), copyIn(FIX, 4, OLDER), ...EXTRA.map((p, i) => copyIn(p, 3 - i, OLDER))],
         }),
       ],
     },
     {
       packages: [HAIR_BASE, HAIR_PATCH],
-      folder: "Downloads/Hair",
+      folder: "Hair",
       patch: { patch: HAIR_PATCH, base: HAIR_BASE, applies: true, signals: ["adds nothing", "same keys as the base"] },
-      categories: ["Visual"],
+      categories: ["visual"],
       items: [
         grouped({
           key: "plumb:TXTR/1C0532FA/90",
           name: "hair-brown",
-          category: "Visual",
+          category: "visual",
           copies: [copyIn(HAIR_PATCH, 7), copyIn(HAIR_BASE, 6, OLDER)],
         }),
       ],
@@ -785,12 +788,12 @@ const conflictGroups: ConflictGroups = {
       packages: [LATE_PATCH, LATE_BASE],
       folder: null,
       patch: { patch: LATE_PATCH, base: LATE_BASE, applies: false, signals: ["same keys as the base"] },
-      categories: ["Other"],
+      categories: ["other"],
       items: [
         grouped({
           key: "plumb:XOBJ/1C0532FA/5",
           name: "lamp-effect",
-          category: "Other",
+          category: "other",
           copies: [copyIn(LATE_BASE, 9), copyIn(LATE_PATCH, 8, OLDER)],
         }),
       ],
@@ -799,11 +802,11 @@ const conflictGroups: ConflictGroups = {
 };
 
 /** The resources every mod carries identically. */
-const duplicates: GroupedConflict[] = [77, 78, 79].map((n) =>
+const duplicates: Conflict[] = [77, 78, 79].map((n) =>
   grouped({
     key: `plumb:TXTR/1C0532FA/${n}`,
     name: `tv-screen-${n}`,
-    category: "Other",
+    category: "other",
     identical: true,
     copies: [copyIn(SET, 1, "e".repeat(32)), copyIn(FIX, 0, "e".repeat(32))],
   }),

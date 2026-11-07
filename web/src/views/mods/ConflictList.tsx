@@ -3,7 +3,8 @@
 // its conflicts and its resources a click away; a group that is one mod patching another reads as intended.
 // Duplicates, whose copies are identical, change nothing and wait in their own section until asked for.
 import { useState } from "react";
-import type { ConflictGroup, GroupedConflict } from "../../lib/conflictGroups";
+import type { Conflict } from "../../api/Conflict";
+import type { ConflictGroup } from "../../api/ConflictGroup";
 import { count, num } from "../../lib/format";
 import { bareKey } from "../../lib/keys";
 import { useConflictGroups, useDuplicates } from "../../lib/queries";
@@ -12,7 +13,7 @@ import { Icon } from "../../ui/Icon";
 import { LinkButton } from "../../ui/LinkButton";
 import { Note, QueryState } from "../../ui/Note";
 import { compareRoute } from "../diff/side";
-import { categoryCounts, groupLabel, patchText } from "./conflicts";
+import { categoryCounts, categoryName, groupLabel, patchText } from "./conflicts";
 import styles from "./ModsPage.module.css";
 
 /** How many of the mods whose copies are overridden a row names before "and N more" expands the rest. */
@@ -58,7 +59,7 @@ function Resources({
   label,
   conflicts,
 }: {
-  items: GroupedConflict[];
+  items: Conflict[];
   nameOf: (p: string) => string;
   label: string;
   conflicts: boolean;
@@ -102,7 +103,7 @@ function Resources({
                 {k.overrides_game && <div className={styles.folder}>Replaces a game resource</div>}
               </td>
               <td className={styles.type}>{k.type_name}</td>
-              {conflicts && <td className={styles.dim}>{k.category}</td>}
+              {conflicts && <td className={styles.dim}>{categoryName(k.category)}</td>}
               <td>{winner && <ModLinks packages={[winner.package]} nameOf={nameOf} />}</td>
               <td>
                 <Overridden packages={overridden.map((o) => o.package)} nameOf={nameOf} />
@@ -146,8 +147,8 @@ function Group({
         <span className={styles.dim}>{count(group.items.length, "resource")}</span>
         <span className={styles.cats}>
           {categoryCounts(group.items).map(([c, n]) => (
-            <span key={c} data-severe={c === "Behaviour" || undefined}>
-              {c} {num(n)}
+            <span key={c} data-severe={c === "behaviour" || undefined}>
+              {categoryName(c)} {num(n)}
             </span>
           ))}
         </span>

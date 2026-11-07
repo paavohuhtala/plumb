@@ -49,6 +49,8 @@ pub fn router(state: Shared) -> Router {
         .route("/api/mods", get(mods))
         .route("/api/mods/package", get(mod_package))
         .route("/api/conflicts", get(conflicts))
+        .route("/api/conflicts/groups", get(conflict_groups))
+        .route("/api/conflicts/duplicates", get(conflict_duplicates))
         .route("/api/game-mods", get(game_mods))
         .route("/api/annotate", post(annotate))
         .route("/api/open", post(open_file))
@@ -404,6 +406,32 @@ async fn conflicts(
     let limit = q.limit.unwrap_or(500).min(20_000);
     let found = blocking(&state, move |ws| {
         ws.with_index(|index| crate::mods::conflicts(index, &ws.mod_copies.at(ws.generation()), limit))
+    })
+    .await?;
+    Ok(Json(found))
+}
+
+async fn conflict_groups(State(state): State<Shared>) -> Result<Json<api::ConflictGroups>, Failure> {
+    let found = blocking(&state, move |ws| {
+        ws.with_index(|index| crate::conflicts::groups(index, &ws.mod_copies.at(ws.generation())))
+    })
+    .await?;
+    Ok(Json(found))
+}
+
+#[derive(Deserialize)]
+struct PageQuery {
+    offset: Option<usize>,
+    limit: Option<usize>,
+}
+
+async fn conflict_duplicates(
+    State(state): State<Shared>,
+    Query(q): Query<PageQuery>,
+) -> Result<Json<api::ConflictPage>, Failure> {
+    let (offset, limit) = (q.offset.unwrap_or(0), q.limit.unwrap_or(200).min(5_000));
+    let found = blocking(&state, move |ws| {
+        ws.with_index(|index| crate::conflicts::duplicates(index, &ws.mod_copies.at(ws.generation()), offset, limit))
     })
     .await?;
     Ok(Json(found))

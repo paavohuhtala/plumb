@@ -73,8 +73,8 @@ test("conflicts group by the mods involved, and a group opens its resources", as
 test("a patch reads as intended when it applies, and says why when it doesn't", async ({ page, visit }) => {
   await visit({ view: "mods", show: "conflicts" });
   const editors = page.getByRole("region", { name: "Editors" });
-  // Groups with a shared folder are named by it.
-  await expect(editors.getByRole("button", { name: /^Downloads\/Hair, 2 mods/ })).toBeVisible();
+  // A group whose mods share a folder is named by it.
+  await expect(editors.getByRole("button", { name: /^Hair, 2 mods/ })).toBeVisible();
   const works = editors.getByText("hair-patch patches hair-base", { exact: true });
   await expect(works).toBeVisible();
   await expect(works).toHaveAttribute("title", "adds nothing\nsame keys as the base");
@@ -88,7 +88,7 @@ const row = (n: number) => ({
   key: `plumb:TXTR/1C0532FA/${n}`,
   name: `tv-screen-${n}`,
   type_name: "TXTR",
-  category: "Other",
+  category: "other",
   identical: true,
   overrides_game: false,
   copies: [

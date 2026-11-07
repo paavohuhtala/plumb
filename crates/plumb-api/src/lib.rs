@@ -1045,6 +1045,7 @@ pub struct Conflict {
     pub identical: bool,
     /// The game has the key too.
     pub overrides_game: bool,
+    pub category: ConflictCategory,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -1054,6 +1055,65 @@ pub struct ConflictCopy {
     pub hash: Option<String>,
     #[ts(type = "number")]
     pub position: i64,
+}
+
+/// What a conflicting resource does in game, the most severe first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum ConflictCategory {
+    /// SimAntics and object data: trees, constants, definitions, interactions, slots, Lua.
+    Behaviour,
+    /// Meshes, materials, textures, lights and CAS parts.
+    Visual,
+    /// String tables, catalog strings and interaction names.
+    Text,
+    Other,
+}
+
+/// The keys installed mods carry in differing copies, grouped by the set of mods involved.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ConflictGroups {
+    /// Groups without a patch that applies first, then by category and size.
+    pub groups: Vec<ConflictGroup>,
+    /// Keys whose copies are all identical, listed by `/api/conflicts/duplicates`.
+    pub duplicates: u32,
+}
+
+/// The keys one set of mods all carry, and whose copies differ.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ConflictGroup {
+    /// The packages in load order: the last one's copies are the ones in use.
+    pub packages: Vec<String>,
+    /// Their common folder under Downloads, when they share one.
+    pub folder: Option<String>,
+    /// A package that looks like a fix of another in the group.
+    pub patch: Option<ConflictPatch>,
+    /// The categories of the items, the most severe first.
+    pub categories: Vec<ConflictCategory>,
+    pub items: Vec<Conflict>,
+}
+
+/// A package classified as a patch of another: an intentional override.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ConflictPatch {
+    pub patch: String,
+    pub base: String,
+    /// The patch's copies are the ones the game uses.
+    pub applies: bool,
+    /// Why it counts as a patch, as short phrases.
+    pub signals: Vec<String>,
+}
+
+/// A page of conflicting keys.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ConflictPage {
+    pub items: Vec<Conflict>,
+    pub total: u32,
 }
 
 /// The game's Lua engine API, as the executable registers it.

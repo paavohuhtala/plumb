@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
-import type { ConflictGroup, GroupedConflict } from "../../lib/conflictGroups";
-import { categoryCounts, groupLabel, patchText } from "./conflicts";
+import type { Conflict } from "../../api/Conflict";
+import type { ConflictGroup } from "../../api/ConflictGroup";
+import { categoryCounts, categoryName, groupLabel, patchText } from "./conflicts";
 
 const nameOf = (p: string) => p.split("/").pop()!.replace(".package", "");
 
@@ -12,7 +13,7 @@ const group = (packages: string[], folder: string | null = null): ConflictGroup 
   items: [],
 });
 
-const item = (category: GroupedConflict["category"]) => ({ category }) as GroupedConflict;
+const item = (category: Conflict["category"]) => ({ category }) as Conflict;
 
 test("a group is named by its folder, or by its first mod and the others", () => {
   expect(groupLabel(group(["D/a.package", "D/b.package"], "Hair"), nameOf)).toBe("Hair, 2 mods");
@@ -23,10 +24,14 @@ test("a group is named by its folder, or by its first mod and the others", () =>
 });
 
 test("categories count most severe first, leaving out those with none", () => {
-  expect(categoryCounts([item("Text"), item("Behaviour"), item("Text")])).toEqual([
-    ["Behaviour", 1],
-    ["Text", 2],
+  expect(categoryCounts([item("text"), item("behaviour"), item("text")])).toEqual([
+    ["behaviour", 1],
+    ["text", 2],
   ]);
+});
+
+test("a category reads capitalised", () => {
+  expect(categoryName("behaviour")).toBe("Behaviour");
 });
 
 test("a patch reads as intended, and says why when it has no effect", () => {

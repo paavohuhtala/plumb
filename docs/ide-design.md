@@ -169,7 +169,7 @@ Views, in the order they are built:
 7. **Workshop flows**: extract and clone as dialogs over `plumb extract` and `plumb clone`, with the resulting files previewed before they are written. Cloning, with shallow clones, forking and the clone wizard: [object-cloning.md](object-cloning.md).
 8. **Diffs**: a project resource against the game's (what an override changes), one pack's version of a tree against the previous pack's (how Maxis changed it across expansion packs), mod against mod. All of them are diffs of text forms.
 9. **Previews**: catalog thumbnails and the 3D model viewer.
-10. **Overrides and conflicts** across Downloads (mockup 2).
+10. **Overrides and conflicts** across Downloads (mockup 2): conflicts grouped by the mods involved, with patches told apart from accidents ([mod-conflicts.md](mod-conflicts.md)).
 11. **Annotations** on decompiled Maxis code (mockup 3), stored in the annotation sidecars.
 12. **Debugger**: threads, stack, params, locals, temps, the stack object and object data, breakpoints and stepping, over the interpreter or the running game ([debugger.md](debugger.md)).
 
