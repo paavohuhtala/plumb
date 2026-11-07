@@ -3,12 +3,13 @@
 // it is shown in, and wait until that is known. Annotation edits are in annotations.ts.
 import type { Syntax } from "../api/Syntax";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { ApiFailure, getBytes, post } from "../client";
+import { ApiFailure, getBytes } from "../client";
 import type { OpenFile } from "../api/OpenFile";
 import type { TypeSummary } from "../api/TypeSummary";
-import { useLang } from "./language";
+import { ENGLISH, useLanguageChoice } from "./language";
+import type { Language } from "../api/Language";
 import { treeRef } from "./tree";
-import { getJson } from "./endpoints";
+import { getJson, postJson } from "./endpoints";
 
 export const useStatus = () => useQuery({ queryKey: ["status"], queryFn: () => getJson("status") });
 
@@ -272,5 +273,29 @@ export const usePackages = () =>
   useQuery({ queryKey: ["packages"], queryFn: () => getJson("packages", { limit: 10000 }) });
 
 /** Opens a file in the user's editor, at `line` if given. */
-export const useOpenFile = () =>
-  useMutation({ mutationFn: (file: OpenFile) => post<void>("open", file satisfies OpenFile) });
+export const useOpenFile = () => useMutation({ mutationFn: (file: OpenFile) => postJson("open", file) });
+
+/** The languages the install has, and the game's own. */
+export const useLanguages = () =>
+  useQuery({ queryKey: ["languages"], queryFn: () => getJson("languages"), staleTime: Infinity });
+
+/** The code of the language in effect: the one picked if the install has it, else the game's, else English;
+ *  undefined until the install's languages are known. */
+export function useLang(): string | undefined {
+  const chosen = useLanguageChoice((s) => s.chosen);
+  const languages = useLanguages();
+  const all = languages.data;
+  if (!all) return languages.isError ? (chosen ?? ENGLISH) : undefined;
+  if (chosen && all.languages.some((l) => l.code === chosen)) return chosen;
+  return all.game ?? ENGLISH;
+}
+
+/** The language in effect and the other languages, the game's and English first. */
+export function useLanguageMenu(): { current: Language | undefined; languages: Language[]; game: string | null } {
+  const lang = useLang();
+  const all = useLanguages().data;
+  const game = all?.game ?? null;
+  const rank = (l: Language) => (l.code === game ? 0 : l.code === ENGLISH ? 1 : 2);
+  const languages = (all?.languages ?? []).toSorted((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  return { current: languages.find((l) => l.code === lang), languages, game };
+}

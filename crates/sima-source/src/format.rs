@@ -27,7 +27,15 @@ pub fn format(
         paths,
         out: Mutex::new(BTreeMap::new()),
     };
-    let built = plumb_source::build_resources_with(tree, base, Some(&formatter)).err();
+    let built = plumb_source::build(
+        tree,
+        &plumb_source::BuildOptions {
+            base,
+            sima: Some(&formatter),
+            colours: None,
+        },
+    )
+    .err();
     let out = std::mem::take(&mut *formatter.out.lock().unwrap_or_else(|e| e.into_inner()));
     let unread = tree
         .files

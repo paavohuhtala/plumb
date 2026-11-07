@@ -377,6 +377,19 @@ impl Package {
         }
     }
 
+    /// The first `len` bytes of a resource's decompressed contents, or all of them if it has
+    /// fewer, decompressing no further than that.
+    pub fn read_prefix(&self, entry: &Entry, len: usize) -> Result<Cow<'_, [u8]>, DbpfError> {
+        let raw = self.raw(entry);
+        if self.is_compressed(entry) {
+            refpack::decompress_prefix(raw, len)
+                .map(Cow::Owned)
+                .map_err(|source| DbpfError::Decompress { key: entry.key, source })
+        } else {
+            Ok(Cow::Borrowed(&raw[..raw.len().min(len)]))
+        }
+    }
+
     pub fn find(&self, key: &ResourceKey) -> Option<&Entry> {
         Some(&self.entries[*self.by_key.get(key)?])
     }

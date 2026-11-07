@@ -7,6 +7,7 @@ import { SESSION_ENDED, token, useEvents } from "../client";
 import { useSession } from "../lib/session";
 import { refetchSources } from "../lib/annotations";
 import { useDaemonEvents, type DaemonEvent } from "../lib/events";
+import { staleAfter } from "../lib/refresh";
 import { useLayout, type Region } from "../lib/layout";
 import { ActivityBar } from "./ActivityBar";
 import { BottomPanel } from "./BottomPanel";
@@ -68,9 +69,11 @@ function useShellEffects() {
     (event: DaemonEvent) => {
       useDaemonEvents.getState().add(event);
       // Every hello after the first follows a reconnect, and the daemon may have changed meanwhile.
-      if (event.type === "hello" && hellos.current++ > 0) void client.invalidateQueries();
-      if (event.type === "indexed" || event.type === "resync") void client.invalidateQueries();
-      if (event.type === "indexing" || event.type === "index_failed")
+      const reconnected = event.type === "hello" && hellos.current++ > 0;
+      const stale = staleAfter(event, reconnected);
+      if (stale) void client.invalidateQueries({ predicate: (q) => stale(q.queryKey) });
+      // The status says whether an index is being updated, whatever the update changed.
+      if (event.type === "indexing" || event.type === "indexed" || event.type === "index_failed")
         void client.invalidateQueries({ queryKey: ["status"] });
       if (event.type === "annotated") void refetchSources(client, event.tree);
     },

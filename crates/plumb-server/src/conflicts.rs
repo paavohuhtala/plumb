@@ -15,8 +15,6 @@ use crate::mods::{Copies, Key};
 /// What a resource of type `t` does in game. The one place types are sorted into categories.
 pub fn category(t: TypeId) -> api::ConflictCategory {
     use api::ConflictCategory::*;
-    const OLUA: TypeId = TypeId(0x9012_468B);
-    const GLUA: TypeId = TypeId(0x9012_468A);
     // The four scenegraph light types: ambient, directional, point and spot.
     const LIGHTS: [TypeId; 4] = [
         TypeId(0xC9C8_1B9B),
@@ -34,10 +32,10 @@ pub fn category(t: TypeId) -> api::ConflictCategory {
         TypeId::TRCN,
         TypeId::GLOB,
         TypeId::SLOT,
-        TypeId::fourcc(b"NREF"),
-        TypeId::fourcc(b"FCNS"),
-        OLUA,
-        GLUA,
+        TypeId::NREF,
+        TypeId::FCNS,
+        TypeId::OLUA,
+        TypeId::GLUA,
     ];
     const VISUAL: &[TypeId] = &[
         TypeId::GMDC,
@@ -53,12 +51,10 @@ pub fn category(t: TypeId) -> api::ConflictCategory {
         TypeId::GZPS,
         TypeId::AGED,
     ];
-    // Lighting override scripts: which lights an object's light sources create.
-    const LIGHTING_SCRIPT: TypeId = TypeId(0xADEE_8D84);
-    const TEXT: &[TypeId] = &[TypeId::STR, TypeId::CTSS, TypeId::TTAS, TypeId::fourcc(b"CATS")];
+    const TEXT: &[TypeId] = &[TypeId::STR, TypeId::CTSS, TypeId::TTAS, TypeId::CATS];
     if BEHAVIOUR.contains(&t) {
         Behaviour
-    } else if VISUAL.contains(&t) || LIGHTS.contains(&t) || t == LIGHTING_SCRIPT {
+    } else if VISUAL.contains(&t) || LIGHTS.contains(&t) || t == TypeId::LIGHTING_SCRIPT {
         Visual
     } else if TEXT.contains(&t) {
         Text

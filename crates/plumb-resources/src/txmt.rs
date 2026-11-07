@@ -1,9 +1,10 @@
-//! TXMT: a material definition, the RCOL block `cMaterialDefinition`. See
-//! `docs/research/r5-previews.md#formats`.
+//! TXMT: a material definition, the RCOL block `cMaterialDefinition`. [`Material`] holds every
+//! byte; [`Txmt`] is the view of it previews read. See `docs/research/r5-previews.md#formats`.
 
 use crate::bin::{Error, Put, Reader, Result};
-use crate::rcol::{block_head, first_block, string};
+use crate::rcol::{net_bytes, put_net};
 
+/// What previews read of a material, its strings as text.
 #[derive(Debug, Clone)]
 pub struct Txmt {
     pub name: String,
@@ -18,31 +19,7 @@ pub struct Txmt {
 
 impl Txmt {
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let mut r = Reader::new(data);
-        if first_block(&mut r)? != "cMaterialDefinition" {
-            return Err(Error::Invalid("not a cMaterialDefinition block"));
-        }
-        let (version, name) = block_head(&mut r)?;
-        let description = string(&mut r)?;
-        let kind = string(&mut r)?;
-        let count = r.u32()?;
-        let mut properties = Vec::new();
-        for _ in 0..count {
-            properties.push((string(&mut r)?, string(&mut r)?));
-        }
-        let mut textures = Vec::new();
-        if version > 8 && r.remaining() >= 4 {
-            for _ in 0..r.u32()? {
-                textures.push(string(&mut r)?);
-            }
-        }
-        Ok(Self {
-            name,
-            description,
-            kind,
-            properties,
-            textures,
-        })
+        Ok(Self::from(&Material::read(data, false)?))
     }
 
     /// A property's value, by case-insensitive name.
@@ -51,6 +28,25 @@ impl Txmt {
             .iter()
             .find(|(n, _)| n.eq_ignore_ascii_case(name))
             .map(|(_, v)| v.as_str())
+    }
+}
+
+impl From<&Material> for Txmt {
+    fn from(m: &Material) -> Self {
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        let all = |list: Option<&Vec<Vec<u8>>>| list.into_iter().flatten().map(|b| text(b)).collect();
+        Self {
+            name: text(&m.name),
+            description: m.description.as_deref().map(text).unwrap_or_default(),
+            kind: m.kind.as_deref().map(text).unwrap_or_default(),
+            properties: m.properties.iter().flatten().map(|(n, v)| (text(n), text(v))).collect(),
+            // The game reads a texture list only after version 8.
+            textures: if m.version > 8 {
+                all(m.textures.as_ref())
+            } else {
+                Vec::new()
+            },
+        }
     }
 }
 
@@ -86,41 +82,16 @@ pub struct Material {
     pub trailing: Vec<u8>,
 }
 
-/// A .NET string's bytes, rejecting a length written in more bytes than it needs, which
-/// wouldn't write back the same.
-fn net_bytes(r: &mut Reader) -> Result<Vec<u8>> {
-    let mut len = 0usize;
-    let mut shift = 0;
-    loop {
-        let b = r.u8()?;
-        len |= usize::from(b & 0x7F) << shift;
-        if b & 0x80 == 0 {
-            if b == 0 && shift > 0 {
-                return Err(Error::Invalid("a string length with extra bytes"));
-            }
-            break;
-        }
-        shift += 7;
-        if shift > 28 {
-            return Err(Error::Invalid("string length too long"));
-        }
-    }
-
-    Ok(r.bytes(len)?.to_vec())
-}
-
-fn put_net(out: &mut Vec<u8>, s: &[u8]) {
-    let mut len = s.len();
-    while len >= 0x80 {
-        out.push(len as u8 | 0x80);
-        len >>= 7;
-    }
-    out.push(len as u8);
-    out.extend_from_slice(s);
-}
-
 impl Material {
+    /// Reads every byte, refusing what wouldn't write back the same.
     pub fn parse(data: &[u8]) -> Result<Self> {
+        Self::read(data, true)
+    }
+
+    /// Reads a material; `strict` refuses string lengths written in more bytes than they need,
+    /// which `to_bytes` would write shorter.
+    fn read(data: &[u8], strict: bool) -> Result<Self> {
+        let net = |r: &mut Reader| net_bytes(r, strict).map(<[u8]>::to_vec);
         let mut r = Reader::new(data);
         let mut count = r.u32()?;
         let extended_links = count == 0xFFFF_0001;
@@ -139,16 +110,16 @@ impl Material {
             return Err(Error::Invalid("not one block"));
         }
         let block_type = r.u32()?;
-        let class = net_bytes(&mut r)?;
+        let class = net(&mut r)?;
         if class != CLASS {
             return Err(Error::Invalid("not a cMaterialDefinition block"));
         }
         let block_id = r.u32()?;
         let version = r.u32()?;
-        let resource_class = net_bytes(&mut r)?;
+        let resource_class = net(&mut r)?;
         let resource_id = r.u32()?;
         let resource_version = r.u32()?;
-        let name = net_bytes(&mut r)?;
+        let name = net(&mut r)?;
         let mut m = Self {
             extended_links,
             links,
@@ -168,10 +139,10 @@ impl Material {
         };
         // Each later field is read only while bytes remain, so a stub keeps what it has.
         if r.remaining() > 0 {
-            m.description = Some(net_bytes(&mut r)?);
+            m.description = Some(net(&mut r)?);
         }
         if r.remaining() > 0 && m.description.is_some() {
-            m.kind = Some(net_bytes(&mut r)?);
+            m.kind = Some(net(&mut r)?);
         }
         if r.remaining() >= 4 && m.kind.is_some() {
             let n = r.u32()? as usize;
@@ -180,7 +151,7 @@ impl Material {
             }
             let mut props = Vec::with_capacity(n);
             for _ in 0..n {
-                props.push((net_bytes(&mut r)?, net_bytes(&mut r)?));
+                props.push((net(&mut r)?, net(&mut r)?));
             }
             m.properties = Some(props);
         }
@@ -189,7 +160,7 @@ impl Material {
             if n > r.remaining() {
                 return Err(Error::Invalid("more textures than bytes"));
             }
-            m.textures = Some((0..n).map(|_| net_bytes(&mut r)).collect::<Result<_>>()?);
+            m.textures = Some((0..n).map(|_| net(&mut r)).collect::<Result<_>>()?);
         }
         m.trailing = r.rest();
         Ok(m)

@@ -31,7 +31,10 @@ import type { Status } from "../api/Status";
 import type { Texture } from "../api/Texture";
 import type { Tree } from "../api/Tree";
 import type { TypeSummary } from "../api/TypeSummary";
-import { get } from "../client";
+import { get, post } from "../client";
+import type { Annotate } from "../api/Annotate";
+import type { Annotated } from "../api/Annotated";
+import type { OpenFile } from "../api/OpenFile";
 
 export type Endpoints = {
   status: Status;
@@ -72,3 +75,13 @@ export const getJson = <K extends keyof Endpoints>(
   path: K,
   params?: Record<string, string | number | boolean | undefined>,
 ) => get<Endpoints[K]>(path, params);
+
+/** What each of the daemon's POST operations takes and answers; an operation with no body in its answer gives void. */
+export type Posts = {
+  annotate: { body: Annotate; answer: Annotated };
+  open: { body: OpenFile; answer: void };
+};
+
+/** The answer of operation `path`, sent `body`. */
+export const postJson = <K extends keyof Posts>(path: K, body: Posts[K]["body"]) =>
+  post<Posts[K]["answer"]>(path, body);

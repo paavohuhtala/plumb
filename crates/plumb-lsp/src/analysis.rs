@@ -96,7 +96,14 @@ pub fn analyse(tree: &SourceTree, host: &dyn Host) -> Analysis {
         warned: Mutex::new(Vec::new()),
         names: Mutex::new(BTreeMap::new()),
     };
-    let built = plumb_source::build_resources_with(tree, base.as_ref(), Some(&hook));
+    let built = plumb_source::build(
+        tree,
+        &plumb_source::BuildOptions {
+            base: base.as_ref(),
+            sima: Some(&hook),
+            colours: None,
+        },
+    );
     let mut out = Analysis::default();
     let mut problems: Vec<(Diagnostic, bool)> = Vec::new();
     let origin: BTreeMap<ResourceKey, String> = match &built {

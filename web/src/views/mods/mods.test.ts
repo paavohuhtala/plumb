@@ -13,8 +13,6 @@ const mod = (rel: string, over: Partial<ModPackage> = {}): ModPackage => ({
   conflicts: 0,
   wins: 0,
   identical: 0,
-  types: [],
-  with: [],
   ...over,
 });
 

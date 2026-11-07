@@ -61,6 +61,16 @@ impl TypeId {
     pub const TRCN: Self = Self::fourcc(b"TRCN");
     pub const TTAB: Self = Self::fourcc(b"TTAB");
     pub const TTAS: Self = Self::fourcc(b"TTAs");
+    /// Name reference: an object's name, which an OBJD's TOML form holds.
+    pub const NREF: Self = Self::fourcc(b"NREF");
+    /// Catalog text.
+    pub const CATS: Self = Self::fourcc(b"CATS");
+    /// Function: simulator tuning values.
+    pub const FCNS: Self = Self::fourcc(b"FCNS");
+    /// Object Lua (`objLua`): a Lua script the Lua primitive `0x7E` runs for an object.
+    pub const OLUA: Self = Self(0x9012_468B);
+    /// Global object Lua (`globalObjLua`).
+    pub const GLUA: Self = Self(0x9012_468A);
     /// Material override: a CPF naming an object (by GUID), a mesh subset and a material.
     pub const MMAT: Self = Self(0x4C69_7E5A);
     /// Compression directory: lists every compressed resource in the package with its
@@ -179,13 +189,13 @@ const SUMMARIES: &[(TypeId, &str)] = &[
     (TypeId::TTAS, "Interaction names"),
     (TypeId::GLOB, "Link to a semi-global group of shared trees"),
     (TypeId::SLOT, "Routing slots: where Sims stand to use an object"),
-    (TypeId::fourcc(b"NREF"), "Object name"),
-    (TypeId(0x9012_468B), "Lua script for an object"),
-    (TypeId(0x9012_468A), "Global Lua script"),
+    (TypeId::NREF, "Object name"),
+    (TypeId::OLUA, "Lua script for an object"),
+    (TypeId::GLUA, "Global Lua script"),
     // Text
     (TypeId::STR, "Text strings"),
-    (TypeId::fourcc(b"CTSS"), "Catalog name and description"),
-    (TypeId::fourcc(b"CATS"), "Catalog text"),
+    (TypeId::CTSS, "Catalog name and description"),
+    (TypeId::CATS, "Catalog text"),
     // Visual
     (TypeId::GMDC, "3D mesh"),
     (TypeId::GMND, "Mesh node: places a mesh in a model"),

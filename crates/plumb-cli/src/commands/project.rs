@@ -39,7 +39,14 @@ impl Unpack {
         };
         let base = game.as_ref().map(|g| PackageSymbols::new(g));
         let compiler = self.sima.then_some(&sima_source::Compiler as &dyn source::sima::Sima);
-        let unpacked = source::unpack_with(&package, base.as_ref(), None, compiler)?;
+        let unpacked = source::unpack(
+            &package,
+            &source::UnpackOptions {
+                base: base.as_ref(),
+                groups: None,
+                sima: compiler,
+            },
+        )?;
         unpacked.tree.write(&self.out)?;
         let sima = match self.sima {
             true => format!(", {} as .sima", unpacked.sima),
@@ -118,8 +125,12 @@ impl Build {
         let game = game_for(&tree, cx)?;
         let base = game.as_ref().map(|g| PackageSymbols::new(g));
         let colours = colours_for(&tree, cx)?;
-        let (writer, report) =
-            source::build_inheriting(&tree, base.as_ref(), Some(&sima_source::Compiler), colours.as_ref())?;
+        let options = source::BuildOptions {
+            base: base.as_ref(),
+            sima: Some(&sima_source::Compiler),
+            colours: colours.as_ref(),
+        };
+        let (writer, report) = source::build(&tree, &options)?.package(base.as_ref())?;
         std::fs::write(&self.out, writer.write()?)?;
         print_inherited(&report);
         if !report.sidecars.is_empty() {
@@ -161,8 +172,12 @@ impl Check {
         let game = game_for(&tree, cx)?;
         let base = game.as_ref().map(|g| PackageSymbols::new(g));
         let colours = colours_for(&tree, cx)?;
-        let built =
-            source::build_resources_inheriting(&tree, base.as_ref(), Some(&sima_source::Compiler), colours.as_ref())?;
+        let options = source::BuildOptions {
+            base: base.as_ref(),
+            sima: Some(&sima_source::Compiler),
+            colours: colours.as_ref(),
+        };
+        let built = source::build(&tree, &options)?;
         print_inherited(&built.report);
         let sima = built.origin.values().filter(|p| p.ends_with(".sima")).count();
         println!(

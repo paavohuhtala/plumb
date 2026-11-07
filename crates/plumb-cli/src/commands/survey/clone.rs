@@ -26,7 +26,6 @@ use crate::commands::clone::{Taken, colour_options, derive_guid};
 use crate::config::Config;
 
 const MAX_EXAMPLES: usize = 30;
-const NREF: TypeId = TypeId::fourcc(b"NREF");
 const DESCRIPTION: &str = "Cloned by plumb survey clone";
 
 /// OBJD fields a clone may change.
@@ -170,8 +169,15 @@ fn check_object(
     stats.shallow_files = shallow.tree.files.len();
     stats.deep_files = deep.tree.files.len();
 
-    let built = source::build_resources_inheriting(&shallow.tree, Some(game), None, Some(colours))
-        .map_err(|e| format!("shallow build: {e}"))?;
+    let built = source::build(
+        &shallow.tree,
+        &source::BuildOptions {
+            base: Some(game),
+            sima: None,
+            colours: Some(colours),
+        },
+    )
+    .map_err(|e| format!("shallow build: {e}"))?;
     stats.inherited = built.report.inherited;
     stats.recolored = built.report.recolored;
     for w in &built.report.warnings {
@@ -205,9 +211,16 @@ fn check_object(
 }
 
 fn build(tree: &SourceTree, game: &PackageSymbols, colours: Option<&ColourOptions>) -> Result<Contents, String> {
-    source::build_resources_inheriting(tree, Some(game), None, colours)
-        .map(|b| contents(b.resources))
-        .map_err(|e| e.to_string())
+    source::build(
+        tree,
+        &source::BuildOptions {
+            base: Some(game),
+            sima: None,
+            colours,
+        },
+    )
+    .map(|b| contents(b.resources))
+    .map_err(|e| e.to_string())
 }
 
 fn contents(resources: BTreeMap<ResourceKey, Cow<[u8]>>) -> Contents {
@@ -261,7 +274,7 @@ fn check_against_base(
     let mut expected = BTreeSet::new();
     for e in package.entries.iter().filter(|e| e.key.group == base_group) {
         let key = e.key;
-        let own = matches!(key.type_id, TypeId::OBJD | TypeId::OBJF) || key.type_id == NREF;
+        let own = matches!(key.type_id, TypeId::OBJD | TypeId::OBJF | TypeId::NREF);
         if key.type_id == TypeId::DIR || (own && others.contains(&key.instance)) {
             continue;
         }
@@ -291,7 +304,7 @@ fn check_against_base(
                     return Err(format!("{token} field 0x{f:02X} still names a base tile"));
                 }
             }
-        } else if key.type_id == NREF {
+        } else if key.type_id == TypeId::NREF {
             if **copy != *inherit::name_reference(name) {
                 return Err(format!("{token} is {:?}", String::from_utf8_lossy(copy)));
             }

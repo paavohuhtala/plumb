@@ -1,24 +1,25 @@
 //! Package → source tree, and any one resource → its file in one.
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::{Result, anyhow, bail};
 use plumb_core::dbpf::Anomaly;
 use plumb_core::{Package, ResourceKey, TypeId};
-use plumb_resources::bin::filename_text;
-use plumb_resources::cpf::Value as CpfValue;
 use plumb_resources::str::is_english_only_table;
 use plumb_resources::{Bhav, Cpf, StrTable};
-use simantics_asm::{Context, assemble_with, disassemble, forms};
+use rayon::prelude::*;
+use simantics_asm::forms::{self, ttab::Notes};
+use simantics_asm::{Context, assemble_with, disassemble};
 
-use crate::build::build_resources_with;
+use crate::build::{BuildOptions, build};
 use crate::diag::Diagnostics;
 use crate::naming::{group_folder, group_toml, instance_token, keyed_file, raw_name, text_file};
+use crate::registry::{self, FormSpec, Kind};
 use crate::sima::Sima;
 use crate::symbols::{PackageSymbols, Resources, tree_name};
 use crate::tree::{GROUP_FILE, MANIFEST, Manifest, Names, SourceTree};
-use crate::{NREF, TOML_FORMS};
 
 /// What [`unpack`] wrote.
 #[derive(Debug, Default)]
@@ -39,24 +40,25 @@ pub struct Unpacked {
     pub english_only: usize,
 }
 
-/// Unpacks `package`. With a `base`, names resolve against it too and the manifest says so.
-pub fn unpack(package: &Package, base: Option<&PackageSymbols>) -> Result<Unpacked> {
-    unpack_groups(package, base, None)
+/// How [`unpack`] unpacks a package.
+#[derive(Default, Clone, Copy)]
+pub struct UnpackOptions<'a> {
+    /// Names resolve against it too, and the manifest says so.
+    pub base: Option<&'a PackageSymbols<'a>>,
+    /// Only the resources of these groups.
+    pub groups: Option<&'a [u32]>,
+    /// Writes each BHAV as `.sima` instead of `.sasm` where the tree builds back from it to an
+    /// equivalent tree ([`to_sima`]).
+    pub sima: Option<&'a dyn Sima>,
 }
 
-/// Like [`unpack`], only the resources of `groups` if given.
-pub fn unpack_groups(package: &Package, base: Option<&PackageSymbols>, only: Option<&[u32]>) -> Result<Unpacked> {
-    unpack_with(package, base, only, None)
-}
-
-/// Like [`unpack_groups`], writing each BHAV as `.sima` instead of `.sasm` when `sima` is given
-/// and the tree builds back from it to an equivalent tree ([`prefer_sima`]).
-pub fn unpack_with(
-    package: &Package,
-    base: Option<&PackageSymbols>,
-    only: Option<&[u32]>,
-    sima: Option<&dyn Sima>,
-) -> Result<Unpacked> {
+/// Unpacks `package` into a source tree.
+pub fn unpack(package: &Package, options: &UnpackOptions) -> Result<Unpacked> {
+    let UnpackOptions {
+        base,
+        groups: only,
+        sima,
+    } = *options;
     if let Some(Anomaly::DuplicateKey(key)) = package.anomalies.iter().find(|a| matches!(a, Anomaly::DuplicateKey(_))) {
         bail!("{key} occurs twice; a source tree holds one resource per key");
     }
@@ -73,30 +75,16 @@ pub fn unpack_with(
     out.tree
         .files
         .insert(MANIFEST.to_owned(), manifest.to_toml().into_bytes());
-    let mut written = HashSet::new();
     let mut paths = HashMap::new();
     let mut trees = Vec::new();
-    for group in layout.groups() {
-        let group_file = layout.group_file(package, group);
-        written.extend(group_file.holds.iter().copied());
-        let mut files = vec![group_file];
-        for &key in layout.keys(group) {
-            if written.contains(&key) {
-                continue;
-            }
-            let file = match layout.resource_file(package, &symbols, key) {
-                Some(file) => file,
-                None => {
-                    // Reading it again gives the reason.
-                    let entry = package.find(&key).ok_or_else(|| anyhow!("{key} is missing"))?;
-                    package.read(entry)?;
-                    bail!("{key} can't be read");
-                }
-            };
-            written.extend(file.holds.iter().copied());
-            files.push(file);
-        }
-        for file in files {
+    // Groups are written apart, since no file holds resources of another group.
+    let groups: Vec<u32> = layout.groups().collect();
+    let files: Vec<Result<Vec<ResourceFile>>> = groups
+        .par_iter()
+        .map(|&group| layout.group_files(package, &symbols, group))
+        .collect();
+    for (group, files) in groups.into_iter().zip(files) {
+        for file in files? {
             let holds = match file.holds.first() {
                 Some(key) => key.to_string(),
                 None => format!("the group.toml of group 0x{group:08X}"),
@@ -207,7 +195,12 @@ pub fn to_sima(
     }
     loop {
         let mut failed: BTreeMap<ResourceKey, String> = BTreeMap::new();
-        match build_resources_with(tree, base, Some(compiler)) {
+        let options = BuildOptions {
+            base,
+            sima: Some(compiler),
+            ..BuildOptions::default()
+        };
+        match build(tree, &options) {
             Err(Diagnostics(found)) => {
                 for d in found {
                     match sima.iter().find(|(_, p)| p.sima_path == d.file) {
@@ -281,7 +274,7 @@ pub struct ResourceFile {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Form {
-    /// A BHAV as `.sasm`; [`unpack_with`] may write it as `.sima` instead.
+    /// A BHAV as `.sasm`; [`unpack`] may write it as `.sima` instead.
     Sasm,
     /// A TOML form, or a material override's XML.
     Toml,
@@ -338,6 +331,28 @@ impl Layout {
         self.groups.get(&group).map_or(&[], |g| &g.keys)
     }
 
+    /// Every file of a group as [`unpack`] writes them, its `group.toml` first; fails on a
+    /// resource that can't be read.
+    fn group_files(&self, package: &Package, symbols: &PackageSymbols, group: u32) -> Result<Vec<ResourceFile>> {
+        let group_file = self.group_file(package, group);
+        let mut written: HashSet<ResourceKey> = group_file.holds.iter().copied().collect();
+        let mut files = vec![group_file];
+        for &key in self.keys(group) {
+            if written.contains(&key) {
+                continue;
+            }
+            let Some(file) = self.resource_file(package, symbols, key) else {
+                // Reading it again gives the reason.
+                let entry = package.find(&key).ok_or_else(|| anyhow!("{key} is missing"))?;
+                package.read(entry)?;
+                bail!("{key} can't be read");
+            };
+            written.extend(file.holds.iter().copied());
+            files.push(file);
+        }
+        Ok(files)
+    }
+
     /// A group's `group.toml`, holding its GLOB if it has the one a `semiglobal` key can say.
     pub fn group_file(&self, resources: &dyn Resources, group: u32) -> ResourceFile {
         let g = &self.groups[&group];
@@ -387,9 +402,7 @@ impl Layout {
                 }
                 None
             }
-            TypeId::TRCN => Some(TypeId::BCON),
-            t if t == NREF => Some(TypeId::OBJD),
-            _ => None,
+            t => registry::holder(t),
         };
         if let Some(type_id) = holder
             && let holder = (ResourceKey { type_id, ..key })
@@ -404,117 +417,21 @@ impl Layout {
         let english = english_only(&key, &data, object_group).filter(|e| *e != *data);
         let english_only = english.is_some();
         let data = english.map_or(data, Cow::Owned);
-        let file = |path, data, form, holds| ResourceFile {
-            path,
-            data,
-            form,
-            holds,
-            english_only,
-        };
 
         let mut why = None;
-        if key.type_id == TypeId::BHAV && key.resource == 0 {
-            match bhav_text(symbols, key, &data) {
-                Ok((name, text)) => {
-                    let path = text_file(&g.folder, "bhav", key.instance, &name.unwrap_or_default(), "sasm");
-                    return Some(file(path, text.into_bytes(), Form::Sasm, vec![key]));
+        if let Some(spec) = registry::spec(key.type_id) {
+            match text_form(resources, symbols, &g.folder, spec, key, &data) {
+                Ok(Some((path, data, form, holds))) => {
+                    return Some(ResourceFile {
+                        path,
+                        data,
+                        form,
+                        holds,
+                        english_only,
+                    });
                 }
+                Ok(None) => {}
                 Err(e) => why = Some(e),
-            }
-        }
-        if key.type_id == TypeId::MMAT
-            && let Some((path, text)) = mmat_file(&g.folder, key, &data)
-        {
-            return Some(file(path, text, Form::Toml, vec![key]));
-        }
-        if key.type_id == TypeId::TXMT {
-            match txmt_file(&g.folder, key, &data) {
-                Some((path, text)) => return Some(file(path, text, Form::Toml, vec![key])),
-                None => why = Some("no exact TOML form".to_owned()),
-            }
-        }
-        if key.type_id == TypeId::LIGHTING_SCRIPT {
-            match forms::lighting::to_text(&data) {
-                Some(text) => {
-                    let path = keyed_file(&g.folder, "lighting", key, "", "txt");
-                    return Some(file(path, text.into_bytes(), Form::Text, vec![key]));
-                }
-                None => why = Some("not UTF-8 text with CRLF line endings".to_owned()),
-            }
-        }
-        if let Some((_, dir)) = TOML_FORMS.iter().find(|(t, _)| *t == key.type_id)
-            && key.resource == 0
-        {
-            let mut holds = vec![key];
-            let form = match key.type_id {
-                TypeId::BCON => {
-                    let trcn_key = ResourceKey {
-                        type_id: TypeId::TRCN,
-                        ..key
-                    };
-                    let trcn = resources.get(&trcn_key);
-                    forms::bcon::to_toml(&data, trcn.as_deref()).map(|(text, holds_trcn)| {
-                        if holds_trcn {
-                            holds.push(trcn_key);
-                        }
-                        text
-                    })
-                }
-                TypeId::OBJD => {
-                    let nref_key = ResourceKey { type_id: NREF, ..key };
-                    let nref = resources.get(&nref_key);
-                    forms::objd::to_toml(&data, nref.as_deref()).inspect(|_| {
-                        if nref.is_some() {
-                            holds.push(nref_key);
-                        }
-                    })
-                }
-                TypeId::OBJF => {
-                    let names = symbols.for_object(key.group);
-                    forms::objf::to_toml(&data, &|i| names.tree(i).map(str::to_owned))
-                }
-                TypeId::TPRP => forms::tprp::to_toml(&data),
-                TypeId::SLOT => forms::slot::to_toml(&data),
-                TypeId::FWAV => forms::fwav::to_toml(&data),
-                TypeId::TTAB => {
-                    let names = symbols.for_object(key.group);
-                    let menu = menu_strings(
-                        resources,
-                        ResourceKey {
-                            type_id: TypeId::TTAS,
-                            ..key
-                        },
-                    );
-                    let notes = forms::ttab::Notes {
-                        menu: &|i| menu.get(i as usize).cloned(),
-                        tree: &|i| names.tree(i).map(str::to_owned),
-                    };
-                    forms::ttab::to_toml(&data, &notes)
-                }
-                _ => forms::str::to_toml(&data),
-            };
-            match form {
-                Some(text) => {
-                    let mut name = data.first_chunk().map(filename_text).unwrap_or_default();
-                    // Sound references are named by the sound they name.
-                    if key.type_id == TypeId::FWAV && name.is_empty() {
-                        let sound = data.get(64..).unwrap_or_default();
-                        name =
-                            String::from_utf8_lossy(sound.split(|&b| b == 0).next().unwrap_or_default()).into_owned();
-                    }
-                    // Labels are usually unnamed; their tree's name says which they are.
-                    if key.type_id == TypeId::TPRP && name.is_empty() {
-                        let bhav = ResourceKey::new(TypeId::BHAV, key.group, key.instance, 0);
-                        name = resources
-                            .get(&bhav)
-                            .and_then(|d| d.first_chunk().map(filename_text))
-                            .unwrap_or_default();
-                    }
-                    let path = text_file(&g.folder, dir, key.instance, &name, "toml");
-                    let text = format!("instance = 0x{}\n{text}", instance_token(key.instance));
-                    return Some(file(path, text.into_bytes(), Form::Toml, holds));
-                }
-                None => why = Some("no exact TOML form".to_owned()),
             }
         }
         // Two FourCCs that differ only in case would share a file on Windows; the first in key
@@ -526,8 +443,85 @@ impl Layout {
             .take_while(|k| **k != key)
             .any(|k| raw_name(*k, false).eq_ignore_ascii_case(&name));
         let name = if clash { raw_name(key, true) } else { name };
-        let path = format!("{}/raw/{name}", g.folder);
-        Some(file(path, data.into_owned(), Form::Raw(why), vec![key]))
+        Some(ResourceFile {
+            path: format!("{}/raw/{name}", g.folder),
+            data: data.into_owned(),
+            form: Form::Raw(why),
+            holds: vec![key],
+            english_only,
+        })
+    }
+}
+
+/// A file's path, contents, form and the resources it holds.
+type TextFile = (String, Vec<u8>, Form, Vec<ResourceKey>);
+
+/// The text file of `key` in its form `spec`: `Ok(None)` if the form doesn't hold resources with
+/// its resource ID, and why not if the text wouldn't read back to the same bytes.
+fn text_form(
+    resources: &dyn Resources,
+    symbols: &PackageSymbols,
+    folder: &str,
+    spec: &FormSpec,
+    key: ResourceKey,
+    data: &[u8],
+) -> Result<Option<TextFile>, String> {
+    match &spec.kind {
+        Kind::Trees if key.resource == 0 => {
+            let (name, text) = bhav_text(symbols, key, data)?;
+            let path = text_file(folder, spec.folder, key.instance, &name.unwrap_or_default(), "sasm");
+            Ok(Some((path, text.into_bytes(), Form::Sasm, vec![key])))
+        }
+        Kind::Toml {
+            keyed, to_toml, name, ..
+        } if *keyed || key.resource == 0 => {
+            let folded = spec.folds.map(|type_id| ResourceKey { type_id, ..key });
+            let folded_data = folded.and_then(|k| resources.get(&k));
+            // Names for comments, read only by the forms that show them.
+            let names = OnceCell::new();
+            let names = || names.get_or_init(|| symbols.for_object(key.group));
+            let menu = OnceCell::new();
+            let menu = || {
+                menu.get_or_init(|| {
+                    menu_strings(
+                        resources,
+                        ResourceKey {
+                            type_id: TypeId::TTAS,
+                            ..key
+                        },
+                    )
+                })
+            };
+            let notes = Notes {
+                menu: &|i| menu().get(i as usize).cloned(),
+                tree: &|i| names().tree(i).map(str::to_owned),
+            };
+            let Some((text, holds_folded)) = to_toml(data, folded_data.as_deref(), &notes) else {
+                // A property set that isn't binary may be XML, kept verbatim.
+                let xml = data.starts_with(b"<?xml") && matches!(Cpf::parse(data), Ok(Cpf::Opaque(_)));
+                if spec.extensions.contains(&"xml") && xml && key.resource == 0 {
+                    let path = text_file(folder, spec.folder, key.instance, "", "xml");
+                    return Ok(Some((path, data.to_vec(), Form::Toml, vec![key])));
+                }
+                return Err("no exact TOML form".to_owned());
+            };
+            let mut head = format!("instance = 0x{}\n", instance_token(key.instance));
+            if key.resource != 0 {
+                head += &format!("resource = 0x{:08X}\n", key.resource);
+            }
+            let path = keyed_file(folder, spec.folder, key, &name(resources, key, data), "toml");
+            let holds = [Some(key), folded.filter(|_| holds_folded)]
+                .into_iter()
+                .flatten()
+                .collect();
+            Ok(Some((path, (head + &text).into_bytes(), Form::Toml, holds)))
+        }
+        Kind::Text { to_text, .. } => {
+            let text = to_text(data).ok_or("not UTF-8 text with CRLF line endings")?;
+            let path = keyed_file(folder, spec.folder, key, "", "txt");
+            Ok(Some((path, text.into_bytes(), Form::Text, vec![key])))
+        }
+        _ => Ok(None),
     }
 }
 
@@ -552,45 +546,6 @@ fn menu_strings(resources: &dyn Resources, key: ResourceKey) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
-}
-
-/// The `mmat/` file of a material override: its TOML form, named after its `name` property, or
-/// the XML of an XML property set verbatim. `None` for anything else, which stays raw.
-pub fn mmat_file(folder: &str, key: ResourceKey, data: &[u8]) -> Option<(String, Vec<u8>)> {
-    if key.resource != 0 {
-        return None;
-    }
-    if let Some(text) = forms::cpf::to_toml(data) {
-        let name = match Cpf::parse(data).ok()?.get("name") {
-            Some(CpfValue::String(s)) => String::from_utf8_lossy(s).into_owned(),
-            _ => String::new(),
-        };
-        let text = format!("instance = 0x{}\n{text}", instance_token(key.instance));
-        return Some((
-            text_file(folder, "mmat", key.instance, &name, "toml"),
-            text.into_bytes(),
-        ));
-    }
-    let xml = data.starts_with(b"<?xml") && matches!(Cpf::parse(data), Ok(Cpf::Opaque(_)));
-    xml.then(|| (text_file(folder, "mmat", key.instance, "", "xml"), data.to_vec()))
-}
-
-/// The `txmt/` file of a material: its TOML form, named after the material.
-pub fn txmt_file(folder: &str, key: ResourceKey, data: &[u8]) -> Option<(String, Vec<u8>)> {
-    let text = forms::txmt::to_toml(data)?;
-    let name = plumb_resources::txmt::Material::parse(data).ok()?.name;
-    // `chair_base_txmt` and `##0x1c050000!chair_base_txmt` are named `chair-base`.
-    let name = String::from_utf8_lossy(&name);
-    let name = name.rsplit('!').next().unwrap_or_default();
-    let name = name.strip_suffix("_txmt").unwrap_or(name);
-    let mut head = format!("instance = 0x{}\n", instance_token(key.instance));
-    if key.resource != 0 {
-        head += &format!("resource = 0x{:08X}\n", key.resource);
-    }
-    Some((
-        keyed_file(folder, "txmt", key, name, "toml"),
-        (head + &text).into_bytes(),
-    ))
 }
 
 /// A BHAV's name and `.sasm` text, if the text assembles back to the same bytes.
@@ -638,9 +593,9 @@ mod tests {
         ] {
             tree.files.insert(path.to_owned(), text.as_bytes().to_vec());
         }
-        let (writer, _) = build(&tree, None).unwrap();
+        let (writer, _) = build(&tree, &BuildOptions::default()).unwrap().package(None).unwrap();
         let package = Package::parse(writer.write().unwrap()).unwrap();
-        let unpacked = unpack(&package, None).unwrap();
+        let unpacked = unpack(&package, &UnpackOptions::default()).unwrap();
         let symbols = PackageSymbols::new(&package);
         let layout = Layout::new(&package, &symbols, None);
         let path = |type_id| {
@@ -673,10 +628,10 @@ mod tests {
             tree.files
                 .insert(format!("{folder}/objd/1.toml"), objd(name).into_bytes());
         }
-        let (writer, _) = build(&tree, None).unwrap();
+        let (writer, _) = build(&tree, &BuildOptions::default()).unwrap().package(None).unwrap();
         let bytes = writer.write().unwrap();
         let package = Package::parse(bytes.clone()).unwrap();
-        let unpacked = unpack(&package, None).unwrap();
+        let unpacked = unpack(&package, &UnpackOptions::default()).unwrap();
         let mut groups: Vec<_> = unpacked
             .tree
             .files
@@ -688,7 +643,10 @@ mod tests {
             groups,
             ["objects/lamp", "objects/lamp-7f000003", "objects/lamp-7f000003-2"]
         );
-        let (rebuilt, _) = build(&unpacked.tree, None).unwrap();
+        let (rebuilt, _) = build(&unpacked.tree, &BuildOptions::default())
+            .unwrap()
+            .package(None)
+            .unwrap();
         assert_eq!(rebuilt.write().unwrap(), bytes);
     }
 
@@ -713,7 +671,7 @@ mod tests {
         let key = ResourceKey::new(TypeId::BHAV, 0x7F00_0001, 0x1000, 0);
         writer.add_stored(key, &raw, Some(0xFF_FFFF)).unwrap();
         let package = Package::parse(writer.write().unwrap()).unwrap();
-        let err = unpack(&package, None).unwrap_err();
+        let err = unpack(&package, &UnpackOptions::default()).unwrap_err();
         assert!(
             matches!(
                 err.downcast_ref(),
@@ -739,11 +697,11 @@ mod tests {
         ] {
             tree.files.insert(path.to_owned(), text.as_bytes().to_vec());
         }
-        let (writer, _) = build(&tree, None).unwrap();
+        let (writer, _) = build(&tree, &BuildOptions::default()).unwrap().package(None).unwrap();
         let package = Package::parse(writer.write().unwrap()).unwrap();
         let entry = package.entries_of_type(TypeId::LIGHTING_SCRIPT).next().unwrap();
         assert_eq!(&*package.read(entry).unwrap(), script.replace('\n', "\r\n").as_bytes());
-        let unpacked = unpack(&package, None).unwrap();
+        let unpacked = unpack(&package, &UnpackOptions::default()).unwrap();
         let file = |dir: &str| {
             let (path, data) = unpacked.tree.files.iter().find(|(p, _)| p.contains(dir)).unwrap();
             (

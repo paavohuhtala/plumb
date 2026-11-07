@@ -34,9 +34,20 @@ pub trait Resources: Sync {
     fn keys(&self) -> Vec<ResourceKey>;
     /// The decompressed contents, or `None` if they are missing or unreadable.
     fn get(&self, key: &ResourceKey) -> Option<Cow<'_, [u8]>>;
+    /// The first `len` bytes of the contents, or all of them if there are fewer: what names
+    /// are read from, which a package decompresses no further than it must.
+    fn prefix(&self, key: &ResourceKey, len: usize) -> Option<Cow<'_, [u8]>> {
+        Some(match self.get(key)? {
+            Cow::Borrowed(d) => Cow::Borrowed(&d[..d.len().min(len)]),
+            Cow::Owned(mut d) => {
+                d.truncate(len);
+                Cow::Owned(d)
+            }
+        })
+    }
     /// A BHAV's name, which a source tree knows before its trees are assembled.
     fn tree_name(&self, key: &ResourceKey) -> Option<String> {
-        tree_name(self.get(key)?.get(..64)?)
+        tree_name(self.prefix(key, 64)?.get(..64)?)
     }
 }
 
@@ -55,6 +66,10 @@ impl Resources for Package {
 
     fn get(&self, key: &ResourceKey) -> Option<Cow<'_, [u8]>> {
         self.read(self.find(key)?).ok()
+    }
+
+    fn prefix(&self, key: &ResourceKey, len: usize) -> Option<Cow<'_, [u8]>> {
+        self.read_prefix(self.find(key)?, len).ok()
     }
 }
 

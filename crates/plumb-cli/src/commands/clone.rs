@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use clap::Args;
+use plumb_core::install::packages_in_scan_order;
 use plumb_core::{Package, ResourceKey, TypeId};
 use plumb_resources::Objd;
 use plumb_resources::bin::filename_text;
@@ -88,12 +89,12 @@ impl Clone {
             index: game_package.header.index_format(),
         };
         let cloned = inherit::clone_object(&game, Some(&colours), &spec)?;
-        let built = source::build_resources_inheriting(
-            &cloned.tree,
-            Some(&game),
-            Some(&sima_source::Compiler),
-            Some(&colours),
-        )?;
+        let options = source::BuildOptions {
+            base: Some(&game),
+            sima: Some(&sima_source::Compiler),
+            colours: Some(&colours),
+        };
+        let built = source::build(&cloned.tree, &options)?;
         cloned.tree.write(&self.out)?;
         for ((tile, name), guid) in tiles.iter().zip(&names).zip(&guids) {
             println!("OBJD 0x{:04X} 0x{:08X} → 0x{guid:08X} {name}", tile.instance, tile.guid);
@@ -132,7 +133,14 @@ impl Clone {
 /// for it under the game object's group.
 fn tree_object(dir: &Path, game: &PackageSymbols) -> Result<(u32, Contents)> {
     let tree = SourceTree::read(dir)?;
-    let built = source::build_resources_with(&tree, Some(game), Some(&sima_source::Compiler))?;
+    let built = source::build(
+        &tree,
+        &source::BuildOptions {
+            base: Some(game),
+            sima: Some(&sima_source::Compiler),
+            colours: None,
+        },
+    )?;
     let objds: Vec<(ResourceKey, Objd)> = built
         .resources
         .iter()
@@ -516,13 +524,12 @@ pub fn colour_options(config: &Config) -> Result<ColourOptions> {
     let mut colours = ColourOptions::default();
     for pack in plumb_core::install::find_uc_packs(&config.game_dir) {
         let res = pack.data_dir.join("Res");
-        let mut paths = plumb_core::install::find_packages(&res.join("Catalog"));
-        if let Ok(dir) = std::fs::read_dir(res.join("Sims3D")) {
-            paths.extend(dir.flatten().map(|e| e.path()).filter(|p| {
-                let name = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-                name.contains("mmat") && name.ends_with(".package")
-            }));
-        }
+        let mut paths = packages_in_scan_order(&res.join("Catalog"), &[]);
+        let sims3d = res.join("Sims3D");
+        paths.extend(packages_in_scan_order(&sims3d, &[]).into_iter().filter(|p| {
+            let name = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+            p.parent() == Some(sims3d.as_path()) && name.contains("mmat")
+        }));
         for path in paths {
             let package = Package::open(&path).with_context(|| format!("reading {}", path.display()))?;
             if package.entries_of_type(TypeId::MMAT).next().is_some() {
@@ -562,7 +569,7 @@ pub fn taken_guids(config: &Config, game: &Package) -> Taken {
     };
     add(game, true);
     if let Some(downloads) = config.downloads_dir().filter(|d| d.is_dir()) {
-        for path in plumb_core::install::find_packages(&downloads) {
+        for path in packages_in_scan_order(&downloads, &[]) {
             if let Ok(p) = Package::open(&path) {
                 add(&p, false);
             }

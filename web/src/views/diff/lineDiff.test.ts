@@ -15,17 +15,35 @@ test("a changed line pairs up side by side, and added and removed lines stand al
 });
 
 test("the same text is all unchanged rows", () => {
-  expect(diffLines(["a", "b"], ["a", "b"]).every((r) => r.kind === "same")).toBe(true);
+  expect(diffLines(["a", "b"], ["a", "b"])!.every((r) => r.kind === "same")).toBe(true);
   expect(diffLines([], ["a"])).toEqual([{ kind: "add", left: null, right: 0 }]);
 });
 
 test("long unchanged runs fold, keeping context by each change", () => {
   const a = Array.from({ length: 20 }, (_, i) => `line ${i}`);
   const b = a.with(10, "changed");
-  const h = hunks(diffLines(a, b), 2);
+  const h = hunks(diffLines(a, b)!, 2);
   expect(h.map((x) => ("folded" in x ? `fold ${x.folded.length}` : `show ${x.rows.length}`))).toEqual([
     "fold 8",
     "show 5",
     "fold 7",
   ]);
+});
+
+test("a large text with a few changes diffs fast, and one that differs throughout is too large", () => {
+  const a = Array.from({ length: 15000 }, (_, i) => `line ${i}`);
+  const b = a.with(100, "x").with(9000, "y");
+  const rows = diffLines(a, b)!;
+  expect(rows.filter((r) => r.kind === "change")).toHaveLength(2);
+  expect(
+    diffLines(
+      a,
+      a.map((l) => `other ${l}`),
+    ),
+  ).toBeNull();
+});
+
+test("the script is minimal when lines move", () => {
+  const rows = diffLines(["a", "b", "c", "d"], ["b", "c", "d", "a"])!;
+  expect(rows.filter((r) => r.kind !== "same")).toHaveLength(2);
 });

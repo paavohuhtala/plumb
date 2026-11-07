@@ -8,7 +8,7 @@ import type { Annotated } from "../api/Annotated";
 import type { Source } from "../api/Source";
 import type { VariableAnnotation } from "../api/VariableAnnotation";
 import { create } from "zustand";
-import { post } from "../client";
+import { postJson } from "./endpoints";
 import { treeAddress } from "./keys";
 import { useLayout } from "./layout";
 
@@ -31,7 +31,7 @@ export function requestComment(node: number) {
 }
 
 const annotate = (edit: Annotate): Promise<Annotated> =>
-  post<Annotated>("annotate", { ...edit, value: edit.value?.trim() ? edit.value.trim() : null });
+  postJson("annotate", { ...edit, value: edit.value?.trim() ? edit.value.trim() : null });
 
 /** Saves an annotation edit. The `annotated` event that follows fetches the tree's sources again. */
 export const useAnnotate = () => useMutation({ mutationFn: annotate });

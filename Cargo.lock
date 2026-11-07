@@ -1113,6 +1113,7 @@ dependencies = [
  "anyhow",
  "plumb-core",
  "plumb-resources",
+ "rayon",
  "serde",
  "simantics-asm",
  "toml",

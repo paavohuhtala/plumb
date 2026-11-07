@@ -12,15 +12,15 @@ use crate::diag::{Diagnostic, Diagnostics};
 use crate::inherit::{self, ColourOptions, Inherit, RawInherit, Recolors, resource_token};
 use crate::meta;
 use crate::naming::{group_token, parse_key_token, parse_raw_name};
-use crate::sima::{Map, Sima, SimaFile};
+use crate::registry::{self, Kind};
+use crate::sima::{Sima, SimaFile};
 use crate::symbols::{GLOBAL_GROUP, PackageSymbols, Resources, tree_name};
 use crate::tree::{GROUP_FILE, MANIFEST, Manifest, Names, SourceTree};
 use crate::unpack::english_only;
-use crate::{NREF, TOML_FORMS};
 
 /// Types no Maxis package stores compressed; `plumb build` doesn't compress them either.
 const NEVER_COMPRESSED: [TypeId; 15] = [
-    NREF,
+    TypeId::NREF,
     TypeId::fourcc(b"PTBP"),
     TypeId::fourcc(b"EXPi"),
     TypeId(0x7B1A_CFCD),
@@ -96,6 +96,26 @@ impl Resources for SourceResources<'_> {
     }
 }
 
+/// Resources by key, `top` over `under`.
+struct Over<'m, 't> {
+    top: &'m BTreeMap<ResourceKey, Cow<'t, [u8]>>,
+    under: &'m BTreeMap<ResourceKey, Cow<'t, [u8]>>,
+}
+
+impl Resources for Over<'_, '_> {
+    fn keys(&self) -> Vec<ResourceKey> {
+        let keys: BTreeSet<ResourceKey> = self.top.keys().chain(self.under.keys()).copied().collect();
+        keys.into_iter().collect()
+    }
+
+    fn get(&self, key: &ResourceKey) -> Option<Cow<'_, [u8]>> {
+        self.top
+            .get(key)
+            .or_else(|| self.under.get(key))
+            .map(|d| Cow::Borrowed(&**d))
+    }
+}
+
 /// What building a tree gives besides the package.
 #[derive(Debug, Default)]
 pub struct BuildReport {
@@ -117,67 +137,22 @@ pub struct BuildReport {
     pub warnings: Vec<Diagnostic>,
 }
 
-/// Builds a tree into a package. `base` must be given when the manifest asks for game names or to
-/// omit unchanged resources. A tree with problems fails with its [`Diagnostics`].
-pub fn build(tree: &SourceTree, base: Option<&PackageSymbols>) -> Result<(PackageWriter, BuildReport)> {
-    build_with(tree, base, None)
+/// How [`build`] builds a tree.
+#[derive(Default, Clone, Copy)]
+pub struct BuildOptions<'a> {
+    /// The game. Needed when the manifest asks for game names, by folders with an `[inherit]`
+    /// table whatever the manifest's names, and by [`Built::package`] to omit unchanged
+    /// resources.
+    pub base: Option<&'a PackageSymbols<'a>>,
+    /// Compiles `.sima` files once the `.sasm` ones are assembled; a tree with `.sima` files
+    /// needs it.
+    pub sima: Option<&'a dyn Sima>,
+    /// The colour options folders that inherit re-key for their clone; without them a clone gets
+    /// none.
+    pub colours: Option<&'a ColourOptions>,
 }
 
-/// [`build`], compiling `.sima` files with `sima`.
-pub fn build_with(
-    tree: &SourceTree,
-    base: Option<&PackageSymbols>,
-    sima: Option<&dyn Sima>,
-) -> Result<(PackageWriter, BuildReport)> {
-    build_inheriting(tree, base, sima, None)
-}
-
-/// [`build_with`], re-keying the `colours` of the objects folders inherit from.
-pub fn build_inheriting(
-    tree: &SourceTree,
-    base: Option<&PackageSymbols>,
-    sima: Option<&dyn Sima>,
-    colours: Option<&ColourOptions>,
-) -> Result<(PackageWriter, BuildReport)> {
-    let Built {
-        manifest,
-        mut resources,
-        mut report,
-        ..
-    } = build_resources_inheriting(tree, base, sima, colours)?;
-    let all = resources.len();
-    for key in &report.unchanged {
-        resources.remove(key);
-    }
-    if manifest.omit_unchanged {
-        let game =
-            base.ok_or_else(|| Diagnostic::file(MANIFEST, "asks to omit unchanged resources; the game is needed"))?;
-        // Name tables the game reads only in US English are compared by those strings.
-        let object_groups: HashSet<u32> = resources
-            .keys()
-            .filter(|k| k.type_id == TypeId::OBJD)
-            .map(|k| k.group)
-            .collect();
-        resources.retain(|key, data| {
-            game.get(key).is_none_or(|g| {
-                let g = english_only(key, &g, object_groups.contains(&key.group)).map_or(g, Cow::Owned);
-                *g != **data
-            })
-        });
-    }
-    report.omitted = all - resources.len();
-    let mut writer = PackageWriter::new(manifest.index);
-    for (key, data) in &resources {
-        let compression = if NEVER_COMPRESSED.contains(&key.type_id) {
-            Compression::None
-        } else {
-            Compression::RefPack
-        };
-        writer.add(*key, data, compression)?;
-    }
-    Ok((writer, report))
-}
-
+/// What a tree builds into.
 pub struct Built<'t> {
     pub manifest: Manifest,
     /// Uncompressed: raw files as they are, `.sasm` assembled, `.sima` compiled.
@@ -185,6 +160,50 @@ pub struct Built<'t> {
     /// The file each resource comes from.
     pub origin: BTreeMap<ResourceKey, &'t str>,
     pub report: BuildReport,
+}
+
+impl Built<'_> {
+    /// The package of the resources, without those [`BuildReport::unchanged`] lists and, if the
+    /// manifest asks, those the same as the game's; `game` is needed then.
+    pub fn package(self, game: Option<&PackageSymbols>) -> Result<(PackageWriter, BuildReport)> {
+        let Built {
+            manifest,
+            mut resources,
+            mut report,
+            ..
+        } = self;
+        let all = resources.len();
+        for key in &report.unchanged {
+            resources.remove(key);
+        }
+        if manifest.omit_unchanged {
+            let game =
+                game.ok_or_else(|| Diagnostic::file(MANIFEST, "asks to omit unchanged resources; the game is needed"))?;
+            // Name tables the game reads only in US English are compared by those strings.
+            let object_groups: HashSet<u32> = resources
+                .keys()
+                .filter(|k| k.type_id == TypeId::OBJD)
+                .map(|k| k.group)
+                .collect();
+            resources.retain(|key, data| {
+                game.get(key).is_none_or(|g| {
+                    let g = english_only(key, &g, object_groups.contains(&key.group)).map_or(g, Cow::Owned);
+                    *g != **data
+                })
+            });
+        }
+        report.omitted = all - resources.len();
+        let mut writer = PackageWriter::new(manifest.index);
+        for (key, data) in &resources {
+            let compression = if NEVER_COMPRESSED.contains(&key.type_id) {
+                Compression::None
+            } else {
+                Compression::RefPack
+            };
+            writer.add(*key, data, compression)?;
+        }
+        Ok((writer, report))
+    }
 }
 
 /// A file of trees, `.sasm` or `.sima`.
@@ -230,119 +249,116 @@ impl<'t> Gathered<'t> {
                 parse_raw_name(file, group).ok_or_else(|| Diagnostic::file(path, "not a TYPE-INSTANCE.bin name"))?;
             self.claim(key, path)?;
             self.source.resources.insert(key, Cow::Borrowed(data));
-        } else if rest.starts_with("bhav/") && (rest.ends_with(".sasm") || rest.ends_with(".sima")) {
-            let text = utf8(path, data)?;
-            let sima = rest.ends_with(".sima");
-            let declared = match (sima, compiler) {
-                (false, _) => declared_trees(text).map_err(|e| Diagnostic::asm(path, text, &e))?,
-                (true, Some(compiler)) => compiler.declared(path, text)?,
-                (true, None) => return Err(Diagnostic::file(path, "building Sima needs Plumb's Sima compiler")),
-            };
-            let mut unnumbered = Vec::new();
-            for (instance, name) in declared {
-                match instance {
-                    Some(instance) => {
-                        let key = ResourceKey::new(TypeId::BHAV, group, instance, 0);
-                        self.claim(key, path)?;
-                        self.source.trees.insert(key, name);
-                    }
-                    None => {
-                        let name = String::from_utf8(name)
-                            .ok()
-                            .filter(|n| n.bytes().all(|b| (0x20..0x7F).contains(&b)))
-                            .ok_or_else(|| {
-                                Diagnostic::file(path, "a tree without an instance needs a printable ASCII name")
-                            })?;
-                        if unnumbered.contains(&name) {
-                            return Err(Diagnostic::file(
-                                path,
-                                format!("two trees without an instance are named {name:?}"),
-                            ));
-                        }
-                        unnumbered.push(name);
-                    }
-                }
-            }
-            self.sasm.push(SasmFile {
-                path,
-                group,
-                text,
-                sima,
-                unnumbered,
-                allocated: HashMap::new(),
-            });
-        } else if let Some(file) = rest.strip_prefix("mmat/") {
-            let (instance, data) = if file.ends_with(".toml") {
-                let (instance, table) = read_toml_form(path, data)?;
-                (
-                    instance,
-                    forms::cpf::from_table(table).map_err(|e| Diagnostic::form(path, text_of(data), &e))?,
-                )
-            } else if file.ends_with(".xml") {
-                // The XML can't hold the instance, so the file name does.
+            return Ok(());
+        }
+        let unknown = || {
+            let message = format!("unknown file; group folders hold {}", registry::group_folder_contents());
+            Diagnostic::file(path, message)
+        };
+        let (folder, file) = rest.split_once('/').ok_or_else(unknown)?;
+        let spec = registry::by_folder(folder).ok_or_else(unknown)?;
+        let extension = file.rsplit_once('.').map(|(_, e)| e).unwrap_or_default();
+        if !spec.extensions.contains(&extension) {
+            let message = format!("{folder}/ holds {}", registry::file_kinds(spec));
+            return Err(Diagnostic::file(path, message));
+        }
+        match &spec.kind {
+            Kind::Trees => self.read_trees(path, data, group, extension == "sima", compiler),
+            // The XML can't hold the instance, so the file name does.
+            Kind::Toml { .. } if extension == "xml" => {
                 let token = file.split([' ', '.']).next().unwrap_or_default();
                 let instance = u32::from_str_radix(token, 16).map_err(|_| {
-                    Diagnostic::file(path, "an XML material override's file name starts with its instance")
+                    Diagnostic::file(path, format!("an XML file in {folder}/ is named by its instance"))
                 })?;
-                (instance, data.to_vec())
-            } else {
-                return Err(Diagnostic::file(path, "mmat/ holds .toml and .xml files"));
-            };
-            let key = ResourceKey::new(TypeId::MMAT, group, instance, 0);
-            self.claim(key, path)?;
-            self.source.resources.insert(key, Cow::Owned(data));
-        } else if let Some(file) = rest.strip_prefix("txmt/") {
-            if !file.ends_with(".toml") {
-                return Err(Diagnostic::file(path, "txmt/ holds .toml files"));
-            }
-            let (instance, mut table) = read_toml_form(path, data)?;
-            let resource = match table.remove("resource") {
-                None => 0,
-                Some(r) => r
-                    .as_integer()
-                    .and_then(|r| u32::try_from(r).ok())
-                    .ok_or_else(|| Diagnostic::file(path, "`resource` is a 32-bit number"))?,
-            };
-            let data = forms::txmt::from_table(table).map_err(|e| Diagnostic::form(path, text_of(data), &e))?;
-            let key = ResourceKey::new(TypeId::TXMT, group, instance, resource);
-            self.claim(key, path)?;
-            self.source.resources.insert(key, Cow::Owned(data));
-        } else if let Some(file) = rest.strip_prefix("lighting/") {
-            let (Some((instance, resource)), true) = (parse_key_token(file), file.ends_with(".txt")) else {
-                return Err(Diagnostic::file(
-                    path,
-                    "lighting/ holds .txt files named by their instance",
-                ));
-            };
-            let text =
-                std::str::from_utf8(data).map_err(|_| Diagnostic::file(path, "a lighting script is UTF-8 text"))?;
-            let key = ResourceKey::new(TypeId::LIGHTING_SCRIPT, group, instance, resource);
-            self.claim(key, path)?;
-            self.source
-                .resources
-                .insert(key, Cow::Owned(forms::lighting::from_text(text)));
-        } else if let Some((type_id, _)) = TOML_FORMS
-            .iter()
-            .find(|(_, dir)| rest.strip_prefix(dir).is_some_and(|r| r.starts_with('/')))
-            && rest.ends_with(".toml")
-        {
-            let (instance, table) = read_toml_form(path, data)?;
-            let key = ResourceKey::new(*type_id, group, instance, 0);
-            if matches!(*type_id, TypeId::TTAB | TypeId::OBJF) {
+                let key = ResourceKey::new(spec.type_id, group, instance, 0);
                 self.claim(key, path)?;
-                self.naming_trees.push((path, key, table));
-                return Ok(());
+                self.source.resources.insert(key, Cow::Borrowed(data));
+                Ok(())
             }
-            for (key, data) in toml_resources(key, table).map_err(|e| Diagnostic::form(path, text_of(data), &e))? {
+            Kind::Toml { keyed, .. } => {
+                let (instance, mut table) = read_toml_form(path, data)?;
+                let resource = match keyed.then(|| table.remove("resource")).flatten() {
+                    Some(r) => r
+                        .as_integer()
+                        .and_then(|r| u32::try_from(r).ok())
+                        .ok_or_else(|| Diagnostic::file(path, "`resource` is a 32-bit number"))?,
+                    None => 0,
+                };
+                let key = ResourceKey::new(spec.type_id, group, instance, resource);
+                if spec.names_trees {
+                    self.claim(key, path)?;
+                    self.naming_trees.push((path, key, table));
+                    return Ok(());
+                }
+                for (key, data) in toml_resources(key, table).map_err(|e| Diagnostic::form(path, text_of(data), &e))? {
+                    self.claim(key, path)?;
+                    self.source.resources.insert(key, Cow::Owned(data));
+                }
+                Ok(())
+            }
+            Kind::Text { from_text, .. } => {
+                let Some((instance, resource)) = parse_key_token(file) else {
+                    let message = format!("{folder}/ holds {} named by their instance", registry::file_kinds(spec));
+                    return Err(Diagnostic::file(path, message));
+                };
+                let text = std::str::from_utf8(data).map_err(|_| Diagnostic::file(path, "not UTF-8 text"))?;
+                let key = ResourceKey::new(spec.type_id, group, instance, resource);
                 self.claim(key, path)?;
-                self.source.resources.insert(key, Cow::Owned(data));
+                self.source.resources.insert(key, Cow::Owned(from_text(text)));
+                Ok(())
             }
-        } else {
-            return Err(Diagnostic::file(
-                path,
-                "unknown file; group folders hold bhav/*.sasm and *.sima, bcon/, fwav/, objd/, objf/, slot/, tprp/, ttab/, str/, ttas/ and ctss/*.toml, mmat/*.toml and *.xml, txmt/*.toml, lighting/*.txt, and raw/*.bin",
-            ));
+            Kind::Group => Err(unknown()),
         }
+    }
+
+    /// Reads the declarations of a `.sasm` or `.sima` file of trees.
+    fn read_trees(
+        &mut self,
+        path: &'t str,
+        data: &'t [u8],
+        group: u32,
+        sima: bool,
+        compiler: Option<&dyn Sima>,
+    ) -> Result<(), Diagnostic> {
+        let text = utf8(path, data)?;
+        let declared = match (sima, compiler) {
+            (false, _) => declared_trees(text).map_err(|e| Diagnostic::asm(path, text, &e))?,
+            (true, Some(compiler)) => compiler.declared(path, text)?,
+            (true, None) => return Err(Diagnostic::file(path, "building Sima needs Plumb's Sima compiler")),
+        };
+        let mut unnumbered = Vec::new();
+        for (instance, name) in declared {
+            match instance {
+                Some(instance) => {
+                    let key = ResourceKey::new(TypeId::BHAV, group, instance, 0);
+                    self.claim(key, path)?;
+                    self.source.trees.insert(key, name);
+                }
+                None => {
+                    let name = String::from_utf8(name)
+                        .ok()
+                        .filter(|n| n.bytes().all(|b| (0x20..0x7F).contains(&b)))
+                        .ok_or_else(|| {
+                            Diagnostic::file(path, "a tree without an instance needs a printable ASCII name")
+                        })?;
+                    if unnumbered.contains(&name) {
+                        return Err(Diagnostic::file(
+                            path,
+                            format!("two trees without an instance are named {name:?}"),
+                        ));
+                    }
+                    unnumbered.push(name);
+                }
+            }
+        }
+        self.sasm.push(SasmFile {
+            path,
+            group,
+            text,
+            sima,
+            unnumbered,
+            allocated: HashMap::new(),
+        });
         Ok(())
     }
 }
@@ -432,7 +448,7 @@ fn gather<'t>(
     problems: &mut Problems,
 ) -> (Gathered<'t>, Vec<(&'t str, u32, Inherit)>, bool) {
     // Group folders by path, without their group if their group.toml has problems.
-    let mut groups: BTreeMap<&str, Option<u32>> = BTreeMap::new();
+    let mut groups: HashMap<&str, Option<u32>> = HashMap::new();
     let mut names_complete = true;
     let mut g = Gathered::default();
     let mut inherits = Vec::new();
@@ -455,11 +471,9 @@ fn gather<'t>(
         if path == MANIFEST || path.ends_with(meta::SUFFIX) || group_folder(path).is_some() {
             continue;
         }
-        let Some((folder, group)) = groups
-            .iter()
-            .filter(|(f, _)| path.starts_with(*f))
-            .max_by_key(|(f, _)| f.len())
-        else {
+        // The deepest folder above the file with a group.toml.
+        let mut folders = path.rmatch_indices('/').map(|(i, _)| &path[..=i]).chain([""]);
+        let Some((folder, group)) = folders.find_map(|f| Some((f, groups.get(f)?))) else {
             problems.0.push(Diagnostic::file(
                 path,
                 format!("not in a group folder (one with a {GROUP_FILE})"),
@@ -496,31 +510,12 @@ pub fn file_resources<'t>(
     Ok((g.origin, resources))
 }
 
-/// The resources a tree builds into, and the instances allocated for trees without one. Fails
-/// with every problem found. Trees are allocated and assembled only once every `group.toml` and
-/// `.sasm` header reads, so a broken file doesn't make every call to its trees a problem too.
-pub fn build_resources<'t>(tree: &'t SourceTree, base: Option<&PackageSymbols>) -> Result<Built<'t>, Diagnostics> {
-    build_resources_with(tree, base, None)
-}
-
-/// [`build_resources`], compiling `.sima` files with `sima` once the `.sasm` ones are assembled.
-pub fn build_resources_with<'t>(
-    tree: &'t SourceTree,
-    base: Option<&PackageSymbols>,
-    sima: Option<&dyn Sima>,
-) -> Result<Built<'t>, Diagnostics> {
-    build_resources_inheriting(tree, base, sima, None)
-}
-
-/// [`build_resources_with`], re-keying the `colours` of the objects folders inherit from. A folder
-/// with an `[inherit]` table needs `base`, the game, whatever the manifest's names; without
-/// `colours` it gets no colour options.
-pub fn build_resources_inheriting<'t>(
-    tree: &'t SourceTree,
-    base: Option<&PackageSymbols>,
-    sima: Option<&dyn Sima>,
-    colours: Option<&ColourOptions>,
-) -> Result<Built<'t>, Diagnostics> {
+/// The resources a tree builds into, and the instances allocated for trees without one; turn
+/// them into a package with [`Built::package`]. Fails with every problem found. Trees are
+/// allocated and assembled only once every `group.toml` and `.sasm` header reads, so a broken
+/// file doesn't make every call to its trees a problem too.
+pub fn build<'t>(tree: &'t SourceTree, options: &BuildOptions) -> Result<Built<'t>, Diagnostics> {
+    let BuildOptions { base, sima, colours } = *options;
     let game = base;
     let manifest = Manifest::of(tree)?;
     let base = match manifest.names {
@@ -573,8 +568,9 @@ pub fn build_resources_inheriting<'t>(
         source.resources.insert(key, Cow::Owned(data));
     }
 
+    // Trees are built apart from the resources the names come from, which then take them in.
     let symbols = PackageSymbols::layered(&source, base);
-    let mut resources: BTreeMap<_, _> = source.resources.iter().map(|(&k, d)| (k, d.clone())).collect();
+    let mut trees: BTreeMap<ResourceKey, Cow<'t, [u8]>> = BTreeMap::new();
     for f in sasm.iter().filter(|f| !f.sima) {
         let assembled = assemble_allocated(
             f.text,
@@ -583,7 +579,7 @@ pub fn build_resources_inheriting<'t>(
         )
         .map_err(|e| Diagnostic::asm(f.path, f.text, &e));
         for a in problems.take(assembled).unwrap_or_default() {
-            resources.insert(
+            trees.insert(
                 ResourceKey::new(TypeId::BHAV, f.group, a.instance, 0),
                 Cow::Owned(a.bhav.to_bytes()),
             );
@@ -601,12 +597,16 @@ pub fn build_resources_inheriting<'t>(
         .collect();
     // `read_file` refuses `.sima` files without a compiler.
     if let (false, Some(compiler)) = (sima_files.is_empty(), sima) {
-        let compiled = compiler.compile_warning(&sima_files, &Map(&resources), &symbols, &mut warnings);
-        for (f, trees) in sima_files.iter().zip(compiled) {
-            match trees {
-                Ok(trees) => {
-                    for (instance, data) in trees {
-                        resources.insert(ResourceKey::new(TypeId::BHAV, f.group, instance, 0), Cow::Owned(data));
+        let assembled = Over {
+            top: &trees,
+            under: &source.resources,
+        };
+        let compiled = compiler.compile_warning(&sima_files, &assembled, &symbols, &mut warnings);
+        for (f, compiled) in sima_files.iter().zip(compiled) {
+            match compiled {
+                Ok(compiled) => {
+                    for (instance, data) in compiled {
+                        trees.insert(ResourceKey::new(TypeId::BHAV, f.group, instance, 0), Cow::Owned(data));
                     }
                 }
                 Err(found) => problems.0.extend(found),
@@ -614,6 +614,9 @@ pub fn build_resources_inheriting<'t>(
         }
     }
     drop(sima_files);
+    drop(symbols);
+    let mut resources = source.resources;
+    resources.append(&mut trees);
     problems.check()?;
     report.unchanged = check_inherited(&inherited, &resources, &origin, &mut warnings);
     report.warnings = warnings;
@@ -764,7 +767,7 @@ fn check_inherited(
             if same && m.is_override {
                 unchanged.push(*key);
             }
-            let identity = matches!(key.type_id, TypeId::OBJD | TypeId::GLOB) || key.type_id == NREF;
+            let identity = matches!(key.type_id, TypeId::OBJD | TypeId::GLOB | TypeId::NREF);
             let Some(file) = origin.get(key).copied() else { continue };
             if (identity && !m.is_override) || file == m.path {
                 continue;
@@ -836,31 +839,20 @@ fn group_folder(path: &str) -> Option<&str> {
         .filter(|folder| folder.is_empty() || folder.ends_with('/'))
 }
 
-/// A TOML form's resources: the one it describes, and a TRCN or NREF folded into it.
+/// A TOML form's resources: the one it describes, and one folded into it.
 fn toml_resources(key: ResourceKey, table: toml::Table) -> Result<Vec<Resource>, forms::FormError> {
-    let with = |type_id| ResourceKey { type_id, ..key };
-    Ok(match key.type_id {
-        TypeId::BCON => {
-            let (bcon, trcn) = forms::bcon::from_table(table)?;
-            [Some((key, bcon)), trcn.map(|t| (with(TypeId::TRCN), t))]
-                .into_iter()
-                .flatten()
-                .collect()
-        }
-        TypeId::OBJD => {
-            let (objd, nref) = forms::objd::from_table(table)?;
-            [Some((key, objd)), nref.map(|n| (with(NREF), n))]
-                .into_iter()
-                .flatten()
-                .collect()
-        }
-        TypeId::TTAB => vec![(key, forms::ttab::from_table(table)?)],
-        TypeId::OBJF => vec![(key, forms::objf::from_table(table)?)],
-        TypeId::TPRP => vec![(key, forms::tprp::from_table(table)?)],
-        TypeId::SLOT => vec![(key, forms::slot::from_table(table)?)],
-        TypeId::FWAV => vec![(key, forms::fwav::from_table(table)?)],
-        _ => vec![(key, forms::str::from_table(table)?)],
-    })
+    let Some(spec) = registry::spec(key.type_id) else {
+        return Err(forms::FormError::new("no TOML form"));
+    };
+    let Kind::Toml { from_table, .. } = spec.kind else {
+        return Err(forms::FormError::new("no TOML form"));
+    };
+    let (data, folded) = from_table(table)?;
+    let folded = spec
+        .folds
+        .zip(folded)
+        .map(|(type_id, d)| (ResourceKey { type_id, ..key }, d));
+    Ok([Some((key, data))].into_iter().chain([folded]).flatten().collect())
 }
 
 /// Replaces the tree names a TTAB's `action` and `guard` or an OBJf's hooks give with the
@@ -974,6 +966,11 @@ fn allocate<'t>(
         .filter(|(k, _)| k.type_id == TypeId::GLOB)
         .filter_map(|(_, d)| plumb_resources::Glob::parse(d).ok()?.semiglobal_group())
         .collect();
+    // Each group's tree instances so far; allocating in one group adds none to another.
+    let mut trees: HashMap<u32, BTreeSet<u32>> = HashMap::new();
+    for key in g.origin.keys().filter(|k| k.type_id == TypeId::BHAV) {
+        trees.entry(key.group).or_default().insert(key.instance);
+    }
     let mut used: HashMap<u32, BTreeSet<u32>> = HashMap::new();
     'files: for (f, kept) in g.sasm.iter_mut().zip(kept) {
         let Some((sidecar_path, old, instances)) = kept else {
@@ -988,12 +985,15 @@ fn allocate<'t>(
         for (name, instance) in f.unnumbered.iter().zip(instances) {
             let used = used.entry(f.group).or_insert_with(|| {
                 let game = base.map(|b| b.group_keys(f.group)).unwrap_or_default();
-                g.origin
-                    .keys()
-                    .copied()
+                let game = game
+                    .into_iter()
+                    .filter(|k| k.type_id == TypeId::BHAV)
+                    .map(|k| k.instance);
+                trees
+                    .remove(&f.group)
+                    .unwrap_or_default()
+                    .into_iter()
                     .chain(game)
-                    .filter(|k| k.type_id == TypeId::BHAV && k.group == f.group)
-                    .map(|k| k.instance)
                     .collect()
             });
             let instance = match instance {
@@ -1091,7 +1091,7 @@ mod tests {
             ("bhav/hello.sasm", NEW_TREES),
             ("ttab/81.toml", ttab),
         ]);
-        let built = build_resources(&t, None).unwrap();
+        let built = build(&t, &BuildOptions::default()).unwrap();
         let key = |i| ResourceKey::new(TypeId::BHAV, LOCAL_GROUP, i, 0);
         assert!(built.resources.contains_key(&key(0x1001)) && built.resources.contains_key(&key(0x1002)));
         let ttab =
@@ -1115,7 +1115,7 @@ mod tests {
         );
         t.files
             .insert("o/ttab/81.toml".into(), b"instance = 0x81\nformat = 0x54\n".to_vec());
-        let again = build_resources(&t, None).unwrap();
+        let again = build(&t, &BuildOptions::default()).unwrap();
         assert!(again.report.allocated.is_empty());
         let (_, text) = &again.report.sidecars[0];
         assert!(
@@ -1126,7 +1126,7 @@ mod tests {
         // A copy of the file with its sidecar claims the same instances.
         t.files.insert("o/bhav/copy.sasm".into(), NEW_TREES.as_bytes().to_vec());
         t.files.insert("o/bhav/copy.sasm.meta".into(), t.files[path].clone());
-        let err = build_resources(&t, None).err().unwrap().to_string();
+        let err = build(&t, &BuildOptions::default()).err().unwrap().to_string();
         assert!(err.contains("also builds") && err.contains("delete its entry"), "{err}");
     }
 
@@ -1137,7 +1137,7 @@ mod tests {
             ("str/12d.toml", "instance = 0x12D\r\nformat = \r\n"),
             ("raw/nonsense.bin", ""),
         ]);
-        let err = build_resources(&t, None).err().unwrap();
+        let err = build(&t, &BuildOptions::default()).err().unwrap();
         let found: Vec<_> = err
             .0
             .iter()
@@ -1158,7 +1158,7 @@ mod tests {
             ),
             ("bhav/1001 b.sasm", "bhav 0x1001 \"B {\n"),
         ]);
-        let err = build_resources(&t, None).err().unwrap();
+        let err = build(&t, &BuildOptions::default()).err().unwrap();
         assert_eq!(err.0.len(), 1, "{err}");
         assert_eq!(err.0[0].file, "o/bhav/1001 b.sasm");
 
@@ -1170,20 +1170,43 @@ mod tests {
         let ttab =
             "instance = 0x81\nformat = 0x54\n[[interaction]]\naction = 0x1000\n[[interaction]]\naction = \"Nope\"\n";
         let mut t = tree(&[("ttab/81.toml", ttab)]);
-        let err = build_resources(&t, None).err().unwrap();
+        let err = build(&t, &BuildOptions::default()).err().unwrap();
         let at = err.0[0].at.as_ref().expect("located");
         assert_eq!(&ttab[at.span.clone()], "\"Nope\"", "{err}");
 
         let objd = "instance = 0x41A7\nversion = 0x8C\ntype = \"normal\"\nguid = 1\nprice = \"cheap\"\n";
         t.files.insert("o/objd/1.toml".into(), objd.as_bytes().to_vec());
-        let err = build_resources(&t, None).err().unwrap();
+        let err = build(&t, &BuildOptions::default()).err().unwrap();
         let at = err.0[0].at.as_ref().expect("located");
         assert_eq!((at.line, &objd[at.span.clone()]), (5, "\"cheap\""), "{err}");
     }
 
     fn built_origin(t: &SourceTree) -> Vec<(&str, TypeId)> {
-        let built = build_resources(t, None).unwrap();
+        let built = build(t, &BuildOptions::default()).unwrap();
         built.origin.iter().map(|(k, p)| (*p, k.type_id)).collect()
+    }
+
+    #[test]
+    fn files_belong_to_the_deepest_group_folder() {
+        let mut t = tree(&[("inner/group.toml", "group = 0x7F000002\n")]);
+        t.files.insert("o/inner/raw/BINX-00000001.bin".into(), Vec::new());
+        t.files.insert("o/raw/BINX-00000001.bin".into(), Vec::new());
+        let (origin, _) = file_resources(&t, None).unwrap();
+        let groups: Vec<_> = origin
+            .iter()
+            .filter(|(k, _)| k.type_id == TypeId::fourcc(b"BINX"))
+            .map(|(k, p)| (k.group, *p))
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                (0x7F00_0002, "o/inner/raw/BINX-00000001.bin"),
+                (LOCAL_GROUP, "o/raw/BINX-00000001.bin")
+            ]
+        );
+        t.files.insert("loose.txt".into(), Vec::new());
+        let err = file_resources(&t, None).err().unwrap().to_string();
+        assert!(err.contains("not in a group folder"), "{err}");
     }
 
     #[test]
@@ -1194,7 +1217,7 @@ mod tests {
             format!("group = 0x{GLOBAL_GROUP:08X}\n").into_bytes(),
         );
         t.files.insert("g/bhav/x.sasm".into(), NEW_TREES.as_bytes().to_vec());
-        let err = build_resources(&t, None).err().unwrap().to_string();
+        let err = build(&t, &BuildOptions::default()).err().unwrap().to_string();
         assert!(err.contains("global trees"), "{err}");
     }
 

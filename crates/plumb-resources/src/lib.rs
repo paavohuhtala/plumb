@@ -6,9 +6,10 @@
 //! reproduces its input. Structures a parser recognises but doesn't decode are kept as opaque
 //! bytes; input that contradicts its own header is an error.
 //!
-//! The scenegraph resources are read-only views: [`txtr::Txtr`], [`txtr::Lifo`] and
-//! [`txmt::Txmt`] decode only what they show and have no `to_bytes`, and [`rcol`] holds the
-//! helpers their readers share.
+//! Of the scenegraph resources, textures are read-only views: [`txtr::Txtr`] and [`txtr::Lifo`]
+//! decode only what previews show and have no `to_bytes`. A material is read both ways:
+//! [`txmt::Material`] keeps every byte for its text form, and [`txmt::Txmt`] is the view of it
+//! previews read. [`rcol`] holds the helpers their readers share.
 
 pub mod bcon;
 pub mod bhav;

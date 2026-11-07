@@ -6,55 +6,37 @@
 use plumb_core::TypeId;
 use plumb_resources::Bhav;
 use plumb_resources::bin::filename_text;
-use simantics_asm::forms;
+use simantics_asm::forms::{self, ttab::Notes};
 use toml::{Table, Value};
 
-/// The fields of a resource of type `type_id`: its TOML form's table without comments, or for a
-/// BHAV its header and nodes. `None` for types without fields and resources no form reads.
-/// A resource is read on its own: a BCON's TRCN labels and an OBJD's name reference are fields
-/// of the TRCN and NREF, which have no forms of their own.
+use crate::registry::{self, Kind};
+
+/// The fields of a resource of type `type_id`: its TOML form's table without comments, a BHAV's
+/// header and nodes, or a lighting script's `line`s. `None` for types without fields and
+/// resources no form reads. A resource is read on its own: a BCON's TRCN labels and an OBJD's
+/// name reference are fields of the TRCN and NREF, which have no forms of their own.
 pub fn fields(type_id: TypeId, data: &[u8]) -> Option<Table> {
-    let text = match type_id {
-        TypeId::BHAV => return bhav_fields(data),
-        TypeId::STR | TypeId::TTAS | TypeId::CTSS => forms::str::to_toml(data),
-        TypeId::BCON => forms::bcon::to_toml(data, None).map(|(text, _)| text),
-        TypeId::OBJD => forms::objd::to_toml(data, None),
-        TypeId::OBJF => forms::objf::to_toml(data, &|_| None),
-        TypeId::TTAB => forms::ttab::to_toml(
-            data,
-            &forms::ttab::Notes {
+    let text = match &registry::spec(type_id)?.kind {
+        Kind::Trees => return bhav_fields(data),
+        Kind::Toml { to_toml, .. } => {
+            let notes = Notes {
                 menu: &|_| None,
                 tree: &|_| None,
-            },
-        ),
-        TypeId::TPRP => forms::tprp::to_toml(data),
-        TypeId::SLOT => forms::slot::to_toml(data),
-        TypeId::FWAV => forms::fwav::to_toml(data),
-        TypeId::MMAT => forms::cpf::to_toml(data),
-        TypeId::GLOB => forms::glob::to_value(0, data).map(|v| format!("semiglobal = {v}")),
-        _ => None,
-    }?;
+            };
+            to_toml(data, None, &notes)?.0
+        }
+        Kind::Text { to_text, .. } => {
+            let lines = to_text(data)?.lines().map(|l| Value::String(l.to_owned())).collect();
+            return Some(Table::from_iter([("line".to_owned(), Value::Array(lines))]));
+        }
+        Kind::Group => format!("semiglobal = {}", forms::glob::to_value(0, data)?),
+    };
     toml::from_str(&text).ok()
 }
 
 /// Whether resources of `type_id` can have [`fields`].
 pub fn has_fields(type_id: TypeId) -> bool {
-    [
-        TypeId::BHAV,
-        TypeId::STR,
-        TypeId::TTAS,
-        TypeId::CTSS,
-        TypeId::BCON,
-        TypeId::OBJD,
-        TypeId::OBJF,
-        TypeId::TTAB,
-        TypeId::TPRP,
-        TypeId::SLOT,
-        TypeId::FWAV,
-        TypeId::MMAT,
-        TypeId::GLOB,
-    ]
-    .contains(&type_id)
+    registry::spec(type_id).is_some()
 }
 
 fn bhav_fields(data: &[u8]) -> Option<Table> {
@@ -190,5 +172,19 @@ mod tests {
         assert_eq!(t["name"].as_str(), Some("A"));
         assert_eq!(t["node"].as_array().unwrap().len(), 1);
         assert!(fields(TypeId(0x1234_5678), &data).is_none());
+    }
+
+    #[test]
+    fn materials_and_lighting_scripts_have_fields() {
+        assert!(has_fields(TypeId::TXMT) && has_fields(TypeId::LIGHTING_SCRIPT));
+        let t = fields(
+            TypeId::LIGHTING_SCRIPT,
+            b"# lights\r\ncreate Five(objectlight_five)\r\n",
+        )
+        .unwrap();
+        assert_eq!(
+            t["line"].as_array().unwrap()[1].as_str(),
+            Some("create Five(objectlight_five)")
+        );
     }
 }

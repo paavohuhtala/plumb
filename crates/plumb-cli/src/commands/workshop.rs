@@ -90,7 +90,14 @@ pub fn extract(config: &Config, query: &str, group: Option<u32>, semiglobal: boo
     if semiglobal {
         groups.extend(symbols.semiglobal_of(group));
     }
-    let mut unpacked = source::unpack_groups(&game, Some(&symbols), Some(&groups))?;
+    let mut unpacked = source::unpack(
+        &game,
+        &source::UnpackOptions {
+            base: Some(&symbols),
+            groups: Some(&groups),
+            sima: None,
+        },
+    )?;
     let mut manifest = source::Manifest::of(&unpacked.tree)?;
     manifest.omit_unchanged = true;
     unpacked

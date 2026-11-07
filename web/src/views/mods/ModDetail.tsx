@@ -12,11 +12,54 @@ import { bareKey } from "../../lib/keys";
 import { count, num } from "../../lib/format";
 import { compareRoute } from "../diff/side";
 import { Note } from "../../ui/Note";
+import { DataTable, type Column } from "../../ui/DataTable";
 import { LinkButton } from "../../ui/LinkButton";
 import { openConflictsDoc } from "./ConflictList";
 import { TypeName } from "../../ui/TypeName";
+import { ShowMore } from "../../ui/ShowMore";
 
 const openMod = (path: string) => navigate({ view: "mods", path });
+
+function keyColumns(title: string, nameOf: (p: string) => string): Column<ModKey>[] {
+  return [
+    {
+      id: "resource",
+      header: "Resource",
+      cell: (k) => (
+        <span className={styles.named}>
+          {k.type_name === "OBJD" && <ObjectMark objectKey={k.key} size={20} />}
+          <button type="button" className={styles.name} onClick={() => navigate({ view: "resource", key: k.key })}>
+            {k.name ?? bareKey(k.key)}
+          </button>
+        </span>
+      ),
+    },
+    { id: "type", header: "Type", width: 80, className: styles.type, cell: (k) => <TypeName name={k.type_name} /> },
+    {
+      id: "status",
+      header: "Copy in use",
+      width: 280,
+      className: styles.dim,
+      cell: (k) => (title === "Adds" ? "" : keyStatus(k, nameOf)),
+    },
+    {
+      id: "compare",
+      ariaLabel: "Compare",
+      width: 90,
+      className: styles.act,
+      cell: (k) => {
+        const compare = k.same_as_beneath ? null : compareRoute(k.key, k.beneath?.hash, k.hash);
+        return (
+          compare && (
+            <LinkButton className={styles.link} onClick={() => navigate(compare)}>
+              Compare
+            </LinkButton>
+          )
+        );
+      },
+    },
+  ];
+}
 
 function Keys({
   title,
@@ -41,6 +84,7 @@ function Keys({
   const total = keys.length + more;
   const wanted = differsOnly ? total - identical : total;
   const cutOff = wanted > shown.length;
+  const columns = keyColumns(title, nameOf);
   return (
     <section className={styles.sect} aria-label={title}>
       <div className={styles.sectHead}>
@@ -58,40 +102,18 @@ function Keys({
         )}
       </div>
       {wanted === 0 && <p className={styles.dim}>Every copy is identical to the one beneath.</p>}
-      <table className={styles.table}>
-        <tbody>
-          {shown.map((k) => {
-            const compare = k.same_as_beneath ? null : compareRoute(k.key, k.beneath?.hash, k.hash);
-            return (
-              <tr key={k.key} data-harmless={k.same_as_beneath || undefined}>
-                <td>
-                  <span className={styles.named}>
-                    {k.type_name === "OBJD" && <ObjectMark objectKey={k.key} size={20} />}
-                    <button
-                      type="button"
-                      className={styles.name}
-                      onClick={() => navigate({ view: "resource", key: k.key })}
-                    >
-                      {k.name ?? bareKey(k.key)}
-                    </button>
-                  </span>
-                </td>
-                <td className={styles.type}>
-                  <TypeName name={k.type_name} />
-                </td>
-                <td className={styles.dim}>{title === "Adds" ? "" : keyStatus(k, nameOf)}</td>
-                <td className={styles.act}>
-                  {compare && (
-                    <LinkButton className={styles.link} onClick={() => navigate(compare)}>
-                      Compare
-                    </LinkButton>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      {shown.length > 0 && (
+        <DataTable
+          label={title}
+          rows={shown}
+          columns={columns}
+          rowKey={(k) => k.key}
+          rowHeight={32}
+          maxHeight={480}
+          wrap
+          rowProps={(k) => ({ "data-harmless": k.same_as_beneath || undefined })}
+        />
+      )}
       {cutOff && (
         <p className={styles.dim}>
           First {num(shown.length)} of {num(wanted)}
@@ -108,7 +130,8 @@ export function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: st
   const detail = useModDetail(mod.path);
   const d = detail.data;
   const [allWith, setAllWith] = useState(false);
-  const withShown = allWith ? mod.with : mod.with.slice(0, WITH_SHOWN);
+  const withMods = d?.with ?? [];
+  const withShown = allWith ? withMods : withMods.slice(0, WITH_SHOWN);
   return (
     <div className={styles.detail}>
       <header className={styles.hero}>
@@ -138,9 +161,9 @@ export function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: st
           </dd>
         </div>
       </dl>
-      {mod.types.length > 0 && (
+      {d && d.types.length > 0 && (
         <p className={styles.types}>
-          {mod.types.map((t, i) => (
+          {d.types.map((t, i) => (
             <span key={t.type_name}>
               {i > 0 && ", "}
               <TypeName name={t.type_name} /> {num(t.count)}
@@ -148,7 +171,7 @@ export function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: st
           ))}
         </p>
       )}
-      {mod.with.length > 0 && (
+      {withMods.length > 0 && (
         <section className={styles.sect} aria-label="Shares keys with">
           <Label as="h3">Shares keys with</Label>
           <ul className={styles.with}>
@@ -163,10 +186,12 @@ export function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: st
               </li>
             ))}
           </ul>
-          {withShown.length < mod.with.length && (
-            <button type="button" className={styles.more} onClick={() => setAllWith(true)}>
-              {num(mod.with.length - withShown.length)} more
-            </button>
+          {withShown.length < withMods.length && (
+            <ShowMore
+              count={withMods.length - withShown.length}
+              onShow={() => setAllWith(true)}
+              className={styles.more}
+            />
           )}
         </section>
       )}

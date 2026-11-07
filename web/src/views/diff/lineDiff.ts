@@ -1,4 +1,4 @@
-// A line diff for side-by-side views: the longest common subsequence of two texts' lines, with runs of removed and
+// A line diff for side-by-side views: the shortest edit script between two texts' lines, with runs of removed and
 // added lines paired up as changed lines, and long unchanged runs folded around a few lines of context.
 
 /** A row of a side-by-side diff: a line on either side or both, by index. */
@@ -7,8 +7,74 @@ export type DiffRow = { kind: "same" | "change" | "del" | "add"; left: number | 
 /** Rows to show, and runs of unchanged rows folded away. */
 export type Hunk = { rows: DiffRow[] } | { folded: DiffRow[] };
 
-/** The rows of a side-by-side diff of `a` against `b`. */
-export function diffLines(a: string[], b: string[]): DiffRow[] {
+/** The most lines that may differ for a diff to be made: past it the texts are too far apart to show usefully. */
+export const MAX_EDITS = 2000;
+
+type Op = "same" | "del" | "add";
+
+/**
+ * The shortest edit script from `a` to `b` (Myers, O(ND) in time and O(D²) in memory for D edits), or null when it
+ * takes more than `limit` edits.
+ */
+function edits(a: string[], b: string[], limit: number): Op[] | null {
+  const n = a.length;
+  const m = b.length;
+  const max = Math.min(n + m, limit);
+  // v[k] is the furthest x reached on diagonal k = x - y; a round's window of it is kept for the walk back.
+  const offset = max + 1;
+  const v = new Int32Array(2 * max + 3);
+  const trace: Int32Array[] = [];
+  let found = -1;
+  for (let d = 0; d <= max && found < 0; d++) {
+    trace.push(v.slice(offset - d - 1, offset + d + 2));
+    for (let k = -d; k <= d; k += 2) {
+      let x =
+        k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1]) ? v[offset + k + 1] : v[offset + k - 1] + 1;
+      let y = x - k;
+      while (x < n && y < m && a[x] === b[y]) {
+        x++;
+        y++;
+      }
+      v[offset + k] = x;
+      if (x >= n && y >= m) {
+        found = d;
+        break;
+      }
+    }
+  }
+  if (found < 0) return null;
+  const ops: Op[] = [];
+  let x = n;
+  let y = m;
+  for (let d = found; d > 0; d--) {
+    const prev = trace[d];
+    const at = (k: number) => prev[k + d + 1];
+    const k = x - y;
+    const from = k === -d || (k !== d && at(k - 1) < at(k + 1)) ? k + 1 : k - 1;
+    const px = at(from);
+    const py = px - from;
+    while (x > px && y > py) {
+      ops.push("same");
+      x--;
+      y--;
+    }
+    ops.push(x === px ? "add" : "del");
+    x = px;
+    y = py;
+  }
+  while (x > 0 && y > 0) {
+    ops.push("same");
+    x--;
+    y--;
+  }
+  return ops.toReversed();
+}
+
+/**
+ * The rows of a side-by-side diff of `a` against `b`, or null when they differ by more than `limit` lines and the
+ * diff would be too large to make or read.
+ */
+export function diffLines(a: string[], b: string[], limit = MAX_EDITS): DiffRow[] | null {
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) start++;
   let endA = a.length;
@@ -17,15 +83,8 @@ export function diffLines(a: string[], b: string[]): DiffRow[] {
     endA--;
     endB--;
   }
-  const n = endA - start;
-  const m = endB - start;
-  // lcs[i][j]: the length of the longest common subsequence of a[start+i..endA] and b[start+j..endB].
-  const lcs = new Int32Array((n + 1) * (m + 1));
-  const at = (i: number, j: number) => i * (m + 1) + j;
-  for (let i = n - 1; i >= 0; i--)
-    for (let j = m - 1; j >= 0; j--)
-      lcs[at(i, j)] =
-        a[start + i] === b[start + j] ? lcs[at(i + 1, j + 1)] + 1 : Math.max(lcs[at(i + 1, j)], lcs[at(i, j + 1)]);
+  const ops = edits(a.slice(start, endA), b.slice(start, endB), limit);
+  if (!ops) return null;
 
   const rows: DiffRow[] = [];
   for (let k = 0; k < start; k++) rows.push({ kind: "same", left: k, right: k });
@@ -39,21 +98,14 @@ export function diffLines(a: string[], b: string[]): DiffRow[] {
     dels = [];
     adds = [];
   };
-  let i = 0;
-  let j = 0;
-  while (i < n || j < m) {
-    if (i < n && j < m && a[start + i] === b[start + j]) {
+  let i = start;
+  let j = start;
+  for (const op of ops) {
+    if (op === "same") {
       flush();
-      rows.push({ kind: "same", left: start + i, right: start + j });
-      i++;
-      j++;
-    } else if (j >= m || (i < n && lcs[at(i + 1, j)] >= lcs[at(i, j + 1)])) {
-      dels.push(start + i);
-      i++;
-    } else {
-      adds.push(start + j);
-      j++;
-    }
+      rows.push({ kind: "same", left: i++, right: j++ });
+    } else if (op === "del") dels.push(i++);
+    else adds.push(j++);
   }
   flush();
   for (let k = 0; k < a.length - endA; k++) rows.push({ kind: "same", left: endA + k, right: endB + k });

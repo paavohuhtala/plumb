@@ -4,6 +4,7 @@ import { useEditors } from "../lib/editors";
 import { usePackages } from "../lib/queries";
 import { navigate } from "../route";
 import { Icon } from "../ui/Icon";
+import { Tree, type TreeNode } from "../ui/Tree";
 import { SearchField } from "../ui/SearchField";
 import type { Package } from "../api/Package";
 import styles from "../ui/Tree.module.css";
@@ -33,57 +34,25 @@ function count(f: Folder): number {
   return n;
 }
 
-function FolderRows({
-  folder,
-  depth,
-  open,
-  selected,
-}: {
-  folder: Folder;
-  depth: number;
-  open: boolean;
-  selected?: string;
-}) {
-  const [expanded, setExpanded] = useState(open);
-  const indent = { paddingLeft: 6 + depth * 12 };
-  return (
-    <li>
-      <button
-        type="button"
-        className={styles.row}
-        style={indent}
-        aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}
-      >
-        <span className={styles.twisty}>{expanded ? "▾" : "▸"}</span>
-        <span className={styles.name}>{folder.name}</span>
-        <span className={styles.count}>{count(folder)}</span>
-      </button>
-      {expanded && (
-        <ul className={styles.list}>
-          {[...folder.folders.values()].map((f) => (
-            <FolderRows key={f.name} folder={f} depth={depth + 1} open={false} selected={selected} />
-          ))}
-          {folder.packages.map((p) => (
-            <li key={p.path}>
-              <button
-                type="button"
-                className={styles.row}
-                style={{ paddingLeft: 6 + (depth + 1) * 12 + 16 }}
-                aria-current={p.path === selected || undefined}
-                title={p.error ?? p.path}
-                onClick={() => navigate({ view: "package", path: p.path })}
-              >
-                <Icon name="file" size={14} />
-                <span className={styles.name}>{p.rel.split("/").pop()}</span>
-                {p.role !== "live" && <span className={styles.count}>{p.role}</span>}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </li>
-  );
+/** A folder and what is beneath it as tree rows; `id` is its path, which stays the same as a filter narrows the list. */
+function folderNode(folder: Folder, id: string, selected: string | undefined): TreeNode {
+  return {
+    id,
+    label: folder.name,
+    count: count(folder),
+    children: [
+      ...[...folder.folders.values()].map((f) => folderNode(f, `${id}/${f.name}`, selected)),
+      ...folder.packages.map((p) => ({
+        id: p.path,
+        label: p.rel.split("/").pop() ?? p.rel,
+        title: p.error ?? p.path,
+        icon: <Icon name="file" size={14} />,
+        count: p.role !== "live" ? p.role : undefined,
+        current: p.path === selected,
+        onActivate: () => navigate({ view: "package", path: p.path }),
+      })),
+    ],
+  };
 }
 
 export function PackageBrowser() {
@@ -111,17 +80,12 @@ export function PackageBrowser() {
           {listCount(packages.data.items.length, packages.data.items.length, packages.data.total, "package")}
         </Note>
       )}
-      <ul className={styles.tree}>
-        {groups.map(({ pack, root }) => (
-          <FolderRows
-            key={pack + filter}
-            folder={{ ...root, name: pack }}
-            depth={0}
-            open={filter !== ""}
-            selected={selected}
-          />
-        ))}
-      </ul>
+      <Tree
+        label="Packages"
+        // A filter shows every folder with a match open.
+        openAll={filter !== ""}
+        nodes={groups.map(({ pack, root }) => folderNode({ ...root, name: pack }, `pack:${pack}`, selected))}
+      />
     </>
   );
 }

@@ -212,8 +212,8 @@ test("an object from a mod names its package, which opens in the Mods tab", asyn
 test("the Browser lists the mods that lose keys to others", async ({ page, visit }) => {
   await visit({ view: "home" });
   const browser = page.getByRole("group", { name: "Mods" });
-  await browser.getByRole("button", { name: /^tv-fix/ }).click();
+  await browser.getByRole("treeitem", { name: /^tv-fix/ }).click();
   await expect(page).toHaveURL(/\/mods\?path=.*tv-fix\.package$/);
-  await browser.getByRole("button", { name: /^All mods/ }).click();
+  await browser.getByRole("treeitem", { name: /^All mods/ }).click();
   await expect(page).toHaveURL(/\/mods$/);
 });
