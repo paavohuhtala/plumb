@@ -1,30 +1,55 @@
 // Plumb for VS Code: the language client for `plumb lsp`, and a status bar item that follows
 // the daemon (docs/vscode-design.md#the-extension).
 
+import * as fs from "node:fs";
+import * as path from "node:path";
+
 import * as vscode from "vscode";
 import { LanguageClient, type LanguageClientOptions, type ServerOptions } from "vscode-languageclient/node";
 
 import { find, follow, label, type State } from "./daemon";
+import { type Machine, resolveExecutable, workingFolder } from "./locate";
 
 let client: LanguageClient | undefined;
 
-/** The plumb executable the settings name. */
-function plumb(): string {
-  return vscode.workspace.getConfiguration("plumb").get<string>("path") || "plumb";
+const machine: Machine = {
+  platform: process.platform,
+  env: process.env,
+  isFile: (p) => {
+    try {
+      return fs.statSync(p).isFile();
+    } catch {
+      return false;
+    }
+  },
+};
+
+/** The plumb executable the settings name, as an absolute path, if it exists. */
+function plumb(): string | undefined {
+  const command = vscode.workspace.getConfiguration("plumb").get<string>("path") || "plumb";
+  return resolveExecutable(command, machine);
 }
 
-/** Where plumb runs, so it finds the project's `plumb.local.toml`. */
-function folder(): string | undefined {
-  return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+/** The mod source trees in the workspace: the folders holding a `package.toml`. */
+async function sourceRoots(): Promise<string[]> {
+  const found = await vscode.workspace.findFiles("**/package.toml", "**/{node_modules,target,.git}/**");
+  return [...new Set(found.map((u) => path.dirname(u.fsPath)))].toSorted();
 }
 
-function languageClient(output: vscode.OutputChannel): LanguageClient {
-  const server: ServerOptions = { command: plumb(), args: ["lsp"], options: { cwd: folder() } };
+/** Where plumb runs for the source tree at `root`, so it finds the project's `plumb.local.toml`. */
+function folderFor(root: string): string {
+  const top = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root))?.uri.fsPath ?? root;
+  return workingFolder(root, top, machine);
+}
+
+function languageClient(command: string, roots: string[], output: vscode.OutputChannel): LanguageClient {
+  const server: ServerOptions = { command, args: ["lsp"], options: { cwd: folderFor(roots[0]) } };
   const options: LanguageClientOptions = {
     documentSelector: [
       { scheme: "file", language: "sima" },
       { scheme: "file", language: "sasm" },
-      { scheme: "file", pattern: "**/*.toml" },
+      // TOML forms, only inside source trees.
+      ...roots.map((root) => ({ scheme: "file", pattern: `${root.replaceAll("\\", "/")}/**/*.toml` })),
     ],
     outputChannel: output,
   };
@@ -40,7 +65,6 @@ function show(item: vscode.StatusBarItem, state: State) {
 
 export async function activate(context: vscode.ExtensionContext) {
   const output = vscode.window.createOutputChannel("Plumb");
-  client = languageClient(output);
   context.subscriptions.push(
     output,
     vscode.commands.registerCommand("plumb.restartServer", async () => {
@@ -51,11 +75,22 @@ export async function activate(context: vscode.ExtensionContext) {
 
   const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left);
   item.command = "plumb.showOutput";
-  show(item, { online: false, reason: "Looking for the daemon" });
   item.show();
+  context.subscriptions.push(item);
+
+  const roots = await sourceRoots();
+  const command = plumb();
+  if (!command) {
+    const reason = "plumb isn't on PATH; set plumb.path to the executable";
+    show(item, { online: false, reason });
+    output.appendLine(`[daemon] ${reason}`);
+    return;
+  }
+  show(item, { online: false, reason: "Looking for the daemon" });
   let last = "";
+  const cwd = roots.length > 0 ? folderFor(roots[0]) : undefined;
   const stop = follow(
-    () => find(plumb(), folder()),
+    () => find(command, cwd),
     (state) => {
       show(item, state);
       const line = label(state).tooltip;
@@ -63,8 +98,10 @@ export async function activate(context: vscode.ExtensionContext) {
       last = line;
     },
   );
-  context.subscriptions.push(item, { dispose: stop });
+  context.subscriptions.push({ dispose: stop });
 
+  if (roots.length === 0) return;
+  client = languageClient(command, roots, output);
   await client.start();
 }
 
