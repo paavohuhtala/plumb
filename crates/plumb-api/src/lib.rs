@@ -597,6 +597,31 @@ pub struct Language {
     pub tables: u32,
 }
 
+/// Two copies of a resource compared as bytes: the span between their common start and end, and how many bytes in
+/// it differ. `window` holds the bytes around the span as hex, only when the span is small enough to read.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct BytesDiff {
+    pub a_size: u32,
+    pub b_size: u32,
+    /// Offset of the first differing byte.
+    pub from: u32,
+    pub a_span: u32,
+    pub b_span: u32,
+    /// Bytes that differ: within same-length spans the ones that changed, otherwise the longer span.
+    pub differing: u32,
+    pub window: Option<ByteWindow>,
+}
+
+/// Each side's bytes from `offset` (a multiple of 16) to a little past the changed span, as lower-case hex.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ByteWindow {
+    pub offset: u32,
+    pub a: String,
+    pub b: String,
+}
+
 /// A loaded resource's text form, as `plumb unpack` writes it.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]

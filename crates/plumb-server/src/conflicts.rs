@@ -53,10 +53,12 @@ pub fn category(t: TypeId) -> api::ConflictCategory {
         TypeId::GZPS,
         TypeId::AGED,
     ];
+    // Lighting override scripts: which lights an object's light sources create.
+    const LIGHTING_SCRIPT: TypeId = TypeId(0xADEE_8D84);
     const TEXT: &[TypeId] = &[TypeId::STR, TypeId::CTSS, TypeId::TTAS, TypeId::fourcc(b"CATS")];
     if BEHAVIOUR.contains(&t) {
         Behaviour
-    } else if VISUAL.contains(&t) || LIGHTS.contains(&t) {
+    } else if VISUAL.contains(&t) || LIGHTS.contains(&t) || t == LIGHTING_SCRIPT {
         Visual
     } else if TEXT.contains(&t) {
         Text

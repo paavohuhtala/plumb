@@ -56,7 +56,7 @@ Each resource has a category, most severe first:
 | Category | Types |
 |---|---|
 | Behaviour | BHAV, BCON, OBJD, OBJf, TTAB, TPRP, TRCN, GLOB, SLOT, NREF, FCNS, objLua, globalObjLua |
-| Visual | GMDC, GMND, CRES, SHPE, TXMT, TXTR, LIFO, MMAT, ANIM, the four light types, 3IDR, GZPS, AGED |
+| Visual | GMDC, GMND, CRES, SHPE, TXMT, TXTR, LIFO, MMAT, ANIM, the four light types, lighting scripts (`0xADEE8D84`), 3IDR, GZPS, AGED |
 | Text | STR#, CTSS, TTAs, CATS |
 | Other | everything else |
 

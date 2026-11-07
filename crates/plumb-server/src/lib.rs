@@ -4,6 +4,7 @@
 
 pub mod agents;
 pub mod annotations;
+pub mod bytediff;
 pub mod cache;
 pub mod catalog;
 pub mod colours;

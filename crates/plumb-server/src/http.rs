@@ -38,6 +38,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/references", get(references))
         .route("/api/read", get(read))
         .route("/api/bytes", get(bytes))
+        .route("/api/compare/bytes", get(compare_bytes))
         .route("/api/texture", get(texture))
         .route("/api/image", get(image))
         .route("/api/material", get(material))
@@ -375,6 +376,30 @@ async fn bytes(State(state): State<Shared>, Query(q): Query<ReadQuery>) -> Resul
     })
     .await?;
     Ok(([(header::CONTENT_TYPE, "application/octet-stream")], data).into_response())
+}
+
+#[derive(Deserialize)]
+struct CompareBytesQuery {
+    a: String,
+    a_copy: Option<String>,
+    b: String,
+    b_copy: Option<String>,
+}
+
+/// Two copies compared byte by byte, for resources without a text form.
+async fn compare_bytes(
+    State(state): State<Shared>,
+    Query(q): Query<CompareBytesQuery>,
+) -> Result<Json<api::BytesDiff>, Failure> {
+    let diff = blocking(&state, move |ws| {
+        ws.with_index(|index| {
+            let a = workspace::bytes(index, &q.a, q.a_copy.as_deref())?;
+            let b = workspace::bytes(index, &q.b, q.b_copy.as_deref())?;
+            Ok(crate::bytediff::compare(&a, &b))
+        })
+    })
+    .await?;
+    Ok(Json(diff))
 }
 
 async fn read(State(state): State<Shared>, Query(q): Query<ReadQuery>) -> Result<Json<api::ResourceText>, Failure> {
