@@ -1018,10 +1018,15 @@ pub struct ModDetail {
     pub overrides_game: Vec<ModKey>,
     /// Keys another mod also carries, whether or not the game has them.
     pub conflicts: Vec<ModKey>,
-    /// Keys left out of each list by the limit.
+    /// Keys left out of each list by the limit. Keys that differ from the copy beneath come first, so a
+    /// list that shows an identical key has shown every one that differs.
     pub more: ModMore,
+    /// Keys of each list, shown or left out, byte-identical to the copy beneath.
+    #[serde(default)]
+    pub identical: ModMore,
 }
 
+/// A count for each of a mod's key lists.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ModMore {

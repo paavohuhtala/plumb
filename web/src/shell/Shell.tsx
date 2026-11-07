@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef, type PanelSize } from "react-resizable-panels";
-import { token, useEvents } from "../client";
+import { SESSION_ENDED, token, useEvents } from "../client";
+import { useSession } from "../lib/session";
 import { refetchSources } from "../lib/annotations";
 import { useDaemonEvents, type DaemonEvent } from "../lib/events";
 import { useLayout, type Region } from "../lib/layout";
@@ -18,6 +19,9 @@ import { TitleBar } from "./TitleBar";
 import styles from "./Shell.module.css";
 import { commandFor } from "../lib/commands";
 import { TypeTooltip } from "../ui/TypeName";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
+import { href } from "../route";
+import { useEditors } from "../lib/editors";
 
 /** A collapsible region's panel, kept in step with the layout store both ways. */
 function useRegion(region: Region) {
@@ -86,12 +90,20 @@ export function Shell() {
   const bottom = useRegion("bottom");
   const outer = useDefaultLayout({ id: "plumbed-shell" });
   const inner = useDefaultLayout({ id: "plumbed-center" });
+  const lost = useSession((s) => s.lost);
+  // The inspector follows the focused tab, so what it failed on is behind it once another tab is focused.
+  const inspecting = useEditors((s) => (s.focused ? `${s.focused.tabId} ${href(s.focused.route)}` : ""));
 
   return (
-    <div className={styles.app}>
+    <div className={styles.app} data-lost={lost || undefined}>
       <TypeTooltip />
       <Palette />
       <TitleBar />
+      {lost && (
+        <p className={styles.lost} role="alert">
+          {SESSION_ENDED}
+        </p>
+      )}
       <div className={styles.main}>
         <ActivityBar />
         <Group
@@ -111,7 +123,9 @@ export function Shell() {
             minSize={180}
             groupResizeBehavior="preserve-pixel-size"
           >
-            <Sidebar />
+            <ErrorBoundary name="The sidebar">
+              <Sidebar />
+            </ErrorBoundary>
           </Panel>
           <Separator className={styles.separator} />
           <Panel id="center" className={styles.region} minSize={320}>
@@ -136,7 +150,9 @@ export function Shell() {
                 minSize={90}
                 groupResizeBehavior="preserve-pixel-size"
               >
-                <BottomPanel />
+                <ErrorBoundary name="The panel">
+                  <BottomPanel />
+                </ErrorBoundary>
               </Panel>
             </Group>
           </Panel>
@@ -151,7 +167,9 @@ export function Shell() {
             minSize={200}
             groupResizeBehavior="preserve-pixel-size"
           >
-            <InspectorPanel />
+            <ErrorBoundary name="The inspector" resetKey={inspecting}>
+              <InspectorPanel />
+            </ErrorBoundary>
           </Panel>
         </Group>
       </div>
