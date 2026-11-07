@@ -20,14 +20,12 @@ use super::merge_hist;
 use crate::config::Config;
 use crate::corpus::{self, PackageFile};
 
-/// CPF property sets surveyed alongside: material overrides, property sets and version stamps.
-const GZPS: TypeId = TypeId(0xEBCF_3E27);
-const VERS: TypeId = TypeId(0xEBFE_E342);
-
+/// The types surveyed, with the CPF property sets alongside: material overrides, property sets
+/// and version stamps.
 const TYPES: [TypeId; 15] = [
     TypeId::MMAT,
-    GZPS,
-    VERS,
+    TypeId::GZPS,
+    TypeId::VERS,
     TypeId::TTAB,
     TypeId::TTAS,
     TypeId::STR,
@@ -152,7 +150,7 @@ fn survey_package(file: &PackageFile) -> (Stats, Vec<String>) {
 fn examine(key: &ResourceKey, data: &[u8]) -> bin::Result<(Vec<u8>, Vec<String>)> {
     let mut tags = Vec::new();
     let bytes = match key.type_id {
-        TypeId::MMAT | GZPS | VERS => {
+        TypeId::MMAT | TypeId::GZPS | TypeId::VERS => {
             let c = Cpf::parse(data)?;
             tags.push(match &c {
                 Cpf::Binary(set) => format!("binary v{}", set.version),

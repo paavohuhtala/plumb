@@ -26,7 +26,6 @@ use plumb_resources::{Cpf, Objd, StrTable};
 use simantics_asm::forms;
 use toml::Spanned;
 
-use crate::NREF;
 use crate::build::{build_resources_inheriting, file_resources, read_group_file};
 use crate::diag::Diagnostic;
 use crate::edit::set_field;
@@ -137,30 +136,11 @@ impl RawInherit {
     }
 }
 
-/// Types a source tree's coding resources have, matched by name without regard to case.
-const NAMED_TYPES: [TypeId; 15] = [
-    TypeId::BHAV,
-    TypeId::BCON,
-    TypeId::CTSS,
-    TypeId::FWAV,
-    TypeId::GLOB,
-    TypeId::OBJD,
-    TypeId::OBJF,
-    TypeId::SLOT,
-    TypeId::STR,
-    TypeId::TPRP,
-    TypeId::TRCN,
-    TypeId::TTAB,
-    TypeId::TTAS,
-    NREF,
-    TypeId::MMAT,
-];
-
 /// `TYPE/INSTANCE` (`TTAB/81`, `objf/41a7`, `4C697E5A/2E1A4DE8`), the instance in hex.
 pub fn parse_resource(s: &str) -> Option<(TypeId, u32)> {
     let (type_name, instance) = s.split_once('/')?;
-    let type_id = NAMED_TYPES
-        .into_iter()
+    // The types of a source tree's files are matched by name without regard to case.
+    let type_id = crate::registry::types()
         .find(|t| t.name().eq_ignore_ascii_case(type_name))
         .or_else(|| TypeId::from_name(type_name))?;
     let instance = u32::from_str_radix(instance.trim_start_matches("0x"), 16).ok()?;
@@ -324,7 +304,7 @@ pub fn inheritance(
     }
     let mut resources = BTreeMap::new();
     for key in base_keys {
-        let own = matches!(key.type_id, TypeId::OBJD | TypeId::OBJF) || key.type_id == NREF;
+        let own = matches!(key.type_id, TypeId::OBJD | TypeId::OBJF | TypeId::NREF);
         if key.type_id == TypeId::DIR || (own && others.contains(&key.instance)) {
             continue;
         }
@@ -603,7 +583,10 @@ fn apply_identity(
         {
             let objd = fork_objd(data, tile_name, &identity.guids)?;
             resources.insert(key, objd);
-            let nref = ResourceKey { type_id: NREF, ..key };
+            let nref = ResourceKey {
+                type_id: TypeId::NREF,
+                ..key
+            };
             if resources.contains_key(&nref) {
                 resources.insert(nref, name_reference(&identity.name));
             }

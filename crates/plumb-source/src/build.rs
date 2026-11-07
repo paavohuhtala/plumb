@@ -12,15 +12,15 @@ use crate::diag::{Diagnostic, Diagnostics};
 use crate::inherit::{self, ColourOptions, Inherit, RawInherit, Recolors, resource_token};
 use crate::meta;
 use crate::naming::{group_token, parse_key_token, parse_raw_name};
+use crate::registry::{self, Kind};
 use crate::sima::{Map, Sima, SimaFile};
 use crate::symbols::{GLOBAL_GROUP, PackageSymbols, Resources, tree_name};
 use crate::tree::{GROUP_FILE, MANIFEST, Manifest, Names, SourceTree};
 use crate::unpack::english_only;
-use crate::{NREF, TOML_FORMS};
 
 /// Types no Maxis package stores compressed; `plumb build` doesn't compress them either.
 const NEVER_COMPRESSED: [TypeId; 15] = [
-    NREF,
+    TypeId::NREF,
     TypeId::fourcc(b"PTBP"),
     TypeId::fourcc(b"EXPi"),
     TypeId(0x7B1A_CFCD),
@@ -230,119 +230,116 @@ impl<'t> Gathered<'t> {
                 parse_raw_name(file, group).ok_or_else(|| Diagnostic::file(path, "not a TYPE-INSTANCE.bin name"))?;
             self.claim(key, path)?;
             self.source.resources.insert(key, Cow::Borrowed(data));
-        } else if rest.starts_with("bhav/") && (rest.ends_with(".sasm") || rest.ends_with(".sima")) {
-            let text = utf8(path, data)?;
-            let sima = rest.ends_with(".sima");
-            let declared = match (sima, compiler) {
-                (false, _) => declared_trees(text).map_err(|e| Diagnostic::asm(path, text, &e))?,
-                (true, Some(compiler)) => compiler.declared(path, text)?,
-                (true, None) => return Err(Diagnostic::file(path, "building Sima needs Plumb's Sima compiler")),
-            };
-            let mut unnumbered = Vec::new();
-            for (instance, name) in declared {
-                match instance {
-                    Some(instance) => {
-                        let key = ResourceKey::new(TypeId::BHAV, group, instance, 0);
-                        self.claim(key, path)?;
-                        self.source.trees.insert(key, name);
-                    }
-                    None => {
-                        let name = String::from_utf8(name)
-                            .ok()
-                            .filter(|n| n.bytes().all(|b| (0x20..0x7F).contains(&b)))
-                            .ok_or_else(|| {
-                                Diagnostic::file(path, "a tree without an instance needs a printable ASCII name")
-                            })?;
-                        if unnumbered.contains(&name) {
-                            return Err(Diagnostic::file(
-                                path,
-                                format!("two trees without an instance are named {name:?}"),
-                            ));
-                        }
-                        unnumbered.push(name);
-                    }
-                }
-            }
-            self.sasm.push(SasmFile {
-                path,
-                group,
-                text,
-                sima,
-                unnumbered,
-                allocated: HashMap::new(),
-            });
-        } else if let Some(file) = rest.strip_prefix("mmat/") {
-            let (instance, data) = if file.ends_with(".toml") {
-                let (instance, table) = read_toml_form(path, data)?;
-                (
-                    instance,
-                    forms::cpf::from_table(table).map_err(|e| Diagnostic::form(path, text_of(data), &e))?,
-                )
-            } else if file.ends_with(".xml") {
-                // The XML can't hold the instance, so the file name does.
+            return Ok(());
+        }
+        let unknown = || {
+            let message = format!("unknown file; group folders hold {}", registry::group_folder_contents());
+            Diagnostic::file(path, message)
+        };
+        let (folder, file) = rest.split_once('/').ok_or_else(unknown)?;
+        let spec = registry::by_folder(folder).ok_or_else(unknown)?;
+        let extension = file.rsplit_once('.').map(|(_, e)| e).unwrap_or_default();
+        if !spec.extensions.contains(&extension) {
+            let message = format!("{folder}/ holds {}", registry::file_kinds(spec));
+            return Err(Diagnostic::file(path, message));
+        }
+        match &spec.kind {
+            Kind::Trees => self.read_trees(path, data, group, extension == "sima", compiler),
+            // The XML can't hold the instance, so the file name does.
+            Kind::Toml { .. } if extension == "xml" => {
                 let token = file.split([' ', '.']).next().unwrap_or_default();
                 let instance = u32::from_str_radix(token, 16).map_err(|_| {
-                    Diagnostic::file(path, "an XML material override's file name starts with its instance")
+                    Diagnostic::file(path, format!("an XML file in {folder}/ is named by its instance"))
                 })?;
-                (instance, data.to_vec())
-            } else {
-                return Err(Diagnostic::file(path, "mmat/ holds .toml and .xml files"));
-            };
-            let key = ResourceKey::new(TypeId::MMAT, group, instance, 0);
-            self.claim(key, path)?;
-            self.source.resources.insert(key, Cow::Owned(data));
-        } else if let Some(file) = rest.strip_prefix("txmt/") {
-            if !file.ends_with(".toml") {
-                return Err(Diagnostic::file(path, "txmt/ holds .toml files"));
-            }
-            let (instance, mut table) = read_toml_form(path, data)?;
-            let resource = match table.remove("resource") {
-                None => 0,
-                Some(r) => r
-                    .as_integer()
-                    .and_then(|r| u32::try_from(r).ok())
-                    .ok_or_else(|| Diagnostic::file(path, "`resource` is a 32-bit number"))?,
-            };
-            let data = forms::txmt::from_table(table).map_err(|e| Diagnostic::form(path, text_of(data), &e))?;
-            let key = ResourceKey::new(TypeId::TXMT, group, instance, resource);
-            self.claim(key, path)?;
-            self.source.resources.insert(key, Cow::Owned(data));
-        } else if let Some(file) = rest.strip_prefix("lighting/") {
-            let (Some((instance, resource)), true) = (parse_key_token(file), file.ends_with(".txt")) else {
-                return Err(Diagnostic::file(
-                    path,
-                    "lighting/ holds .txt files named by their instance",
-                ));
-            };
-            let text =
-                std::str::from_utf8(data).map_err(|_| Diagnostic::file(path, "a lighting script is UTF-8 text"))?;
-            let key = ResourceKey::new(TypeId::LIGHTING_SCRIPT, group, instance, resource);
-            self.claim(key, path)?;
-            self.source
-                .resources
-                .insert(key, Cow::Owned(forms::lighting::from_text(text)));
-        } else if let Some((type_id, _)) = TOML_FORMS
-            .iter()
-            .find(|(_, dir)| rest.strip_prefix(dir).is_some_and(|r| r.starts_with('/')))
-            && rest.ends_with(".toml")
-        {
-            let (instance, table) = read_toml_form(path, data)?;
-            let key = ResourceKey::new(*type_id, group, instance, 0);
-            if matches!(*type_id, TypeId::TTAB | TypeId::OBJF) {
+                let key = ResourceKey::new(spec.type_id, group, instance, 0);
                 self.claim(key, path)?;
-                self.naming_trees.push((path, key, table));
-                return Ok(());
+                self.source.resources.insert(key, Cow::Borrowed(data));
+                Ok(())
             }
-            for (key, data) in toml_resources(key, table).map_err(|e| Diagnostic::form(path, text_of(data), &e))? {
+            Kind::Toml { keyed, .. } => {
+                let (instance, mut table) = read_toml_form(path, data)?;
+                let resource = match keyed.then(|| table.remove("resource")).flatten() {
+                    Some(r) => r
+                        .as_integer()
+                        .and_then(|r| u32::try_from(r).ok())
+                        .ok_or_else(|| Diagnostic::file(path, "`resource` is a 32-bit number"))?,
+                    None => 0,
+                };
+                let key = ResourceKey::new(spec.type_id, group, instance, resource);
+                if spec.names_trees {
+                    self.claim(key, path)?;
+                    self.naming_trees.push((path, key, table));
+                    return Ok(());
+                }
+                for (key, data) in toml_resources(key, table).map_err(|e| Diagnostic::form(path, text_of(data), &e))? {
+                    self.claim(key, path)?;
+                    self.source.resources.insert(key, Cow::Owned(data));
+                }
+                Ok(())
+            }
+            Kind::Text { from_text, .. } => {
+                let Some((instance, resource)) = parse_key_token(file) else {
+                    let message = format!("{folder}/ holds {} named by their instance", registry::file_kinds(spec));
+                    return Err(Diagnostic::file(path, message));
+                };
+                let text = std::str::from_utf8(data).map_err(|_| Diagnostic::file(path, "not UTF-8 text"))?;
+                let key = ResourceKey::new(spec.type_id, group, instance, resource);
                 self.claim(key, path)?;
-                self.source.resources.insert(key, Cow::Owned(data));
+                self.source.resources.insert(key, Cow::Owned(from_text(text)));
+                Ok(())
             }
-        } else {
-            return Err(Diagnostic::file(
-                path,
-                "unknown file; group folders hold bhav/*.sasm and *.sima, bcon/, fwav/, objd/, objf/, slot/, tprp/, ttab/, str/, ttas/ and ctss/*.toml, mmat/*.toml and *.xml, txmt/*.toml, lighting/*.txt, and raw/*.bin",
-            ));
+            Kind::Group => Err(unknown()),
         }
+    }
+
+    /// Reads the declarations of a `.sasm` or `.sima` file of trees.
+    fn read_trees(
+        &mut self,
+        path: &'t str,
+        data: &'t [u8],
+        group: u32,
+        sima: bool,
+        compiler: Option<&dyn Sima>,
+    ) -> Result<(), Diagnostic> {
+        let text = utf8(path, data)?;
+        let declared = match (sima, compiler) {
+            (false, _) => declared_trees(text).map_err(|e| Diagnostic::asm(path, text, &e))?,
+            (true, Some(compiler)) => compiler.declared(path, text)?,
+            (true, None) => return Err(Diagnostic::file(path, "building Sima needs Plumb's Sima compiler")),
+        };
+        let mut unnumbered = Vec::new();
+        for (instance, name) in declared {
+            match instance {
+                Some(instance) => {
+                    let key = ResourceKey::new(TypeId::BHAV, group, instance, 0);
+                    self.claim(key, path)?;
+                    self.source.trees.insert(key, name);
+                }
+                None => {
+                    let name = String::from_utf8(name)
+                        .ok()
+                        .filter(|n| n.bytes().all(|b| (0x20..0x7F).contains(&b)))
+                        .ok_or_else(|| {
+                            Diagnostic::file(path, "a tree without an instance needs a printable ASCII name")
+                        })?;
+                    if unnumbered.contains(&name) {
+                        return Err(Diagnostic::file(
+                            path,
+                            format!("two trees without an instance are named {name:?}"),
+                        ));
+                    }
+                    unnumbered.push(name);
+                }
+            }
+        }
+        self.sasm.push(SasmFile {
+            path,
+            group,
+            text,
+            sima,
+            unnumbered,
+            allocated: HashMap::new(),
+        });
         Ok(())
     }
 }
@@ -764,7 +761,7 @@ fn check_inherited(
             if same && m.is_override {
                 unchanged.push(*key);
             }
-            let identity = matches!(key.type_id, TypeId::OBJD | TypeId::GLOB) || key.type_id == NREF;
+            let identity = matches!(key.type_id, TypeId::OBJD | TypeId::GLOB | TypeId::NREF);
             let Some(file) = origin.get(key).copied() else { continue };
             if (identity && !m.is_override) || file == m.path {
                 continue;
@@ -836,31 +833,20 @@ fn group_folder(path: &str) -> Option<&str> {
         .filter(|folder| folder.is_empty() || folder.ends_with('/'))
 }
 
-/// A TOML form's resources: the one it describes, and a TRCN or NREF folded into it.
+/// A TOML form's resources: the one it describes, and one folded into it.
 fn toml_resources(key: ResourceKey, table: toml::Table) -> Result<Vec<Resource>, forms::FormError> {
-    let with = |type_id| ResourceKey { type_id, ..key };
-    Ok(match key.type_id {
-        TypeId::BCON => {
-            let (bcon, trcn) = forms::bcon::from_table(table)?;
-            [Some((key, bcon)), trcn.map(|t| (with(TypeId::TRCN), t))]
-                .into_iter()
-                .flatten()
-                .collect()
-        }
-        TypeId::OBJD => {
-            let (objd, nref) = forms::objd::from_table(table)?;
-            [Some((key, objd)), nref.map(|n| (with(NREF), n))]
-                .into_iter()
-                .flatten()
-                .collect()
-        }
-        TypeId::TTAB => vec![(key, forms::ttab::from_table(table)?)],
-        TypeId::OBJF => vec![(key, forms::objf::from_table(table)?)],
-        TypeId::TPRP => vec![(key, forms::tprp::from_table(table)?)],
-        TypeId::SLOT => vec![(key, forms::slot::from_table(table)?)],
-        TypeId::FWAV => vec![(key, forms::fwav::from_table(table)?)],
-        _ => vec![(key, forms::str::from_table(table)?)],
-    })
+    let Some(spec) = registry::spec(key.type_id) else {
+        return Err(forms::FormError::new("no TOML form"));
+    };
+    let Kind::Toml { from_table, .. } = spec.kind else {
+        return Err(forms::FormError::new("no TOML form"));
+    };
+    let (data, folded) = from_table(table)?;
+    let folded = spec
+        .folds
+        .zip(folded)
+        .map(|(type_id, d)| (ResourceKey { type_id, ..key }, d));
+    Ok([Some((key, data))].into_iter().chain([folded]).flatten().collect())
 }
 
 /// Replaces the tree names a TTAB's `action` and `guard` or an OBJf's hooks give with the

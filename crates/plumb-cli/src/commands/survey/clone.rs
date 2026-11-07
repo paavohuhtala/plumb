@@ -26,7 +26,6 @@ use crate::commands::clone::{Taken, colour_options, derive_guid};
 use crate::config::Config;
 
 const MAX_EXAMPLES: usize = 30;
-const NREF: TypeId = TypeId::fourcc(b"NREF");
 const DESCRIPTION: &str = "Cloned by plumb survey clone";
 
 /// OBJD fields a clone may change.
@@ -261,7 +260,7 @@ fn check_against_base(
     let mut expected = BTreeSet::new();
     for e in package.entries.iter().filter(|e| e.key.group == base_group) {
         let key = e.key;
-        let own = matches!(key.type_id, TypeId::OBJD | TypeId::OBJF) || key.type_id == NREF;
+        let own = matches!(key.type_id, TypeId::OBJD | TypeId::OBJF | TypeId::NREF);
         if key.type_id == TypeId::DIR || (own && others.contains(&key.instance)) {
             continue;
         }
@@ -291,7 +290,7 @@ fn check_against_base(
                     return Err(format!("{token} field 0x{f:02X} still names a base tile"));
                 }
             }
-        } else if key.type_id == NREF {
+        } else if key.type_id == TypeId::NREF {
             if **copy != *inherit::name_reference(name) {
                 return Err(format!("{token} is {:?}", String::from_utf8_lossy(copy)));
             }

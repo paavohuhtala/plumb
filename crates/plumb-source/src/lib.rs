@@ -9,12 +9,11 @@ mod fields;
 pub mod inherit;
 pub mod meta;
 mod naming;
+mod registry;
 pub mod sima;
 pub mod symbols;
 mod tree;
 mod unpack;
-
-use plumb_core::TypeId;
 
 pub use build::{
     BuildReport, Built, build, build_inheriting, build_resources, build_resources_inheriting, build_resources_with,
@@ -28,22 +27,5 @@ pub use naming::{group_toml, instance_token, key_token, keyed_file, raw_name, sl
 pub use symbols::{GLOBAL_GROUP, PackageSymbols, Resources, tree_name};
 pub use tree::{GROUP_FILE, LOCAL_GROUP, MANIFEST, Manifest, Names, SourceTree};
 pub use unpack::{
-    Conversion, Form, Layout, ResourceFile, Unpacked, english_only, mmat_file, to_sima, unpack, unpack_groups,
-    unpack_with,
+    Conversion, Form, Layout, ResourceFile, Unpacked, english_only, to_sima, unpack, unpack_groups, unpack_with,
 };
-
-const NREF: TypeId = TypeId::fourcc(b"NREF");
-
-/// Resource types with a TOML form, and the folder their files go in.
-const TOML_FORMS: [(TypeId, &str); 10] = [
-    (TypeId::STR, "str"),
-    (TypeId::TTAS, "ttas"),
-    (TypeId::CTSS, "ctss"),
-    (TypeId::BCON, "bcon"),
-    (TypeId::OBJD, "objd"),
-    (TypeId::TTAB, "ttab"),
-    (TypeId::OBJF, "objf"),
-    (TypeId::TPRP, "tprp"),
-    (TypeId::SLOT, "slot"),
-    (TypeId::FWAV, "fwav"),
-];

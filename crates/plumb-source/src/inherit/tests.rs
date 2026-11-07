@@ -236,8 +236,8 @@ fn clones_inherit_the_group_with_their_own_identity() {
             group: LOCAL_GROUP,
             ..key
         });
-        let variant = key.instance == 0x41A8 && matches!(key.type_id, TypeId::OBJD | TypeId::OBJF | NREF);
-        let identity = key.instance == 0x41A7 && matches!(key.type_id, TypeId::OBJD) || key.type_id == NREF;
+        let variant = key.instance == 0x41A8 && matches!(key.type_id, TypeId::OBJD | TypeId::OBJF | TypeId::NREF);
+        let identity = key.instance == 0x41A7 && matches!(key.type_id, TypeId::OBJD) || key.type_id == TypeId::NREF;
         match (
             variant,
             identity || key == ResourceKey::new(TypeId::CTSS, TV_GROUP, 0x7D0, 0),
@@ -253,7 +253,7 @@ fn clones_inherit_the_group_with_their_own_identity() {
     assert_eq!(filename_text(&objd.filename), "Retro TV");
     assert_eq!(objd.field_u32(field::ORIGINAL_GUID), TV);
     assert_eq!(objd.fields[field::PRICE], 300);
-    assert_eq!(&*r[&local(NREF, 0x41A7)], b"Retro_TV");
+    assert_eq!(&*r[&local(TypeId::NREF, 0x41A7)], b"Retro_TV");
     let catalog = StrTable::parse(&r[&local(TypeId::CTSS, 0x7D0)]).unwrap();
     for language in [1, 3] {
         let strings: Vec<&[u8]> = catalog.language(language).map(|e| e.value.as_slice()).collect();
