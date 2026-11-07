@@ -272,7 +272,7 @@ Findings and the proposed design are in [r5-previews.md](research/r5-previews.md
 The IDE track runs alongside the source-tree and language work and takes over milestones 3, 7 and 8 of the toolchain plan.
 
 1. **Shell.** The daemon with discovery, token and websocket events; the stdio proxies; the frontend (Vite in development, embedded in release builds) with the docked shell, go to anything, URI routing and generated API types. Shows the install's packs and a package's resource list.
-2. **Game index and read-only browser.** Load order, override stacks, names, virtual game paths with text forms; game browser, object view, resource inspector, tree view with `.sasm` and links. `plumb browse` is retired.
+2. **Game index and read-only browser.** Load order, override stacks, names, virtual game paths with text forms; game browser, object view, resource inspector, tree view with `.sasm` and links.
 3. **Cross-references, search and MCP.** Call, constant, string and GUID edges; search; call graph and graph view; MCP read tools and `reveal`. Agents can hunt bugs from here on.
 4. **Project layer.** `mod.toml`, watcher and VFS, project workspaces and dependencies, diff against the game, data forms writing TOML, extract and clone in the UI, build and deploy, MCP write tools.
 5. **VS Code extension.** `.sasm` grammar and LSP, `plumb-game:` documents, reveal, TOML schemas.

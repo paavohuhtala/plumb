@@ -1,7 +1,6 @@
 //! One module per command or command group. Each owns its clap types and a `run`, so `main.rs`
 //! only names the top-level commands. Design: `docs/cli-design.md`.
 
-pub mod browse;
 pub mod clone;
 pub mod daemon;
 pub mod fmt;

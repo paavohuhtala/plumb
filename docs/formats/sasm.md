@@ -172,7 +172,7 @@ Indexed values can be written by name, and the disassembler uses a name wherever
 
 Flag fields name their bits in the flag methods: `me.data.flags.has_flag(in_use)` for flag 6 of object data field 8. Names come from PJSE's tables, snake_cased; entries without a usable name (`unused`, duplicates) stay numbered.
 
-**Names from the object's resources** need those resources, so the disassembler and assembler take them from a context: the package being disassembled, `plumb package asm --context <package>`, or the object a `plumb browse` page shows.
+**Names from the object's resources** need those resources, so the disassembler and assembler take them from a context: the package being disassembled, `plumb package asm --context <package>`, or the object a shared tree is read for (`plumb resource read --owner`).
 
 | Spelling | Instead of | Source |
 |---|---|---|
@@ -186,7 +186,7 @@ Flag fields name their bits in the flag methods: `me.data.flags.has_flag(in_use)
 - Labels become identifiers: lower case, words joined by `_`, notes in brackets or after `--` dropped (`Power (Off/On)` → `power`), at most six words. A label that gives no identifier, repeats another one in the same table, or would read as a keyword, mnemonic or owner stays numbered.
 - A tree is called by name only when the name is unique in its scope; otherwise the call keeps its opcode and the name follows as a comment.
 - `stack.attr` and `stack.semi_attr` stay numbered: the stack object's type isn't known.
-- Which objects' names apply depends on the tree. Disassembling a package, a private tree runs for its group's object, so its attributes, constants and calls of all three scopes resolve; a semi-global tree runs for objects not known there, so only its semi-global and the global names resolve, and private references stay numbered. On a `plumb browse` page every tree runs for the page's object, so everything resolves.
+- Which objects' names apply depends on the tree. Disassembling a package, a private tree runs for its group's object, so its attributes, constants and calls of all three scopes resolve; a semi-global tree runs for objects not known there, so only its semi-global and the global names resolve, and private references stay numbered. Read for an owner object, a shared tree runs for that object, so everything resolves.
 - `objects.package` ships no TPRP or TRCN resources, so Maxis objects' parameters and locals stay numbered and their constants are written `table[i]`. Stuff-pack objects, overrides and mods often have both.
 
 **Notes.** After an instruction, a `//` comment says what its numbers refer to: the animation name for `animate_*` (the anim table in the tree's group; `global_adult` is STR# 0x81 of the global group), the dialog message, the tree a `run_tree_by_name` names, and the object a `guid` names. The assembler ignores them.

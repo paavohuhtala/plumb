@@ -83,7 +83,7 @@ plumb [--config <file>] [--db <file>] <command>
 - **Project verbs stay at the top**, as in cargo: they are what a modder types most, and the IDE's commands and MCP write tools use the same names (extract, clone, fork, revert, build, deploy).
 - **Groups are nouns, their commands verbs**: `resource`, `package`, `index`, `daemon`, `mods`, `live`, `survey`. Nesting stops at two levels.
 - **The stdio proxies stay at the top level** (`mcp`, `lsp`, `dap`). Editors and agents store these command lines in their own configuration, so they never move.
-- **`survey` is for toolchain developers.** It holds every corpus pass, `inventory` included. `browse` is hidden from help and retired once the IDE's object view replaces it.
+- **`survey` is for toolchain developers.** It holds every corpus pass, `inventory` included. Browsing objects is the IDE's job (`plumb ide`), not a command's.
 - **Help lists commands in declaration order**, and that order is the grouping, since clap puts all subcommands under one heading.
 - **`serve` and `stop` are hidden aliases** of `daemon run` and `daemon stop`: an MCP proxy still running from an older build restarts the daemon with `serve`.
 
@@ -92,7 +92,7 @@ plumb [--config <file>] [--db <file>] <command>
 - **One way to name a resource**: a key, `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex (`STR#/7F03B3AF/81`, `BHAV/7FD46CD0/105`), optionally with the `plumb:` prefix the MCP tools use. A key reads from the effective view (game, user content, and the project when there is one); `--package <file>` reads that file instead, with names from the package alone. `resource read --package` covers string tables, so there is no separate `str` command. `package disasm` filters by `--group` and `--instance` because it writes many trees at once.
 - **Names match MCP tools and HTTP routes.** `plumb resource <tool>` exists for every read tool and prints the same text from the same renderer (`plumb_server::text`). Short forms are aliases (`refs`). A test in `main.rs` walks `plumb_server::mcp_tool_names()` and checks that each tool has its subcommand, so a new MCP read tool needs its command in the same change.
 - **Global options are declared once** (`--config`, `--db`, and `-C <project>` when projects arrive) with `global = true`, not per command.
-- **No paths relative to the working directory as defaults.** Report output (`survey`, `browse`) defaults to `docs/local/<name>` next to the config file (`Config::local_dir`), so it lands in the same place from any working directory.
+- **No paths relative to the working directory as defaults.** Report output (`survey`) defaults to `docs/local/<name>` next to the config file (`Config::local_dir`), so it lands in the same place from any working directory.
 - **Nothing is written to the user's game folder in Documents.** Every command that writes or deletes files passes each output path through `Context::check_output` first, which resolves it (following `..` and links) and refuses it inside the config's `user_dir` or any `EA Games\The Sims 2…` folder in Documents.
 - **Surveys are gates.** A survey lists the packages and resources it couldn't read in its report and exits non-zero when it skipped any or found a mismatch, after writing the report.
 - **Machine-readable output** comes as `--json` on query commands, writing the `plumb-api` types the web UI reads, when scripts need it.
@@ -115,7 +115,6 @@ crates/plumb-cli/src/
     index.rs          index *
     daemon.rs         daemon *, ide, mcp, start_daemon
     survey/           survey * and inventory
-    browse.rs
 ```
 
 - Each module owns its clap types (`#[derive(Args)]` or `#[derive(Subcommand)]`) and a `run(self, cx: &Context)`. `main.rs` holds one variant per top-level command, such as `Resource(resource::Command)`, so a new subcommand touches only its own module and parallel work on different groups doesn't conflict.

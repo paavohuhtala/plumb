@@ -27,7 +27,7 @@ A handoff note for agents with plans or branches that name `plumb` commands or t
 | `plumb serve` | `plumb daemon run` (`serve` stays as a hidden alias) |
 | `plumb stop` | `plumb daemon stop` (`stop` stays as a hidden alias) |
 | `plumb inventory [--out d]` | `plumb survey inventory [--out d]` |
-| `plumb browse …` | unchanged, hidden from help; retired once the web UI's object view replaces it |
+| `plumb browse …` | `plumb ide`: the object view |
 
 `resource` has the alias `res` and `package` has `pkg`. Unchanged: `unpack`, `build`, `set`, `extract`, `clone`, `ide`, `mcp` and every `survey` kind.
 
@@ -37,7 +37,7 @@ A handoff note for agents with plans or branches that name `plumb` commands or t
 - `plumb resource read <key> --package <file>` reads one resource from a package file, with names from that package alone. Keys take the same form as everywhere else (`BHAV/7F001234/1001`, `plumb:` prefix optional, `local:<stem>` for the local group).
 - `plumb index status` prints each index file, its size, when it was last updated and its counts, without updating it.
 - `plumb daemon status` prints the running daemon's address, process ID, version and log file, or that none is running.
-- Report output (`survey *`, `browse`) defaults to `docs/local/<name>` next to the config file, not relative to the working directory. `survey inventory` writes to `docs/local/survey/` like the other surveys (it used to have its own `docs/local/inventory/`).
+- Report output (`survey *`) defaults to `docs/local/<name>` next to the config file, not relative to the working directory. `survey inventory` writes to `docs/local/survey/` like the other surveys (it used to have its own `docs/local/inventory/`).
 - MCP tool descriptions name the new commands (`Same as plumb resource overrides`), and the override-stack text points to `plumb resource history`.
 - The daemon logs as `plumb daemon:` and is started in the background as `plumb --config <file> daemon run [--db <file>]`.
 
@@ -49,14 +49,14 @@ A handoff note for agents with plans or branches that name `plumb` commands or t
 | `src/sasm.rs` | `src/commands/package.rs` (also `ls`) |
 | `src/index.rs` | split into `src/commands/index.rs`, `src/commands/resource.rs`, `src/commands/daemon.rs` (`daemon *`, `ide`, `mcp`, `start_daemon`) |
 | `src/workshop.rs` | `src/commands/workshop.rs` |
-| `src/browse.rs` | `src/commands/browse.rs` |
+| `src/browse.rs` | removed; PlumbEd's object view replaces it |
 | `src/inventory.rs` | `src/commands/survey/inventory.rs` |
 | `src/survey/*` | `src/commands/survey/*` (contents unchanged apart from `mod.rs`) |
 
 - Each module owns its clap types and a `run`. `Context` (`src/context.rs`) holds the global options and loads `Config` and the index `Setup` on first use; use `cx.config()?`, `cx.setup()?`, `cx.db()` and `cx.daemon_file()?` instead of calling `Config::load` or building a `Setup`.
 - `parse_hex` lives in `src/commands/mod.rs`. `Config::local_dir(name)` gives the default report folder.
 - `plumb-server` gained `mcp_tool_names()`, used by the parity test in `main.rs`.
-- Rebasing a branch: edits to `src/survey/*`, `src/workshop.rs` and `src/browse.rs` follow the renames. A new top-level variant or match arm in the old `main.rs` becomes a module under `commands/` (or a variant in an existing group's enum) plus one variant in the new `main.rs`.
+- Rebasing a branch: edits to `src/survey/*` and `src/workshop.rs` follow the renames; edits to `src/browse.rs` are dropped. A new top-level variant or match arm in the old `main.rs` becomes a module under `commands/` (or a variant in an existing group's enum) plus one variant in the new `main.rs`.
 
 ## Where new commands go
 
