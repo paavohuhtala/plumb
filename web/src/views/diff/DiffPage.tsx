@@ -14,6 +14,7 @@ import styles from "./Diff.module.css";
 import { bareKey } from "../../lib/keys";
 import { useOverrides } from "../../lib/queries";
 import { Note } from "../../ui/Note";
+import { BinaryDiff } from "./BinaryDiff";
 import { LinkButton } from "../../ui/LinkButton";
 
 /** A side's key, and where its copy lives. */
@@ -49,6 +50,22 @@ export function DiffPage({ a, b }: { a: string; b: string }) {
   const [syntax, setSyntax] = useState<Syntax>("sasm");
   const l = useSideText(left, syntax, null);
   const r = useSideText(right, syntax, null);
+  // A side without a copy is the one in use, the first of its stack.
+  const leftStack = useOverrides(left.key);
+  const rightStack = useOverrides(right.key);
+  const hashes = [left.copy ?? leftStack.data?.copies[0]?.hash, right.copy ?? rightStack.data?.copies[0]?.hash];
+  // Equal text isn't equal content: where the copies' hashes differ, the bytes say how. A tree's text leaves out
+  // what the game doesn't read, which its own message says.
+  const bytes =
+    !!l.data &&
+    !!r.data &&
+    (l.data.raw ||
+      r.data.raw ||
+      (!tree &&
+        !!hashes[0] &&
+        !!hashes[1] &&
+        hashes[0] !== hashes[1] &&
+        l.data.text.join("\n") === r.data.text.join("\n")));
   return (
     <div className={styles.view}>
       <LocationBar crumbs={[{ name: "Compare" }]}>
@@ -65,7 +82,8 @@ export function DiffPage({ a, b }: { a: string; b: string }) {
               {(l.error ?? r.error)!.message}
             </Note>
           )}
-          {l.data && r.data && (
+          {bytes && <BinaryDiff left={left} right={right} />}
+          {!bytes && l.data && r.data && (
             <DiffTable
               left={l.data}
               right={r.data}

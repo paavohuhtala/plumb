@@ -17,6 +17,8 @@ export type SideText = {
   lines: Segment[][];
   /** The nodes on each line, for a tree. */
   nodes: Map<number, number[]>;
+  /** The resource has no text form, so `text` is empty whatever the copy holds: compare its bytes instead. */
+  raw: boolean;
 };
 
 /** `key@hash`, or the key alone for the copy in use: how a side is written in a URL. */
@@ -43,6 +45,7 @@ export function useSideText(
   const text = tree ? source.data?.text : read.data ? (read.data.text ?? read.data.note ?? "") : undefined;
   const tokens = tree ? source.data?.tokens : undefined;
   const map = tree ? source.data?.map : undefined;
+  const raw = !tree && read.data?.form === "raw" && read.data.text == null && read.data.note == null;
   const data = useMemo(
     () =>
       text === undefined
@@ -51,8 +54,9 @@ export function useSideText(
             text: text.replace(/\n$/, "").split("\n"),
             lines: codeLines(text, tokens ?? []),
             nodes: lineNodes(map ?? []),
+            raw,
           },
-    [text, tokens, map],
+    [text, tokens, map, raw],
   );
   return { data, error: (tree ? source.error : read.error) ?? null };
 }

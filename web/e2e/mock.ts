@@ -3,6 +3,7 @@ import type { Endpoints } from "../src/lib/endpoints";
 import type { Page } from "@playwright/test";
 import type { CallTree } from "../src/api/CallTree";
 import type { Annotate } from "../src/api/Annotate";
+import type { BytesDiff } from "../src/api/BytesDiff";
 import type { Category } from "../src/api/Category";
 import type { ColourOptions } from "../src/api/ColourOptions";
 import type { Entry } from "../src/api/Entry";
@@ -366,7 +367,41 @@ function readOf(key: string, copy: string | null): ResourceText {
       form: "toml",
       text: `[[strings]]\nvalue = "${copy === MOD ? "Watch Movie Now" : "Watch Movie"}"\n`,
     };
+  // Materials and lighting scripts have no text form yet.
+  if (key.includes("TXMT/") || key.includes("ADEE8D84/"))
+    return { ...text, key, form: "raw", text: null, note: null, size: 125 };
   return { ...text, key };
+}
+
+/** A material of 125 bytes whose copy of 138 differs in a span small enough to show. */
+export const MATERIAL = "plumb:TXMT/1C0532FA/FFFFAF94/1948A2C0";
+/** A lighting script whose two copies differ by thousands of bytes. */
+export const LIGHTING = "plumb:ADEE8D84/7FC1A1F1/FF49A060/6359ED0C";
+
+/** A byte of the material's first copy. */
+const byteAt = (i: number) => (i * 7 + 1) % 256;
+
+/** Bytes 32 to 96 as hex, each from `f`. */
+const hex = (f: (i: number) => number) =>
+  Array.from({ length: 64 }, (_, i) =>
+    f(32 + i)
+      .toString(16)
+      .padStart(2, "0"),
+  ).join("");
+
+/** Two copies compared as bytes: the material's change has a window around it, the lighting script's is too big. */
+function bytesDiff(a: string): BytesDiff {
+  if (a.includes("ADEE8D84/"))
+    return { a_size: 14449, b_size: 9571, from: 288, a_span: 14000, b_span: 9122, differing: 4878, window: null };
+  return {
+    a_size: 125,
+    b_size: 138,
+    from: 48,
+    a_span: 20,
+    b_span: 33,
+    differing: 33,
+    window: { offset: 32, a: hex(byteAt), b: hex((i) => (i >= 48 && i < 81 ? byteAt(i) ^ 0xff : byteAt(i))) },
+  };
 }
 
 const stack = (key: string): OverrideStack => ({
@@ -1112,6 +1147,7 @@ export async function mockDaemon(page: Page) {
       mods,
       "game-mods": gameMods,
       "mods/package": modDetail(url.searchParams.get("path") ?? ""),
+      "compare/bytes": bytesDiff(url.searchParams.get("a") ?? ""),
       "conflicts/groups": conflictGroups,
       "conflicts/duplicates": {
         total: duplicates.length,
