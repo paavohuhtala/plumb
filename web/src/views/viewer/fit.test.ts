@@ -1,36 +1,43 @@
 import { describe, expect, it } from "vitest";
 import { emptyBounds, fitCamera, gridExtent, gridLines, type Bounds } from "./fit";
-import { THUMBNAIL_VIEW, viewDirection } from "./lighting";
+import { THUMBNAIL_VIEW } from "./lighting";
 
 const loveseat: Bounds = { min: [-0.46, -0.4, 0], max: [1.47, 0.4, 0.9] };
 
 describe("fitCamera", () => {
-  it("looks at the middle of the bounds from the view's direction", () => {
-    const fit = fitCamera(loveseat, THUMBNAIL_VIEW, 1.5);
+  it("looks at the middle of the bounds from the thumbnail camera's direction", () => {
+    const fit = fitCamera(loveseat, 1);
     expect(fit.target[0]).toBeCloseTo(0.505, 5);
     expect(fit.target[2]).toBeCloseTo(0.45, 5);
-    const d = viewDirection(THUMBNAIL_VIEW.azimuth, THUMBNAIL_VIEW.elevation);
+    const d = THUMBNAIL_VIEW.direction;
     fit.position.forEach((p, i) => expect(p).toBeCloseTo(fit.target[i] + d[i] * fit.distance, 5));
   });
 
-  it("frames the bounding sphere by the narrower of the two angles", () => {
-    const wide = fitCamera(loveseat, THUMBNAIL_VIEW, 2);
-    const tall = fitCamera(loveseat, THUMBNAIL_VIEW, 0.5);
-    const radius = Math.hypot(1.93, 0.8, 0.9) / 2;
-    // Wide: the vertical angle decides, so the sphere fills 1/1.1 of the frame's height.
-    expect(wide.distance * Math.sin((THUMBNAIL_VIEW.fov * Math.PI) / 360)).toBeCloseTo(radius * 1.1, 5);
-    expect(tall.distance).toBeGreaterThan(wide.distance);
+  it("is the game's distance: half the depth plus what fits the larger of width and height", () => {
+    // Width 1.93 over height 0.9: the width decides. d = 1.93 / (2 tan(19.75 / 2 degrees)), D = 0.8 / 2 + d.
+    const d = 1.93 / (2 * Math.tan((19.75 * Math.PI) / 360));
+    expect(fitCamera(loveseat, 1).distance).toBeCloseTo(0.4 + d, 6);
+    // A tall object is fitted by its height.
+    const tall: Bounds = { min: [0, 0, 0], max: [0.5, 1, 3] };
+    expect(fitCamera(tall, 1).distance).toBeCloseTo(0.5 + 3 / (2 * Math.tan((19.75 * Math.PI) / 360)), 6);
+  });
+
+  it("raises a box below the floor to it, and backs off for a narrow viewport", () => {
+    const sunk: Bounds = { min: [-0.5, -0.5, -1], max: [0.5, 0.5, 1] };
+    expect(fitCamera(sunk, 1).target[2]).toBeCloseTo(0.5, 6);
+    expect(fitCamera(loveseat, 0.5).distance).toBeGreaterThan(fitCamera(loveseat, 1).distance);
+    expect(fitCamera(loveseat, 3).distance).toBeCloseTo(fitCamera(loveseat, 1).distance, 6);
   });
 
   it("keeps the object between the near and far planes", () => {
-    const fit = fitCamera(loveseat, THUMBNAIL_VIEW, 1);
+    const fit = fitCamera(loveseat, 1);
     expect(fit.near).toBeGreaterThan(0);
     expect(fit.near).toBeLessThan(fit.distance);
     expect(fit.far).toBeGreaterThan(fit.distance * 2);
   });
 
   it("copes with a flat or empty object", () => {
-    const flat = fitCamera({ min: [0, 0, 0], max: [0, 0, 0] }, THUMBNAIL_VIEW, 1);
+    const flat = fitCamera({ min: [0, 0, 0], max: [0, 0, 0] }, 1);
     expect(Number.isFinite(flat.distance) && flat.distance > 0).toBe(true);
     expect(emptyBounds({ min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] })).toBe(true);
     expect(emptyBounds(loveseat)).toBe(false);

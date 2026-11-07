@@ -1,40 +1,41 @@
 // Where the camera starts and the tile grid under the object. All in game axes (Z up, one unit a tile).
-import { viewDirection, type Vec3 } from "./lighting";
+import { THUMBNAIL_VIEW, type Vec3 } from "./lighting";
 
 export type Bounds = { min: Vec3; max: Vec3 };
 
 /** Whether there is nothing to frame: no vertices, which Box3 reports as an infinite inverted box. */
 export const emptyBounds = (b: Bounds) => [...b.min, ...b.max].some((v) => !Number.isFinite(v));
 
-/** Margin around the object in the frame, as a multiple of its bounding sphere. */
-const MARGIN = 1.1;
-
 export type CameraFit = { position: Vec3; target: Vec3; near: number; far: number; distance: number };
 
-/** A camera at `azimuth` and `elevation` degrees that frames the bounds' sphere in a view `fov` degrees tall and
- *  `aspect` wide over tall. */
+/** The game's object thumbnail camera for `bounds` (all the model's geometry, shadow groups included): the box's
+ *  bottom raised to the floor, its centre the target, then
+ *  `d = max(max(sx, sz) / (2 tan(fov/2)), 0.01)` and a distance `D = sy/2 + d` along the view direction.
+ *  Sizes are in game axes: x across, y deep, z high. `aspect` is the viewport's width over height; a narrow one
+ *  backs off to keep the width in frame. The near and far planes leave room to zoom, where the game's own are
+ *  `0.8 d` and `1.2 D`. */
 export function fitCamera(
   bounds: Bounds,
-  view: { azimuth: number; elevation: number; fov: number },
   aspect: number,
+  view: { direction: Vec3; fov: number } = THUMBNAIL_VIEW,
 ): CameraFit {
-  const mid = (i: number) => (bounds.min[i] + bounds.max[i]) / 2;
-  const target: Vec3 = [mid(0), mid(1), mid(2)];
-  const radius = Math.max(
-    Math.hypot(bounds.max[0] - bounds.min[0], bounds.max[1] - bounds.min[1], bounds.max[2] - bounds.min[2]) / 2,
-    0.1,
-  );
-  const vertical = (view.fov * Math.PI) / 180;
-  // The narrower of the two angles decides: a tall window fits by its width.
-  const horizontal = 2 * Math.atan(Math.tan(vertical / 2) * Math.max(aspect, 0.01));
-  const distance = (radius * MARGIN) / Math.sin(Math.min(vertical, horizontal) / 2);
-  const d = viewDirection(view.azimuth, view.elevation);
+  const min: Vec3 = [bounds.min[0], bounds.min[1], Math.max(bounds.min[2], 0)];
+  const max: Vec3 = [bounds.max[0], bounds.max[1], Math.max(bounds.max[2], min[2])];
+  const size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+  const target: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
+  const half = Math.tan((view.fov * Math.PI) / 360);
+  const d = Math.max(Math.max(size[0], size[2]) / (2 * half) / Math.min(aspect, 1), 0.01);
+  const distance = size[1] / 2 + d;
   return {
     target,
     distance,
-    position: [target[0] + d[0] * distance, target[1] + d[1] * distance, target[2] + d[2] * distance],
-    near: radius * 0.02,
-    far: (distance + radius) * 20,
+    position: [
+      target[0] + view.direction[0] * distance,
+      target[1] + view.direction[1] * distance,
+      target[2] + view.direction[2] * distance,
+    ],
+    near: d * 0.05,
+    far: distance * 30,
   };
 }
 

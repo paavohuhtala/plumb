@@ -198,10 +198,10 @@ export class ObjectViewer {
     this.render();
   }
 
-  /** Back to the default view: three-quarter front-left and above, fitted to the object. */
+  /** Back to the default view: the game's object thumbnail camera, fitted to the object. */
   resetCamera() {
-    const bounds = this.bounds ?? { min: [-0.5, -0.5, 0] as Vec3, max: [0.5, 0.5, 1] as Vec3 };
-    const fit = fitCamera(bounds, THUMBNAIL_VIEW, this.camera.aspect);
+    const bounds = this.bounds ?? { min: [-0.25, -0.25, 0] as Vec3, max: [0.25, 0.25, 0.5] as Vec3 };
+    const fit = fitCamera(bounds, this.camera.aspect);
     this.camera.fov = THUMBNAIL_VIEW.fov;
     this.camera.near = fit.near;
     this.camera.far = fit.far;
@@ -238,13 +238,11 @@ export class ObjectViewer {
     for (const { mesh, info } of this.slots) if (info.shadow) mesh.visible = this.shadows;
   }
 
-  /** The visible groups' bounds in game axes. */
+  /** The bounds of all the model's groups in game axes, drop-shadow groups included as in the game's thumbnail
+   *  camera; hidden groups are not in the slots. */
   private measure(): Bounds | undefined {
     const box = new Box3();
-    for (const { mesh, info } of this.slots) {
-      if (info.shadow || !mesh.visible) continue;
-      box.union(new Box3().setFromObject(mesh));
-    }
+    for (const { mesh } of this.slots) box.union(new Box3().setFromObject(mesh));
     const lo = sceneToGame([box.min.x, box.min.y, box.max.z]);
     const hi = sceneToGame([box.max.x, box.max.y, box.min.z]);
     const bounds: Bounds = { min: lo, max: hi };

@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   DAYLIGHT_RIG,
   THUMBNAIL_VIEW,
-  cameraBasis,
-  dot,
   gameToScene,
   sceneToGame,
   shade,
@@ -12,7 +10,6 @@ import {
   unlit,
   vertexDiffuse,
   vertexSpecular,
-  viewDirection,
   type ShaderLights,
   type Vec3,
 } from "./lighting";
@@ -37,34 +34,28 @@ describe("the shader's light constants", () => {
 
 describe("the thumbnail rig", () => {
   const rig = thumbnailRig();
-  const toCamera = viewDirection(THUMBNAIL_VIEW.azimuth, THUMBNAIL_VIEW.elevation);
-  const light = (name: string) => rig.lights.find((l) => l.name === name)!.direction;
+  const light = (name: string) => rig.lights.find((l) => l.name === name)!;
 
-  it("has unit directions", () => rig.lights.forEach((l) => expect(Math.hypot(...l.direction)).toBeCloseTo(1, 5)));
-  it("lights the camera's side from above with the key, from below with the bottom fill", () => {
-    expect(dot(light("key"), toCamera)).toBeGreaterThan(0);
-    expect(light("key")[2]).toBeGreaterThan(0);
-    expect(light("bottomfill")[2]).toBeLessThan(0);
+  it("has five lights in world space with nearly unit directions", () => {
+    expect(rig.lights.map((l) => l.name)).toEqual(["key", "rightfill", "bottomfill", "rightrim", "eyefill"]);
+    for (const l of rig.lights) expect(Math.hypot(...l.direction)).toBeCloseTo(1, 1);
+    expect(light("key").direction).toEqual([0.62, 0.69, 0.37]);
+    expect(light("bottomfill").direction).toEqual([0, 0, -1]);
   });
-  it("lights from behind with the rim and from the front with the eye fill", () => {
-    expect(dot(light("rightrim"), toCamera)).toBeLessThan(0);
-    expect(near(light("eyefill"))).toEqual(near(toCamera));
+  it("lights from the front and above with the key, from below with the bottom fill, from behind with the rim", () => {
+    // The camera is on the +Y front side; behind is -Y.
+    expect(light("key").direction[1]).toBeGreaterThan(0);
+    expect(light("key").direction[2]).toBeGreaterThan(0);
+    expect(light("rightrim").direction[1]).toBeLessThan(0);
   });
-});
-
-describe("camera axes", () => {
-  it("are orthonormal, with the camera looking at the target", () => {
-    const { right, up, back } = cameraBasis(45, 30);
-    expect(dot(right, up)).toBeCloseTo(0, 6);
-    expect(dot(right, back)).toBeCloseTo(0, 6);
-    expect(dot(up, back)).toBeCloseTo(0, 6);
-    expect(up[2]).toBeGreaterThan(0);
-    expect(near(back)).toEqual(near(viewDirection(45, 30)));
+  it("lets the eyefill be switched off", () => {
+    expect(thumbnailRig({ eyefill: false }).lights.map((l) => l.name)).not.toContain("eyefill");
   });
-  it("put an azimuth of 90 degrees on +Y with the viewer's right toward -X", () => {
-    const { right, back } = cameraBasis(90, 0);
-    expect(near(back)).toEqual(near([0, 1, 0]));
-    expect(near(right)).toEqual(near([-1, 0, 0]));
+  it("puts the camera on the front side, 30 degrees up and 20 toward -X", () => {
+    const [x, y, z] = THUMBNAIL_VIEW.direction;
+    expect(Math.hypot(x, y, z)).toBeCloseTo(1, 3);
+    expect((Math.asin(z) * 180) / Math.PI).toBeCloseTo(30, 0);
+    expect((Math.atan2(-x, y) * 180) / Math.PI).toBeCloseTo(20, 0);
   });
 });
 

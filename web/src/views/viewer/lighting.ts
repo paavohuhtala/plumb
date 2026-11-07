@@ -1,4 +1,4 @@
-// The game's lighting for a model, as plain maths the shader mirrors line for line (gameShader.ts): the light rigs,
+// The game's lighting for a model, as plain maths the shader mirrors line for line (gameMaterial.ts): the light rigs,
 // the shader's light constants, and the StandardMaterial vertex terms. Rig directions are in game axes (right-handed,
 // Z up) and point toward the light. See docs/research/r5-previews.md, Lighting and StandardMaterial.
 
@@ -13,30 +13,30 @@ export type Rig = {
   lights: readonly RigLight[];
 };
 
-/** The default camera and the frame the thumbnail rig is written in. INFERRED, not yet checked against the game's
- *  thumbnails: the camera is three-quarter front-left and above of an object facing +Y, and the rig's lights are
- *  placed relative to that camera. Change the numbers here and nowhere else; the viewer, the fit and the rig all
- *  follow. */
+/** The object thumbnail camera, as the game builds it (r5-previews.md, Thumbnails): on the +Y front side of the
+ *  object, 30 degrees above the horizon and turned 20 degrees toward -X, with a square 19.75 degree projection. The
+ *  fov is fitted to silhouettes, not read from the exe; the rest is from RE. The viewer's default view is this. */
 export const THUMBNAIL_VIEW = {
-  /** Degrees about +Z from +X to the camera. 45 puts it at +X +Y, front-left of an object whose front is +Y. */
-  azimuth: 45,
-  /** Degrees above the floor plane. */
-  elevation: 30,
+  /** The unit vector from the object toward the camera, in game axes. */
+  direction: [-0.296, 0.814, 0.5] as Vec3,
   /** Vertical field of view in degrees. */
-  fov: 25,
+  fov: 19.75,
 } as const;
 
-/** The thumbnail rig's lights relative to the default camera: x to its right, y up, z toward the viewer. INFERRED
- *  from the light names in `LightRig.txt` (key from the upper front-left, rightfill from the left slightly above,
- *  bottomfill from below, rightrim from behind, eyefill from the front); the game's directions come from the rig's
- *  node tree, which is not decoded. Intensities and colours are from the rig's LGHT resources. */
+/** The thumbnail rig, from the game's LightRig. The lights are in world space (the object's own space) and do not
+ *  follow the camera. Directions point toward the light, in game axes; colours and intensities are the rig's LGHT
+ *  resources. */
 const THUMBNAIL_LIGHTS: readonly RigLight[] = [
-  { name: "key", direction: [-0.5, 0.6, 0.62], colour: [1, 1, 0.88], intensity: 1.6 },
-  { name: "rightfill", direction: [-0.9, 0.25, 0.35], colour: [1, 0.95, 0.85], intensity: 0.7 },
-  { name: "bottomfill", direction: [0, -1, 0.2], colour: [0.9, 0.9, 1], intensity: 0.8 },
-  { name: "rightrim", direction: [0.3, 0.3, -0.9], colour: [0.88, 0.9, 1], intensity: 0.5 },
-  { name: "eyefill", direction: [0, 0, 1], colour: [0.88, 0.9, 1], intensity: 0.3 },
+  { name: "key", direction: [0.62, 0.69, 0.37], colour: [1, 1, 0.88], intensity: 1.6 },
+  { name: "rightfill", direction: [-0.98, 0, 0.19], colour: [1, 0.95, 0.85], intensity: 0.7 },
+  { name: "bottomfill", direction: [0, 0, -1], colour: [0.9, 0.9, 1], intensity: 0.8 },
+  { name: "rightrim", direction: [-0.24, -0.97, 0], colour: [0.88, 0.9, 1], intensity: 0.5 },
+  { name: "eyefill", direction: [-0.23, 0.92, -0.31], colour: [0.88, 0.9, 1], intensity: 0.3 },
 ];
+
+/** Open in the game: whether objects receive the eyefill (its light group is `Sims`, the others' `Practical`), and
+ *  whether a rig without ambient is plain colour times intensity (it is taken to be). Switch the first here. */
+export const THUMBNAIL_RIG_OPTIONS = { eyefill: true };
 
 export const normalize = (v: Vec3): Vec3 => {
   const n = Math.hypot(v[0], v[1], v[2]) || 1;
@@ -45,48 +45,12 @@ export const normalize = (v: Vec3): Vec3 => {
 
 export const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
-const cross = (a: Vec3, b: Vec3): Vec3 => [
-  a[1] * b[2] - a[2] * b[1],
-  a[2] * b[0] - a[0] * b[2],
-  a[0] * b[1] - a[1] * b[0],
-];
-
-/** The unit vector from the target toward a camera at `azimuth` and `elevation` degrees, in game axes. */
-export function viewDirection(azimuth: number, elevation: number): Vec3 {
-  const a = (azimuth * Math.PI) / 180;
-  const e = (elevation * Math.PI) / 180;
-  return [Math.cos(e) * Math.cos(a), Math.cos(e) * Math.sin(a), Math.sin(e)];
-}
-
-/** Camera-relative directions (x right, y up, z toward the viewer) in game axes for a camera at `azimuth` and
- *  `elevation`. */
-export function cameraBasis(azimuth: number, elevation: number): { right: Vec3; up: Vec3; back: Vec3 } {
-  const back = viewDirection(azimuth, elevation);
-  const right = normalize(cross([0, 0, 1], back));
-  const up = cross(back, right);
-  return { right, up, back };
-}
-
-function inGameAxes(v: Vec3, basis: ReturnType<typeof cameraBasis>): Vec3 {
-  return normalize([
-    v[0] * basis.right[0] + v[1] * basis.up[0] + v[2] * basis.back[0],
-    v[0] * basis.right[1] + v[1] * basis.up[1] + v[2] * basis.back[1],
-    v[0] * basis.right[2] + v[1] * basis.up[2] + v[2] * basis.back[2],
-  ]);
-}
-
-/** The thumbnail rig: five directional lights, no ambient. */
-export function thumbnailRig(view: { azimuth: number; elevation: number } = THUMBNAIL_VIEW): Rig {
-  const basis = cameraBasis(view.azimuth, view.elevation);
+/** The thumbnail rig: up to five directional lights, no ambient. */
+export function thumbnailRig(options: { eyefill: boolean } = THUMBNAIL_RIG_OPTIONS): Rig {
   return {
     id: "thumbnail",
     ambient: [0, 0, 0],
-    lights: THUMBNAIL_LIGHTS.map((l) => ({
-      name: l.name,
-      colour: l.colour,
-      intensity: l.intensity,
-      direction: inGameAxes(l.direction, basis),
-    })),
+    lights: THUMBNAIL_LIGHTS.filter((l) => options.eyefill || l.name !== "eyefill"),
   };
 }
 
