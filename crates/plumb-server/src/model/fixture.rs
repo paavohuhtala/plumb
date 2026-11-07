@@ -42,10 +42,13 @@ fn material(name: &str, kind: &str, properties: Json, textures: Json, extras: Js
         "group": 0,
         "opacity": 0xFFFF_FFFFu32,
         "shadow": false,
+        "shadowKind": null,
+        "defaultVisible": true,
         "hidden": false,
         "recoloured": false,
         "materialName": format!("synthetic_{name}"),
         "order": 0.0,
+        "cull": "cullClockwise",
         "txmt": {
             "key": format!("plumb:TXMT/1C0532FA/FF000001/{:08X}", name.len()),
             "type": kind,
@@ -106,14 +109,14 @@ pub fn synthetic() -> Vec<u8> {
         "StandardMaterial",
         json!({ "stdMatAlphaBlendMode": "blend", "stdMatLayer": "0", "stdMatUntexturedDiffAlpha": "0.35" }),
         json!({}),
-        json!({ "group": 1, "opacity": 3, "shadow": true, "order": 17.0 }),
+        json!({ "group": 1, "opacity": 3, "shadow": true, "shadowKind": "ground", "order": 17.0 }),
     ));
     materials.push(material(
         "bounds",
         "Null",
         json!({}),
         json!({}),
-        json!({ "group": 2, "opacity": 3, "hidden": true }),
+        json!({ "group": 2, "opacity": 3, "hidden": true, "defaultVisible": false }),
     ));
     let mut lid = material(
         "lid",
@@ -132,7 +135,7 @@ pub fn synthetic() -> Vec<u8> {
             "format": "ARGB8",
             "url": "/fixtures/model/checker.png",
         } }),
-        json!({ "group": 0 }),
+        json!({ "group": 0, "cull": "none" }),
     );
     lid["doubleSided"] = json!(true);
     lid["alphaMode"] = json!("MASK");

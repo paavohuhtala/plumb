@@ -298,3 +298,33 @@ pub fn material(index: &Index, key: &str, copy: Option<&str>) -> Result<api::Mat
         textures,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ktx_holds_every_level_as_stored() {
+        let out = ktx(0x83F1, 8, 4, &[vec![1; 16], vec![2; 8]]);
+        assert_eq!(&out[1..6], b"KTX 1");
+        let word = |i: usize| u32::from_le_bytes(out[12 + 4 * i..16 + 4 * i].try_into().unwrap());
+        assert_eq!(word(0), 0x0403_0201);
+        assert_eq!((word(4), word(6), word(7), word(11)), (0x83F1, 8, 4, 2));
+        // Header of 64 bytes, then each level behind its size.
+        assert_eq!(u32::from_le_bytes(out[64..68].try_into().unwrap()), 16);
+        assert_eq!(out.len(), 64 + 4 + 16 + 4 + 8);
+        assert_eq!(ktx_format(4), Some(0x83F1));
+        assert_eq!(ktx_format(1), None);
+    }
+
+    #[test]
+    fn a_flat_height_map_is_a_straight_up_normal_map() {
+        let rgba = [90, 90, 90, 255].repeat(16);
+        let normals = normal_map(&rgba, 4, 4, 10.0);
+        assert_eq!(&normals[..3], &[128, 128, 255]);
+        // A ramp along U leans the normal toward -U.
+        let ramp: Vec<u8> = (0..16).flat_map(|i| [(i % 4) as u8 * 20, 0, 0, 255]).collect();
+        let leaning = normal_map(&ramp, 4, 4, 10.0);
+        assert!(leaning[3 * 5] < 128 && leaning[3 * 5 + 1] == 128);
+    }
+}

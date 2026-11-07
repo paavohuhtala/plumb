@@ -1249,6 +1249,7 @@ mod tests {
                 "libraries",
                 "lua",
                 "annotate",
+                "model",
                 "game_mods",
                 "history",
                 "hoods",

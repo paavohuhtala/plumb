@@ -10,7 +10,7 @@ use plumb_api as api;
 use plumb_core::{SCENEGRAPH_GROUP, TypeId};
 use plumb_db::{GroupQuery, Index, KeyQuery};
 use plumb_resources::Objd;
-use plumb_resources::scenegraph::{Block, Gmdc, Group, NO_JOINT, Rcol, Shape, StreamLink, Value, identity};
+use plumb_resources::scenegraph::{Block, Gmdc, Group, Link, NO_JOINT, Rcol, Shape, StreamLink, Value, identity};
 use plumb_resources::str::StrTable;
 use plumb_resources::txmt::Txmt;
 use plumb_resources::txtr::{self, Txtr};
@@ -136,6 +136,29 @@ impl<'a> Request<'a> {
 pub struct Model {
     pub info: api::ModelInfo,
     pub glb: Vec<u8>,
+    pub measures: Measures,
+}
+
+/// What building a model measured, for surveys.
+#[derive(Debug, Clone, Default)]
+pub struct Measures {
+    /// Triangles that wind counterclockwise seen from where their vertex normals point, and the
+    /// triangles measured.
+    pub winding_agree: usize,
+    pub winding_total: usize,
+    /// Mesh groups with a measured triangle, of those the ones mostly winding the other way, and
+    /// the ones with both.
+    pub groups_measured: usize,
+    pub groups_clockwise: usize,
+    pub groups_mixed: usize,
+    /// Nodes with a mesh somewhere under them whose rotation isn't the identity, and of those the
+    /// ones that also translate.
+    pub rotated_nodes: usize,
+    pub rotated_translated_nodes: usize,
+    /// Mesh groups without a loaded material, and texture properties without a loaded texture.
+    pub groups_without_material: usize,
+    pub textures_missing: usize,
+    pub textures: usize,
 }
 
 /// Models built since the index last changed, by request.
@@ -165,6 +188,8 @@ pub fn cached(
     Ok(model)
 }
 
+#[cfg(test)]
+mod chain;
 #[cfg(test)]
 mod fixture;
 
@@ -214,23 +239,38 @@ fn rcol_name(data: &[u8]) -> Option<String> {
 }
 
 /// The winning copy of the resource a link or key names.
-fn fetch(
-    index: &Index,
-    type_id: TypeId,
-    group: u32,
-    instance: u32,
-    resource: u32,
-) -> Result<Option<(KeyQuery, Vec<u8>)>> {
-    let key = KeyQuery {
-        type_id,
-        group: GroupQuery::Group(group),
-        instance,
-        resource: Some(resource),
+fn fetch(index: &Index, from: &KeyQuery, type_id: TypeId, link: &Link) -> Result<Option<(KeyQuery, Vec<u8>)>> {
+    let find = |group: GroupQuery| -> Result<Option<(KeyQuery, Vec<u8>)>> {
+        let key = KeyQuery {
+            type_id,
+            group,
+            instance: link.instance,
+            resource: Some(link.resource),
+        };
+        match index.winner_of(&key)? {
+            Some(w) => Ok(Some((key, index.contents(&w)?))),
+            None => Ok(None),
+        }
     };
-    match index.winner_of(&key)? {
-        Some(w) => Ok(Some((key, index.contents(&w)?))),
-        None => Ok(None),
+    if !plumb_db::is_local(link.group) {
+        return find(GroupQuery::Group(link.group));
     }
+    // A link into a package's local group names a resource of the package that holds the linking
+    // one: the winning copy's, else those of the copies beneath it (a replacement of the linking
+    // resource doesn't carry the mesh).
+    for copy in index.copies(from)? {
+        if copy.role != plumb_db::Role::Live {
+            continue;
+        }
+        let stem = std::path::Path::new(&copy.path)
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        if let Some(found) = find(GroupQuery::Local(stem))? {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
 }
 
 /// A scenegraph resource by name, in the effective view.
@@ -374,7 +414,7 @@ impl Chain {
             if link.type_id != TypeId::SHPE.0 {
                 return Err(Problem::new(Reason::Unreadable, format!("link {n} isn't a SHPE")));
             }
-            let Some((shpe_key, data)) = fetch(index, TypeId::SHPE, link.group, link.instance, link.resource)? else {
+            let Some((shpe_key, data)) = fetch(index, &self.cres_key, TypeId::SHPE, link)? else {
                 return Err(Problem::new(
                     Reason::MissingShpe,
                     format!("SHPE {:08X}/{:08X} is not loaded", link.group, link.instance),
@@ -400,10 +440,13 @@ impl Chain {
             let Some(link) = gmnd.links.iter().find(|l| l.type_id == TypeId::GMDC.0) else {
                 return Err(Problem::new(Reason::MissingGmdc, format!("{gmnd_key} links no GMDC")));
             };
-            let Some((gmdc_key, data)) = fetch(index, TypeId::GMDC, link.group, link.instance, link.resource)? else {
+            let Some((gmdc_key, data)) = fetch(index, &gmnd_key, TypeId::GMDC, link)? else {
                 return Err(Problem::new(
                     Reason::MissingGmdc,
-                    format!("GMDC {:08X}/{:08X} is not loaded", link.group, link.instance),
+                    format!(
+                        "GMDC {:08X}/{:08X} linked by {gmnd_key} is not loaded",
+                        link.group, link.instance
+                    ),
                 ));
             };
             let gmdc = Rcol::parse(&data).map_err(|e| Problem::new(Reason::Unreadable, format!("{gmdc_key} {e}")))?;
@@ -676,7 +719,7 @@ pub fn winding_agreement(positions: &[f32], normals: &[f32], faces: &[u32]) -> (
         [normals[i], normals[i + 1], normals[i + 2]]
     };
     let (mut agree, mut total) = (0, 0);
-    for t in faces.chunks_exact(3) {
+    for t in faces.as_chunks::<3>().0 {
         let (a, b, c) = (p(t[0]), p(t[1]), p(t[2]));
         let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
         let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
@@ -706,6 +749,12 @@ struct NodeOut {
     joint: Option<i32>,
 }
 
+/// A stream's positions and normals.
+type Raw = (Vec<f32>, Option<Vec<f32>>);
+
+/// The accessors of a stream: position, normal, uv0 and uv1.
+type Accessors = (usize, Option<usize>, Option<usize>, Option<usize>);
+
 struct Builder<'a> {
     chain: &'a Chain,
     resolver: Resolver<'a>,
@@ -714,11 +763,14 @@ struct Builder<'a> {
     meshes: Vec<Json>,
     nodes: Vec<NodeOut>,
     /// Accessors of each (shape, link): position, normal, uv0, uv1.
-    streams: HashMap<(usize, usize), (usize, Option<usize>, Option<usize>, Option<usize>)>,
+    streams: HashMap<(usize, usize), Accessors>,
     /// Material overrides: lower-case subset to material name.
     swaps: HashMap<String, String>,
     shapes: Vec<api::ModelShape>,
     done: HashSet<usize>,
+    /// The streams as measured, to check the winding.
+    raw: HashMap<(usize, usize), Raw>,
+    measures: Measures,
 }
 
 fn quaternion(q: [f32; 4]) -> [f32; 4] {
@@ -860,6 +912,17 @@ impl<'a> Builder<'a> {
                     format!("group {} has face index {bad} past its {count} vertices", group.name),
                 ));
             }
+            if first_time && let Some((p, Some(n))) = self.raw.get(&(s, link.0)) {
+                let (agree, total) = winding_agreement(p, n, &faces);
+                if total > 0 {
+                    let m = &mut self.measures;
+                    m.winding_agree += agree;
+                    m.winding_total += total;
+                    m.groups_measured += 1;
+                    m.groups_clockwise += usize::from(agree * 2 < total);
+                    m.groups_mixed += usize::from(agree != 0 && agree != total);
+                }
+            }
             let indices = self.buffer.indices(&faces);
             let mut attributes = Map::new();
             attributes.insert("POSITION".into(), json!(acc.0));
@@ -895,13 +958,7 @@ impl<'a> Builder<'a> {
         Ok(primitives)
     }
 
-    fn accessors(
-        &mut self,
-        shape: usize,
-        link_index: usize,
-        gmdc: &Gmdc,
-        link: &StreamLink,
-    ) -> Result<(usize, Option<usize>, Option<usize>, Option<usize>)> {
+    fn accessors(&mut self, shape: usize, link_index: usize, gmdc: &Gmdc, link: &StreamLink) -> Result<Accessors> {
         if let Some(a) = self.streams.get(&(shape, link_index)) {
             return Ok(*a);
         }
@@ -913,6 +970,7 @@ impl<'a> Builder<'a> {
             s.uvs[1].as_ref().map(|n| self.buffer.floats(n, 2)),
         );
         self.streams.insert((shape, link_index), a);
+        self.raw.insert((shape, link_index), (s.positions, s.normals));
         Ok(a)
     }
 
@@ -948,15 +1006,20 @@ impl<'a> Builder<'a> {
             )
         };
         let hidden = kind.eq_ignore_ascii_case("Null");
-        let shadow =
-            group.name.to_ascii_lowercase().contains("shadow") || material_name.to_ascii_lowercase().contains("shadow");
+        let shadow_kind = shadow_kind(&group.name, &material_name);
+        let shadow = shadow_kind.is_some();
         let mut textures = Vec::new();
         let mut plumb = Map::new();
         plumb.insert("subset".into(), json!(group.name));
         plumb.insert("group".into(), json!(group_index));
         plumb.insert("opacity".into(), json!(group.opacity));
         plumb.insert("shadow".into(), json!(shadow));
+        plumb.insert("shadowKind".into(), json!(shadow_kind));
         plumb.insert("hidden".into(), json!(hidden));
+        plumb.insert(
+            "defaultVisible".into(),
+            json!(!hidden && shadow_kind != Some("directional")),
+        );
         plumb.insert("recoloured".into(), json!(recoloured));
         plumb.insert("materialName".into(), json!(material_name));
         let mut gltf = json!({
@@ -974,7 +1037,9 @@ impl<'a> Builder<'a> {
             } else {
                 "OPAQUE"
             });
-            if property(t, "stdMatCullMode").is_some_and(|m| m.eq_ignore_ascii_case("none")) {
+            let cull = property(t, "stdMatCullMode").unwrap_or("cullClockwise");
+            plumb.insert("cull".into(), json!(cull));
+            if cull.eq_ignore_ascii_case("none") {
                 gltf["doubleSided"] = json!(true);
             }
             let mut properties = Map::new();
@@ -1024,6 +1089,19 @@ impl<'a> Builder<'a> {
             textures,
         };
         Ok((self.materials.len() - 1, subset))
+    }
+}
+
+/// What kind of drop shadow a group is, by its name or its material's: `ground`, `wall`, one of
+/// the four `directional` wall shadows (hidden until a wall runs along that edge) or `other`.
+fn shadow_kind(group: &str, material: &str) -> Option<&'static str> {
+    let group = group.to_ascii_lowercase();
+    match group.as_str() {
+        "groundshadow" => Some("ground"),
+        "wallshadow" => Some("wall"),
+        "northwallshadow" | "southwallshadow" | "eastwallshadow" | "westwallshadow" => Some("directional"),
+        g if g.contains("shadow") || material.to_ascii_lowercase().contains("shadow") => Some("other"),
+        _ => None,
     }
 }
 
@@ -1092,7 +1170,7 @@ pub fn build(index: &Index, mmats: &At<ByObject>, request: &Request) -> Result<M
                 format!("{} has no colour option {family}", request.key),
             ));
         }
-        swap = swaps(&chain, &options);
+        swap = swaps(&chain, &crate::colours::preview_variants(&options));
     }
     let mut b = Builder {
         chain: &chain,
@@ -1109,6 +1187,8 @@ pub fn build(index: &Index, mmats: &At<ByObject>, request: &Request) -> Result<M
         swaps: swap,
         shapes: Vec::new(),
         done: HashSet::new(),
+        raw: HashMap::new(),
+        measures: Measures::default(),
     };
     let root = b.node(0, 0, &mut HashSet::new())?;
     let Some(root) = root else {
@@ -1168,6 +1248,21 @@ pub fn build(index: &Index, mmats: &At<ByObject>, request: &Request) -> Result<M
     });
     let node_count = b.nodes.len() as u32;
     let shapes = std::mem::take(&mut b.shapes);
+    fn has_mesh(nodes: &[NodeOut], i: usize) -> bool {
+        nodes[i].mesh.is_some() || nodes[i].children.iter().any(|&c| has_mesh(nodes, c))
+    }
+    for i in 0..b.nodes.len() {
+        let n = &b.nodes[i];
+        if n.rotation != [0.0, 0.0, 0.0, 1.0] && has_mesh(&b.nodes, i) {
+            b.measures.rotated_nodes += 1;
+            b.measures.rotated_translated_nodes += usize::from(n.translation != [0.0; 3]);
+        }
+    }
+    for subset in shapes.iter().flat_map(|s| &s.subsets) {
+        b.measures.groups_without_material += usize::from(subset.txmt.is_none());
+        b.measures.textures += subset.textures.len();
+        b.measures.textures_missing += subset.textures.iter().filter(|t| t.key.is_none()).count();
+    }
     let glb = b.buffer.finish(root_json);
     let etag = format!("{:032x}", xxhash_rust::xxh3::xxh3_128(&glb));
     let info = api::ModelInfo {
@@ -1184,7 +1279,11 @@ pub fn build(index: &Index, mmats: &At<ByObject>, request: &Request) -> Result<M
         etag,
         glb_bytes: glb.len() as u32,
     };
-    Ok(Model { info, glb })
+    Ok(Model {
+        info,
+        glb,
+        measures: b.measures,
+    })
 }
 
 #[cfg(test)]
@@ -1221,6 +1320,15 @@ mod tests {
         assert_eq!(pick_item(&shape(vec![item(0), item(90)]), 90), Some(1));
         assert_eq!(pick_item(&shape(vec![item(0), item(90)]), 45), Some(0));
         assert_eq!(pick_item(&shape(vec![]), 0), None);
+    }
+
+    #[test]
+    fn shadows_are_told_by_name_then_material() {
+        assert_eq!(shadow_kind("groundShadow", "m"), Some("ground"));
+        assert_eq!(shadow_kind("eastwallshadow", "m"), Some("directional"));
+        assert_eq!(shadow_kind("wallshadow", "m"), Some("wall"));
+        assert_eq!(shadow_kind("glow", "lamp_shadows_alpha"), Some("other"));
+        assert_eq!(shadow_kind("fabric", "sofa_fabric"), None);
     }
 
     #[test]

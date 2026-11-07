@@ -19,7 +19,7 @@ pub struct Buffer {
 
 impl Buffer {
     fn view(&mut self, bytes: &[u8], target: u32) -> usize {
-        while self.bin.len() % 4 != 0 {
+        while !self.bin.len().is_multiple_of(4) {
             self.bin.push(0);
         }
         self.views.push(json!({
@@ -82,12 +82,12 @@ impl Buffer {
     pub fn finish(mut self, mut root: Value) -> Vec<u8> {
         root["bufferViews"] = Value::Array(self.views);
         root["accessors"] = Value::Array(self.accessors);
-        while self.bin.len() % 4 != 0 {
+        while !self.bin.len().is_multiple_of(4) {
             self.bin.push(0);
         }
         root["buffers"] = json!([{ "byteLength": self.bin.len() }]);
         let mut text = serde_json::to_vec(&root).expect("JSON values serialize");
-        while text.len() % 4 != 0 {
+        while !text.len().is_multiple_of(4) {
             text.push(b' ');
         }
         let total = 12 + 8 + text.len() + 8 + self.bin.len();

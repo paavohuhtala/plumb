@@ -19,6 +19,7 @@ pub mod decompile;
 pub mod flow;
 mod flow_cfg;
 pub mod inventory;
+pub mod model;
 pub mod packages;
 pub mod resources;
 pub mod sasm;
@@ -76,6 +77,9 @@ enum Kind {
     /// Clone every object of objects.package in memory, shallow and deep, build each and check
     /// the clone against its base.
     Clone,
+    /// Resolve every Buy mode object's model to glTF through the effective view; count what
+    /// resolves, why the rest doesn't, and measure the meshes.
+    Model,
 }
 
 impl Survey {
@@ -94,6 +98,7 @@ impl Survey {
             Kind::Saves => saves::run(config, &out),
             Kind::Unpack { all, sima } => unpack::run(config, &out, all, sima),
             Kind::Clone => clone::run(config, &out),
+            Kind::Model => model::run(cx, &out),
         }
     }
 }

@@ -22,6 +22,8 @@ pub struct Mmat {
     pub(crate) material: String,
     pub(crate) family: String,
     pub(crate) default: bool,
+    /// `materialStateFlags`: bit 0 lit, bit 1 dirty. 0 is the plain state a preview draws.
+    pub(crate) state_flags: u32,
 }
 
 /// Every MMAT, by the object GUID it names and by the model it names, scanned once per index
@@ -85,6 +87,7 @@ pub(crate) fn scan(index: &Index) -> Result<ByObject> {
             material: text(&cpf, "name"),
             family: text(&cpf, "family"),
             default: cpf.get_bool("defaultMaterial").unwrap_or(false),
+            state_flags: cpf.get_u32("materialStateFlags").unwrap_or(0),
         };
         out.by_model
             .entry(model_id(&mmat.model))
@@ -93,6 +96,20 @@ pub(crate) fn scan(index: &Index) -> Result<ByObject> {
         out.by_guid.entry(guid).or_default().push(mmat);
     }
     Ok(out)
+}
+
+/// A swatch's MMATs for a preview: of the state variants of one subset (lit, dirty) the plain one,
+/// else the first.
+pub(crate) fn preview_variants<'a>(options: &[&'a Mmat]) -> Vec<&'a Mmat> {
+    let mut out: Vec<&Mmat> = Vec::new();
+    for &o in options {
+        match out.iter().position(|p| p.subset.eq_ignore_ascii_case(&o.subset)) {
+            Some(at) if o.state_flags == 0 && out[at].state_flags != 0 => out[at] = o,
+            Some(_) => {}
+            None => out.push(o),
+        }
+    }
+    out
 }
 
 /// The colour options of the object whose OBJD is `key`: its MMATs grouped by family, the
@@ -118,7 +135,7 @@ pub fn colours(index: &Index, mmats: &At<ByObject>, key: &str) -> Result<api::Co
             Ok(api::Swatch {
                 family,
                 default: options.iter().any(|o| o.default),
-                materials: options
+                materials: preview_variants(&options)
                     .iter()
                     .map(|o| -> Result<api::SwatchMaterial> {
                         let material = format!("{}_txmt", o.material);
