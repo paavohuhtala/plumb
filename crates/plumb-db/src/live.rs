@@ -1,4 +1,4 @@
-//! The effective view of one index, kept up to date after each update: the winning live copy of
+//! The effective view of one index, brought up to date in every write: the winning live copy of
 //! every key, and the references those copies make with the group each is made from. Reference
 //! queries then find a tree's callers by index lookups, where the per-content `ref` table alone
 //! would have them read every copy of every content naming the same instance (a private
@@ -12,8 +12,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 const TABLES: &str = "
 -- The winning live copy of each key in this index, by load order: the highest position, then
--- the first entry with the key.
-CREATE TABLE IF NOT EXISTS {schema}.live_winner (
+-- the first entry with the key. An entry whose contents can't be read never wins. Queries for a
+-- key's winner read this table.
+CREATE TABLE {schema}.live_winner (
     package INTEGER NOT NULL,
     idx INTEGER NOT NULL,
     type INTEGER NOT NULL,
@@ -23,7 +24,7 @@ CREATE TABLE IF NOT EXISTS {schema}.live_winner (
 ) WITHOUT ROWID;
 -- A reference a winning copy makes: `ref` joined with `live_winner`, with the referring entry's
 -- group as `from_scope`.
-CREATE TABLE IF NOT EXISTS {schema}.live_ref (
+CREATE TABLE {schema}.live_ref (
     type INTEGER NOT NULL,
     instance INTEGER NOT NULL,
     scope INTEGER NOT NULL,
@@ -34,29 +35,41 @@ CREATE TABLE IF NOT EXISTS {schema}.live_ref (
     via TEXT NOT NULL,
     sub INTEGER
 );
-CREATE INDEX IF NOT EXISTS {schema}.live_ref_target ON live_ref (type, instance, scope, from_scope);
+CREATE INDEX {schema}.live_ref_target ON live_ref (type, instance, scope, from_scope);
 ";
 
 /// The types that make references.
 const REFERRING: [TypeId; 4] = [TypeId::BHAV, TypeId::TTAB, TypeId::OBJF, TypeId::OBJD];
 
-/// What the tables were built from: the live packages' order and dates, and the derived
-/// contents.
+/// What the tables were built from: a hash of every live package's row, its id, path, place
+/// and file included, and the number of derived contents.
 fn fingerprint(conn: &Connection, schema: &str) -> Result<String> {
-    Ok(conn.query_row(
-        &format!(
-            "SELECT count(*) || ':' || total(id * position) || ':' || total(mtime) || ':' ||
-                    (SELECT count(*) FROM {schema}.derived)
-             FROM {schema}.package WHERE role = 'live'"
-        ),
-        [],
-        |r| r.get(0),
-    )?)
+    let mut rows = Vec::new();
+    let mut stmt = conn.prepare(&format!(
+        "SELECT id, path, position, size, mtime, file_hash FROM {schema}.package WHERE role = 'live' ORDER BY id"
+    ))?;
+    let mut query = stmt.query([])?;
+    while let Some(r) = query.next()? {
+        let (id, path, position, size, mtime): (i64, String, Option<i64>, i64, i64) =
+            (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
+        let file_hash: Option<Vec<u8>> = r.get(5)?;
+        rows.extend_from_slice(format!("{id}\0{path}\0{position:?}\0{size}\0{mtime}\0").as_bytes());
+        rows.extend(file_hash.unwrap_or_default());
+        rows.push(b'\n');
+    }
+    let derived: i64 = conn.query_row(&format!("SELECT count(*) FROM {schema}.derived"), [], |r| r.get(0))?;
+    Ok(format!("{:032x}:{derived}", xxhash_rust::xxh3::xxh3_128(&rows)))
 }
 
-/// Builds the tables if the index changed since they were built.
-pub(crate) fn ensure(conn: &Connection, schema: &str) -> Result<()> {
+/// Creates the tables, empty.
+pub(crate) fn create(conn: &Connection, schema: &str) -> Result<()> {
     conn.execute_batch(&TABLES.replace("{schema}", schema))?;
+    Ok(())
+}
+
+/// Rebuilds the tables if the index changed since they were built, in the caller's
+/// transaction.
+pub(crate) fn ensure(conn: &Connection, schema: &str) -> Result<()> {
     let built: Option<String> = conn
         .query_row(
             &format!("SELECT value FROM {schema}.meta WHERE key = 'live'"),
@@ -76,7 +89,7 @@ pub(crate) fn ensure(conn: &Connection, schema: &str) -> Result<()> {
 }
 
 fn rebuild(conn: &Connection, schema: &str) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = conn;
     // Live packages first, so only their entries are read.
     tx.execute_batch(&format!(
         "DELETE FROM {schema}.live_winner;
@@ -121,6 +134,5 @@ fn rebuild(conn: &Connection, schema: &str) -> Result<()> {
             }
         }
     }
-    tx.commit()?;
     Ok(())
 }

@@ -34,6 +34,10 @@ impl Index {
     /// Compares the fields of every resource that changed between two consecutive packs' copies
     /// of a file with a pack history, skipping pairs compared before.
     pub fn diff_history(&mut self) -> Result<Diffed> {
+        self.write(Self::diff_pack_history)
+    }
+
+    fn diff_pack_history(&mut self) -> Result<Diffed> {
         let start = Instant::now();
         let mut out = Diffed::default();
         let rels: Vec<String> = {
@@ -43,8 +47,8 @@ impl Index {
             let rows = stmt.query_map([], |r| r.get(0))?;
             rows.collect::<rusqlite::Result<_>>()?
         };
-        let tx = self.conn.transaction()?;
-        let mut field_ids = field_ids(&tx)?;
+        let tx = &self.conn;
+        let mut field_ids = field_ids(tx)?;
         for rel in rels {
             let copies: Vec<(i64, String)> = {
                 let mut stmt =
@@ -97,10 +101,9 @@ impl Index {
                     })
                     .collect();
                 let diffs = diffs.into_iter().map(|(p, changes)| (p.old, p.new, changes));
-                store(&tx, &mut field_ids, diffs, &mut out)?;
+                store(tx, &mut field_ids, diffs, &mut out)?;
             }
         }
-        tx.commit()?;
         out.seconds = start.elapsed().as_secs_f64();
         Ok(out)
     }
@@ -109,32 +112,30 @@ impl Index {
     /// different copy in the attached game index with the game's winning copy, skipping pairs
     /// compared before.
     pub fn diff_overrides(&mut self) -> Result<Diffed> {
-        let start = Instant::now();
-        let mut out = Diffed::default();
         if !self.game {
             return Err(anyhow!("no game index attached"));
         }
-        let tx = self.conn.transaction()?;
-        let mut field_ids = field_ids(&tx)?;
+        self.write(Self::diff_game_overrides)
+    }
+
+    fn diff_game_overrides(&mut self) -> Result<Diffed> {
+        let start = Instant::now();
+        let mut out = Diffed::default();
+        let tx = &self.conn;
+        let mut field_ids = field_ids(tx)?;
         // (type, game copy, user copy, game package, game idx, user package, user idx)
         type Row = (u32, [u8; 16], [u8; 16], String, usize, String, usize);
         let rows: Vec<Row> = {
             let mut stmt = tx.prepare(
-                "WITH top AS (
-                     SELECT g.type, g.scope, g.instance, g.resource, g.hash, gp.path, g.idx,
-                            ROW_NUMBER() OVER (PARTITION BY g.type, g.scope, g.instance, g.resource
-                                               ORDER BY gp.position DESC, g.idx) AS n
-                     FROM game.entry g JOIN game.package gp ON gp.id = g.package
-                     WHERE gp.role = 'live'
-                       AND (g.type, g.scope, g.instance, g.resource) IN
-                           (SELECT type, scope, instance, resource FROM main.entry))
-                 SELECT u.type, t.hash, u.hash, t.path, t.idx, up.path, MIN(u.idx)
+                "SELECT u.type, w.hash, u.hash, gp.path, w.idx, up.path, MIN(u.idx)
                  FROM main.entry u JOIN main.package up ON up.id = u.package
-                 JOIN top t ON t.n = 1 AND t.type = u.type AND t.scope = u.scope AND t.instance = u.instance
-                           AND t.resource = u.resource
-                 WHERE up.role = 'live' AND u.hash != t.hash
-                   AND NOT EXISTS (SELECT 1 FROM main.diffed d WHERE d.old = t.hash AND d.new = u.hash)
-                 GROUP BY t.hash, u.hash
+                 JOIN game.entry g ON g.type = u.type AND g.scope = u.scope AND g.instance = u.instance
+                                  AND g.resource = u.resource
+                 JOIN game.live_winner w ON w.package = g.package AND w.idx = g.idx
+                 JOIN game.package gp ON gp.id = w.package
+                 WHERE up.role = 'live' AND u.hash != w.hash
+                   AND NOT EXISTS (SELECT 1 FROM main.diffed d WHERE d.old = w.hash AND d.new = u.hash)
+                 GROUP BY w.hash, u.hash
                  ORDER BY up.path",
             )?;
             let rows = stmt.query_map([], |r| {
@@ -174,9 +175,8 @@ impl Index {
                     (*old, *new, changes)
                 })
                 .collect();
-            store(&tx, &mut field_ids, diffs.into_iter(), &mut out)?;
+            store(tx, &mut field_ids, diffs.into_iter(), &mut out)?;
         }
-        tx.commit()?;
         out.seconds = start.elapsed().as_secs_f64();
         Ok(out)
     }
@@ -236,7 +236,7 @@ impl Index {
 }
 
 /// Field path → id, for interning paths.
-fn field_ids(tx: &rusqlite::Transaction) -> Result<HashMap<String, i64>> {
+fn field_ids(tx: &rusqlite::Connection) -> Result<HashMap<String, i64>> {
     let mut stmt = tx.prepare("SELECT path, id FROM field")?;
     let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -244,7 +244,7 @@ fn field_ids(tx: &rusqlite::Transaction) -> Result<HashMap<String, i64>> {
 
 /// Records compared pairs of contents and the paths of their changed fields.
 fn store(
-    tx: &rusqlite::Transaction,
+    tx: &rusqlite::Connection,
     field_ids: &mut HashMap<String, i64>,
     diffs: impl Iterator<Item = ([u8; 16], [u8; 16], Option<Vec<FieldChange>>)>,
     out: &mut Diffed,
@@ -305,7 +305,7 @@ mod tests {
                 position: (order == 1).then_some(0),
             });
         }
-        let mut index = Index::open(&dir.join("game.db")).unwrap();
+        let mut index = Index::open_writer(&dir.join("game.db")).unwrap();
         index.update(&set).unwrap();
         let diffed = index.diff_history().unwrap();
         assert_eq!((diffed.pairs, diffed.changes), (1, 1));
@@ -336,7 +336,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("plumb-db-user-{}", std::process::id()));
         let game_package = dir.join("game/objects.package");
         bhav_package(&game_package, 1);
-        let mut game = Index::open(&dir.join("game.db")).unwrap();
+        let mut game = Index::open_writer(&dir.join("game.db")).unwrap();
         game.update(&[Found {
             path: game_package,
             pack: "Base",
@@ -362,7 +362,7 @@ mod tests {
                 ("Neighborhoods/N001/N001_Neighborhood.package", Role::Template, None)
             ]
         );
-        let mut user = Index::open(&dir.join("user.db")).unwrap();
+        let mut user = Index::open_writer(&dir.join("user.db")).unwrap();
         user.update(&found).unwrap();
         user.attach_game(&dir.join("game.db")).unwrap();
         let diffed = user.diff_overrides().unwrap();

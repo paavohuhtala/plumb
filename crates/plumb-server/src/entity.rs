@@ -1140,7 +1140,7 @@ fi = [\"Käytä\"]",
                 ),
             ],
         );
-        let mut index = Index::open(&dir.join("game.db")).unwrap();
+        let mut index = Index::open_writer(&dir.join("game.db")).unwrap();
         index
             .update(&[Found {
                 path: game.clone(),

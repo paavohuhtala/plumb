@@ -27,7 +27,8 @@ impl IndexPaths {
         Ok(Self { game, user })
     }
 
-    /// The user-content index with the game's attached beneath it, or the game's alone.
+    /// The user-content index with the game's attached beneath it, or the game's alone, open
+    /// to read.
     pub fn open(&self) -> Result<Index> {
         match &self.user {
             Some(user) if user.exists() => {

@@ -352,8 +352,8 @@ fn glob(pattern: &str, text: &str) -> bool {
 
 impl Index {
     /// Judges where every game package of this index comes from and stores the verdicts. User
-    /// content is left without one.
-    pub(crate) fn classify_provenance(&mut self) -> Result<()> {
+    /// content is left without one. Runs in the caller's write.
+    pub(crate) fn classify_provenance(&self) -> Result<()> {
         let rows: Vec<(i64, Signals)> = {
             let mut stmt = self
                 .conn
@@ -375,20 +375,17 @@ impl Index {
         };
         let signals: Vec<Signals> = rows.iter().map(|(_, s)| s.clone()).collect();
         let verdicts = classify(&signals);
-        let tx = self.conn.transaction()?;
-        {
-            let mut set =
-                tx.prepare("UPDATE package SET provenance = ?2, confidence = ?3, evidence = ?4 WHERE id = ?1")?;
-            for ((id, _), v) in rows.iter().zip(&verdicts) {
-                set.execute(params![
-                    id,
-                    v.provenance.as_str(),
-                    v.confidence.as_str(),
-                    v.evidence.join(" ")
-                ])?;
-            }
+        let mut set = self
+            .conn
+            .prepare("UPDATE package SET provenance = ?2, confidence = ?3, evidence = ?4 WHERE id = ?1")?;
+        for ((id, _), v) in rows.iter().zip(&verdicts) {
+            set.execute(params![
+                id,
+                v.provenance.as_str(),
+                v.confidence.as_str(),
+                v.evidence.join(" ")
+            ])?;
         }
-        tx.commit()?;
         Ok(())
     }
 }

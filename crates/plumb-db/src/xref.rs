@@ -139,10 +139,10 @@ impl Index {
                 .conn
                 .query_row(
                     &format!(
-                        "SELECT p.path, p.pack, p.rel, e.idx, e.hash FROM {schema}.entry e JOIN {schema}.package p ON p.id = e.package
-                         WHERE e.type = ?1 AND e.scope = ?2 AND e.instance = ?3 AND e.resource = ?4
-                           AND p.role = 'live' AND e.hash IS NOT NULL
-                         ORDER BY p.position DESC, e.idx LIMIT 1"
+                        "SELECT p.path, p.pack, p.rel, e.idx, w.hash FROM {schema}.entry e
+                         JOIN {schema}.live_winner w ON w.package = e.package AND w.idx = e.idx
+                         JOIN {schema}.package p ON p.id = e.package
+                         WHERE e.type = ?1 AND e.scope = ?2 AND e.instance = ?3 AND e.resource = ?4"
                     ),
                     params![type_id.0, scope, instance, resource],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
@@ -626,7 +626,7 @@ mod tests {
             &[(bhav(OBJECT, 0x1000), tree(0x1000, "    temp[0] = 2 -> true"))],
         );
 
-        let mut index = Index::open(&dir.join("game.db")).unwrap();
+        let mut index = Index::open_writer(&dir.join("game.db")).unwrap();
         let live = |path: &Path, pack, position| Found {
             path: path.to_owned(),
             pack,
@@ -673,7 +673,7 @@ mod tests {
         drop(index);
 
         // With the mod on top, the overridden tree's calls no longer count.
-        let mut user = Index::open(&dir.join("user.db")).unwrap();
+        let mut user = Index::open_writer(&dir.join("user.db")).unwrap();
         user.update(&[live(&downloads, "User", 0)]).unwrap();
         user.derive(&[]).unwrap();
         user.attach_game(&dir.join("game.db")).unwrap();
