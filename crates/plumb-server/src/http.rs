@@ -5,13 +5,15 @@ use std::sync::Arc;
 use axum::Json;
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Query, Request, State};
+use axum::extract::{FromRequestParts, Query, Request, State};
+use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use plumb_api as api;
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::sync::{Notify, broadcast};
 
@@ -152,7 +154,9 @@ pub(crate) struct Failure(pub(crate) anyhow::Error);
 
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
-        let bad = self.0.downcast_ref::<BadRequest>().is_some() || self.0.downcast_ref::<api::UnknownValue>().is_some();
+        let bad = self.0.downcast_ref::<BadRequest>().is_some()
+            || self.0.downcast_ref::<api::UnknownValue>().is_some()
+            || self.0.downcast_ref::<api::BadArgument>().is_some();
         let status = if bad {
             StatusCode::BAD_REQUEST
         } else if self.0.downcast_ref::<crate::workspace::NotFound>().is_some() {
@@ -163,6 +167,29 @@ impl IntoResponse for Failure {
             StatusCode::INTERNAL_SERVER_ERROR
         };
         error(status, format!("{:#}", self.0))
+    }
+}
+
+/// A tool's arguments from the query string, read by [`query_args`]; arguments that don't fit
+/// answer a bad request naming the one at fault.
+pub(crate) struct Args<T>(pub(crate) T);
+
+impl<T: DeserializeOwned, S: Send + Sync> FromRequestParts<S> for Args<T> {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Response> {
+        query_args(parts.uri.query().unwrap_or_default())
+            .map(Args)
+            .map_err(|e| error(StatusCode::BAD_REQUEST, e))
+    }
+}
+
+/// The arguments in query string `query`, as axum's `Query` reads them, or what is wrong with them.
+pub(crate) fn query_args<T: DeserializeOwned>(query: &str) -> Result<T, String> {
+    let uri: axum::http::Uri = format!("/?{query}").parse().map_err(|e| format!("{e}"))?;
+    match Query::<T>::try_from_uri(&uri) {
+        Ok(Query(args)) => Ok(args),
+        Err(e) => Err(e.body_text()),
     }
 }
 
@@ -245,16 +272,9 @@ async fn entries(State(state): State<Shared>, Query(q): Query<EntriesQuery>) -> 
     })
 }
 
-#[derive(Deserialize)]
-struct KeyQuery {
-    key: String,
-    #[serde(default)]
-    fields: bool,
-}
-
 async fn overrides(
     State(state): State<Shared>,
-    Query(q): Query<KeyQuery>,
+    Args(q): Args<api::OverridesRequest>,
 ) -> Result<Json<api::OverrideStack>, Failure> {
     let stack = blocking(&state, move |ws| {
         ws.with_index(|index| workspace::overrides(index, &q.key, q.fields))
@@ -263,7 +283,10 @@ async fn overrides(
     Ok(Json(stack))
 }
 
-async fn history(State(state): State<Shared>, Query(q): Query<KeyQuery>) -> Result<Json<api::History>, Failure> {
+async fn history(
+    State(state): State<Shared>,
+    Args(q): Args<api::HistoryRequest>,
+) -> Result<Json<api::History>, Failure> {
     let history = blocking(&state, move |ws| {
         ws.with_index(|index| workspace::pack_history(index, &q.key, q.fields))
     })
@@ -271,43 +294,21 @@ async fn history(State(state): State<Shared>, Query(q): Query<KeyQuery>) -> Resu
     Ok(Json(history))
 }
 
-#[derive(Deserialize)]
-struct LimitedKeyQuery {
-    key: String,
-    limit: Option<usize>,
-    /// A language code for the strings; US English without one.
-    lang: Option<String>,
-}
-
-/// The group an `owner` parameter names, in hex.
-fn owner(hex: &Option<String>) -> Result<Option<u32>, Failure> {
-    hex.as_deref()
-        .map(|h| {
-            u32::from_str_radix(h.trim_start_matches("0x"), 16)
-                .map_err(|_| Failure(anyhow::anyhow!(BadRequest(format!("owner {h} is not a group in hex")))))
-        })
-        .transpose()
-}
-
-#[derive(Deserialize)]
-struct TreeQuery {
-    key: String,
-    limit: Option<usize>,
-    lang: Option<String>,
-    /// The group of the object running the tree, in hex.
-    owner: Option<String>,
-}
-
 /// The language a `lang` parameter names.
 fn lang(code: &Option<String>) -> Result<u8, Failure> {
     language::parse(code.as_deref()).map_err(|e| Failure(anyhow::anyhow!(BadRequest(format!("{e}")))))
 }
 
+/// A bad request saying `message`.
+fn bad(message: &str) -> Failure {
+    Failure(anyhow::anyhow!(BadRequest(message.to_owned())))
+}
+
 async fn references(
     State(state): State<Shared>,
-    Query(q): Query<LimitedKeyQuery>,
+    Args(q): Args<api::ReferencesRequest>,
 ) -> Result<Json<api::References>, Failure> {
-    let limit = q.limit.unwrap_or(500).min(10_000);
+    let limit = q.limit.as_usize();
     let refs = blocking(&state, move |ws| {
         ws.with_groups(|index, groups| workspace::references(index, groups, &q.key, limit))
     })
@@ -425,7 +426,14 @@ async fn compare_bytes(
     Ok(Json(diff))
 }
 
-async fn read(State(state): State<Shared>, Query(q): Query<ReadQuery>) -> Result<Json<api::ResourceText>, Failure> {
+/// The text form of a resource, the `read` tool without a syntax.
+async fn read(
+    State(state): State<Shared>,
+    Args(q): Args<api::ReadRequest>,
+) -> Result<Json<api::ResourceText>, Failure> {
+    if q.syntax.is_some() {
+        return Err(bad("/api/read takes no syntax; /api/source reads a tree in one"));
+    }
     let text = blocking(&state, move |ws| {
         ws.with_groups(|index, groups| workspace::read_copy(index, groups, &q.key, q.copy.as_deref()))
     })
@@ -504,22 +512,11 @@ async fn graph(State(state): State<Shared>, Query(q): Query<GraphQuery>) -> Resu
     Ok(Json(graph))
 }
 
-#[derive(Deserialize)]
-struct SourceQuery {
-    key: String,
-    syntax: Option<String>,
-    owner: Option<String>,
-    /// A copy's content hash, to read it instead of the winning copy.
-    copy: Option<String>,
-}
-
-async fn source(State(state): State<Shared>, Query(q): Query<SourceQuery>) -> Result<Json<api::Source>, Failure> {
-    let syntax: crate::source::Syntax = q
-        .syntax
-        .as_deref()
-        .unwrap_or("sima")
-        .parse()
-        .map_err(|e: api::UnknownValue| Failure(e.into()))?;
+/// A tree's source, the `read` tool with a syntax.
+async fn source(State(state): State<Shared>, Args(q): Args<api::ReadRequest>) -> Result<Json<api::Source>, Failure> {
+    let Some(syntax) = q.syntax else {
+        return Err(bad("/api/source needs a syntax"));
+    };
     let source = blocking(&state, move |ws| {
         ws.with_groups(|index, groups| {
             crate::source::source(
@@ -539,18 +536,16 @@ async fn source(State(state): State<Shared>, Query(q): Query<SourceQuery>) -> Re
     Ok(Json(source))
 }
 
-#[derive(Deserialize)]
-struct SearchQuery {
-    text: String,
-    limit: Option<usize>,
-    lang: Option<String>,
-}
-
+/// The `search` tool without a kind.
 async fn search(
     State(state): State<Shared>,
-    Query(q): Query<SearchQuery>,
+    Args(q): Args<api::SearchRequest>,
 ) -> Result<Json<Vec<api::SearchHit>>, Failure> {
-    let limit = q.limit.unwrap_or(50).min(1000);
+    if q.kind.is_some() {
+        return Err(bad("/api/search takes no kind; /api/search/page lists the hits of one"));
+    }
+    q.check().map_err(|e| Failure(e.into()))?;
+    let limit = q.limit.as_usize();
     let lang = lang(&q.lang)?;
     let hits = blocking(&state, move |ws| {
         ws.with_groups(|index, groups| workspace::search(index, groups, &q.text, limit, lang))
@@ -559,25 +554,18 @@ async fn search(
     Ok(Json(hits))
 }
 
-#[derive(Deserialize)]
-struct SearchPageQuery {
-    text: String,
-    kind: api::SearchKind,
-    offset: Option<usize>,
-    limit: Option<usize>,
-    lang: Option<String>,
-}
-
-/// A page of the search hits of one kind.
+/// A page of the search hits of one kind, the `search` tool with a kind.
 async fn search_page(
     State(state): State<Shared>,
-    Query(q): Query<SearchPageQuery>,
+    Args(q): Args<api::SearchRequest>,
 ) -> Result<Json<api::SearchPage>, Failure> {
-    let offset = q.offset.unwrap_or(0).min(10_000);
-    let limit = q.limit.unwrap_or(50).min(1000);
+    let Some(kind) = q.kind else {
+        return Err(bad("/api/search/page needs a kind"));
+    };
+    let (offset, limit) = (q.offset.as_usize(), q.limit.as_usize());
     let lang = lang(&q.lang)?;
     let page = blocking(&state, move |ws| {
-        ws.with_groups(|index, groups| workspace::search_kind(index, groups, &q.text, q.kind, offset, limit, lang))
+        ws.with_groups(|index, groups| workspace::search_kind(index, groups, &q.text, kind, offset, limit, lang))
     })
     .await?;
     Ok(Json(page))
@@ -648,32 +636,12 @@ async fn catalog_tree(State(state): State<Shared>) -> Result<Json<Vec<api::Categ
     Ok(Json(tree))
 }
 
-#[derive(Deserialize)]
-struct ObjectsQuery {
-    /// A category path; every object without one.
-    category: Option<String>,
-    /// `name` (the default), `price` or `pack`.
-    sort: Option<String>,
-    #[serde(default)]
-    desc: bool,
-    offset: Option<usize>,
-    limit: Option<usize>,
-    lang: Option<String>,
-    /// A library's group in hex: only the objects using it.
-    library: Option<String>,
-}
-
 async fn objects(
     State(state): State<Shared>,
-    Query(q): Query<ObjectsQuery>,
+    Args(q): Args<api::ObjectsRequest>,
 ) -> Result<Json<api::Page<api::ObjectSummary>>, Failure> {
-    let sort = match q.sort.as_deref().unwrap_or("name").parse() {
-        Ok(sort) => sort,
-        Err(e) => return Err(Failure(anyhow::anyhow!(BadRequest(format!("{e}"))))),
-    };
-    let offset = q.offset.unwrap_or(0);
-    let limit = q.limit.unwrap_or(1000).min(10_000);
-    let category = q.category.unwrap_or_default();
+    let offset = usize::try_from(q.offset).unwrap_or(usize::MAX);
+    let limit = q.limit.as_usize();
     let lang = lang(&q.lang)?;
     let library = q
         .library
@@ -684,17 +652,19 @@ async fn objects(
     let page = blocking(&state, move |ws| {
         let catalog = ws.catalog()?;
         let filter = catalog::Filter {
-            category: &category,
+            category: &q.category,
             library,
         };
-        Ok(catalog::objects_in(&catalog, filter, sort, q.desc, offset, limit, lang))
+        Ok(catalog::objects_in(
+            &catalog, filter, q.sort, q.desc, offset, limit, lang,
+        ))
     })
     .await?;
     Ok(Json(page))
 }
 
-/// `key` is `plumb:object/<guid>` or an OBJD key.
-async fn object(State(state): State<Shared>, Query(q): Query<LimitedKeyQuery>) -> Result<Json<api::Object>, Failure> {
+/// The `resolve` tool for an object: `key` is `plumb:object/<guid>` or an OBJD key.
+async fn object(State(state): State<Shared>, Args(q): Args<api::ResolveRequest>) -> Result<Json<api::Object>, Failure> {
     let lang = lang(&q.lang)?;
     let object = blocking(&state, move |ws| {
         ws.with_groups(|index, groups| match entity::Address::parse(&q.key)? {
@@ -706,11 +676,11 @@ async fn object(State(state): State<Shared>, Query(q): Query<LimitedKeyQuery>) -
     Ok(Json(object))
 }
 
-/// `key` is `plumb:tree/<group>/<instance>` or a BHAV key.
-async fn tree(State(state): State<Shared>, Query(q): Query<TreeQuery>) -> Result<Json<api::Tree>, Failure> {
-    let limit = q.limit.unwrap_or(200).min(10_000);
+/// The `resolve` tool for a tree: `key` is `plumb:tree/<group>/<instance>` or a BHAV key.
+async fn tree(State(state): State<Shared>, Args(q): Args<api::ResolveRequest>) -> Result<Json<api::Tree>, Failure> {
+    let limit = q.limit.as_usize();
     let lang = lang(&q.lang)?;
-    let owner = owner(&q.owner)?;
+    let owner = q.owner_group().map_err(|e| Failure(e.into()))?;
     let tree = blocking(&state, move |ws| {
         ws.with_groups(|index, groups| match entity::Address::parse(&q.key)? {
             entity::Address::Tree(key) => entity::tree(index, groups, key, limit, lang, owner),
@@ -721,10 +691,10 @@ async fn tree(State(state): State<Shared>, Query(q): Query<TreeQuery>) -> Result
     Ok(Json(tree))
 }
 
-/// `key` is `plumb:library/<group>`.
+/// The `resolve` tool for a library: `key` is `plumb:library/<group>`.
 async fn library(
     State(state): State<Shared>,
-    Query(q): Query<LimitedKeyQuery>,
+    Args(q): Args<api::ResolveRequest>,
 ) -> Result<Json<api::LibraryEntity>, Failure> {
     let lang = lang(&q.lang)?;
     let library = blocking(&state, move |ws| {
@@ -737,22 +707,17 @@ async fn library(
     Ok(Json(library))
 }
 
-#[derive(Deserialize)]
-struct CallsQuery {
-    key: String,
-    depth: Option<u32>,
-    lang: Option<String>,
-    /// The group of the object running the trees, in hex.
-    owner: Option<String>,
-}
-
-async fn call_tree(state: Shared, q: CallsQuery, direction: entity::Direction) -> Result<Json<api::CallTree>, Failure> {
-    let mut limits = entity::CallLimits::default();
-    if let Some(depth) = q.depth {
-        limits.depth = depth.clamp(1, 10);
-    }
+async fn call_tree(
+    state: Shared,
+    q: api::CallsRequest,
+    direction: entity::Direction,
+) -> Result<Json<api::CallTree>, Failure> {
+    let limits = entity::CallLimits {
+        depth: q.depth.get(),
+        ..entity::CallLimits::default()
+    };
     let lang = lang(&q.lang)?;
-    let owner = owner(&q.owner)?;
+    let owner = q.owner_group().map_err(|e| Failure(e.into()))?;
     let tree = blocking(&state, move |ws| {
         ws.with_groups(|index, groups| entity::calls(index, groups, &q.key, direction, limits, lang, owner))
     })
@@ -760,11 +725,17 @@ async fn call_tree(state: Shared, q: CallsQuery, direction: entity::Direction) -
     Ok(Json(tree))
 }
 
-async fn callers(State(state): State<Shared>, Query(q): Query<CallsQuery>) -> Result<Json<api::CallTree>, Failure> {
+async fn callers(
+    State(state): State<Shared>,
+    Args(q): Args<api::CallsRequest>,
+) -> Result<Json<api::CallTree>, Failure> {
     call_tree(state, q, entity::Direction::Callers).await
 }
 
-async fn callees(State(state): State<Shared>, Query(q): Query<CallsQuery>) -> Result<Json<api::CallTree>, Failure> {
+async fn callees(
+    State(state): State<Shared>,
+    Args(q): Args<api::CallsRequest>,
+) -> Result<Json<api::CallTree>, Failure> {
     call_tree(state, q, entity::Direction::Callees).await
 }
 

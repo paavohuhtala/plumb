@@ -991,11 +991,19 @@ pub enum Resolved {
     Resource(api::Summary),
 }
 
-/// The entity or resource a URI names, with strings in `lang`.
-pub fn resolve(index: &Index, groups: &Groups, uri: &str, limit: usize, lang: u8) -> Result<Resolved> {
+/// The entity or resource a URI names, with strings in `lang`; a tree for the object in group
+/// `owner`, or for all its users without one.
+pub fn resolve(
+    index: &Index,
+    groups: &Groups,
+    uri: &str,
+    limit: usize,
+    lang: u8,
+    owner: Option<u32>,
+) -> Result<Resolved> {
     Ok(match Address::parse(uri)? {
         Address::Object(a) => Resolved::Object(Box::new(object(index, groups, a, lang)?)),
-        Address::Tree(key) => Resolved::Tree(Box::new(tree(index, groups, key, limit, lang, None)?)),
+        Address::Tree(key) => Resolved::Tree(Box::new(tree(index, groups, key, limit, lang, owner)?)),
         Address::Library(group) => Resolved::Library(Box::new(library_entity(index, groups, group, lang)?)),
         Address::Resource(key) => Resolved::Resource(summary(index, groups, &key)?),
     })

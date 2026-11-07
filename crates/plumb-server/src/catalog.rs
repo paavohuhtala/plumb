@@ -419,25 +419,7 @@ pub fn categories(catalog: &Catalog) -> Vec<api::Category> {
 }
 
 /// How a listing is sorted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Sort {
-    Name,
-    Price,
-    Pack,
-}
-
-impl std::str::FromStr for Sort {
-    type Err = anyhow::Error;
-
-    fn from_str(s: &str) -> Result<Self> {
-        match s {
-            "name" => Ok(Self::Name),
-            "price" => Ok(Self::Price),
-            "pack" => Ok(Self::Pack),
-            _ => anyhow::bail!("sorts are name, price and pack"),
-        }
-    }
-}
+pub use api::ObjectSort as Sort;
 
 /// Whether the object in `scope` uses the library in `group`: its GLOB names it, or it is the
 /// global group.

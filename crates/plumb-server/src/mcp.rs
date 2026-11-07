@@ -1,12 +1,17 @@
 //! The MCP server at `/mcp`: JSON-RPC over HTTP POST, each request answered with one JSON
-//! response. Every tool returns the same text as its `plumb resource` subcommand. `initialize`
-//! starts a session ([`crate::agents`]), whose tool calls the web UI sees.
+//! response. Every tool returns the same text as its `plumb resource` subcommand. A tool's
+//! arguments are a `plumb-api` request type: its input schema is derived from that type and its
+//! arguments deserialize into it, as its HTTP route and `plumb resource` command parse it.
+//! `initialize` starts a session ([`crate::agents`]), whose tool calls the web UI sees.
 
 use std::sync::Arc;
 
+use plumb_api as api;
+use schemars::JsonSchema;
+use schemars::generate::SchemaSettings;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-
-use plumb_resources::str::DEFAULT_LANGUAGE;
 
 use crate::catalog;
 use crate::entity::{self, CallLimits, Direction};
@@ -20,181 +25,336 @@ const INSTRUCTIONS: &str = "Plumb reads The Sims 2's game data and installed mod
 addressed by key URIs, plumb:TYPE/GROUP/INSTANCE in hex (plumb:BHAV/7FD46CD0/2042), with \
 local:<file stem> as the group of a package's local resources.";
 
-/// The names of the tools, each also a `plumb resource` subcommand.
-pub fn tool_names() -> Vec<String> {
-    let tools = tools();
-    let names = tools.as_array().into_iter().flatten();
-    names.filter_map(|t| t["name"].as_str().map(str::to_owned)).collect()
+/// How a tool's HTTP route takes its arguments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Http {
+    /// A GET route reading the query string.
+    Query,
+    /// A POST route reading a JSON body, as the MCP tool reads its arguments.
+    Json,
+    /// No route.
+    None,
 }
 
-fn tools() -> Value {
-    let key = json!({
-        "type": "string",
-        "description": "Key URI or TYPE/GROUP/INSTANCE[/RESOURCE] in hex, e.g. plumb:OBJD/7F03B3AF/41A7"
+type Run = Box<dyn Fn(&Workspace, Value) -> anyhow::Result<String> + Send + Sync>;
+
+/// A tool: its name, its arguments' `plumb-api` request type, and what it answers.
+pub(crate) struct Tool {
+    name: &'static str,
+    description: &'static str,
+    http: Http,
+    schema: fn() -> Value,
+    /// The arguments read as the tool reads them, serialized back with every default filled in.
+    normalized: fn(Value) -> anyhow::Result<Value>,
+    /// The same from a query string, read as the tool's GET route reads it.
+    query_normalized: fn(&str) -> anyhow::Result<Value>,
+    run: Run,
+}
+
+/// Tool `name`, taking arguments of type `T`.
+pub(crate) fn tool<T>(
+    name: &'static str,
+    http: Http,
+    description: &'static str,
+    run: fn(&Workspace, T) -> anyhow::Result<String>,
+) -> Tool
+where
+    T: DeserializeOwned + Serialize + JsonSchema + 'static,
+{
+    Tool {
+        name,
+        description,
+        http,
+        schema: input_schema::<T>,
+        normalized: |args| Ok(serde_json::to_value(arguments::<T>(args)?)?),
+        query_normalized: |query| {
+            let args: T = crate::http::query_args(query).map_err(|e| anyhow::anyhow!(api::BadArgument(e)))?;
+            Ok(serde_json::to_value(args)?)
+        },
+        run: Box::new(move |ws, args| run(ws, arguments(args)?)),
+    }
+}
+
+/// A tool's arguments, refused with the argument at fault when they don't fit `T`.
+fn arguments<T: DeserializeOwned>(args: Value) -> anyhow::Result<T> {
+    let args = if args.is_null() { json!({}) } else { args };
+    serde_path_to_error::deserialize(args).map_err(|e| anyhow::anyhow!(api::BadArgument(e.to_string())))
+}
+
+/// The input schema of a tool taking `T`: subschemas inline, optional arguments as their type
+/// alone rather than also null, and no title or description, which the tool has. Each argument's
+/// description, default and range come from its field.
+fn input_schema<T: JsonSchema>() -> Value {
+    let settings = SchemaSettings::draft2020_12().with(|s| {
+        s.inline_subschemas = true;
+        s.meta_schema = None;
     });
-    let tree = json!({
-        "type": "string",
-        "description": "A BHAV key or plumb:tree/<GROUP>/<INSTANCE>, e.g. plumb:BHAV/7FD46CD0/105"
-    });
-    let tools = json!([
-        {
-            "name": "overrides",
-            "description": "The copies of a resource the game loads, from the game and installed mods, the winning one first. Same as `plumb resource overrides`.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "key": key,
-                    "fields": {"type": "boolean", "description": "Also the fields each copy changes in the one beneath it"}
-                },
-                "required": ["key"]
-            }
-        },
-        {
-            "name": "references",
-            "description": "What a resource refers to (trees it calls, constants and strings it reads, objects it names) and the loaded resources referring to it (callers, interactions and hooks running a tree, readers of a table, trees naming an object's GUID). Same as `plumb resource references`.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "key": key,
-                    "limit": {"type": "integer", "description": "Most referrers to list (default 200)"}
-                },
-                "required": ["key"]
-            }
-        },
-        {
-            "name": "search",
-            "description": "Find loaded resources by key URI, object GUID, name (trees, objects, constant tables, semi-global libraries; substring) or US English string text (words, the last one as a prefix). Same as `plumb resource search`.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "text": {"type": "string"},
-                    "kind": {"type": "string", "enum": plumb_api::SearchKind::NAMES, "description": "Only hits of this kind, a page at a time from offset"},
-                    "offset": {"type": "integer", "description": "With kind: the hits to skip"},
-                    "limit": {"type": "integer", "description": "Most names and most strings to list, or with kind most hits (default 50 each)"}
-                },
-                "required": ["text"]
-            }
-        },
-        {
-            "name": "read",
-            "description": "The text form of a loaded resource, as plumb unpack writes it: BHAVs as SimAntics assembly (.sasm) with names from context, other coding resources as TOML. For a tree, syntax sima decompiles it. Same as `plumb resource read`.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "key": key,
-                    "syntax": {"type": "string", "enum": ["sima", "sasm", "sasm_exact"], "description": "For a tree: sima (decompiled), sasm (only what the game reads) or sasm_exact (byte for byte, the default)"},
-                    "owner": {"type": "string", "description": "For a semi-global or global tree: the group of the object running it, in hex; without it, the tree is read for all its users"}
-                },
-                "required": ["key"]
-            }
-        },
-        {
-            "name": "resolve",
-            "description": "A summary of what a URI names. A library (plumb:library/<group>): its trees, tables and the objects using it. An object (plumb:object/<GUID> or an OBJD key): catalog name, price, library, interactions with their trees, event hooks, trees, constant and string tables. A tree (plumb:tree/<group>/<instance> or a BHAV key): scope, owners, parameter names, what runs and calls it, what it calls. Any other key: where it comes from and its reference counts. Same as `plumb resource resolve`.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "uri": {"type": "string", "description": "plumb:object/<GUID>, plumb:tree/<GROUP>/<INSTANCE>, plumb:library/<GROUP> or a key URI"},
-                    "limit": {"type": "integer", "description": "Most callers and runs of a tree to list (default 50)"}
-                },
-                "required": ["uri"]
-            }
-        },
-        {
-            "name": "callers",
-            "description": "The trees calling a tree, and theirs, to a depth, with the interactions and event hooks running each as leaves. Same as `plumb resource callers`.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "key": tree,
-                    "depth": {"type": "integer", "description": "Levels to follow (default 3)"}
-                },
-                "required": ["key"]
-            }
-        },
-        {
-            "name": "callees",
-            "description": "The trees a tree calls, and theirs, to a depth; calls that depend on the running object are marked. Same as `plumb resource callees`.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "key": tree,
-                    "depth": {"type": "integer", "description": "Levels to follow (default 3)"}
-                },
-                "required": ["key"]
-            }
-        },
-        {
-            "name": "catalog",
-            "description": "The Buy and Build mode categories with the number of loaded objects in each, and their paths for the objects tool; objects outside the catalog are under none. Multi-tile objects count once. Same as `plumb resource catalog`.",
-            "inputSchema": {"type": "object", "properties": {}}
-        },
-        {
-            "name": "objects",
-            "description": "The loaded objects in a catalog category and its subcategories, by OBJD key with catalog name, price, the first pack that has it, library and nonzero needs ratings. Same as `plumb resource objects`.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "category": {"type": "string", "description": "A path from the catalog tool, e.g. buy/seating or build/garden/trees; none for objects outside the catalog; every object if empty"},
-                    "library": {"type": "string", "description": "Only the objects using this library: a group in hex or plumb:library/<GROUP>, from the libraries tool"},
-                    "sort": {"type": "string", "enum": ["name", "price", "pack"], "description": "Default name"},
-                    "desc": {"type": "boolean", "description": "Descending"},
-                    "offset": {"type": "integer"},
-                    "limit": {"type": "integer", "description": "Most objects to list (default 100)"}
-                }
-            }
-        },
-        {
-            "name": "libraries",
-            "description": "The semi-global libraries, the global group first, with their number of trees and of objects using them, and their plumb:library URIs for resolve and the objects tool. Same as `plumb resource libraries`.",
-            "inputSchema": {"type": "object", "properties": {}}
-        },
-        {
-            "name": "lua",
-            "description": "The game's Lua engine API: functions whose name, namespace or class contains the query, with signature, effect (pure, frame_read, frame_write, error, runs_tree, world_read, world_write, ui), the Lua states that have it, and the errors it raises. Scripts run synchronously in primitive 0x7E and nothing yields. Same as `plumb resource lua`.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "query": {"type": "string", "description": "Part of a function, namespace or class name, e.g. Lot, nBusiness, Inventory"},
-                    "limit": {"type": "integer", "description": "Most functions to list (default 50)"}
-                },
-                "required": ["query"]
-            }
-        },
-        {
-            "name": "annotate",
-            "description": "Annotates decompiled code: a comment on a node (#n15), or a name or type for a variable (#local[0]@n4), written to the tree's annotation file; or the tree's function name (#fn, field name), a parameter's name or type (#param[0]) or a result's type (#result[0]), written to its library declaration. Comments print above their nodes in Sima. An empty value removes the annotation. Same as `plumb resource annotate`.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "address": {"type": "string", "description": "plumb:tree/<GROUP>/<INSTANCE>#n<node> for a node, #local[0]@n4 or #temp[1]@entry for a variable, as Sima tokens' targets give them"},
-                    "field": {"type": "string", "enum": ["comment", "name", "type"]},
-                    "value": {"type": "string", "description": "The text; empty or absent removes the annotation"}
-                },
-                "required": ["address", "field"]
-            }
-        },
-        {
-            "name": "game_mods",
-            "description": "The mods installed in the game folder: every game package that isn't Maxis's, as known mods by name, replaced Maxis files, added packages, packages that are probably not Maxis's, and premade neighbourhoods, each with the signals behind the verdict and how sure it is. Same as `plumb resource game-mods`.",
-            "inputSchema": {"type": "object", "properties": {}}
-        },
-        {
-            "name": "history",
-            "description": "A resource's versions across the expansion and stuff packs' copies of the files the game reads from the newest pack only (objects.package and others). Same as `plumb resource history`.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "key": key,
-                    "fields": {"type": "boolean", "description": "Also the fields that changed from version to version"}
-                },
-                "required": ["key"]
+    let mut schema = settings.into_generator().into_root_schema_for::<T>().to_value();
+    if let Some(schema) = schema.as_object_mut() {
+        schema.remove("title");
+        schema.remove("description");
+        schema.entry("properties").or_insert_with(|| json!({}));
+    }
+    if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+        properties.values_mut().for_each(not_null);
+    }
+    schema
+}
+
+/// `schema` without null among its values, and its description on one line as doc comments wrap.
+fn not_null(schema: &mut Value) {
+    let Some(object) = schema.as_object_mut() else {
+        return;
+    };
+    if let Some(Value::String(description)) = object.get_mut("description") {
+        *description = description.replace('\n', " ");
+    }
+    if let Some(Value::Array(types)) = object.get_mut("type") {
+        types.retain(|t| t != "null");
+        if let [only] = types.as_slice() {
+            let only = only.clone();
+            object.insert("type".into(), only);
+        }
+    }
+    if let Some(Value::Array(values)) = object.get_mut("enum") {
+        values.retain(|v| !v.is_null());
+    }
+    for key in ["anyOf", "oneOf"] {
+        let Some(Value::Array(alternatives)) = object.get_mut(key) else {
+            continue;
+        };
+        alternatives
+            .retain(|a| a.get("type").and_then(Value::as_str) != Some("null") && a.get("const") != Some(&Value::Null));
+        if let [only] = alternatives.as_slice() {
+            let only = only.as_object().cloned().unwrap_or_default();
+            object.remove(key);
+            for (k, v) in only {
+                object.entry(k).or_insert(v);
             }
         }
-    ]);
-    let mut tools = tools.as_array().cloned().unwrap_or_default();
+    }
+}
+
+/// The arguments of `catalog`, `libraries` and `game_mods`.
+#[derive(Default, Serialize, Deserialize, JsonSchema)]
+struct NoArguments {}
+
+/// The language a `lang` argument names.
+fn language(code: Option<&str>) -> anyhow::Result<u8> {
+    crate::language::parse(code).map_err(|e| anyhow::anyhow!(api::BadArgument(e.to_string())))
+}
+
+fn tools() -> Vec<Tool> {
+    let mut tools = vec![
+        tool(
+            "overrides",
+            Http::Query,
+            "The copies of a resource the game loads, from the game and installed mods, the winning one first. Same as `plumb resource overrides`.",
+            |ws, a: api::OverridesRequest| {
+                ws.with_index(|index| Ok(text::overrides(&workspace::overrides(index, &a.key, a.fields)?)))
+            },
+        ),
+        tool(
+            "references",
+            Http::Query,
+            "What a resource refers to (trees it calls, constants and strings it reads, objects it names) and the loaded resources referring to it (callers, interactions and hooks running a tree, readers of a table, trees naming an object's GUID). Same as `plumb resource references`.",
+            |ws, a: api::ReferencesRequest| {
+                ws.with_groups(|index, groups| {
+                    let refs = workspace::references(index, groups, &a.key, a.limit.as_usize())?;
+                    Ok(text::references(&refs))
+                })
+            },
+        ),
+        tool(
+            "search",
+            Http::Query,
+            "Find loaded resources by key URI, object GUID, name (trees, objects, constant tables, semi-global libraries; substring) or string text (words, the last one as a prefix). Same as `plumb resource search`.",
+            search,
+        ),
+        tool(
+            "read",
+            Http::Query,
+            "The text form of a loaded resource, as plumb unpack writes it: BHAVs as SimAntics assembly (.sasm) with names from context, other coding resources as TOML. For a tree, syntax sima decompiles it. Same as `plumb resource read`.",
+            read,
+        ),
+        tool(
+            "resolve",
+            Http::Query,
+            "A summary of what a URI names. A library (plumb:library/<group>): its trees, tables and the objects using it. An object (plumb:object/<GUID> or an OBJD key): catalog name, price, library, interactions with their trees, event hooks, trees, constant and string tables. A tree (plumb:tree/<group>/<instance> or a BHAV key): scope, owners, parameter names, what runs and calls it, what it calls. Any other key: where it comes from and its reference counts. Same as `plumb resource resolve`.",
+            |ws, a: api::ResolveRequest| {
+                let lang = language(a.lang.as_deref())?;
+                let owner = a.owner_group()?;
+                ws.with_groups(|index, groups| {
+                    Ok(entity::resolve(index, groups, &a.key, a.limit.as_usize(), lang, owner)?.text())
+                })
+            },
+        ),
+        tool(
+            "callers",
+            Http::Query,
+            "The trees calling a tree, and theirs, to a depth, with the interactions and event hooks running each as leaves. Same as `plumb resource callers`.",
+            |ws, a| calls(ws, a, Direction::Callers),
+        ),
+        tool(
+            "callees",
+            Http::Query,
+            "The trees a tree calls, and theirs, to a depth; calls that depend on the running object are marked. Same as `plumb resource callees`.",
+            |ws, a| calls(ws, a, Direction::Callees),
+        ),
+        tool(
+            "catalog",
+            Http::Query,
+            "The Buy and Build mode categories with the number of loaded objects in each, and their paths for the objects tool; objects outside the catalog are under none. Multi-tile objects count once. Same as `plumb resource catalog`.",
+            |ws, NoArguments {}| ws.catalog().map(|c| text::catalog(&catalog::categories(&c))),
+        ),
+        tool(
+            "objects",
+            Http::Query,
+            "The loaded objects in a catalog category and its subcategories, by OBJD key with catalog name, price, the first pack that has it, library and nonzero needs ratings. Same as `plumb resource objects`.",
+            objects,
+        ),
+        tool(
+            "libraries",
+            Http::Query,
+            "The semi-global libraries, the global group first, with their number of trees and of objects using them, and their plumb:library URIs for resolve and the objects tool. Same as `plumb resource libraries`.",
+            |ws, NoArguments {}| ws.libraries().map(|l| text::libraries(&l)),
+        ),
+        tool(
+            "lua",
+            Http::None,
+            "The game's Lua engine API: functions whose name, namespace or class contains the query, with signature, effect (pure, frame_read, frame_write, error, runs_tree, world_read, world_write, ui), the Lua states that have it, and the errors it raises. Scripts run synchronously in primitive 0x7E and nothing yields. Same as `plumb resource lua`.",
+            |_, a: api::LuaRequest| Ok(crate::lua::search(&a.query, a.limit.as_usize())),
+        ),
+        tool(
+            "annotate",
+            Http::Json,
+            "Annotates decompiled code: a comment on a node (#n15), or a name or type for a variable (#local[0]@n4), written to the tree's annotation file; or the tree's function name (#fn, field name), a parameter's name or type (#param[0]) or a result's type (#result[0]), written to its library declaration. Comments print above their nodes in Sima. An empty value removes the annotation. Same as `plumb resource annotate`.",
+            |ws, a: api::Annotate| {
+                ws.with_groups(|index, groups| {
+                    let value = a.value.as_deref();
+                    let done = crate::annotations::annotate(index, groups, ws.stores(), &a.address, &a.field, value)?;
+                    let _ = ws.events.send(api::Event::Annotated {
+                        tree: done.tree.clone(),
+                    });
+                    Ok(format!("{} annotated in {}\n", done.tree, done.path))
+                })
+            },
+        ),
+        tool(
+            "game_mods",
+            Http::Query,
+            "The mods installed in the game folder: every game package that isn't Maxis's, as known mods by name, replaced Maxis files, added packages, packages that are probably not Maxis's, and premade neighbourhoods, each with the signals behind the verdict and how sure it is. Same as `plumb resource game-mods`.",
+            |ws, NoArguments {}| {
+                ws.package_rows()
+                    .map(|rows| text::game_mods(&crate::game_mods::game_mods(&rows)))
+            },
+        ),
+        tool(
+            "history",
+            Http::Query,
+            "A resource's versions across the expansion and stuff packs' copies of the files the game reads from the newest pack only (objects.package and others). Same as `plumb resource history`.",
+            |ws, a: api::HistoryRequest| {
+                ws.with_index(|index| Ok(text::history(&workspace::pack_history(index, &a.key, a.fields)?)))
+            },
+        ),
+    ];
     tools.extend(crate::saves::mcp::tools());
-    Value::Array(tools)
+    tools
+}
+
+fn search(ws: &Workspace, a: api::SearchRequest) -> anyhow::Result<String> {
+    a.check()?;
+    let lang = language(a.lang.as_deref())?;
+    let limit = a.limit.as_usize();
+    ws.with_groups(|index, groups| match a.kind {
+        None => Ok(text::search(&workspace::search(index, groups, &a.text, limit, lang)?)),
+        Some(kind) => {
+            let offset = a.offset.as_usize();
+            let page = workspace::search_kind(index, groups, &a.text, kind, offset, limit, lang)?;
+            Ok(text::search_page(&page))
+        }
+    })
+}
+
+fn read(ws: &Workspace, a: api::ReadRequest) -> anyhow::Result<String> {
+    let Some(syntax) = a.syntax else {
+        return ws.with_groups(|index, groups| {
+            let text = workspace::read_copy(index, groups, &a.key, a.copy.as_deref())?;
+            Ok(text::resource_text(&text))
+        });
+    };
+    ws.with_groups(|index, groups| {
+        let request = source::SourceRequest {
+            key: &a.key,
+            syntax,
+            owner: a.owner.as_deref(),
+            copy: a.copy.as_deref(),
+        };
+        Ok(text::source(&source::source(index, groups, ws.sources(), request)?))
+    })
+}
+
+fn calls(ws: &Workspace, a: api::CallsRequest, direction: Direction) -> anyhow::Result<String> {
+    let lang = language(a.lang.as_deref())?;
+    let owner = a.owner_group()?;
+    let limits = CallLimits {
+        depth: a.depth.get(),
+        ..CallLimits::default()
+    };
+    ws.with_groups(|index, groups| {
+        let tree = entity::calls(index, groups, &a.key, direction, limits, lang, owner)?;
+        Ok(text::call_tree(&tree))
+    })
+}
+
+fn objects(ws: &Workspace, a: api::ObjectsRequest) -> anyhow::Result<String> {
+    let lang = language(a.lang.as_deref())?;
+    let library = a.library.as_deref().map(catalog::parse_library).transpose()?;
+    let all = ws.catalog()?;
+    let filter = catalog::Filter {
+        category: &a.category,
+        library,
+    };
+    let offset = usize::try_from(a.offset).unwrap_or(usize::MAX);
+    let page = catalog::objects_in(&all, filter, a.sort, a.desc, offset, a.limit.as_usize(), lang);
+    Ok(text::objects(&a.category, &page))
+}
+
+/// The names of the tools, each also a `plumb resource` subcommand.
+pub fn tool_names() -> Vec<String> {
+    tools().iter().map(|t| t.name.to_owned()).collect()
+}
+
+/// Tool `name`'s input schema.
+pub fn input_schema_of(name: &str) -> Option<Value> {
+    tools().iter().find(|t| t.name == name).map(|t| (t.schema)())
+}
+
+/// Tool `name`'s arguments `args` read as the tool reads them, serialized back with every default
+/// filled in.
+pub fn mcp_arguments(name: &str, args: Value) -> Option<anyhow::Result<Value>> {
+    tools().iter().find(|t| t.name == name).map(|t| (t.normalized)(args))
+}
+
+/// Tool `name`'s arguments read from `query` as its GET route reads them, serialized back with
+/// every default filled in, with how the route takes them. A POST route reads its JSON body as
+/// [`mcp_arguments`] does.
+pub fn http_arguments(name: &str, query: &str) -> Option<(Http, anyhow::Result<Value>)> {
+    let tools = tools();
+    let tool = tools.iter().find(|t| t.name == name)?;
+    Some((tool.http, (tool.query_normalized)(query)))
+}
+
+fn tools_list() -> Value {
+    let tools = tools();
+    let list = tools.iter().map(|t| {
+        json!({
+            "name": t.name,
+            "description": t.description,
+            "inputSchema": (t.schema)(),
+        })
+    });
+    Value::Array(list.collect())
 }
 
 /// The answer to one JSON-RPC message.
@@ -235,7 +395,7 @@ pub fn handle(ws: &Arc<Workspace>, session: Option<&str>, message: &Value) -> An
             }))
         }
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({"tools": tools()})),
+        "tools/list" => Ok(json!({"tools": tools_list()})),
         "tools/call" => {
             if let Some(session) = session {
                 let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
@@ -264,142 +424,15 @@ fn uri_of(args: Option<&Value>) -> Option<String> {
     })
 }
 
-fn call(ws: &Arc<Workspace>, params: &Value) -> Value {
+fn call(ws: &Workspace, params: &Value) -> Value {
     let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
     let args = params.get("arguments").cloned().unwrap_or(Value::Null);
-    let key = args.get("key").and_then(Value::as_str).unwrap_or_default();
-    let fields = args.get("fields").and_then(Value::as_bool).unwrap_or(false);
-    let answer = match name {
-        "overrides" => ws.with_index(|index| Ok(text::overrides(&workspace::overrides(index, key, fields)?))),
-        "lua" => {
-            let query = args.get("query").and_then(Value::as_str).unwrap_or_default();
-            let limit = limit(&args, 50);
-            Ok(crate::lua::search(query, limit))
-        }
-        "annotate" => {
-            let address = args.get("address").and_then(Value::as_str).unwrap_or_default();
-            let field = args.get("field").and_then(Value::as_str).unwrap_or_default();
-            let value = args.get("value").and_then(Value::as_str);
-            ws.with_groups(|index, groups| {
-                let done = crate::annotations::annotate(index, groups, ws.stores(), address, field, value)?;
-                let _ = ws.events.send(plumb_api::Event::Annotated {
-                    tree: done.tree.clone(),
-                });
-                Ok(format!("{} annotated in {}\n", done.tree, done.path))
-            })
-        }
-        "history" => ws.with_index(|index| Ok(text::history(&workspace::pack_history(index, key, fields)?))),
-        "read" => match args.get("syntax").and_then(Value::as_str) {
-            None => ws.with_index(|index| Ok(text::resource_text(&workspace::read(index, key)?))),
-            Some(syntax) => {
-                let owner = args.get("owner").and_then(Value::as_str);
-                ws.with_groups(|index, groups| {
-                    Ok(text::source(&source::source(
-                        index,
-                        groups,
-                        ws.sources(),
-                        source::SourceRequest {
-                            owner,
-                            ..source::SourceRequest::new(key, syntax.parse()?)
-                        },
-                    )?))
-                })
-            }
-        },
-        "references" => {
-            let limit = limit(&args, 200);
-            ws.with_groups(|index, groups| Ok(text::references(&workspace::references(index, groups, key, limit)?)))
-        }
-        "resolve" => {
-            let uri = args.get("uri").and_then(Value::as_str).unwrap_or_default();
-            let limit = limit(&args, 50);
-            ws.with_groups(|index, groups| Ok(entity::resolve(index, groups, uri, limit, DEFAULT_LANGUAGE)?.text()))
-        }
-        "callers" | "callees" => {
-            let direction = if name == "callers" {
-                Direction::Callers
-            } else {
-                Direction::Callees
-            };
-            let mut limits = CallLimits::default();
-            if let Some(depth) = args.get("depth").and_then(Value::as_u64) {
-                limits.depth = depth.clamp(1, 10) as u32;
-            }
-            ws.with_groups(|index, groups| {
-                Ok(text::call_tree(&entity::calls(
-                    index,
-                    groups,
-                    key,
-                    direction,
-                    limits,
-                    DEFAULT_LANGUAGE,
-                    None,
-                )?))
-            })
-        }
-        "catalog" => ws.catalog().map(|c| text::catalog(&catalog::categories(&c))),
-        "game_mods" => ws
-            .package_rows()
-            .map(|rows| text::game_mods(&crate::game_mods::game_mods(&rows))),
-        "objects" => (|| -> anyhow::Result<String> {
-            let category = args.get("category").and_then(Value::as_str).unwrap_or_default();
-            let sort = args.get("sort").and_then(Value::as_str).unwrap_or("name").parse()?;
-            let desc = args.get("desc").and_then(Value::as_bool).unwrap_or(false);
-            let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
-            let limit = limit(&args, 100);
-            let library = args
-                .get("library")
-                .and_then(Value::as_str)
-                .map(catalog::parse_library)
-                .transpose()?;
-            let all = ws.catalog()?;
-            let filter = catalog::Filter { category, library };
-            let page = catalog::objects_in(&all, filter, sort, desc, offset, limit, DEFAULT_LANGUAGE);
-            Ok(text::objects(category, &page))
-        })(),
-        "libraries" => ws.libraries().map(|l| text::libraries(&l)),
-        "search" => {
-            let query = args.get("text").and_then(Value::as_str).unwrap_or_default();
-            let limit = limit(&args, 50);
-            match args.get("kind").and_then(Value::as_str) {
-                None => ws.with_groups(|index, groups| {
-                    Ok(text::search(&workspace::search(
-                        index,
-                        groups,
-                        query,
-                        limit,
-                        DEFAULT_LANGUAGE,
-                    )?))
-                }),
-                Some(kind) => (|| {
-                    let kind = kind.parse()?;
-                    let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
-                    ws.with_groups(|index, groups| {
-                        Ok(text::search_page(&workspace::search_kind(
-                            index,
-                            groups,
-                            query,
-                            kind,
-                            offset,
-                            limit,
-                            DEFAULT_LANGUAGE,
-                        )?))
-                    })
-                })(),
-            }
-        }
-        _ => match crate::saves::mcp::call(ws, name, &args) {
-            Some(answer) => answer,
-            None => Err(anyhow::anyhow!("no tool {name}")),
-        },
+    let answer = match tools().iter().find(|t| t.name == name) {
+        Some(tool) => (tool.run)(ws, args),
+        None => Err(anyhow::anyhow!("no tool {name}")),
     };
     match answer {
         Ok(text) => json!({"content": [{"type": "text", "text": text}], "isError": false}),
         Err(e) => json!({"content": [{"type": "text", "text": format!("{e:#}")}], "isError": true}),
     }
-}
-
-/// The `limit` argument, `default` without one, and at most 10,000 like the HTTP routes.
-fn limit(args: &Value, default: u64) -> usize {
-    args.get("limit").and_then(Value::as_u64).unwrap_or(default).min(10_000) as usize
 }

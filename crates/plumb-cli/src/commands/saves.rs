@@ -1,10 +1,11 @@
 //! `plumb resource hoods`, `hood`, `sims`, `sim`, `relationships`, `memories`, `lots`, `lot` and
-//! `save-check`: the neighbourhoods, read in place and never written. Each prints what the MCP
-//! tool of the same name answers, from the same renderer, or with `--json` the `plumb-api` type.
-//! Design: `docs/save-editing.md`.
+//! `save-check`: the neighbourhoods, read in place and never written. Each parses into the
+//! `plumb-api` request type of the MCP tool of the same name and prints what the tool answers,
+//! from the same renderer, or with `--json` the `plumb-api` type. Design: `docs/save-editing.md`.
 
 use anyhow::Result;
 use clap::{Args, Subcommand};
+use plumb_api::{HoodRequest, HoodsRequest, LotRequest, SimRequest, SimsRequest};
 use plumb_server::saves::{ObjectNames, Saves, SimFilter, text};
 
 use crate::context::Context;
@@ -13,78 +14,66 @@ use crate::context::Context;
 pub enum Command {
     /// The user's neighbourhoods and their sub-neighbourhoods, then the install's templates.
     Hoods {
-        /// Only the user's neighbourhoods.
-        #[arg(long)]
-        no_templates: bool,
+        #[command(flatten)]
+        args: HoodsRequest,
         #[command(flatten)]
         out: Out,
     },
     /// A neighbourhood: families, lots, sub-neighbourhoods and counts.
     Hood {
-        /// `plumb:hood/N001`, `N001`, `N001_University001`, `U001?template=EP1`.
-        hood: String,
+        #[command(flatten)]
+        args: HoodRequest,
         #[command(flatten)]
         out: Out,
     },
     /// A neighbourhood's sims.
     Sims {
-        /// `plumb:hood/N001` or `N001`.
-        hood: String,
-        /// Only this family's members.
-        #[arg(long)]
-        family: Option<u32>,
-        /// Only the family living on this lot.
-        #[arg(long)]
-        lot: Option<u32>,
-        #[arg(long, default_value_t = 0)]
-        offset: usize,
-        /// Most sims to list.
-        #[arg(long, default_value_t = 1000)]
-        limit: usize,
+        #[command(flatten)]
+        args: SimsRequest,
         #[command(flatten)]
         out: Out,
     },
     /// A sim's sheet.
     Sim {
-        /// `plumb:sim/N001/0x0012` or `N001/0x12`.
-        sim: String,
+        #[command(flatten)]
+        args: SimRequest,
         #[command(flatten)]
         out: Out,
     },
     /// A sim's relationships both ways, with its family ties.
     #[command(visible_alias = "rels")]
     Relationships {
-        /// `plumb:sim/N001/0x0012` or `N001/0x12`.
-        sim: String,
+        #[command(flatten)]
+        args: SimRequest,
         #[command(flatten)]
         out: Out,
     },
     /// A sim's memories and gossip, then its tokens and inventory.
     Memories {
-        /// `plumb:sim/N001/0x0012` or `N001/0x12`.
-        sim: String,
+        #[command(flatten)]
+        args: SimRequest,
         #[command(flatten)]
         out: Out,
     },
     /// A neighbourhood's lots.
     Lots {
-        /// `plumb:hood/N001` or `N001`.
-        hood: String,
+        #[command(flatten)]
+        args: HoodRequest,
         #[command(flatten)]
         out: Out,
     },
     /// A lot's description.
     Lot {
-        /// `plumb:lot/N001/11` or `N001/11`.
-        lot: String,
+        #[command(flatten)]
+        args: LotRequest,
         #[command(flatten)]
         out: Out,
     },
     /// The invariants over a neighbourhood package, read-only.
     #[command(alias = "save_check")]
     SaveCheck {
-        /// `plumb:hood/N001` or `N001`.
-        hood: String,
+        #[command(flatten)]
+        args: HoodRequest,
         #[command(flatten)]
         out: Out,
     },
@@ -113,25 +102,39 @@ impl Command {
         let config = cx.config()?;
         let saves = Saves::new(&config.game_dir, config.user_dir.as_deref());
         match self {
-            Self::Hoods { no_templates, out } => out.print(&saves.hoods(!no_templates), |h| text::hoods(h)),
-            Self::Hood { hood, out } => out.print(&saves.hood(&hood)?, text::hood),
-            Self::Sims {
-                hood,
-                family,
-                lot,
-                offset,
-                limit,
-                out,
-            } => {
-                let page = saves.sims(&hood, SimFilter { family, lot }, &names(cx), offset, limit)?;
+            Self::Hoods { args, out } => out.print(&saves.hoods(args.templates), |h| text::hoods(h)),
+            Self::Hood { args, out } => out.print(&saves.hood(&args.address())?, text::hood),
+            Self::Sims { args, out } => {
+                let filter = SimFilter {
+                    family: args.family,
+                    lot: args.lot,
+                };
+                let offset = usize::try_from(args.offset).unwrap_or(usize::MAX);
+                let page = saves.sims(&args.address(), filter, &names(cx), offset, args.limit.as_usize())?;
                 out.print(&page, text::sims)
             }
-            Self::Sim { sim, out } => out.print(&saves.sim(&sim, &names(cx))?, text::sim),
-            Self::Relationships { sim, out } => out.print(&saves.relationships(&sim)?, text::relationships),
-            Self::Memories { sim, out } => out.print(&saves.memories(&sim, &names(cx))?, text::memories),
-            Self::Lots { hood, out } => out.print(&saves.lots(&hood)?, |l| text::lots(l)),
-            Self::Lot { lot, out } => out.print(&saves.lot(&lot)?, text::lot),
-            Self::SaveCheck { hood, out } => out.print(&saves.check(&hood)?, text::check),
+            Self::Sim { args, out } => out.print(&saves.sim(&args.address(), &names(cx))?, text::sim),
+            Self::Relationships { args, out } => out.print(&saves.relationships(&args.address())?, text::relationships),
+            Self::Memories { args, out } => out.print(&saves.memories(&args.address(), &names(cx))?, text::memories),
+            Self::Lots { args, out } => out.print(&saves.lots(&args.address())?, |l| text::lots(l)),
+            Self::Lot { args, out } => out.print(&saves.lot(&args.address())?, text::lot),
+            Self::SaveCheck { args, out } => out.print(&saves.check(&args.address())?, text::check),
+        }
+    }
+
+    /// The arguments of the MCP tool this command is, as JSON with every default filled in.
+    #[cfg(test)]
+    pub fn arguments(&self) -> Option<serde_json::Value> {
+        match self {
+            Self::Hoods { args, .. } => serde_json::to_value(args).ok(),
+            Self::Sims { args, .. } => serde_json::to_value(args).ok(),
+            Self::Hood { args, .. } | Self::Lots { args, .. } | Self::SaveCheck { args, .. } => {
+                serde_json::to_value(args).ok()
+            }
+            Self::Sim { args, .. } | Self::Relationships { args, .. } | Self::Memories { args, .. } => {
+                serde_json::to_value(args).ok()
+            }
+            Self::Lot { args, .. } => serde_json::to_value(args).ok(),
         }
     }
 }

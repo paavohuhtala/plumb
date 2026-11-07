@@ -1,17 +1,18 @@
 //! `plumb resource`: one resource in the effective view of the game and installed mods, read from
 //! the indexes. Each command prints what the MCP tool of the same name answers, from the same
-//! renderer.
+//! renderer, and parses into the tool's `plumb-api` request type, so its arguments and defaults
+//! are the tool's.
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 use clap::Subcommand;
+use plumb_api as api;
 use plumb_core::Package;
 use plumb_db::{GroupQuery, KeyQuery};
-use plumb_resources::str::DEFAULT_LANGUAGE;
-use plumb_server::catalog::{self, Catalog, Sort};
+use plumb_server::catalog::{self, Catalog};
 use plumb_server::entity::{self, CallLimits, Direction};
-use plumb_server::{source, text, workspace};
+use plumb_server::{language, source, text, workspace};
 use plumb_source::{Form, LOCAL_GROUP, Layout, PackageSymbols};
 
 use crate::context::Context;
@@ -21,18 +22,11 @@ pub enum Command {
     /// The text form of a resource, with names from context: BHAVs as `.sasm`, other coding
     /// resources as TOML.
     Read {
-        /// `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex, e.g. `BHAV/7FD46CD0/105`.
-        key: String,
+        #[command(flatten)]
+        args: api::ReadRequest,
         /// Read the resource from this package file instead, with names from the package alone.
         #[arg(long)]
         package: Option<PathBuf>,
-        /// For a tree: `sima`, `sasm` or `sasm_exact`. Without it, the text form `unpack` writes.
-        #[arg(long)]
-        syntax: Option<String>,
-        /// For a shared tree: the group of the object running it, in hex. Without it, the tree is
-        /// read for all its users.
-        #[arg(long)]
-        owner: Option<String>,
     },
     /// A BHAV decompiled to Sima, with names from context.
     Decompile {
@@ -47,78 +41,22 @@ pub enum Command {
     },
     /// What a resource refers to and the loaded resources referring to it.
     #[command(visible_alias = "refs")]
-    References {
-        /// `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex, e.g. `BHAV/7FD46CD0/105`.
-        key: String,
-        /// Most referrers to list.
-        #[arg(long, default_value_t = 200)]
-        limit: usize,
-    },
+    References(api::ReferencesRequest),
     /// The live copies of a resource in the game and user content, the winning one first.
-    Overrides {
-        /// `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex, e.g. `BHAV/7FD46CD0/2042`.
-        key: String,
-        /// Also the fields each copy changes in the one beneath it.
-        #[arg(long)]
-        fields: bool,
-    },
+    Overrides(api::OverridesRequest),
     /// A resource's versions across the packs' copies of the folders the game reads from the
     /// newest pack only.
-    History {
-        /// `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex, e.g. `OBJD/7F03B3AF/41A7`.
-        key: String,
-        /// Also the fields that changed from version to version.
-        #[arg(long)]
-        fields: bool,
-    },
+    History(api::HistoryRequest),
     /// A summary of an object, a tree, a library or any other resource.
-    Resolve {
-        /// `plumb:object/<GUID>`, `plumb:tree/<GROUP>/<INSTANCE>`, `plumb:library/<GROUP>` or a key,
-        /// e.g. `OBJD/7F03B3AF/41A7`.
-        uri: String,
-        /// Most callers and runs of a tree to list.
-        #[arg(long, default_value_t = 50)]
-        limit: usize,
-    },
+    Resolve(api::ResolveRequest),
     /// The trees calling a tree, and theirs, with the interactions and hooks running each.
-    Callers {
-        /// A BHAV key or `plumb:tree/<GROUP>/<INSTANCE>`.
-        key: String,
-        /// Levels to follow.
-        #[arg(long, default_value_t = 3)]
-        depth: u32,
-    },
+    Callers(api::CallsRequest),
     /// The trees a tree calls, and theirs.
-    Callees {
-        /// A BHAV key or `plumb:tree/<GROUP>/<INSTANCE>`.
-        key: String,
-        /// Levels to follow.
-        #[arg(long, default_value_t = 3)]
-        depth: u32,
-    },
+    Callees(api::CallsRequest),
     /// The Buy and Build mode categories with their object counts and paths.
     Catalog,
     /// The loaded objects in a catalog category and its subcategories.
-    Objects {
-        /// A path from `catalog`, e.g. `buy/seating`; `none` for objects outside the catalog;
-        /// every object if left out.
-        #[arg(default_value = "")]
-        category: String,
-        /// `name`, `price` or `pack`.
-        #[arg(long, default_value = "name")]
-        sort: Sort,
-        /// Descending.
-        #[arg(long)]
-        desc: bool,
-        #[arg(long, default_value_t = 0)]
-        offset: usize,
-        /// Most objects to list.
-        #[arg(long, default_value_t = 100)]
-        limit: usize,
-        /// Only the objects using this library: a group in hex or `plumb:library/<GROUP>`.
-        #[arg(long)]
-        library: Option<String>,
-    },
+    Objects(api::ObjectsRequest),
     /// The semi-global libraries, the global group first, with their tree and object counts.
     Libraries,
     /// The mods installed in the game folder: the game packages that aren't Maxis's, by mod
@@ -137,34 +75,11 @@ pub enum Command {
         out: PathBuf,
     },
     /// The game's Lua engine API: functions whose name, namespace or class contains `query`.
-    Lua {
-        query: String,
-        /// Most functions to list.
-        #[arg(long, default_value_t = 50)]
-        limit: usize,
-    },
+    Lua(api::LuaRequest),
     /// Annotate decompiled code: a comment on a node, or a name or type for a variable.
-    Annotate {
-        /// `plumb:tree/<GROUP>/<INSTANCE>#n15` for a node, `#local[0]@n4` for a variable.
-        address: String,
-        /// `comment`, `name` or `type`.
-        field: String,
-        /// The text; without it the annotation is removed.
-        value: Option<String>,
-    },
+    Annotate(api::Annotate),
     /// Find loaded resources by key, GUID, name or string text.
-    Search {
-        text: String,
-        /// Most names and most strings to list, or with `--kind` most hits.
-        #[arg(long, default_value_t = 50)]
-        limit: usize,
-        /// Only hits of this kind (`tree`, `object`, `string`, …), a page at a time.
-        #[arg(long)]
-        kind: Option<plumb_api::SearchKind>,
-        /// With `--kind`: the hits to skip.
-        #[arg(long, default_value_t = 0)]
-        offset: usize,
-    },
+    Search(api::SearchRequest),
     /// The neighbourhoods: `hoods`, `hood`, `sims`, `sim`, `relationships`, `memories`, `lots`,
     /// `lot`, `save-check`.
     #[command(flatten)]
@@ -177,15 +92,14 @@ impl Command {
             return c.run(cx);
         }
         if let Self::Read {
-            key,
+            args,
             package: Some(package),
-            ..
         } = &self
         {
-            return read_package(package, key);
+            return read_package(package, &args.key);
         }
-        if let Self::Lua { query, limit } = &self {
-            print!("{}", plumb_server::lua::search(query, *limit));
+        if let Self::Lua(a) = &self {
+            print!("{}", plumb_server::lua::search(&a.query, a.limit.as_usize()));
             return Ok(());
         }
         if let Self::Decompile { key, package, level } = &self {
@@ -193,75 +107,71 @@ impl Command {
         }
         let index = cx.setup()?.paths.open()?;
         let out = match self {
-            Self::Decompile { .. } | Self::Lua { .. } | Self::Saves(_) => unreachable!(),
+            Self::Decompile { .. } | Self::Lua(_) | Self::Saves(_) => unreachable!(),
             Self::Image { key, mip, out } => {
                 cx.check_output(&out)?;
                 let png = plumb_server::image::png(&index, &key, None, mip)?;
                 std::fs::write(&out, &png).with_context(|| format!("writing {}", out.display()))?;
                 format!("{key} mip {mip}: {} bytes to {}\n", png.len(), out.display())
             }
-            Self::Read { key, syntax: None, .. } => text::resource_text(&workspace::read(&index, &key)?),
-            Self::Read {
-                key,
-                syntax: Some(syntax),
-                owner,
-                ..
-            } => text::source(&source::source(
+            Self::Read { args, .. } => match args.syntax {
+                None => text::resource_text(&workspace::read_copy(
+                    &index,
+                    &index.groups()?,
+                    &args.key,
+                    args.copy.as_deref(),
+                )?),
+                Some(syntax) => text::source(&source::source(
+                    &index,
+                    &index.groups()?,
+                    source::Sources {
+                        annotations: &cx.annotations()?,
+                        library: &cx.library()?,
+                        cache: &source::SourceCache::default(),
+                        generation: 0,
+                        results: None,
+                    },
+                    source::SourceRequest {
+                        key: &args.key,
+                        syntax,
+                        owner: args.owner.as_deref(),
+                        copy: args.copy.as_deref(),
+                    },
+                )?),
+            },
+            Self::References(a) => text::references(&workspace::references(
                 &index,
                 &index.groups()?,
-                source::Sources {
-                    annotations: &cx.annotations()?,
-                    library: &cx.library()?,
-                    cache: &source::SourceCache::default(),
-                    generation: 0,
-                    results: None,
-                },
-                source::SourceRequest {
-                    owner: owner.as_deref(),
-                    ..source::SourceRequest::new(&key, syntax.parse()?)
-                },
+                &a.key,
+                a.limit.as_usize(),
             )?),
-            Self::References { key, limit } => {
-                text::references(&workspace::references(&index, &index.groups()?, &key, limit)?)
+            Self::Overrides(a) => text::overrides(&workspace::overrides(&index, &a.key, a.fields)?),
+            Self::History(a) => text::history(&workspace::pack_history(&index, &a.key, a.fields)?),
+            Self::Search(a) => {
+                a.check()?;
+                let lang = language::parse(a.lang.as_deref())?;
+                let (groups, limit) = (index.groups()?, a.limit.as_usize());
+                match a.kind {
+                    None => text::search(&workspace::search(&index, &groups, &a.text, limit, lang)?),
+                    Some(kind) => {
+                        let offset = a.offset.as_usize();
+                        let page = workspace::search_kind(&index, &groups, &a.text, kind, offset, limit, lang)?;
+                        text::search_page(&page)
+                    }
+                }
             }
-            Self::Overrides { key, fields } => text::overrides(&workspace::overrides(&index, &key, fields)?),
-            Self::History { key, fields } => text::history(&workspace::pack_history(&index, &key, fields)?),
-            Self::Search {
-                text,
-                limit,
-                kind: None,
-                ..
-            } => text::search(&workspace::search(
-                &index,
-                &index.groups()?,
-                &text,
-                limit,
-                DEFAULT_LANGUAGE,
-            )?),
-            Self::Search {
-                text,
-                limit,
-                kind: Some(kind),
-                offset,
-            } => text::search_page(&workspace::search_kind(
-                &index,
-                &index.groups()?,
-                &text,
-                kind,
-                offset,
-                limit,
-                DEFAULT_LANGUAGE,
-            )?),
             Self::Libraries => {
                 let catalog = Catalog::read(&index)?;
                 text::libraries(&catalog::libraries(&catalog, &workspace::tree_counts(&index)?))
             }
-            Self::Resolve { uri, limit } => {
-                entity::resolve(&index, &index.groups()?, &uri, limit, DEFAULT_LANGUAGE)?.text()
+            Self::Resolve(a) => {
+                let lang = language::parse(a.lang.as_deref())?;
+                let owner = a.owner_group()?;
+                entity::resolve(&index, &index.groups()?, &a.key, a.limit.as_usize(), lang, owner)?.text()
             }
-            Self::Callers { key, depth } => calls(&index, &key, Direction::Callers, depth)?,
-            Self::Callees { key, depth } => calls(&index, &key, Direction::Callees, depth)?,
-            Self::Annotate { address, field, value } => {
+            Self::Callers(a) => calls(&index, &a, Direction::Callers)?,
+            Self::Callees(a) => calls(&index, &a, Direction::Callees)?,
+            Self::Annotate(a) => {
                 let done = plumb_server::annotations::annotate(
                     &index,
                     &index.groups()?,
@@ -270,57 +180,64 @@ impl Command {
                         library: &cx.library()?,
                         generation: 0,
                     },
-                    &address,
-                    &field,
-                    value.as_deref(),
+                    &a.address,
+                    &a.field,
+                    a.value.as_deref(),
                 )?;
                 format!("{} annotated in {}\n", done.tree, done.path)
             }
             Self::Catalog => text::catalog(&catalog::categories(&Catalog::read(&index)?)),
             Self::GameMods => text::game_mods(&plumb_server::game_mods::game_mods(&index.packages()?)),
-            Self::Objects {
-                category,
-                sort,
-                desc,
-                offset,
-                limit,
-                library,
-            } => {
+            Self::Objects(a) => {
+                let lang = language::parse(a.lang.as_deref())?;
                 let filter = catalog::Filter {
-                    category: &category,
-                    library: library.as_deref().map(catalog::parse_library).transpose()?,
+                    category: &a.category,
+                    library: a.library.as_deref().map(catalog::parse_library).transpose()?,
                 };
-                let page = catalog::objects_in(
-                    &Catalog::read(&index)?,
-                    filter,
-                    sort,
-                    desc,
-                    offset,
-                    limit,
-                    DEFAULT_LANGUAGE,
-                );
-                text::objects(&category, &page)
+                let offset = usize::try_from(a.offset).unwrap_or(usize::MAX);
+                let catalog = Catalog::read(&index)?;
+                let page = catalog::objects_in(&catalog, filter, a.sort, a.desc, offset, a.limit.as_usize(), lang);
+                text::objects(&a.category, &page)
             }
         };
         print!("{out}");
         Ok(())
     }
+
+    /// The arguments of the MCP tool this command is, as JSON with every default filled in;
+    /// `None` for a command that is no tool.
+    #[cfg(test)]
+    pub fn arguments(&self) -> Option<serde_json::Value> {
+        fn json<T: serde::Serialize>(args: &T) -> Option<serde_json::Value> {
+            serde_json::to_value(args).ok()
+        }
+        match self {
+            Self::Read { args, .. } => json(args),
+            Self::References(a) => json(a),
+            Self::Overrides(a) => json(a),
+            Self::History(a) => json(a),
+            Self::Resolve(a) => json(a),
+            Self::Callers(a) | Self::Callees(a) => json(a),
+            Self::Objects(a) => json(a),
+            Self::Lua(a) => json(a),
+            Self::Annotate(a) => json(a),
+            Self::Search(a) => json(a),
+            Self::Catalog | Self::Libraries | Self::GameMods => Some(serde_json::json!({})),
+            Self::Saves(c) => c.arguments(),
+            Self::Decompile { .. } | Self::Image { .. } => None,
+        }
+    }
 }
 
-fn calls(index: &plumb_db::Index, key: &str, direction: Direction, depth: u32) -> Result<String> {
+fn calls(index: &plumb_db::Index, a: &api::CallsRequest, direction: Direction) -> Result<String> {
+    let lang = language::parse(a.lang.as_deref())?;
+    let owner = a.owner_group()?;
     let limits = CallLimits {
-        depth,
+        depth: a.depth.get(),
         ..CallLimits::default()
     };
-    Ok(text::call_tree(&entity::calls(
-        index,
-        &index.groups()?,
-        key,
-        direction,
-        limits,
-        DEFAULT_LANGUAGE,
-        None,
-    )?))
+    let tree = entity::calls(index, &index.groups()?, &a.key, direction, limits, lang, owner)?;
+    Ok(text::call_tree(&tree))
 }
 
 /// The package's first entry for `query`, a local group matching either stored form,
@@ -398,4 +315,156 @@ fn decompile(cx: &Context, key: &str, package: Option<&Path>, level: u8) -> Resu
     scopes.dedup();
     let view = index.group_view(&scopes)?;
     print(&view, u32::try_from(scope).unwrap_or(u32::MAX))
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::Parser;
+    use plumb_server::{ToolHttp, http_arguments, input_schema_of, mcp_arguments, mcp_tool_names};
+    use serde_json::{Map, Value, json};
+
+    use super::Command;
+
+    #[derive(Parser)]
+    struct Resource {
+        #[command(subcommand)]
+        command: Command,
+    }
+
+    /// The required arguments of each tool, in the order its command takes them.
+    const REQUIRED: &[(&str, &[(&str, &str)])] = &[
+        ("overrides", &[("key", "BHAV/7FD46CD0/2042")]),
+        ("references", &[("key", "BHAV/7FD46CD0/2042")]),
+        ("search", &[("text", "lot")]),
+        ("read", &[("key", "BHAV/7FD46CD0/2042")]),
+        ("resolve", &[("key", "plumb:object/0x12345678")]),
+        ("callers", &[("key", "plumb:tree/7FD46CD0/105")]),
+        ("callees", &[("key", "plumb:tree/7FD46CD0/105")]),
+        ("catalog", &[]),
+        ("objects", &[]),
+        ("libraries", &[]),
+        ("lua", &[("query", "Lot")]),
+        (
+            "annotate",
+            &[("address", "plumb:tree/7FD46CD0/105"), ("field", "comment")],
+        ),
+        ("game_mods", &[]),
+        ("history", &[("key", "OBJD/7F03B3AF/41A7")]),
+        ("hoods", &[]),
+        ("hood", &[("uri", "N001")]),
+        ("sims", &[("uri", "N001")]),
+        ("sim", &[("uri", "N001/0x12")]),
+        ("relationships", &[("uri", "N001/0x12")]),
+        ("memories", &[("uri", "N001/0x12")]),
+        ("lots", &[("uri", "N001")]),
+        ("lot", &[("uri", "N001/11")]),
+        ("save_check", &[("uri", "N001")]),
+    ];
+
+    fn required(tool: &str) -> &'static [(&'static str, &'static str)] {
+        let sample = REQUIRED.iter().find(|(t, _)| *t == tool);
+        sample.unwrap_or_else(|| panic!("no sample arguments for {tool}")).1
+    }
+
+    /// `required` and `extra` as MCP arguments, an HTTP query string and command-line arguments.
+    fn given(required: &[(&str, &str)], extra: &[(&str, u64)]) -> (Value, String, Vec<String>) {
+        let mut json: Map<String, Value> = required.iter().map(|&(n, v)| (n.into(), json!(v))).collect();
+        let mut query: Vec<String> = required.iter().map(|(n, v)| format!("{n}={v}")).collect();
+        let mut argv: Vec<String> = required.iter().map(|(_, v)| v.to_string()).collect();
+        for &(name, value) in extra {
+            json.insert(name.into(), json!(value));
+            query.push(format!("{name}={value}"));
+            argv.extend([format!("--{name}"), value.to_string()]);
+        }
+        (Value::Object(json), query.join("&"), argv)
+    }
+
+    /// What `plumb resource <tool> <argv>` reads, as the tool's arguments.
+    fn command_arguments(tool: &str, argv: &[String]) -> Result<Value, String> {
+        let argv = ["resource", tool]
+            .into_iter()
+            .map(String::from)
+            .chain(argv.iter().cloned());
+        let parsed = Resource::try_parse_from(argv).map_err(|e| e.to_string())?;
+        Ok(parsed
+            .command
+            .arguments()
+            .unwrap_or_else(|| panic!("`plumb resource {tool}` is no tool")))
+    }
+
+    /// For every MCP tool, the MCP server, the tool's HTTP route and its `plumb resource` command
+    /// read the same arguments from the required ones alone, with the defaults its input schema
+    /// states.
+    #[test]
+    fn every_tool_reads_its_defaults_alike() {
+        for tool in mcp_tool_names() {
+            let required = required(&tool);
+            let schema = input_schema_of(&tool).unwrap();
+            let names = schema["required"].as_array().into_iter().flatten();
+            let mut names: Vec<&str> = names.filter_map(Value::as_str).collect();
+            let mut sample: Vec<&str> = required.iter().map(|(n, _)| *n).collect();
+            names.sort_unstable();
+            sample.sort_unstable();
+            assert_eq!(names, sample, "{tool}'s required arguments");
+
+            let (json, query, argv) = given(required, &[]);
+            let mcp = mcp_arguments(&tool, json).unwrap().unwrap();
+            for (name, property) in schema["properties"].as_object().unwrap() {
+                let expected = match property.get("default") {
+                    Some(default) => default.clone(),
+                    None if sample.contains(&name.as_str()) => mcp[name].clone(),
+                    None => Value::Null,
+                };
+                assert_eq!(mcp[name], expected, "{tool}: {name} is what its schema says");
+            }
+            let (http, from_query) = http_arguments(&tool, &query).unwrap();
+            if http == ToolHttp::Query {
+                assert_eq!(from_query.unwrap(), mcp, "{tool} over HTTP");
+            }
+            assert_eq!(command_arguments(&tool, &argv).unwrap(), mcp, "plumb resource {tool}");
+        }
+    }
+
+    /// Every count takes the ends of its range and refuses a value past them, over MCP, HTTP and
+    /// the command line alike, and its description states its default and maximum.
+    #[test]
+    fn every_tool_refuses_counts_out_of_range() {
+        for tool in mcp_tool_names() {
+            let required = required(&tool);
+            let schema = input_schema_of(&tool).unwrap();
+            for (name, property) in schema["properties"].as_object().unwrap() {
+                let (Some(min), Some(max)) = (property["minimum"].as_u64(), property["maximum"].as_u64()) else {
+                    continue;
+                };
+                let description = property["description"].as_str().unwrap_or_default();
+                let default = &property["default"];
+                assert!(
+                    description.contains(&format!("default {default}")) && description.contains(&max.to_string()),
+                    "{tool}: the description of {name} states its default and maximum: {description}"
+                );
+                let mut cases = vec![(min, true), (max, true), (max + 1, false)];
+                if min > 0 {
+                    cases.push((min - 1, false));
+                }
+                for (value, fits) in cases {
+                    let (json, query, argv) = given(required, &[(name, value)]);
+                    let mcp = mcp_arguments(&tool, json).unwrap().map_err(|e| e.to_string());
+                    assert_eq!(mcp.is_ok(), fits, "{tool} over MCP with {name} {value}: {mcp:?}");
+                    let (http, from_query) = http_arguments(&tool, &query).unwrap();
+                    if http == ToolHttp::Query {
+                        let from_query = from_query.map_err(|e| e.to_string());
+                        assert_eq!(from_query.is_ok(), fits, "{tool} over HTTP with {name} {value}");
+                        if fits {
+                            assert_eq!(from_query, mcp);
+                        }
+                    }
+                    let command = command_arguments(&tool, &argv);
+                    assert_eq!(command.is_ok(), fits, "plumb resource {tool} --{name} {value}");
+                    if fits {
+                        assert_eq!(command, mcp);
+                    }
+                }
+            }
+        }
+    }
 }

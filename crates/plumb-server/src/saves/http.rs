@@ -1,16 +1,16 @@
 //! The save routes: `GET /api/hoods`, `/api/hood`, `/api/sims`, `/api/sim`,
 //! `/api/relationships`, `/api/memories`, `/api/lots`, `/api/lot` and `/api/save/check`. Each
-//! takes the entity as `uri` (`plumb:sim/N001/0x0012`, or the path without `plumb:`), with
-//! `template=<pack>` or `copy=<id>` as an alternative to the URI's own query.
+//! takes the arguments of the MCP tool of the same name: the entity as `uri`
+//! (`plumb:sim/N001/0x0012`, or the path without `plumb:`), with `template=<pack>` or `copy=<id>`
+//! as an alternative to the URI's own query.
 
 use axum::Json;
 use axum::Router;
-use axum::extract::{Query, State};
+use axum::extract::State;
 use axum::routing::get;
 use plumb_api as api;
-use serde::Deserialize;
 
-use crate::http::{Failure, Shared, blocking};
+use crate::http::{Args, Failure, Shared, blocking};
 
 pub(crate) fn routes() -> Router<Shared> {
     Router::new()
@@ -25,72 +25,29 @@ pub(crate) fn routes() -> Router<Shared> {
         .route("/api/save/check", get(check))
 }
 
-#[derive(Deserialize)]
-struct HoodsQuery {
-    /// Also the install's templates.
-    templates: Option<bool>,
-}
-
 async fn hoods(
     State(state): State<Shared>,
-    Query(q): Query<HoodsQuery>,
+    Args(q): Args<api::HoodsRequest>,
 ) -> Result<Json<Vec<api::HoodSummary>>, Failure> {
-    let templates = q.templates.unwrap_or(true);
-    Ok(Json(blocking(&state, move |ws| Ok(ws.saves.hoods(templates))).await?))
+    Ok(Json(blocking(&state, move |ws| Ok(ws.saves.hoods(q.templates))).await?))
 }
 
-#[derive(Deserialize)]
-struct EntityQuery {
-    uri: String,
-    template: Option<String>,
-    copy: Option<String>,
-}
-
-impl EntityQuery {
-    /// The address, with `template` or `copy` added to its query.
-    fn address(&self) -> String {
-        let (key, value) = match (&self.template, &self.copy) {
-            (Some(t), _) => ("template", t),
-            (None, Some(c)) => ("copy", c),
-            (None, None) => return self.uri.clone(),
-        };
-        let sep = if self.uri.contains('?') { '&' } else { '?' };
-        format!("{}{sep}{key}={value}", self.uri)
-    }
-}
-
-async fn hood(State(state): State<Shared>, Query(q): Query<EntityQuery>) -> Result<Json<api::HoodView>, Failure> {
+async fn hood(State(state): State<Shared>, Args(q): Args<api::HoodRequest>) -> Result<Json<api::HoodView>, Failure> {
     let address = q.address();
     Ok(Json(blocking(&state, move |ws| ws.saves.hood(&address)).await?))
 }
 
-#[derive(Deserialize)]
-struct SimsQuery {
-    uri: String,
-    template: Option<String>,
-    copy: Option<String>,
-    family: Option<u32>,
-    lot: Option<u32>,
-    offset: Option<usize>,
-    limit: Option<usize>,
-}
-
 async fn sims(
     State(state): State<Shared>,
-    Query(q): Query<SimsQuery>,
+    Args(q): Args<api::SimsRequest>,
 ) -> Result<Json<api::Page<api::SimRow>>, Failure> {
-    let address = EntityQuery {
-        uri: q.uri,
-        template: q.template,
-        copy: q.copy,
-    }
-    .address();
+    let address = q.address();
     let filter = crate::saves::SimFilter {
         family: q.family,
         lot: q.lot,
     };
-    let offset = q.offset.unwrap_or(0);
-    let limit = q.limit.unwrap_or(1000).min(10_000);
+    let offset = usize::try_from(q.offset).unwrap_or(usize::MAX);
+    let limit = q.limit.as_usize();
     Ok(Json(
         blocking(&state, move |ws| {
             let names = ws.object_names().unwrap_or_default();
@@ -100,7 +57,7 @@ async fn sims(
     ))
 }
 
-async fn sim(State(state): State<Shared>, Query(q): Query<EntityQuery>) -> Result<Json<api::SimSheet>, Failure> {
+async fn sim(State(state): State<Shared>, Args(q): Args<api::SimRequest>) -> Result<Json<api::SimSheet>, Failure> {
     let address = q.address();
     Ok(Json(
         blocking(&state, move |ws| {
@@ -113,7 +70,7 @@ async fn sim(State(state): State<Shared>, Query(q): Query<EntityQuery>) -> Resul
 
 async fn relationships(
     State(state): State<Shared>,
-    Query(q): Query<EntityQuery>,
+    Args(q): Args<api::SimRequest>,
 ) -> Result<Json<api::Relationships>, Failure> {
     let address = q.address();
     Ok(Json(
@@ -121,7 +78,7 @@ async fn relationships(
     ))
 }
 
-async fn memories(State(state): State<Shared>, Query(q): Query<EntityQuery>) -> Result<Json<api::Memories>, Failure> {
+async fn memories(State(state): State<Shared>, Args(q): Args<api::SimRequest>) -> Result<Json<api::Memories>, Failure> {
     let address = q.address();
     Ok(Json(
         blocking(&state, move |ws| {
@@ -132,17 +89,17 @@ async fn memories(State(state): State<Shared>, Query(q): Query<EntityQuery>) -> 
     ))
 }
 
-async fn lots(State(state): State<Shared>, Query(q): Query<EntityQuery>) -> Result<Json<Vec<api::LotRow>>, Failure> {
+async fn lots(State(state): State<Shared>, Args(q): Args<api::HoodRequest>) -> Result<Json<Vec<api::LotRow>>, Failure> {
     let address = q.address();
     Ok(Json(blocking(&state, move |ws| ws.saves.lots(&address)).await?))
 }
 
-async fn lot(State(state): State<Shared>, Query(q): Query<EntityQuery>) -> Result<Json<api::LotView>, Failure> {
+async fn lot(State(state): State<Shared>, Args(q): Args<api::LotRequest>) -> Result<Json<api::LotView>, Failure> {
     let address = q.address();
     Ok(Json(blocking(&state, move |ws| ws.saves.lot(&address)).await?))
 }
 
-async fn check(State(state): State<Shared>, Query(q): Query<EntityQuery>) -> Result<Json<api::SaveCheck>, Failure> {
+async fn check(State(state): State<Shared>, Args(q): Args<api::HoodRequest>) -> Result<Json<api::SaveCheck>, Failure> {
     let address = q.address();
     Ok(Json(blocking(&state, move |ws| ws.saves.check(&address)).await?))
 }

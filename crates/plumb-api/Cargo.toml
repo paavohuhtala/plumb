@@ -9,3 +9,9 @@ license.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ts-rs.workspace = true
+schemars.workspace = true
+clap = { workspace = true, optional = true }
+
+[features]
+# clap::Args on the tool requests, for the `plumb resource` commands.
+clap = ["dep:clap"]

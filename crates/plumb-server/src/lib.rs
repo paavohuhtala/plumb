@@ -38,7 +38,7 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 pub use daemon::{DaemonFile, daemon_path, log_path};
-pub use mcp::tool_names as mcp_tool_names;
+pub use mcp::{Http as ToolHttp, http_arguments, input_schema_of, mcp_arguments, tool_names as mcp_tool_names};
 pub use workspace::{Setup, Workspace};
 
 /// Serves `setup` on 127.0.0.1 at `port` (any free one if 0) until interrupted or asked to stop,

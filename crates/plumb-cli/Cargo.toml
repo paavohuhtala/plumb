@@ -14,7 +14,7 @@ plumb-core.workspace = true
 plumb-db.workspace = true
 plumb-resources.workspace = true
 plumb-save.workspace = true
-plumb-api.workspace = true
+plumb-api = { workspace = true, features = ["clap"] }
 plumb-server.workspace = true
 plumb-source.workspace = true
 sima.workspace = true
