@@ -18,7 +18,7 @@ const SHOW = [
   ["conflicts", "Conflicts"],
 ] as const;
 
-export function ModsPage({ path, show }: { path?: string; show?: "conflicts" }) {
+export function ModsPage({ path, show, group }: { path?: string; show?: "conflicts"; group?: string }) {
   const mods = useMods();
   const packages = mods.data?.packages ?? [];
   const byPath = new Map(packages.map((p) => [p.path, p]));
@@ -56,7 +56,7 @@ export function ModsPage({ path, show }: { path?: string; show?: "conflicts" }) 
           </section>
         )}
         {mods.data && list && packages.length > 0 && !game.length && <ModList packages={packages} />}
-        {mods.data && !path && show === "conflicts" && <ConflictList nameOf={nameOf} />}
+        {mods.data && !path && show === "conflicts" && <ConflictList nameOf={nameOf} group={group} />}
         {path && mods.data && !mod && <Note className={styles.note}>No mod at {path}</Note>}
         {mod && <ModDetailView mod={mod} nameOf={nameOf} />}
       </div>

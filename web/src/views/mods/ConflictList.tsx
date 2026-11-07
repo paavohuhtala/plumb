@@ -2,7 +2,7 @@
 // are overridden. Conflicts, whose copies differ, are grouped by the mods involved, each group with the categories of
 // its conflicts and its resources a click away; a group that is one mod patching another reads as intended.
 // Duplicates, whose copies are identical, change nothing and wait in their own section until asked for.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Conflict } from "../../api/Conflict";
 import type { ConflictGroup } from "../../api/ConflictGroup";
 import { count, num } from "../../lib/format";
@@ -13,7 +13,18 @@ import { Icon } from "../../ui/Icon";
 import { LinkButton } from "../../ui/LinkButton";
 import { Note, QueryState } from "../../ui/Note";
 import { compareRoute } from "../diff/side";
-import { categoryCounts, categoryName, groupLabel, patchText } from "./conflicts";
+import {
+  categoryCounts,
+  categoryName,
+  conflictsText,
+  groupId,
+  groupLabel,
+  modsLabel,
+  patchesText,
+  patchText,
+  resourcesText,
+  tally,
+} from "./conflicts";
 import styles from "./ModsPage.module.css";
 
 /** How many of the mods whose copies are overridden a row names before "and N more" expands the rest. */
@@ -37,7 +48,8 @@ function Overridden({ packages, nameOf }: { packages: string[]; nameOf: (p: stri
   const [all, setAll] = useState(false);
   const shown = all ? packages : packages.slice(0, OVERRIDDEN_SHOWN);
   return (
-    <>
+    // The whole list of a big group scrolls in its cell instead of stretching the table.
+    <div className={all ? styles.allOverridden : undefined}>
       <ModLinks packages={shown} nameOf={nameOf} />
       {!all && packages.length > OVERRIDDEN_SHOWN && (
         <>
@@ -47,7 +59,7 @@ function Overridden({ packages, nameOf }: { packages: string[]; nameOf: (p: stri
           </LinkButton>
         </>
       )}
-    </>
+    </div>
   );
 }
 
@@ -129,22 +141,34 @@ function Group({
   group,
   nameOf,
   open: initiallyOpen,
+  focused,
+  alike,
 }: {
   group: ConflictGroup;
   nameOf: (p: string) => string;
   open: boolean;
+  /** The route points at this group: it starts open and comes into view. The list keys a group by this, so a new
+   *  focus remounts it. */
+  focused: boolean;
+  /** Another group has the same name, so the mods are named beside it. */
+  alike: boolean;
 }) {
-  const [open, setOpen] = useState(initiallyOpen);
+  const [open, setOpen] = useState(initiallyOpen || focused);
+  const head = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focused) head.current?.scrollIntoView({ block: "nearest" });
+  }, [focused]);
   const label = groupLabel(group, nameOf);
   const patch = group.patch;
   return (
-    <div className={styles.group} data-patch={patch ? (patch.applies ? "applies" : "inert") : undefined}>
+    <div ref={head} className={styles.group} data-patch={patch ? (patch.applies ? "applies" : "inert") : undefined}>
       <button type="button" className={styles.groupHead} aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className={styles.twisty} aria-hidden="true">
           {open ? "▾" : "▸"}
         </span>
         <span className={styles.groupTitle}>{label}</span>
-        <span className={styles.dim}>{count(group.items.length, "resource")}</span>
+        {alike && group.folder && <span className={styles.dim}>{modsLabel(group, nameOf)}</span>}
+        <span className={styles.dim}>{resourcesText(group)}</span>
         <span className={styles.cats}>
           {categoryCounts(group.items).map(([c, n]) => (
             <span key={c} data-severe={c === "behaviour" || undefined}>
@@ -159,7 +183,15 @@ function Group({
           {patchText(patch, nameOf)}
         </p>
       )}
-      {open && <Resources items={group.items} nameOf={nameOf} label={`Conflicts of ${label}`} conflicts />}
+      {open && (
+        <Resources
+          items={group.items}
+          nameOf={nameOf}
+          // A patch's overrides are intended, so its resources aren't called conflicts.
+          label={`${patch ? "Resources" : "Conflicts"} of ${label}`}
+          conflicts
+        />
+      )}
     </div>
   );
 }
@@ -200,16 +232,19 @@ function Duplicates({ total, nameOf }: { total: number; nameOf: (p: string) => s
   );
 }
 
-export function ConflictList({ nameOf }: { nameOf: (path: string) => string }) {
+export function ConflictList({ nameOf, group }: { nameOf: (path: string) => string; group?: string }) {
   const groups = useConflictGroups();
   if (groups.isPending || groups.error)
     return <QueryState query={groups} loading="Reading every mod" className={styles.note} />;
   const { groups: list, duplicates } = groups.data;
-  const conflicts = list.reduce((n, g) => n + g.items.length, 0);
+  const t = tally(list);
+  const patches = patchesText(t);
+  const labels = list.map((g) => groupLabel(g, nameOf));
   return (
     <>
       <div className={styles.controls}>
-        <b>{count(conflicts, "conflict")}</b>
+        <b>{conflictsText(t)}</b>
+        {patches && <span className={t.inert ? undefined : styles.dim}>{patches}</span>}
         <span className={styles.dim}>{count(duplicates, "harmless duplicate")}</span>
         <button type="button" className={styles.help} aria-label="About mod conflicts" onClick={openConflictsDoc}>
           ?
@@ -217,8 +252,15 @@ export function ConflictList({ nameOf }: { nameOf: (path: string) => string }) {
       </div>
       <p className={styles.explain}>Mods that carry the same resource. The game uses the copy that loads last.</p>
       {list.length === 0 && <Note className={styles.note}>No mods conflict.</Note>}
-      {list.map((g) => (
-        <Group key={g.packages.join("|")} group={g} nameOf={nameOf} open={list.length === 1} />
+      {list.map((g, i) => (
+        <Group
+          key={`${groupId(g)}${groupId(g) === group ? " focused" : ""}`}
+          group={g}
+          nameOf={nameOf}
+          open={list.length === 1}
+          focused={groupId(g) === group}
+          alike={labels.indexOf(labels[i]) !== i || labels.lastIndexOf(labels[i]) !== i}
+        />
       ))}
       {duplicates > 0 && <Duplicates total={duplicates} nameOf={nameOf} />}
     </>

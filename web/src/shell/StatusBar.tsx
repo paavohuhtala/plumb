@@ -5,8 +5,9 @@ import { useGraph, useStatus } from "../lib/queries";
 import { entityKind } from "../lib/keys";
 import { useSelectedNodes } from "../lib/selection";
 import { treeRef } from "../lib/tree";
+import { navigate } from "../route";
 import { Icon } from "../ui/Icon";
-import { modProblemText, useModProblems } from "../views/problems/ModProblems";
+import { useConflictSummary } from "../views/problems/ModProblems";
 import { countText, useFocusedProblems } from "../views/problems/Problems";
 import { LanguageMenu } from "./LanguageMenu";
 import styles from "./StatusBar.module.css";
@@ -35,7 +36,8 @@ export function StatusBar() {
   const status = useStatus();
   const s = status.data;
   const problems = useFocusedProblems();
-  const modProblems = useModProblems(useEditors((e) => e.focused?.route));
+  const conflicts = useConflictSummary();
+  const onMods = useEditors((e) => e.focused?.route.view === "mods");
   return (
     <footer className={styles.status}>
       <span className={connected ? styles.live : undefined}>
@@ -51,10 +53,16 @@ export function StatusBar() {
           {countText(problems)}
         </button>
       )}
-      {modProblems?.items && (
-        <button type="button" onClick={() => useLayout.getState().setBottomTab("problems")}>
-          <Icon name={modProblems.items.length ? "alert" : "check"} size={13} />
-          {modProblemText(modProblems.items)}
+      {conflicts && (
+        // The Problems panel lists them for a Mods tab; anywhere else the button goes to the Conflicts view.
+        <button
+          type="button"
+          onClick={() =>
+            onMods ? useLayout.getState().setBottomTab("problems") : navigate({ view: "mods", show: "conflicts" })
+          }
+        >
+          <Icon name={conflicts.problems ? "alert" : "check"} size={13} />
+          {conflicts.text}
         </button>
       )}
       <NodeSelection />

@@ -20,7 +20,9 @@ test("mods list in load order, and a mod shows what it shares and which copy win
   await expect(shared).toContainText("tv-screen");
 
   await page.getByRole("contentinfo").getByRole("button", { name: "1 conflict" }).click();
-  await expect(page.getByRole("list", { name: "Problems" })).toContainText("Tuningloses to tv-set");
+  await expect(page.getByRole("list", { name: "Problems" })).toContainText(
+    "tv-fix and tv-set2 resources, Behaviour 1, Text 1",
+  );
   await expect(editors.getByRole("region", { name: "Over the game" })).toContainText("in use");
   await expect(editors.getByRole("region", { name: "Adds" })).toContainText("Fix strings");
 
@@ -34,8 +36,9 @@ test("conflicts group by the mods involved, and a group opens its resources", as
   const editors = page.getByRole("region", { name: "Editors" });
   await editors.getByRole("button", { name: "Conflicts" }).click();
   await expect(page).toHaveURL(/\/mods\?show=conflicts$/);
-  await expect(editors).toContainText("4 conflicts");
-  await expect(editors).toContainText("3 harmless duplicates");
+  // Conflicts are the groups no patch explains; patches count apart, and one that does nothing is flagged.
+  const headline = editors.locator("div", { hasText: /^1 conflict/ }).first();
+  await expect(headline).toContainText("1 conflict2 patches, 1 has no effect3 harmless duplicates");
   await expect(editors).not.toContainText(/And \d+ more/);
 
   const head = editors.getByRole("button", { name: /^tv-fix and tv-set/ });
@@ -63,8 +66,6 @@ test("conflicts group by the mods involved, and a group opens its resources", as
   await expect(names).not.toContainText("and 2 more");
   await expect(names.getByRole("button", { name: "d", exact: true })).toBeVisible();
 
-  await page.getByRole("contentinfo").getByRole("button", { name: "1 conflict" }).click();
-  await expect(page.getByRole("list", { name: "Problems" })).toContainText("tv-set hides tv-fix");
   await tuning.getByRole("button", { name: "Compare" }).click();
   await expect(page).toHaveURL(/\/diff\?a=plumb%3ABCON.*b{32}&b=plumb%3ABCON.*d{32}$/);
   await expect(editors.getByRole("region", { name: "Differences" })).toContainText("values = [1, 2]");
@@ -74,13 +75,43 @@ test("a patch reads as intended when it applies, and says why when it doesn't", 
   await visit({ view: "mods", show: "conflicts" });
   const editors = page.getByRole("region", { name: "Editors" });
   // A group whose mods share a folder is named by it.
-  await expect(editors.getByRole("button", { name: /^Hair, 2 mods/ })).toBeVisible();
+  const hair = editors.getByRole("button", { name: /^Hair, 2 mods/ });
+  await expect(hair).toBeVisible();
+  // A patch's resources aren't called conflicts.
+  await hair.click();
+  await expect(editors.getByRole("table", { name: "Resources of Hair, 2 mods" })).toBeVisible();
+  await expect(editors.getByRole("table", { name: /^Conflicts of Hair/ })).toHaveCount(0);
   const works = editors.getByText("hair-patch patches hair-base", { exact: true });
   await expect(works).toBeVisible();
   await expect(works).toHaveAttribute("title", "adds nothing\nsame keys as the base");
   await expect(
     editors.getByText("lamp-fix patches lamp, but lamp loads after it, so it has no effect", { exact: true }),
   ).toBeVisible();
+});
+
+test("the status bar and Problems panel list the conflicts and the patches that do nothing", async ({
+  page,
+  visit,
+}) => {
+  // Anywhere but a Mods tab, the status bar leads to the Conflicts view.
+  await visit({ view: "home" });
+  const status = page.getByRole("contentinfo").getByRole("button", { name: "1 conflict, 1 patch has no effect" });
+  await status.click();
+  await expect(page).toHaveURL(/\/mods\?show=conflicts$/);
+
+  // On one, it opens the Problems panel: each conflict group and each patch with no effect, but not a patch that works.
+  await status.click();
+  const problems = page.getByRole("list", { name: "Problems" });
+  await expect(problems.getByRole("listitem")).toHaveCount(2);
+  await expect(problems).toContainText("tv-fix and tv-set2 resources, Behaviour 1, Text 1");
+  await expect(problems).not.toContainText("hair-patch");
+  const editors = page.getByRole("region", { name: "Editors" });
+  await expect(editors.getByRole("table", { name: /^Resources of lamp-fix/ })).toHaveCount(0);
+
+  // A row opens its group in the Conflicts view.
+  await problems.getByRole("button", { name: /lamp-fix patches lamp/ }).click();
+  await expect(page).toHaveURL(/\/mods\?show=conflicts&group=plumb%3AXOBJ/);
+  await expect(editors.getByRole("table", { name: /^Resources of lamp-fix/ })).toBeVisible();
 });
 
 /** A duplicate: the same resource in both mods, with the same contents. */

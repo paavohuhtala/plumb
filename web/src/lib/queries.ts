@@ -137,10 +137,6 @@ export const useMods = () => useQuery({ queryKey: ["mods"], queryFn: () => getJs
 /** The game packages that aren't Maxis's, grouped by known mod and by what they are. */
 export const useGameMods = () => useQuery({ queryKey: ["game-mods"], queryFn: () => getJson("game-mods") });
 
-/** The keys two or more mods carry, those whose copies differ first. */
-export const useConflicts = (enabled = true) =>
-  useQuery({ queryKey: ["conflicts"], queryFn: () => getJson("conflicts", { limit: 2000 }), enabled });
-
 /** The conflicts between mods, grouped by the mods involved, and how many harmless duplicates there are. */
 export const useConflictGroups = (enabled = true) =>
   useQuery({ queryKey: ["conflict-groups"], queryFn: () => getJson("conflicts/groups"), enabled });

@@ -3,7 +3,6 @@
 import type { CallTree } from "../api/CallTree";
 import type { Category } from "../api/Category";
 import type { ColourOptions } from "../api/ColourOptions";
-import type { Conflicts } from "../api/Conflicts";
 import type { ConflictGroups } from "../api/ConflictGroups";
 import type { ConflictPage } from "../api/ConflictPage";
 import type { Entry } from "../api/Entry";
@@ -55,7 +54,6 @@ export type Endpoints = {
   colours: ColourOptions;
   mods: Mods;
   "mods/package": ModDetail;
-  conflicts: Conflicts;
   "conflicts/groups": ConflictGroups;
   "conflicts/duplicates": ConflictPage;
   "game-mods": GameMods;

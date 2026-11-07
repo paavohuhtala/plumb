@@ -101,6 +101,12 @@
   overflow-wrap: anywhere;
 }
 
+/* The overridden mods of a resource in full: a long list scrolls within its cell. */
+.allOverridden {
+  max-height: 140px;
+  overflow-y: auto;
+}
+
 /* One line saying what the view lists. */
 .explain {
   margin: 0;

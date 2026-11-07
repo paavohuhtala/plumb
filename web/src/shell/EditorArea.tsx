@@ -134,7 +134,7 @@ function TabContent({ tab }: { tab: EditorTab }) {
       {route.view === "docs" && <DocsPage route={route} />}
       {route.view === "lua" && <LuaPage tabId={tab.id} at={route.at} />}
       {route.view === "diff" && <DiffPage key={href(route)} a={route.a} b={route.b} />}
-      {route.view === "mods" && <ModsPage path={route.path} show={route.show} />}
+      {route.view === "mods" && <ModsPage path={route.path} show={route.show} group={route.group} />}
       {route.view === "home" && <HomePage />}
       {route.view === "resource" && !page && (
         <ResourcePage
