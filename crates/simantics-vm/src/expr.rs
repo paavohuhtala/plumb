@@ -1,36 +1,13 @@
 //! Expression (`0x02`), as confirmed in `docs/research/r3-vm-runtime.md`, "Values":
 //! arithmetic in 32 bits truncated to 16 on store, `mod=` of absolute values, division by zero
 //! raising 38, flag numbers 0–16 (13 beyond), absolute value, the 32-bit word-pair copy, and
-//! operators above `0x15` raising 1. Motives on the left are computed and stored as floats;
-//! the bitwise operators, `mod=`, absolute value and the 32-bit copy raise 19 on them.
+//! operators past [`ExprOp::Wide`] raising 1. Motives on the left are computed and stored as
+//! floats; the bitwise operators, `mod=`, absolute value and the 32-bit copy raise 19 on them.
 
-use simantics_asm::operands::Expr;
+use simantics_asm::operands::{Expr, ExprOp};
 
 use crate::data::Cx;
 use crate::error::Error;
-
-const GT: u8 = 0x00;
-const LT: u8 = 0x01;
-const EQ: u8 = 0x02;
-const ADD: u8 = 0x03;
-const SUB: u8 = 0x04;
-const ASSIGN: u8 = 0x05;
-const MUL: u8 = 0x06;
-const DIV: u8 = 0x07;
-const HAS_FLAG: u8 = 0x08;
-const SET_FLAG: u8 = 0x09;
-const CLEAR_FLAG: u8 = 0x0A;
-const INC_LT: u8 = 0x0B;
-const MOD: u8 = 0x0C;
-const AND: u8 = 0x0D;
-const GE: u8 = 0x0E;
-const LE: u8 = 0x0F;
-const NE: u8 = 0x10;
-const DEC_GT: u8 = 0x11;
-const OR: u8 = 0x12;
-const XOR: u8 = 0x13;
-const ABS: u8 = 0x14;
-const WIDE: u8 = 0x15;
 
 /// A flag operand's bit mask. Bit numbers above 16 raise 13. Flag 0 raises nothing and acts on
 /// bit 31, outside the stored word, as `1 << (0 - 1)` does on x86 (**inferred** from set, clear
@@ -46,23 +23,23 @@ fn flag(bit: i16) -> Result<i32, Error> {
 pub(crate) fn run(cx: &mut Cx, e: &Expr) -> Result<bool, Error> {
     let (lhs, rhs) = (e.lhs, e.rhs);
     match e.op {
-        GT | LT | EQ | GE | LE | NE => {
+        ExprOp::Gt | ExprOp::Lt | ExprOp::Eq | ExprOp::Ge | ExprOp::Le | ExprOp::Ne => {
             let (l, r) = (cx.read(lhs)?, cx.read(rhs)?);
             Ok(match e.op {
-                GT => l > r,
-                LT => l < r,
-                EQ => l == r,
-                GE => l >= r,
-                LE => l <= r,
+                ExprOp::Gt => l > r,
+                ExprOp::Lt => l < r,
+                ExprOp::Eq => l == r,
+                ExprOp::Ge => l >= r,
+                ExprOp::Le => l <= r,
                 _ => l != r,
             })
         }
-        HAS_FLAG => {
+        ExprOp::HasFlag => {
             let (l, r) = (cx.read(lhs)?, cx.read(rhs)?);
             Ok(l as i32 & flag(r)? != 0)
         }
-        INC_LT | DEC_GT => {
-            let step = if e.op == INC_LT { 1.0 } else { -1.0 };
+        ExprOp::IncLt | ExprOp::DecGt => {
+            let step = if e.op == ExprOp::IncLt { 1.0 } else { -1.0 };
             let r = cx.read(rhs)?;
             // A motive counts in floats and compares its truncated value.
             let l = if let Some((id, i, m)) = cx.motive(lhs)? {
@@ -73,9 +50,9 @@ pub(crate) fn run(cx: &mut Cx, e: &Expr) -> Result<bool, Error> {
                 cx.write(lhs, l)?;
                 l
             };
-            Ok(if e.op == INC_LT { l < r } else { l > r })
+            Ok(if e.op == ExprOp::IncLt { l < r } else { l > r })
         }
-        ABS => {
+        ExprOp::Abs => {
             if cx.motive(lhs)?.is_some() {
                 return Err(Error::Vm(19));
             }
@@ -83,7 +60,7 @@ pub(crate) fn run(cx: &mut Cx, e: &Expr) -> Result<bool, Error> {
             cx.write(lhs, (r as i32).abs() as i16)?;
             Ok(true)
         }
-        WIDE => {
+        ExprOp::Wide => {
             // A side that isn't two words raises 19 on the left and 120 on the right.
             let lhs2 = Cx::next_word(lhs).ok_or(Error::Vm(19))?;
             if cx.motive(lhs)?.is_some() {
@@ -95,36 +72,50 @@ pub(crate) fn run(cx: &mut Cx, e: &Expr) -> Result<bool, Error> {
             cx.write(lhs2, b)?;
             Ok(true)
         }
-        ADD | SUB | ASSIGN | MUL | DIV | SET_FLAG | CLEAR_FLAG | MOD | AND | OR | XOR => {
+        ExprOp::Add
+        | ExprOp::Sub
+        | ExprOp::Assign
+        | ExprOp::Mul
+        | ExprOp::Div
+        | ExprOp::SetFlag
+        | ExprOp::ClearFlag
+        | ExprOp::Mod
+        | ExprOp::And
+        | ExprOp::Or
+        | ExprOp::Xor => {
             let r = cx.read(rhs)?;
             if let Some((id, i, m)) = cx.motive(lhs)? {
                 let r = r as f32;
                 let v = match e.op {
-                    ADD => m + r,
-                    SUB => m - r,
-                    ASSIGN => r,
-                    MUL => m * r,
-                    DIV if r == 0.0 => return Err(Error::Vm(38)),
-                    DIV => m / r,
+                    ExprOp::Add => m + r,
+                    ExprOp::Sub => m - r,
+                    ExprOp::Assign => r,
+                    ExprOp::Mul => m * r,
+                    ExprOp::Div if r == 0.0 => return Err(Error::Vm(38)),
+                    ExprOp::Div => m / r,
                     _ => return Err(Error::Vm(19)),
                 };
                 cx.set_motive(id, i, v);
                 return Ok(true);
             }
-            let l = if e.op == ASSIGN { 0 } else { cx.read(lhs)? as i32 };
+            let l = if e.op == ExprOp::Assign {
+                0
+            } else {
+                cx.read(lhs)? as i32
+            };
             let r = r as i32;
             let v = match e.op {
-                ADD => l + r,
-                SUB => l - r,
-                ASSIGN => r,
-                MUL => l.wrapping_mul(r),
-                DIV | MOD if r == 0 => return Err(Error::Vm(38)),
-                DIV => l / r,
-                MOD => l.abs() % r.abs(),
-                SET_FLAG => l | flag(r as i16)?,
-                CLEAR_FLAG => l & !flag(r as i16)?,
-                AND => l & r,
-                OR => l | r,
+                ExprOp::Add => l + r,
+                ExprOp::Sub => l - r,
+                ExprOp::Assign => r,
+                ExprOp::Mul => l.wrapping_mul(r),
+                ExprOp::Div | ExprOp::Mod if r == 0 => return Err(Error::Vm(38)),
+                ExprOp::Div => l / r,
+                ExprOp::Mod => l.abs() % r.abs(),
+                ExprOp::SetFlag => l | flag(r as i16)?,
+                ExprOp::ClearFlag => l & !flag(r as i16)?,
+                ExprOp::And => l & r,
+                ExprOp::Or => l | r,
                 _ => l ^ r,
             };
             cx.write(lhs, v as i16)?;

@@ -9,7 +9,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use plumb_resources::bhav::{Bhav, Target};
-use simantics_asm::operands::CallArgs;
+use simantics_asm::operands::{CallArgs, ExprOp};
 use simantics_asm::owner::{DataRef, LITERAL, LOCAL, STACK_ID};
 use simantics_asm::prim::{Kind, Value};
 use simantics_ir::cfg::Exit;
@@ -193,7 +193,10 @@ fn propagate(t: &mut Tree, callee_args: &dyn Fn(u16) -> Option<u8>) {
         let local = DataRef::new(LOCAL, c.local);
         for &u in &c.uses {
             if let Op::Expr(e) = &mut t.nodes[u as usize].op {
-                let compare = matches!(e.op, 0x00 | 0x01 | 0x02 | 0x08 | 0x0E | 0x0F | 0x10);
+                let compare = matches!(
+                    e.op,
+                    ExprOp::Gt | ExprOp::Lt | ExprOp::Eq | ExprOp::HasFlag | ExprOp::Ge | ExprOp::Le | ExprOp::Ne
+                );
                 if compare && e.lhs == local {
                     e.lhs = c.from;
                 }
@@ -235,7 +238,7 @@ fn split_steps(t: &mut Tree) {
 /// compiler merges equal nodes and copies tails. Resets of the stack object go last, where a
 /// `for` puts its own; the rest keep their order.
 fn reorder(t: &mut Tree) {
-    let link = |n: &Node| matches!(&n.op, Op::Expr(e) if e.op == 0x05) && effects(n, None).error.is_none();
+    let link = |n: &Node| matches!(&n.op, Op::Expr(e) if e.op == ExprOp::Assign) && effects(n, None).error.is_none();
     let targets = |n: &Node| {
         let edges = if link(n) {
             vec![n.on_true]
@@ -365,7 +368,7 @@ fn leading_zeros(t: &Tree, locals: u8) -> To {
         let n = &t.nodes[i as usize];
         match n.op {
             Op::Expr(e)
-                if e.op == 0x05
+                if e.op == ExprOp::Assign
                     && e.lhs.owner == LOCAL
                     && e.lhs.value < u16::from(locals)
                     && e.rhs == DataRef::new(LITERAL, 0) =>
@@ -532,9 +535,7 @@ fn same(n: &Node, m: &Node, callee_args: Option<u8>, (i, j): (u16, u16), r: &mut
 /// A comparison as `>`, `<` or `==`, and whether that negates it.
 fn canonical(e: simantics_asm::operands::Expr) -> (simantics_asm::operands::Expr, bool) {
     let flipped = match e.op {
-        0x0E => 0x01,
-        0x0F => 0x00,
-        0x10 => 0x02,
+        ExprOp::Ge | ExprOp::Le | ExprOp::Ne => e.op.negated().expect("an ordering"),
         _ => return (e, false),
     };
     (simantics_asm::operands::Expr { op: flipped, ..e }, true)

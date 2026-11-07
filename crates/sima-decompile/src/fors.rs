@@ -6,7 +6,7 @@
 //! the `for` gets none of its own: the compiler leaves a `for`'s reset out where every write of
 //! the stack object reaching it is `stack.id = 0`.
 
-use sima::ast::{Arg, Assign, Block, Cond, DataRef, DefSite, For, Meta, NodeExpr, Place, Stmt, StmtKind};
+use sima::ast::{Arg, Assign, Block, Cond, DataRef, DefSite, ExprOp, For, Meta, NodeExpr, Place, Stmt, StmtKind};
 use simantics_asm::owner::{LITERAL, STACK_ID};
 use simantics_ir::cfg::Succ;
 use simantics_ir::dataflow::{Flow, Site, reaching, webs};
@@ -28,7 +28,9 @@ pub fn introduce(b: &mut Block, tree: &Tree, fx: &[Effects]) -> usize {
     };
     let reach = reaching(tree, &flow);
     let is_reset = |m: usize| match tree.nodes[m].op {
-        Op::Expr(e) => e.op == 0x05 && e.lhs == DataRef::new(STACK_ID, 0) && e.rhs == DataRef::new(LITERAL, 0),
+        Op::Expr(e) => {
+            e.op == ExprOp::Assign && e.lhs == DataRef::new(STACK_ID, 0) && e.rhs == DataRef::new(LITERAL, 0)
+        }
         _ => false,
     };
     // Whether the stack object is 0 wherever the loop is entered from outside, past a reset
@@ -173,7 +175,7 @@ fn reset_earlier(lp: &Stmt, cx: &Cx) -> Option<For> {
         name: "o".to_owned(),
         init: Assign {
             lhs: Place::Ref(DataRef::new(STACK_ID, 0)),
-            op: 0x05,
+            op: ExprOp::Assign,
             rhs: Place::Ref(DataRef::new(LITERAL, 0)),
             at: Meta::default(),
         },
@@ -200,8 +202,9 @@ fn as_for(
     moves: &dyn Fn(&Block) -> bool,
 ) -> Option<For> {
     let StmtKind::Assign(a) = init.kind else { return None };
-    let zero =
-        a.op == 0x05 && a.lhs == Place::Ref(DataRef::new(STACK_ID, 0)) && a.rhs == Place::Ref(DataRef::new(LITERAL, 0));
+    let zero = a.op == ExprOp::Assign
+        && a.lhs == Place::Ref(DataRef::new(STACK_ID, 0))
+        && a.rhs == Place::Ref(DataRef::new(LITERAL, 0));
     if !zero || init.label.is_some() {
         return None;
     }

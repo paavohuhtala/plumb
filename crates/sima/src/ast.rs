@@ -5,6 +5,7 @@
 //! [`DataRef`]s and the printer names them from a [`simantics_asm::Context`], or variables.
 
 pub use simantics_asm::disasm::PrimRef;
+pub use simantics_asm::operands::ExprOp;
 pub use simantics_asm::owner::DataRef;
 
 /// A source file: functions in one group.
@@ -695,11 +696,11 @@ pub enum OnFalse {
     Ignore,
 }
 
-/// An assigning Expression node, by operator code: `0x05` is `=`, `0x09` `set_flag` and so on.
+/// An assigning Expression node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Assign {
     pub lhs: Place,
-    pub op: u8,
+    pub op: ExprOp,
     pub rhs: Place,
     pub at: Meta<Origin>,
 }
@@ -838,26 +839,26 @@ pub enum CmpOp {
 }
 
 impl CmpOp {
-    /// The Expression operator code.
-    pub fn code(self) -> u8 {
+    /// The Expression operator.
+    pub fn code(self) -> ExprOp {
         match self {
-            Self::Gt => 0x00,
-            Self::Lt => 0x01,
-            Self::Eq => 0x02,
-            Self::Ge => 0x0E,
-            Self::Le => 0x0F,
-            Self::Ne => 0x10,
+            Self::Gt => ExprOp::Gt,
+            Self::Lt => ExprOp::Lt,
+            Self::Eq => ExprOp::Eq,
+            Self::Ge => ExprOp::Ge,
+            Self::Le => ExprOp::Le,
+            Self::Ne => ExprOp::Ne,
         }
     }
 
-    pub fn from_code(op: u8) -> Option<Self> {
+    pub fn from_code(op: ExprOp) -> Option<Self> {
         Some(match op {
-            0x00 => Self::Gt,
-            0x01 => Self::Lt,
-            0x02 => Self::Eq,
-            0x0E => Self::Ge,
-            0x0F => Self::Le,
-            0x10 => Self::Ne,
+            ExprOp::Gt => Self::Gt,
+            ExprOp::Lt => Self::Lt,
+            ExprOp::Eq => Self::Eq,
+            ExprOp::Ge => Self::Ge,
+            ExprOp::Le => Self::Le,
+            ExprOp::Ne => Self::Ne,
             _ => return None,
         })
     }

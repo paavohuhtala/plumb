@@ -1320,20 +1320,9 @@ impl Exprs<'_> {
     fn assign(&self, t: &mut Text, a: &Assign) {
         let start = t.len();
         let outer = self.node.replace(a.at.0.node);
-        let infix = match a.op {
-            0x05 => "=",
-            0x03 => "+=",
-            0x04 => "-=",
-            0x06 => "*=",
-            0x07 => "/=",
-            0x0C => "%=",
-            0x0D => "&=",
-            0x12 => "|=",
-            0x13 => "^=",
-            _ => "",
-        };
+        let infix = a.op.infix().filter(|_| !a.op.compares()).unwrap_or_default();
         match a.op {
-            0x05 => {
+            ExprOp::Assign => {
                 self.value(t, &a.lhs);
                 t.plain(" ").op("=").plain(" ");
                 self.typed(t, &a.rhs, self.place_type(&a.lhs).as_ref(), true);
@@ -1343,15 +1332,15 @@ impl Exprs<'_> {
                 t.plain(" ").op(infix).plain(" ");
                 self.value(t, &a.rhs);
             }
-            0x09 => self.method(t, &a.lhs, "set_flag", |t| self.flag(t, &a.lhs, &a.rhs)),
-            0x0A => self.method(t, &a.lhs, "clear_flag", |t| self.flag(t, &a.lhs, &a.rhs)),
-            0x14 => {
+            ExprOp::SetFlag => self.method(t, &a.lhs, "set_flag", |t| self.flag(t, &a.lhs, &a.rhs)),
+            ExprOp::ClearFlag => self.method(t, &a.lhs, "clear_flag", |t| self.flag(t, &a.lhs, &a.rhs)),
+            ExprOp::Abs => {
                 self.value(t, &a.lhs);
                 t.plain(" ").op("=").plain(" ").primitive("abs", EXPRESSION).plain("(");
                 self.value(t, &a.rhs);
                 t.plain(")");
             }
-            0x15 => {
+            ExprOp::Wide => {
                 t.primitive("wide", EXPRESSION).plain("(");
                 self.value(t, &a.lhs);
                 t.plain(") ")
@@ -1365,7 +1354,7 @@ impl Exprs<'_> {
             op => {
                 t.primitive("expression", EXPRESSION).plain("(");
                 self.value(t, &a.lhs);
-                t.plain(", ").num(&format!("0x{op:02X}")).plain(", ");
+                t.plain(", ").num(&format!("0x{:02X}", op.code())).plain(", ");
                 self.value(t, &a.rhs);
                 t.plain(")");
             }
@@ -1395,8 +1384,8 @@ impl Exprs<'_> {
                 }
             }
             NodeExpr::Method(m) => match m.op {
-                0x08 => self.method(t, &m.lhs, "has_flag", |t| self.flag(t, &m.lhs, &m.rhs)),
-                0x0B => self.method(t, &m.lhs, "inc_lt", |t| self.value(t, &m.rhs)),
+                ExprOp::HasFlag => self.method(t, &m.lhs, "has_flag", |t| self.flag(t, &m.lhs, &m.rhs)),
+                ExprOp::IncLt => self.method(t, &m.lhs, "inc_lt", |t| self.value(t, &m.rhs)),
                 _ => self.method(t, &m.lhs, "dec_gt", |t| self.value(t, &m.rhs)),
             },
             NodeExpr::Call(c) => {

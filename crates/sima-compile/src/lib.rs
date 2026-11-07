@@ -16,7 +16,7 @@ use sima::ast::{Assign, Callee, Cond, File, Function, LetCall, NodeExpr, Place, 
 use sima::lower::{Exit, V};
 use sima::print::Span;
 pub use sima::program::Program;
-use simantics_asm::operands::{EXPRESSION, Expr};
+use simantics_asm::operands::{EXPRESSION, Expr, ExprOp};
 use simantics_asm::owner::{DataRef, LITERAL, STACK_ID};
 
 pub use encode::Op;
@@ -215,7 +215,7 @@ fn resets_to_drop(f: &Function, tree: &dyn Program, slots: &[u16], skip: &[bool]
     let reach = simantics_ir::dataflow::reaching(&t, &flow);
     let zero = |m: usize| match t.nodes[m].op {
         simantics_ir::Op::Expr(e) => {
-            e.op == 0x05 && e.lhs == DataRef::new(STACK_ID, 0) && e.rhs == DataRef::new(LITERAL, 0)
+            e.op == ExprOp::Assign && e.lhs == DataRef::new(STACK_ID, 0) && e.rhs == DataRef::new(LITERAL, 0)
         }
         _ => false,
     };
@@ -387,8 +387,7 @@ fn fuse_steps(lw: &mut sima::lower::Lowered<N>) {
         // `x >= y` with its edges swapped is `x < y`, and `x <= y` is `x > y`.
         let negated = Expr {
             op: match cmp.op {
-                0x0E => 0x01,
-                0x0F => 0x00,
+                ExprOp::Ge | ExprOp::Le => cmp.op.negated().expect("an ordering"),
                 _ => cmp.op,
             },
             ..cmp
@@ -431,7 +430,7 @@ fn finish(mut lw: sima::lower::Lowered<N>) -> Result<Lowered, String> {
         let op = encode::assign(
             &sima::ast::Assign {
                 lhs: zero.into(),
-                op: 0x02,
+                op: ExprOp::Eq,
                 rhs: zero.into(),
                 at: Default::default(),
             },

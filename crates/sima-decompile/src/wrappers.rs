@@ -60,9 +60,9 @@ impl Pattern {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Key {
-    Assign(u8),
-    Compare(u8),
-    Method(u8),
+    Assign(ExprOp),
+    Compare(ExprOp),
+    Method(ExprOp),
     Intrinsic(String),
     None,
 }

@@ -4,7 +4,7 @@
 //! out. `local[1] = stack.id; … local[3] = local[1];` is `local[3] = stack.id;`, which a `for`
 //! prints as `o.id`.
 
-use sima::ast::{Block, DataRef, Function, Place, StmtKind};
+use sima::ast::{Block, DataRef, ExprOp, Function, Place, StmtKind};
 use simantics_asm::owner::{LOCAL, PARAM, STACK_ID};
 use simantics_ir::dataflow::{Flow, copies};
 use simantics_ir::{Effects, Op, Tree};
@@ -23,7 +23,7 @@ pub fn propagate(f: &mut Function, tree: &Tree, fx: &[Effects]) -> Vec<u16> {
         let writes = c
             .uses
             .iter()
-            .any(|&u| matches!(tree.nodes[u as usize].op, Op::Expr(e) if e.lhs == local && e.op == 0x05));
+            .any(|&u| matches!(tree.nodes[u as usize].op, Op::Expr(e) if e.lhs == local && e.op == ExprOp::Assign));
         if !matches!(c.from.owner, STACK_ID | PARAM)
             || c.nodes.contains(&0)
             || writes

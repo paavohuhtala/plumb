@@ -971,7 +971,7 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
             let name = c.ident().ok_or_else(|| c.error("expected the loop's name"))?.to_owned();
             let init = Assign {
                 lhs: Place::Ref(DataRef::new(simantics_asm::owner::STACK_ID, 0)),
-                op: 0x05,
+                op: ExprOp::Assign,
                 rhs: Place::Ref(DataRef::new(LITERAL, 0)),
                 at: Origin::span(at, c.end()),
             };
@@ -1097,7 +1097,7 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
             c.scopes.last_mut().expect("a block").push((name, v));
             let init = init.map(|rhs| Assign {
                 lhs: Place::Var(v),
-                op: 0x05,
+                op: ExprOp::Assign,
                 rhs,
                 at: Origin::span(at, c.end()),
             });
@@ -1185,7 +1185,7 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
             let rhs = parenthesized(c)?;
             StmtKind::Assign(Assign {
                 lhs,
-                op: 0x15,
+                op: ExprOp::Wide,
                 rhs,
                 at: Meta::default(),
             })
@@ -1195,7 +1195,7 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
             c.expect("(")?;
             let lhs = place(c)?;
             c.expect(",")?;
-            let op = c.u8()?;
+            let op = ExprOp::from_code(c.u8()?);
             c.expect(",")?;
             let rhs = place(c)?;
             c.expect(")")?;
@@ -1262,16 +1262,16 @@ fn parenthesized(c: &mut P) -> Result<Place, AsmError> {
 }
 
 /// Assignment operators by spelling, longest first.
-const ASSIGN: &[(&str, u8)] = &[
-    ("+=", 0x03),
-    ("-=", 0x04),
-    ("*=", 0x06),
-    ("/=", 0x07),
-    ("%=", 0x0C),
-    ("&=", 0x0D),
-    ("|=", 0x12),
-    ("^=", 0x13),
-    ("=", 0x05),
+const ASSIGN: &[(&str, ExprOp)] = &[
+    ("+=", ExprOp::Add),
+    ("-=", ExprOp::Sub),
+    ("*=", ExprOp::Mul),
+    ("/=", ExprOp::Div),
+    ("%=", ExprOp::Mod),
+    ("&=", ExprOp::And),
+    ("|=", ExprOp::Or),
+    ("^=", ExprOp::Xor),
+    ("=", ExprOp::Assign),
 ];
 
 fn assignment(c: &mut P) -> Result<Assign, AsmError> {
@@ -1279,8 +1279,8 @@ fn assignment(c: &mut P) -> Result<Assign, AsmError> {
     if c.eat_here(".") {
         let at = c.pos();
         let op = match c.ident() {
-            Some("set_flag") => 0x09,
-            Some("clear_flag") => 0x0A,
+            Some("set_flag") => ExprOp::SetFlag,
+            Some("clear_flag") => ExprOp::ClearFlag,
             _ => return Err(c.error_at(at, "expected `set_flag` or `clear_flag`")),
         };
         let rhs = flag_arg(c, &lhs)?;
@@ -1299,10 +1299,10 @@ fn assignment(c: &mut P) -> Result<Assign, AsmError> {
         .iter()
         .find(|(s, _)| c.eat(s))
         .ok_or_else(|| c.error("expected an assignment"))?;
-    if *op == 0x05 && c.eat_keyword("abs") {
+    if *op == ExprOp::Assign && c.eat_keyword("abs") {
         return Ok(Assign {
             lhs,
-            op: 0x14,
+            op: ExprOp::Abs,
             rhs: parenthesized(c)?,
             at: Meta::default(),
         });
@@ -1553,7 +1553,7 @@ fn exit(c: &mut P) -> Result<Cond, AsmError> {
         let rhs = place(c)?;
         values.push(Assign {
             lhs: Place::Ref(DataRef::new(simantics_asm::owner::TEMP, t)),
-            op: 0x05,
+            op: ExprOp::Assign,
             rhs,
             at: Origin::span(start, c.end()),
         });
@@ -1680,12 +1680,12 @@ fn bare_node_expr(c: &mut P) -> Result<NodeExpr, AsmError> {
     if c.eat_here(".") {
         let at = c.pos();
         let op = match c.ident() {
-            Some("has_flag") => 0x08,
-            Some("inc_lt") => 0x0B,
-            Some("dec_gt") => 0x11,
+            Some("has_flag") => ExprOp::HasFlag,
+            Some("inc_lt") => ExprOp::IncLt,
+            Some("dec_gt") => ExprOp::DecGt,
             _ => return Err(c.error_at(at, "expected `has_flag`, `inc_lt` or `dec_gt`")),
         };
-        let rhs = if op == 0x08 {
+        let rhs = if op == ExprOp::HasFlag {
             flag_arg(c, &lhs)?
         } else {
             parenthesized(c)?

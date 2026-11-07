@@ -7,7 +7,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use plumb_resources::bhav::{Bhav, FILENAME_LEN, Node};
-use sima::ast::{Block, Function, Place, StmtKind};
+use sima::ast::{Block, ExprOp, Function, Place, StmtKind};
 use sima::print::Span;
 use simantics_asm::owner::LOCAL;
 use simantics_ir::dataflow::{Flow, Site, SlotSet, liveness, reaching};
@@ -138,7 +138,7 @@ pub fn allocate(f: &Function, skip: &[bool], lower: Lower) -> Result<Vec<u16>, S
 fn wide_raw(b: &Block, raw: &mut BTreeSet<u16>) {
     for s in &b.stmts {
         match &s.kind {
-            StmtKind::Assign(a) if a.op == 0x15 => {
+            StmtKind::Assign(a) if a.op == ExprOp::Wide => {
                 for p in [a.lhs, a.rhs] {
                     if let Place::Ref(r) = p
                         && r.owner == LOCAL
@@ -155,7 +155,7 @@ fn wide_raw(b: &Block, raw: &mut BTreeSet<u16>) {
 /// A variable a `wide(…)` assignment uses.
 fn wide_var(b: &Block) -> Option<u16> {
     b.stmts.iter().find_map(|s| match &s.kind {
-        StmtKind::Assign(a) if a.op == 0x15 => [a.lhs, a.rhs].into_iter().find_map(|p| match p {
+        StmtKind::Assign(a) if a.op == ExprOp::Wide => [a.lhs, a.rhs].into_iter().find_map(|p| match p {
             Place::Var(v) => Some(v),
             Place::Ref(_) => None,
         }),

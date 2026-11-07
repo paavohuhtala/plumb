@@ -5,7 +5,7 @@
 //! `temp[0] = x; temp[1] = y; return true;` is `return Some((x, y));`. A result nothing writes
 //! there is the temp itself, which the compiler writes no node for.
 
-use sima::ast::{Assign, Block, Cond, DataRef, Function, OnFalse, Place, Results, StmtKind};
+use sima::ast::{Assign, Block, Cond, DataRef, ExprOp, Function, OnFalse, Place, Results, StmtKind};
 use simantics_asm::owner::TEMP;
 use simantics_ir::Slot;
 use simantics_ir::semantics::ref_reads;
@@ -86,7 +86,7 @@ fn values(b: &Block, at: usize, temps: &[u16], labelled: bool) -> (usize, Cond) 
             Place::Ref(r) => ref_reads(r).iter().any(|s| matches!(s, Slot::Temp(_) | Slot::AnyTemp)),
             Place::Var(_) => false,
         };
-        if a.op != 0x05 || reads_temps || s.label.is_some() {
+        if a.op != ExprOp::Assign || reads_temps || s.label.is_some() {
             break;
         }
         taken[k] = Some(a);
@@ -101,7 +101,7 @@ fn values(b: &Block, at: usize, temps: &[u16], labelled: bool) -> (usize, Cond) 
                 let temp = Place::Ref(DataRef::new(TEMP, t));
                 Assign {
                     lhs: temp,
-                    op: 0x05,
+                    op: ExprOp::Assign,
                     rhs: temp,
                     at: Default::default(),
                 }

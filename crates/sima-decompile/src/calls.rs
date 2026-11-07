@@ -6,7 +6,8 @@
 //! `if let Some(x) = f(…) { … }`.
 
 use sima::ast::{
-    Bind, Block, Callee, Cond, DataRef, Function, LetCall, Meta, NodeExpr, OnFalse, Otherwise, Place, Stmt, StmtKind,
+    Bind, Block, Callee, Cond, DataRef, ExprOp, Function, LetCall, Meta, NodeExpr, OnFalse, Otherwise, Place, Stmt,
+    StmtKind,
 };
 use simantics_asm::owner::TEMP;
 
@@ -128,7 +129,7 @@ fn bind(temps: &[u16], following: &[Stmt], slotted: &[bool]) -> (Vec<Bind>, usiz
         let Some(p) = temps.iter().position(|&t| r == DataRef::new(TEMP, t)) else {
             break;
         };
-        if s.label.is_some() || a.op != 0x05 || a.lhs != Place::Var(k) || p < next || slotted[k as usize] {
+        if s.label.is_some() || a.op != ExprOp::Assign || a.lhs != Place::Var(k) || p < next || slotted[k as usize] {
             break;
         }
         binds[p].var = Some(k);

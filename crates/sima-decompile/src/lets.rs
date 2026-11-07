@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use sima::ast::{
-    Assign, Block, DataRef, DefSite, Function, Meta, NodeExpr, OnFalse, Origin, Place, Stmt, StmtKind, Var,
+    Assign, Block, DataRef, DefSite, ExprOp, Function, Meta, NodeExpr, OnFalse, Origin, Place, Stmt, StmtKind, Var,
 };
 use simantics_asm::owner::{LITERAL, LOCAL};
 use simantics_ir::dataflow::{Flow, Site, SlotSet, liveness, reaching, webs};
@@ -190,7 +190,7 @@ pub fn introduce(f: &mut Function, tree: &Tree, fx: &[Effects], yields: &[bool])
         } else {
             let value = w.entry[k].then(|| Assign {
                 lhs: Place::Var(k as u16),
-                op: 0x05,
+                op: ExprOp::Assign,
                 rhs: Place::Ref(DataRef::new(LITERAL, 0)),
                 at: Meta(Origin::default()),
             });
@@ -237,7 +237,7 @@ pub fn introduce(f: &mut Function, tree: &Tree, fx: &[Effects], yields: &[bool])
 fn wide_slots(b: &Block, raw: &mut std::collections::BTreeSet<u16>) {
     for s in &b.stmts {
         match &s.kind {
-            StmtKind::Assign(a) if a.op == 0x15 => {
+            StmtKind::Assign(a) if a.op == ExprOp::Wide => {
                 for p in [a.lhs, a.rhs] {
                     if let Place::Ref(r) = p
                         && r.owner == LOCAL
@@ -445,7 +445,7 @@ fn first_assigns(body: &Block, path: &[usize], at: usize, k: usize) -> bool {
     let b = block_at(body, path);
     let k = k as u16;
     match b.stmts.get(at).map(|s| &s.kind) {
-        Some(StmtKind::Assign(a)) => a.op == 0x05 && a.lhs == Place::Var(k) && a.rhs != Place::Var(k),
+        Some(StmtKind::Assign(a)) => a.op == ExprOp::Assign && a.lhs == Place::Var(k) && a.rhs != Place::Var(k),
         // `k = prim(…)` whose arguments don't read `k`.
         Some(StmtKind::Eval(NodeExpr::Intrinsic(i), OnFalse::Error)) if i.out == Some(Place::Var(k)) => {
             let mut reads = false;

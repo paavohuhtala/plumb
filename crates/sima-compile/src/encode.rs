@@ -3,7 +3,7 @@
 use sima::ast::{Arg, ArgValue, Assign, CallArgs, Callee, Intrinsic, NodeExpr, Place};
 use simantics_asm::cursor::Cursor;
 use simantics_asm::mnemonic;
-use simantics_asm::operands::{EXPRESSION, Expr, Operands};
+use simantics_asm::operands::{EXPRESSION, Expr, ExprOp, Operands};
 use simantics_asm::owner::{DataRef, LITERAL, LOCAL};
 use simantics_asm::prim::{Field, Kind, Prim, Value};
 use simantics_asm::prims;
@@ -31,7 +31,7 @@ pub fn assign(a: &Assign, slots: Slots) -> Op {
     expr(data(&a.lhs, slots), a.op, data(&a.rhs, slots))
 }
 
-fn expr(lhs: DataRef, op: u8, rhs: DataRef) -> Op {
+fn expr(lhs: DataRef, op: ExprOp, rhs: DataRef) -> Op {
     Op {
         opcode: EXPRESSION,
         version: 0,

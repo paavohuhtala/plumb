@@ -154,7 +154,7 @@ impl Graph {
                 let (t, f) = (To::of(n.on_true), To::of(n.on_false));
                 let (live_t, live_f) = live(&effects[i]);
                 let i = i as u32;
-                let assign = matches!(&n.op, Op::Expr(e) if !matches!(e.op, 0x00..=0x02 | 0x08 | 0x0B | 0x0E..=0x11));
+                let assign = matches!(&n.op, Op::Expr(e) if !e.op.compares() && !matches!(e.op, sima::ast::ExprOp::IncLt | sima::ast::ExprOp::DecGt));
                 let compare = matches!(n.op, Op::Expr(_)) && !assign;
                 let (kind, succ) = if assign {
                     (Kind::Stmt(Stmt::Assign, i), vec![t])

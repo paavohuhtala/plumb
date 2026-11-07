@@ -464,8 +464,8 @@ mod tests {
             args: 0,
             locals: 0,
             nodes: vec![
-                node(0x05, Target::Node(1), Target::Error),
-                node(0x02, Target::True, Target::False),
+                node(simantics_asm::operands::ExprOp::Assign, Target::Node(1), Target::Error),
+                node(simantics_asm::operands::ExprOp::Eq, Target::True, Target::False),
             ],
         };
         let fx: Vec<_> = tree.nodes.iter().map(|n| effects(n, None)).collect();

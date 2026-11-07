@@ -43,7 +43,7 @@ impl Nodes<'_> {
                         rhs: e.rhs.into(),
                         at,
                     })),
-                    0x08 | 0x0B | 0x11 => Form::Expr(NodeExpr::Method(a)),
+                    ExprOp::HasFlag | ExprOp::IncLt | ExprOp::DecGt => Form::Expr(NodeExpr::Method(a)),
                     _ => Form::Assign(a),
                 }
             }

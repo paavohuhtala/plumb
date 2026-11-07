@@ -20,7 +20,7 @@ use plumb_core::{Package, TypeId, install};
 use plumb_resources::Glob;
 use plumb_resources::bhav::Bhav;
 use rayon::prelude::*;
-use simantics_asm::operands::{CallMode, Expr};
+use simantics_asm::operands::{CallMode, Expr, ExprOp};
 use simantics_asm::prim::Value;
 use simantics_ir::ir::{self, Op};
 use simantics_ir::semantics::{Engine, FalseExit, Push, Slot, World, Write};
@@ -493,12 +493,6 @@ fn resolve(ns: &Ns, caller_group: u32, opcode: u16) -> Res {
 // ---------------------------------------------------------------------------------------------
 // Per-node classification, from simantics-ir's primitive semantics table
 
-const CMP_OPS: &[u8] = &[0x00, 0x01, 0x02, 0x08, 0x0E, 0x0F, 0x10];
-const CMP_MODIFY_OPS: &[u8] = &[0x0B, 0x11];
-const ASSIGN_OPS: &[u8] = &[
-    0x03, 0x04, 0x05, 0x06, 0x07, 0x09, 0x0A, 0x0C, 0x0D, 0x12, 0x13, 0x14, 0x15,
-];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Cat {
     NeverFalse,
@@ -610,14 +604,11 @@ fn node_facts(node: &ir::Node, e: &Effects, res: Option<Res>) -> NodeFacts {
         }
         Op::Expr(x) => {
             f.expr = Some(*x);
-            if CMP_OPS.contains(&x.op) {
-                Cat::Compare
-            } else if CMP_MODIFY_OPS.contains(&x.op) {
-                Cat::CompareModify
-            } else if ASSIGN_OPS.contains(&x.op) {
-                Cat::Assign
-            } else {
-                Cat::ExprOther
+            match x.op {
+                op if op.compares() => Cat::Compare,
+                ExprOp::IncLt | ExprOp::DecGt => Cat::CompareModify,
+                ExprOp::Other(_) => Cat::ExprOther,
+                _ => Cat::Assign,
             }
         }
         _ if e.error == Some(5) => Cat::Obsolete,
@@ -1030,11 +1021,11 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
 
     // Item 3: switch chains and short-circuit shapes over live edges.
     let link = |i: usize| -> Option<usize> {
-        let e = facts[i].expr.filter(|e| e.op == 0x02)?;
+        let e = facts[i].expr.filter(|e| e.op == ExprOp::Eq)?;
         let (_, f) = live_edges[i];
         let Some(Succ::Node(j)) = f else { return None };
         let j = j as usize;
-        let ej = facts[j].expr.filter(|ej| ej.op == 0x02)?;
+        let ej = facts[j].expr.filter(|ej| ej.op == ExprOp::Eq)?;
         (ej.lhs == e.lhs && live_preds[j].len() == 1 && j != i).then_some(j)
     };
     let mut is_target = vec![false; n];
@@ -1044,7 +1035,7 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
         }
     }
     for i in 0..n {
-        if !reach[i] || is_target[i] || facts[i].expr.is_none_or(|e| e.op != 0x02) {
+        if !reach[i] || is_target[i] || facts[i].expr.is_none_or(|e| e.op != ExprOp::Eq) {
             continue;
         }
         let mut len = 1;
@@ -1261,7 +1252,7 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
     let saves: HashSet<(u8, u16)> = (0..n)
         .filter(|&i| reach[i])
         .filter_map(|i| facts[i].expr)
-        .filter(|e| e.op == 0x05 && e.rhs.owner == 0x0A)
+        .filter(|e| e.op == ExprOp::Assign && e.rhs.owner == 0x0A)
         .map(|e| (e.lhs.owner, e.lhs.value))
         .collect();
     let mut any_write = false;
@@ -1271,9 +1262,9 @@ fn local_analysis(t: &Tree, trees: &[Tree], ns: &Ns, a: &mut Agg) -> Local {
             continue;
         }
         any_write = true;
-        let restore = facts[i]
-            .expr
-            .is_some_and(|e| e.op == 0x05 && e.lhs.owner == 0x0A && saves.contains(&(e.rhs.owner, e.rhs.value)));
+        let restore = facts[i].expr.is_some_and(|e| {
+            e.op == ExprOp::Assign && e.lhs.owner == 0x0A && saves.contains(&(e.rhs.owner, e.rhs.value))
+        });
         if restore {
             continue;
         }

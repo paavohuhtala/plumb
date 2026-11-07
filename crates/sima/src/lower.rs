@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use crate::ast::{
-    Assign, Block, Cond, DataRef, Function, LetCall, NodeExpr, OnFalse, Otherwise, Place, Stmt, StmtKind,
+    Assign, Block, Cond, DataRef, ExprOp, Function, LetCall, NodeExpr, OnFalse, Otherwise, Place, Stmt, StmtKind,
 };
 
 /// A tree exit.
@@ -181,7 +181,7 @@ impl<E: Emit> Lower<'_, E> {
                     let Some(v) = b.var else { continue };
                     let a = Assign {
                         lhs: Place::Var(v),
-                        op: 0x05,
+                        op: ExprOp::Assign,
                         rhs: Place::Ref(DataRef::new(simantics_asm::owner::TEMP, t)),
                         at: b.at,
                     };

@@ -8,7 +8,7 @@
 //! from `docs/research/primitives.md` and `r3-vm-runtime.md`; where the catalogue only
 //! infers a fact, the code says so.
 
-use simantics_asm::operands::{CallArgs, Expr};
+use simantics_asm::operands::{CallArgs, Expr, ExprOp};
 use simantics_asm::owner::{CONST, CONST_TEMP, DataRef, LITERAL, LOCAL, PARAM, STACK_ID, TEMP};
 use simantics_asm::prim::{Kind, Prim, Value};
 
@@ -314,36 +314,45 @@ fn expression(e: &mut Effects, x: Expr) {
     let always = Write::Always;
     match x.op {
         // Comparisons, Flag Set?
-        0x00 | 0x01 | 0x02 | 0x08 | 0x0E | 0x0F | 0x10 => {
+        op if op.compares() => {
             e.read(x.lhs);
             e.read(x.rhs);
             e.false_exit = FalseExit::Result;
         }
         // ++ and <, -- and >
-        0x0B | 0x11 => {
+        ExprOp::IncLt | ExprOp::DecGt => {
             e.read(x.rhs);
             e.access(x.lhs, Access::Update(always));
             e.false_exit = FalseExit::Result;
         }
         // :=, abs
-        0x05 | 0x14 => {
+        ExprOp::Assign | ExprOp::Abs => {
             e.read(x.rhs);
             e.write(x.lhs, always);
         }
-        0x15 => {
+        ExprOp::Wide => {
             e.read(x.rhs);
             e.read(next_word(x.rhs));
             e.write(x.lhs, always);
             e.write(next_word(x.lhs), always);
         }
-        0x03 | 0x04 | 0x06 | 0x07 | 0x09 | 0x0A | 0x0C | 0x0D | 0x12 | 0x13 => {
+        ExprOp::Add
+        | ExprOp::Sub
+        | ExprOp::Mul
+        | ExprOp::Div
+        | ExprOp::SetFlag
+        | ExprOp::ClearFlag
+        | ExprOp::Mod
+        | ExprOp::And
+        | ExprOp::Or
+        | ExprOp::Xor => {
             e.read(x.rhs);
             e.access(x.lhs, Access::Update(always));
         }
         // 1 "Bad operator."
         _ => e.error = Some(1),
     }
-    let assigns = !matches!(x.op, 0x00 | 0x01 | 0x02 | 0x08 | 0x0E | 0x0F | 0x10);
+    let assigns = !x.op.compares();
     if assigns && matches!(x.lhs.owner, LITERAL | CONST | CONST_TEMP) && e.error.is_none() {
         // 19: the left side isn't writable.
         e.error = Some(19);
@@ -868,8 +877,8 @@ pub fn output_field(p: &Prim, ops: &[u8; 16]) -> Option<&'static str> {
 /// read rounds.
 pub fn split_step(e: Expr) -> Option<(Expr, Expr)> {
     let (step, cmp) = match e.op {
-        0x0B => (0x03, 0x01),
-        0x11 => (0x04, 0x00),
+        ExprOp::IncLt => (ExprOp::Add, ExprOp::Lt),
+        ExprOp::DecGt => (ExprOp::Sub, ExprOp::Gt),
         _ => return None,
     };
     let x = match e.lhs.owner {
@@ -900,8 +909,8 @@ pub fn split_step(e: Expr) -> Option<(Expr, Expr)> {
 /// into them.
 pub fn fuse_step(step: Expr, cmp: Expr) -> Option<Expr> {
     let op = match (step.op, cmp.op) {
-        (0x03, 0x01) => 0x0B,
-        (0x04, 0x00) => 0x11,
+        (ExprOp::Add, ExprOp::Lt) => ExprOp::IncLt,
+        (ExprOp::Sub, ExprOp::Gt) => ExprOp::DecGt,
         _ => return None,
     };
     let fused = Expr {
@@ -927,7 +936,7 @@ pub fn commute(tree: &crate::ir::Tree, a: &Node, b: &Node) -> bool {
     let (&Op::Expr(x), &Op::Expr(y)) = (&a.op, &b.op) else {
         return false;
     };
-    if x.op != 0x05 || y.op != 0x05 {
+    if x.op != ExprOp::Assign || y.op != ExprOp::Assign {
         return false;
     }
     let (ea, eb) = (effects(a, None), effects(b, None));
@@ -994,7 +1003,16 @@ mod tests {
     }
 
     fn expr(lhs: DataRef, op: u8, rhs: DataRef) -> Node {
-        node(0x02, 0, Expr { lhs, op, rhs }.encode())
+        node(
+            0x02,
+            0,
+            Expr {
+                lhs,
+                op: ExprOp::from_code(op),
+                rhs,
+            }
+            .encode(),
+        )
     }
 
     #[test]

@@ -10,6 +10,8 @@ use std::collections::HashMap;
 use std::fmt;
 use std::ops::{BitAnd, BitOr, BitOrAssign, Sub};
 
+use simantics_asm::operands::ExprOp;
+
 use crate::cfg::{Exit, Succ};
 use crate::ir::Tree;
 use crate::semantics::{Effects, FalseExit, Push, Slot, Write};
@@ -699,7 +701,7 @@ fn dead_once(tree: &Tree, flow: &Flow) -> Vec<bool> {
                 _ => false,
             };
             reachable[i]
-                && e.op == 0x05
+                && e.op == ExprOp::Assign
                 && e.lhs.owner == LOCAL
                 && e.lhs.value < u16::from(tree.locals)
                 && safe
@@ -732,7 +734,7 @@ pub fn copies(tree: &Tree, flow: &Flow) -> Vec<Copy> {
     // The copy at a node: its local and where its value comes from.
     let copy = |d: usize| -> Option<(u16, DataRef, Slot)> {
         let Op::Expr(e) = tree.nodes[d].op else { return None };
-        if !reachable[d] || e.op != 0x05 || e.lhs.owner != LOCAL || e.lhs.value >= u16::from(tree.locals) {
+        if !reachable[d] || e.op != ExprOp::Assign || e.lhs.owner != LOCAL || e.lhs.value >= u16::from(tree.locals) {
             return None;
         }
         let from = match e.rhs.owner {
@@ -774,11 +776,22 @@ pub fn copies(tree: &Tree, flow: &Flow) -> Vec<Copy> {
                 }
                 let operand = match tree.nodes[u].op {
                     // Comparisons read both sides; the rest write the left one.
-                    Op::Expr(e) if matches!(e.op, 0x00 | 0x01 | 0x02 | 0x08 | 0x0E | 0x0F | 0x10) => {
+                    Op::Expr(e)
+                        if matches!(
+                            e.op,
+                            ExprOp::Gt
+                                | ExprOp::Lt
+                                | ExprOp::Eq
+                                | ExprOp::HasFlag
+                                | ExprOp::Ge
+                                | ExprOp::Le
+                                | ExprOp::Ne
+                        ) =>
+                    {
                         e.lhs == r || e.rhs == r
                     }
                     // `local[l] = local[l]` included: it can copy `x` as well.
-                    Op::Expr(e) => e.op != 0x15 && e.rhs == r && (e.lhs != r || e.op == 0x05),
+                    Op::Expr(e) => e.op != ExprOp::Wide && e.rhs == r && (e.lhs != r || e.op == ExprOp::Assign),
                     _ => false,
                 };
                 if !operand {

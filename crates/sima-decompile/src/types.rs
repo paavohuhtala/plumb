@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sima::ast::{Assign, Block, Callee, Cond, DefSite, Function, NodeExpr, Place, StmtKind, Type};
+use sima::ast::{Assign, Block, Callee, Cond, DefSite, ExprOp, Function, NodeExpr, Place, StmtKind, Type};
 use sima::print::SlotKind;
 use simantics_asm::owner::{LITERAL, PARAM, STACK_ID, TEMP};
 
@@ -235,7 +235,7 @@ fn nullable(b: &Block, n: usize) -> Vec<bool> {
             };
             if let Some(Assign {
                 lhs: Place::Var(v),
-                op: 0x05,
+                op: ExprOp::Assign,
                 rhs: Place::Ref(r),
                 ..
             }) = a
@@ -352,7 +352,7 @@ impl Walk<'_> {
 
     fn assign(&self, a: &Assign, stack: Option<(u8, &Type)>, edges: &mut Vec<(u16, Source)>) {
         let Place::Var(v) = a.lhs else { return };
-        if a.op != 0x05 {
+        if a.op != ExprOp::Assign {
             return;
         }
         let source = match a.rhs {
