@@ -124,3 +124,28 @@ test("a search that fills the palette says it may have more", async ({ page, vis
   const palette = page.getByRole("dialog", { name: "Go to anything" });
   await expect(palette.getByText("First 40 matches. Type more to narrow them.")).toBeVisible();
 });
+
+test("an index update that changed nothing leaves the page's data alone, and one that did refetches it", async ({
+  page,
+  visit,
+}) => {
+  let socket: { send: (message: string) => void } | undefined;
+  await page.routeWebSocket(/\/api\/events/, (ws) => {
+    socket = ws;
+    ws.send(JSON.stringify({ type: "hello", version: "0.1.0" }));
+  });
+  let requests = 0;
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname === "/api/mods") requests++;
+  });
+  await visit({ view: "mods" });
+  await expect(page.getByRole("region", { name: "Editors" }).getByText("tv-fix").first()).toBeVisible();
+  expect(requests).toBe(1);
+
+  socket!.send(JSON.stringify({ type: "indexed", layer: "user", read: 0, removed: 0 }));
+  await page.waitForTimeout(600);
+  expect(requests).toBe(1);
+
+  socket!.send(JSON.stringify({ type: "indexed", layer: "user", read: 2, removed: 0 }));
+  await expect.poll(() => requests).toBe(2);
+});
