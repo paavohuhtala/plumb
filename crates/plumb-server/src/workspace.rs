@@ -560,6 +560,7 @@ fn role(r: Role) -> api::Role {
         Role::History => api::Role::History,
         Role::Locale => api::Role::Locale,
         Role::Template => api::Role::Template,
+        Role::Save => api::Role::Save,
     }
 }
 
@@ -582,6 +583,7 @@ pub fn packs(rows: &[PackageRow]) -> Vec<api::Pack> {
                     history: 0,
                     locale: 0,
                     template: 0,
+                    save: 0,
                 });
                 packs.last_mut().unwrap()
             }
@@ -591,6 +593,7 @@ pub fn packs(rows: &[PackageRow]) -> Vec<api::Pack> {
             Role::History => pack.history += 1,
             Role::Locale => pack.locale += 1,
             Role::Template => pack.template += 1,
+            Role::Save => pack.save += 1,
         }
     }
     packs

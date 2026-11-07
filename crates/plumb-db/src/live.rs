@@ -22,6 +22,8 @@ CREATE TABLE {schema}.live_winner (
     hash BLOB NOT NULL,
     PRIMARY KEY (package, idx)
 ) WITHOUT ROWID;
+CREATE INDEX {schema}.live_winner_hash ON live_winner (hash);
+CREATE INDEX {schema}.live_winner_type ON live_winner (type, scope);
 -- A reference a winning copy makes: `ref` joined with `live_winner`, with the referring entry's
 -- group as `from_scope`.
 CREATE TABLE {schema}.live_ref (
@@ -46,7 +48,7 @@ const REFERRING: [TypeId; 4] = [TypeId::BHAV, TypeId::TTAB, TypeId::OBJF, TypeId
 fn fingerprint(conn: &Connection, schema: &str) -> Result<String> {
     let mut rows = Vec::new();
     let mut stmt = conn.prepare(&format!(
-        "SELECT id, path, position, size, mtime, file_hash FROM {schema}.package WHERE role = 'live' ORDER BY id"
+        "SELECT id, path, position, size, mtime_ns, file_hash FROM {schema}.package WHERE role = 'live' ORDER BY id"
     ))?;
     let mut query = stmt.query([])?;
     while let Some(r) = query.next()? {
@@ -59,6 +61,17 @@ fn fingerprint(conn: &Connection, schema: &str) -> Result<String> {
     }
     let derived: i64 = conn.query_row(&format!("SELECT count(*) FROM {schema}.derived"), [], |r| r.get(0))?;
     Ok(format!("{:032x}:{derived}", xxhash_rust::xxh3::xxh3_128(&rows)))
+}
+
+/// The SQL condition that the key of the game index's entry `entry` has no winning copy in the
+/// user index above it, which would hide the game's.
+pub(crate) fn not_overridden(entry: &str) -> String {
+    format!(
+        "NOT EXISTS (SELECT 1 FROM main.entry u
+                     JOIN main.live_winner uw ON uw.package = u.package AND uw.idx = u.idx
+                     WHERE u.type = {entry}.type AND u.scope = {entry}.scope
+                       AND u.instance = {entry}.instance AND u.resource = {entry}.resource)"
+    )
 }
 
 /// Creates the tables, empty.

@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use anyhow::Result;
-use plumb_core::{Package, TypeId};
+use plumb_core::TypeId;
 use plumb_resources::bin::filename_text;
 use plumb_resources::str::{DEFAULT_LANGUAGE, TRANSLATED};
 use plumb_resources::ttab::TtabBody;
@@ -324,7 +324,8 @@ pub struct Derivation {
 
 impl Index {
     /// Derives references, names, GUIDs and text from every content not examined before,
-    /// reading each from one package that holds it.
+    /// reading each from one package that holds it. Contents are not read from a package whose
+    /// entries expand past its budget.
     /// Strings are searchable in US English and the other `languages`; a different set than
     /// the last derivation's derives everything again.
     pub fn derive(&mut self, languages: &[u8]) -> Result<Derivation> {
@@ -386,7 +387,9 @@ impl Index {
             let packages: Vec<_> = by_package.into_iter().collect();
             scope.spawn(move || {
                 packages.par_iter().for_each_with(send, |send, (path, items)| {
-                    let Ok(package) = Package::open(path) else { return };
+                    let Ok(package) = crate::index::open_package(path, false) else {
+                        return;
+                    };
                     for &(idx, hash, type_id) in items {
                         let derived = match package.entries.get(idx).map(|e| package.read(e)) {
                             Some(Ok(data)) => derive(TypeId(type_id), &data, languages),

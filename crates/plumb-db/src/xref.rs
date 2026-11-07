@@ -184,13 +184,14 @@ impl Index {
         Ok(package.read(entry)?.into_owned())
     }
 
-    /// The package at `path`, opened once until [`close_packages`](Self::close_packages).
+    /// The package at `path`, opened once until [`close_packages`](Self::close_packages). A
+    /// package whose entries expand past its budget is an error.
     pub fn package(&self, path: &str) -> Result<std::sync::Arc<Package>> {
         let mut open = self.open.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(p) = open.get(path) {
             return Ok(p.clone());
         }
-        let p = std::sync::Arc::new(Package::open_mapped(path)?);
+        let p = std::sync::Arc::new(crate::index::open_package(path, true)?);
         open.insert(path.to_owned(), p.clone());
         Ok(p)
     }
@@ -449,12 +450,8 @@ impl Index {
                 };
                 // `live_ref` holds the winners of this layer; a copy in an upper layer shadows one.
                 let upper = match (schema, self.game) {
-                    ("game", true) => {
-                        " AND NOT EXISTS (SELECT 1 FROM main.entry e2 JOIN main.package p2 ON p2.id = e2.package
-                           WHERE e2.type = e.type AND e2.scope = e.scope AND e2.instance = e.instance
-                             AND e2.resource = e.resource AND p2.role = 'live' AND e2.hash IS NOT NULL)"
-                    }
-                    _ => "",
+                    ("game", true) => format!(" AND {}", crate::live::not_overridden("e")),
+                    _ => String::new(),
                 };
                 let mut stmt = self.conn.prepare(&format!(
                     "SELECT e.type, e.scope, e.instance, e.resource, e.hash, l.site, l.via, l.sub, p.path, p.pack, p.rel,

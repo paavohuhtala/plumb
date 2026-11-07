@@ -357,7 +357,7 @@ impl Index {
         let rows: Vec<(i64, Signals)> = {
             let mut stmt = self
                 .conn
-                .prepare("SELECT id, pack, pack_order, rel, mtime, created, file_hash FROM package WHERE pack != ?1")?;
+                .prepare("SELECT id, pack, pack_order, rel, mtime_ns / 1000000000, created, file_hash FROM package WHERE pack != ?1")?;
             let rows = stmt.query_map([USER_PACK], |r| {
                 Ok((
                     r.get(0)?,

@@ -3,4 +3,4 @@
 /**
  * What a package is to the game.
  */
-export type Role = "live" | "history" | "locale" | "template";
+export type Role = "live" | "history" | "locale" | "template" | "save";

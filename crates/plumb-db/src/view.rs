@@ -27,7 +27,7 @@ impl GroupView {
         if let Some(p) = open.get(path) {
             return Some(p.clone());
         }
-        let p = Arc::new(Package::open_mapped(path).ok()?);
+        let p = Arc::new(crate::index::open_package(path, true).ok()?);
         open.insert(path.to_owned(), p.clone());
         Some(p)
     }
@@ -66,7 +66,7 @@ impl Index {
     /// The winning live copies of every key of `type_id` in the shared groups, local groups
     /// left out, since their keys share group 0xFFFFFFFF.
     pub fn type_view(&self, type_id: TypeId) -> Result<GroupView> {
-        self.view_where(&format!("e.type = {} AND e.scope < 4294967296", type_id.0))
+        self.view_where(&format!("w.type = {} AND w.scope < 4294967296", type_id.0))
     }
 
     fn view_where(&self, filter: &str) -> Result<GroupView> {

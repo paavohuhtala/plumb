@@ -147,8 +147,10 @@ pub enum Role {
     History,
     /// A `Res/Locale/<language>/` variant.
     Locale,
-    /// Save data: neighbourhood templates and the user's `Neighborhoods`.
+    /// Shipped save data: the install's `Res/UserData/` and `Res/NeighborhoodTemplate/`.
     Template,
+    /// The user's saves: the packages under the user folder's `Neighborhoods`.
+    Save,
 }
 
 /// A pack of the install (`Base`, `EP1`, …) or the user folder (`User`), and how many of its
@@ -162,6 +164,7 @@ pub struct Pack {
     pub history: u32,
     pub locale: u32,
     pub template: u32,
+    pub save: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
