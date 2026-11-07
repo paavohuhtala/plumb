@@ -78,15 +78,17 @@ The interpreter stays useful next to this: it runs without the game, on a mocked
 
 ### Control channel
 
-The plugin serves `\\.\pipe\plumb-game-<process ID>`: local clients only, several at once (each on its own thread), a JSON request per line and a JSON reply per line. Every reply has `ok`; a failed request has `ok: false` and `error`. Requests run on the game's main thread and fail after 10 seconds if it doesn't get to them.
+The plugin serves `\\.\pipe\plumb-game-<process ID>`: a JSON request per line and a JSON reply per line, up to 8 clients at once, each on its own thread. Every reply has `ok`; a failed request has `ok: false` and `error`. Requests run on the game's main thread; one it doesn't get to within 10 seconds is cancelled and fails.
+
+Only the user the game runs as and the system can open the pipe, and only from this machine. The plugin creates the pipe's first instance itself, so another process can't claim the name first. A request line is at most 64 KiB; a longer one gets an error and the connection closes. A game started without the launcher can turn the channel off with `control = false` at the top of `plumb-debugger.toml`; the launcher sets `PLUMB_GAME_CONTROL=1`, which turns it on regardless.
 
 | Request | Reply | Notes |
 |---|---|---|
-| `{"cmd":"ping"}` | `version`, `process` | |
+| `{"cmd":"ping"}` | `version`, `process`, `panics` | `panics` counts the plugin panics its detours caught. Each goes to the plugin log, and the game's call goes on without the plugin's part |
 | `{"cmd":"state"}` | `state`, `lot_mode`, `paused`, `speed`, `intro_skipped`, `notice_skipped` | `state` is the game state ID; `lot_mode` the last mode the lot mode manager set; `paused` and `speed` (1–3) the sim clock's ([game-automation.md](research/game-automation.md#game-states)) |
 | `{"cmd":"cheat","line":"…"}` | | Runs one cheat console line; errors go to the game's `Logs/AppErrors.log` |
 | `{"cmd":"post","type":N,"data1":N,"data2":N}` | | Posts a framework message, as the UI's key bindings do |
-| `{"cmd":"screenshot","path":"…"}` | `width`, `height` | Writes the next frame to `path` as a PNG. The plugin hooks `Direct3DCreate9`, the device's creation and its `Present`, and copies the back buffer just before the frame is presented, so the image is exactly what the game shows, UI included. It works while the window is covered or unfocused |
+| `{"cmd":"screenshot","name":"…"}` | `width`, `height`, `path` | Writes the next frame as a PNG to `path`, in `plumb-captures` in the temporary folder; the plugin writes screenshots nowhere else. The file name comes from `name` (letters, digits, `-` and `_`; anything else becomes `_`), or the plugin makes one up. `plumb game screenshot` moves the file where it was asked to. The plugin hooks `Direct3DCreate9`, the device's creation and its `Present`, and copies the back buffer just before the frame is presented, so the image is exactly what the game shows, UI included. It works while the window is covered or unfocused |
 | `{"cmd":"objects"}`, `{"cmd":"run_test",…}` | | The lot's objects, and running a test tree on one: [in-game-tests.md](in-game-tests.md#control-channel) |
 | `{"cmd":"profile","files":N}` | `timeline`, `files`, `dirs`, `total_files`, `patches` | The load profile, when the game was started with `PLUMB_GAME_PROFILE=1`, and the counters of the load-time patches: [load-times.md](research/load-times.md#instruments) |
 

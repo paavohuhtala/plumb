@@ -227,6 +227,8 @@ impl Run {
             "-propsNoSave".to_owned(),
             format!("-load:{}", self.hood),
         ]);
+        // The control channel even when the plugin's settings file turns it off for play.
+        launch.env("PLUMB_GAME_CONTROL", "1");
         if !self.intro {
             launch.env("PLUMB_GAME_SKIP_INTRO", "1");
         }
@@ -812,7 +814,6 @@ fn set_speed(client: &mut Client, speed: Speed, timeout: Duration) -> Result<()>
 }
 
 fn screenshot(cx: &Context, out: &Path) -> Result<()> {
-    // The plugin writes the file, from the game's working folder.
     let out = std::path::absolute(out)?;
     if let Some(documents) = cx.config()?.user_dir.as_deref() {
         ensure!(
@@ -820,7 +821,16 @@ fn screenshot(cx: &Context, out: &Path) -> Result<()> {
             "screenshots must not go into the documents folder"
         );
     }
-    let reply = Client::connect_running()?.request(json!({ "cmd": "screenshot", "path": out }))?;
+    // The plugin writes only into its capture folder; the file is moved from there.
+    let name = out.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+    let reply = Client::connect_running()?.request(json!({ "cmd": "screenshot", "name": name }))?;
+    let captured = PathBuf::from(
+        reply["path"]
+            .as_str()
+            .context("the plugin didn't say where it wrote the file")?,
+    );
+    std::fs::copy(&captured, &out).with_context(|| format!("copying {} to {}", captured.display(), out.display()))?;
+    let _ = std::fs::remove_file(&captured);
     println!("{}x{} {}", reply["width"], reply["height"], out.display());
     Ok(())
 }
