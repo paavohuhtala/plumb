@@ -30,6 +30,7 @@ import type { Source } from "../api/Source";
 import type { Status } from "../api/Status";
 import type { Texture } from "../api/Texture";
 import type { Tree } from "../api/Tree";
+import type { TypeSummary } from "../api/TypeSummary";
 import { get } from "../client";
 
 export type Endpoints = {
@@ -56,6 +57,7 @@ export type Endpoints = {
   mods: Mods;
   "mods/package": ModDetail;
   "compare/bytes": BytesDiff;
+  "type-summaries": TypeSummary[];
   "conflicts/groups": ConflictGroups;
   "conflicts/duplicates": ConflictPage;
   "game-mods": GameMods;

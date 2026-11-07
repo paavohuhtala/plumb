@@ -17,6 +17,7 @@ import { StatusBar } from "./StatusBar";
 import { TitleBar } from "./TitleBar";
 import styles from "./Shell.module.css";
 import { commandFor } from "../lib/commands";
+import { TypeTooltip } from "../ui/TypeName";
 
 /** A collapsible region's panel, kept in step with the layout store both ways. */
 function useRegion(region: Region) {
@@ -88,6 +89,7 @@ export function Shell() {
 
   return (
     <div className={styles.app}>
+      <TypeTooltip />
       <Palette />
       <TitleBar />
       <div className={styles.main}>

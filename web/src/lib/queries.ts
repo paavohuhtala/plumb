@@ -5,6 +5,7 @@ import type { Syntax } from "../api/Syntax";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { ApiFailure, getBytes, post } from "../client";
 import type { OpenFile } from "../api/OpenFile";
+import type { TypeSummary } from "../api/TypeSummary";
 import { useLang } from "./language";
 import { treeRef } from "./tree";
 import { getJson } from "./endpoints";
@@ -138,6 +139,27 @@ export function useCalls(direction: "callers" | "callees", key: string, owner: s
     enabled: !!lang,
   });
 }
+
+const summaryMaps = new WeakMap<TypeSummary[], Map<string, string>>();
+
+/** The summaries by type name, built once for each answer. */
+function summariesByName(list: TypeSummary[]): Map<string, string> {
+  let map = summaryMaps.get(list);
+  if (!map) summaryMaps.set(list, (map = new Map(list.map((t) => [t.type_name, t.summary]))));
+  return map;
+}
+
+/** What a resource type is, in plain words, if the daemon knows. The list is fixed while it runs, so it is read once;
+ *  until it arrives, or where the daemon has none, there is no summary. */
+export const useTypeSummary = (name: string): string | undefined =>
+  useQuery({
+    queryKey: ["type-summaries"],
+    queryFn: () => getJson("type-summaries"),
+    staleTime: Infinity,
+    gcTime: Infinity,
+    retry: false,
+    select: (list) => summariesByName(list).get(name),
+  }).data;
 
 /** The installed mods in load order, with what each adds, overrides and shares. The first call after an index
  *  update scans every package, so it takes a few seconds. */

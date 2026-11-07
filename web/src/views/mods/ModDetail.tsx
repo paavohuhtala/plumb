@@ -14,6 +14,7 @@ import { compareRoute } from "../diff/side";
 import { Note } from "../../ui/Note";
 import { LinkButton } from "../../ui/LinkButton";
 import { openConflictsDoc } from "./ConflictList";
+import { TypeName } from "../../ui/TypeName";
 
 const openMod = (path: string) => navigate({ view: "mods", path });
 
@@ -68,7 +69,9 @@ function Keys({
                     </button>
                   </span>
                 </td>
-                <td className={styles.type}>{k.type_name}</td>
+                <td className={styles.type}>
+                  <TypeName name={k.type_name} />
+                </td>
                 <td className={styles.dim}>{title === "Adds" ? "" : keyStatus(k, nameOf)}</td>
                 <td className={styles.act}>
                   {compare && (
@@ -125,7 +128,14 @@ export function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: st
         </div>
       </dl>
       {mod.types.length > 0 && (
-        <p className={styles.types}>{mod.types.map((t) => `${t.type_name} ${num(t.count)}`).join(", ")}</p>
+        <p className={styles.types}>
+          {mod.types.map((t, i) => (
+            <span key={t.type_name}>
+              {i > 0 && ", "}
+              <TypeName name={t.type_name} /> {num(t.count)}
+            </span>
+          ))}
+        </p>
       )}
       {mod.with.length > 0 && (
         <section className={styles.sect} aria-label="Shares keys with">

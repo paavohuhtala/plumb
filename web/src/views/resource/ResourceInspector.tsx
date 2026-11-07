@@ -5,6 +5,7 @@ import { useOverrides, useRead } from "../../lib/queries";
 import { parseKey } from "../../lib/keys";
 import styles from "../../ui/Inspector.module.css";
 import { num } from "../../lib/format";
+import { TypeName } from "../../ui/TypeName";
 
 const FORMS: Record<ResourceForm, string> = {
   sasm: ".sasm",
@@ -23,7 +24,9 @@ export function ResourceInspector({ resourceKey }: { resourceKey: string }) {
   return (
     <div className={styles.inspector}>
       <div>
-        <h3>{type}</h3>
+        <h3>
+          <TypeName name={type} />
+        </h3>
         <div className={styles.sub}>{id}</div>
       </div>
       <dl className={styles.props}>
