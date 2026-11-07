@@ -1,6 +1,6 @@
 # Load times (Ultimate Collection executable)
 
-Where the time goes between starting the game and reaching Live mode on a lot, which functions it goes to, and what makes it shorter. The plugin replaces the game's allocator with mimalloc by default and carries a faster RefPack decoder as an option ([Load-time patches](#load-time-patches)).
+Where the time goes between starting the game and reaching Live mode on a lot, which functions it goes to, and what makes it shorter. On a fast machine the loading screens, not the loading, set most of the wait: each one plays a fixed-length animation and the game leaves it only when the animation ends ([Loading-screen animation](#loading-screen-animation)). The plugin replaces the game's allocator with mimalloc by default and carries a faster loading-screen animation and a faster RefPack decoder as options ([Load-time patches](#load-time-patches)).
 
 Tags:
 - **Measured**: timed in the game with the instruments below.
@@ -68,6 +68,16 @@ A WPR trace with context switches and ready-thread stacks shows what the main th
   - The main thread's own reads wait 0.7 s, through SecuROM's `ReadFile` stub at `0x1EBF00F`.
   - The disk serves 99 MB in 1.4 s in phase B, 21 MB in 0.4 s in phase D.
 
+## Loading-screen animation
+
+- **Measured:** with every clock the executable reads (`QueryPerformanceCounter`, `timeGetTime`, `GetTickCount`) running 8 times as fast while loading, the load to Live takes 15.9 s instead of 24.3 s. Scaling only the timer reads of one function, `LoadScreenAnim_Update` (`0x427550`), gives the same: the neighbourhood appears at 11.1 s instead of 16.7 s, and the lot loads in 3.1 s instead of 5.7 s.
+- **Confirmed:** the startup, neighbourhood and lot loading screens show a window class of their own (vtable `0x11D5D10`) that plays a frame animation: the tiles revealing the picture and the progress bar.
+  - `LoadScreenAnim_Update` adds the time since its last update (`Timer_Elapsed` (`0xEB90AB`), read at `0x427588`) to an accumulator, capped at four frame durations, and decodes one frame per frame duration (`LoadScreenAnim_DecodeFrame` (`0x4273B2`), `frme` chunks of 32×32 block deltas).
+  - The progress bar is part of the animation, so it shows time, not progress.
+- **Measured:** the game leaves a loading screen only once its animation has ended (**inferred** from the timings; the code that waits is not mapped). In an unpatched load the neighbourhood's own work is done about 9.5 s after launch. From then until about 14.5 s the process does no file I/O and no worker thread runs. The main thread draws the loading screen at the display's rate and spends the rest of each frame in the prefetch pump's spin ([section 1](#1-resource-prefetch-pump-a-spin-until-the-frames-budget-is-spent)), or waiting in `Present` when the spin is cut.
+- **Measured:** the animation runs on loading screens only. Its update ran 524 times during startup and not at all in a minute at the main menu, in the neighbourhood view or on the lot.
+- About 5.5 s of the neighbourhood load and 2.6 s of the lot load are this wait. The Present waits in the critical-path table above are the same wait.
+
 ## Hotspots
 
 Main-thread shares come from flat sampling at about 470 Hz with no instrumentation (`full-warm-2`, 13,400 samples over 30 s). Function-level times come from the plugin's function timers. Each timed call costs about 0.1–0.5 µs, so a hot leaf function's timer reads high.
@@ -93,7 +103,9 @@ Main-thread shares come from flat sampling at about 470 Hz with no instrumentati
 - **Measured:**
   - With the full set: 1.2 million requests, 3.3 s of main-thread time in the list walk, 3.9–4.6 s in the pump over 1,100 frames; 145 of them run the full 10 ms. With empty Downloads the pump takes 0.3 s: the queue is filled from custom content.
   - 57,000 of the load's 525,000 segment lookups (section 2) come from inside the pump, as many with the spin cut short as without: they come from the first request of each key, not from the re-requests.
-- A faster request-list index wouldn't save time: the spin runs until 10 ms are gone either way, only with more passes. Cutting the spin instead (patch 1) gains nothing ([Tested patches](#tested-patches)).
+- **Measured:** the request list is long. A counting run saw 1.6 million walks, 93% of them finding their key, visiting 1,690 nodes on average and 3,643 at most.
+- **Measured:** the spin fills the wait for the loading screen's animation ([Loading-screen animation](#loading-screen-animation)). With the re-requests off, the main thread's CPU time between the second `timeBeginPeriod` and the neighbourhood view drops from 7.9 s to 2.8 s, and the neighbourhood appears at the same time. Cutting the spin (patch 1) gains nothing for the same reason ([Tested patches](#tested-patches)).
+- Once the animation no longer holds the load back, the spin takes about 1 s of the neighbourhood load's main thread. Whether requesting only the head shortens the load is still open: the runs that tested it were too noisy ([Load-time patches](#load-time-patches)).
 
 ### 2. Segment lookup: every package asked, under a lock
 
@@ -156,6 +168,7 @@ The plugin (`crates/plumb-debugger/src/patches/`) carries the patches worth keep
 | Variable | Default | What it does |
 |---|---|---|
 | `PLUMB_PATCH_ALLOC=mimalloc\|off` | on | The allocate and free slots point at mimalloc. Allocations with flags 0 come from mimalloc, aligned as the game's are (8 bytes at least); flagged and aligned allocations stay with the game's allocator. A free goes to mimalloc when mimalloc owns the block (`mi_is_in_heap_region`) and to the game's free otherwise, so blocks from before the patch are freed where they came from. The slots' run-time values are kept as the originals |
+| `PLUMB_PATCH_LOADSCREEN=<factor>` | off | The loading screens' animation (`LoadScreenAnim_Update`) sees the time since its last update multiplied by `<factor>`, so it plays that much faster: the same frames in the same order, at most four per update. Nothing else reads that time. The progress bar is part of the animation, so it no longer spans the wait. 32 is as fast as 1000, because of the four-frame cap |
 | `PLUMB_PATCH_REFPACK=1\|verify` | off | `RefPack_Decompress` replaced by a clone with word-sized copies (`decode.rs`) that behaves the same on every input; `verify` runs both and counts differences. Worth more on slower CPUs with less cache and with heavier custom content than measured here |
 | `PLUMB_PATCH_MEMORY_LOG=<minutes>` | off | Appends the process's private bytes, address space in use and mimalloc's commit to `plumb-memory.log` next to the plugin |
 
@@ -163,19 +176,22 @@ A game started without the launcher reads the same settings from `plumb-debugger
 
 ```toml
 [patches]
+loadscreen = 32
 refpack = 1
 memory_log = 1
 ```
 
 ### Tested patches
 
-The A/B runs below number the patches tested. Patches 2 and 5 are the ones above; the others gained nothing and aren't kept:
+The A/B runs below number the patches tested. Patches 2, 5 and 6 are the ones above. 1, 3 and 4 gained nothing and aren't kept, and 7 is still open:
 
 1. **Prefetch one pass:** the prefetch pump ends its frame once a re-request pass leaves the head unchanged, instead of spinning to 10 ms.
 2. **mimalloc.**
 3. **Segment memo:** while loading, `TSPersist_FindDBSegmentForKey` remembers which position in the group's list answered for each key, or that none did, and asks that segment again first while the list is unchanged.
 4. **Present throttle:** while loading, presents at most one frame per interval and returns `D3D_OK` for the rest. Presenting with `D3DPRESENT_DONOTWAIT` instead was tried too.
 5. **RefPack decoder.**
+6. **Loading-screen animation.**
+7. **Prefetch head only:** when the head isn't loaded and isn't in flight, the pump requests the head alone and ends its frame, instead of requesting the following keys too and spinning.
 
 ### Checks
 
@@ -226,12 +242,30 @@ The same load with the display on and the game window in the foreground (a helpe
 - mimalloc's process held 546–561 MB at Live against 504–510 MB unpatched (+45 MB).
 - The warm-up run, the first load of the morning, took 48.6 s, 20 s more than the warm runs, all of it before the neighbourhood: a partly cold cache.
 
+### Loading-screen results
+
+Seconds since process creation, mean and range of three runs each, interleaved, in the daytime with the display on, the game window in the background and the user at the computer (**measured**):
+
+| Configuration | To neighbourhood | Lot loaded | To Live | Gain |
+|---|---|---|---|---|
+| Off (mimalloc) | 16.7 (16.6–16.8) | 23.8 (23.7–23.9) | 24.6 (24.5–24.7) | |
+| 6, factor 8 | 11.4 (11.1–11.8) | 15.5 (14.7–15.9) | 16.3 (15.6–16.8) | −8.3 s |
+| 6, factor 32 | 10.8 (10.6–11.0) | 14.4 (13.8–14.8) | **15.3 (14.6–15.7)** | **−9.4 s (38%)** |
+| 6, factor 1000 | 11.1 (10.7–11.4) | 14.3 (13.8–14.7) | 15.2 (14.7–15.5) | −9.4 s |
+
+- The unpatched runs agree within 0.2 s. The patched ones spread by about 1 s: without the animation to wait for, the load is bound by work, which the user's other programs slow down.
+- Smoke runs with factor 32: 60 and 90 s of Live at ultra speed after the load, without problems.
+- With factor 32 the neighbourhood load is 4.5 s of indexing and reading (with 0.75 s of waiting for the segment lock, section 2) and then 3 s of building the neighbourhood view, of which about 1 s is the prefetch spin.
+- Patch 7 on top of 6 couldn't be judged: the machine was busy during those runs (system CPU at 90–100% in one round), and loads to Live ranged from 15 to 50 s.
+
 ### Outcome
 
 - **2, mimalloc: on by default.** It is the one patch that saves seconds by day and by night, and it touches no game logic. Memory is watched against the 4 GB that `Sims2EP9RPC.exe` gets (it has the large-address flag; `Sims2EP9.exe` doesn't, and would get 2 GB); mimalloc's purge delay is the knob if memory keeps growing.
+- **6, loading-screen animation: an option, the largest gain found.** It saves 9.4 s of 24.6 s to Live and changes only how fast the loading screens' animation plays.
 - **5, RefPack decoder: an option.** It is verified equivalent and 1.7 times as fast, but saves only 0.2 s per load here.
 - **1, 3 and 4: removed.** None shortens the load with the display on, and the memo would need a correctness argument (first segment wins) for nothing.
-- What remains: the segment lock held by the background loader ([Other fixes](#other-fixes)) and the CPU-bound lot load.
+- **7, prefetch head only: open.** It needs a benchmark on an idle machine, on top of 6.
+- What remains: the segment lock held by the background loader ([Other fixes](#other-fixes)), the prefetch spin and the CPU-bound lot load.
 
 ## Other fixes
 
@@ -239,6 +273,7 @@ The same load with the display on and the game window in the foreground (a helpe
 |---|---|---|---|
 | Don't hold the segment lock across `TSPersist_LoadResourceFolders`, or let the main thread work on something else meanwhile | `.asi` | up to 1.75 s warm and 3.1 s cold of main-thread waiting | high: threading |
 | DXVK (Vulkan, with its own presentation and pipeline cache) | non-DLL | untested; `Present` doesn't hold back the load with the display on | low to test; changes rendering |
+| Stop `AudioRes_FrameSlice` (`0xBE1F96`) spinning: every frame it works through the audio resource queue for 0.5 ms and keeps spinning when the queue is empty, which it was in every load measured | `.asi` | 0.5 ms of main thread per frame: 0.8 s in the neighbourhood load and 0.4 s in the lot load | low |
 | Merge Downloads packages (CCMerger) | non-DLL | fewer segments and opens; small warm, more cold | low |
 | Exclude the game's Documents and install folders from real-time antivirus scanning | non-DLL | up to 2.4 s the first time after files change | user's choice |
 
@@ -254,7 +289,7 @@ The same load with the display on and the game window in the foreground (a helpe
 ## Still to measure
 
 - **A long mimalloc session:** a play session with `plumb-memory.log`.
-- **The main menu.** These runs skip it with `-load`.
+- **The main menu.** These runs skip it with `-load`. The startup loading screen before it uses the same animation, so patch 6 should shorten it too (**inferred**).
 - **What the prefetch queue holds.** Which resource types it requests, and which object owns `ResPrefetch_PumpFrame`.
 - **The lot load's main-thread work.** It is CPU-bound; after the allocator, its largest parts are still to be broken down.
 

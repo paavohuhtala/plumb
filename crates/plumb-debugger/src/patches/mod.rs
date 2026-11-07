@@ -4,6 +4,7 @@
 //! | Variable | Default | Patch |
 //! |---|---|---|
 //! | `PLUMB_PATCH_ALLOC=mimalloc\|off` | on | [`alloc`]: the game allocator replaced by mimalloc |
+//! | `PLUMB_PATCH_LOADSCREEN=<factor>` | off | [`loadscreen`]: the loading screens' animation plays faster |
 //! | `PLUMB_PATCH_REFPACK=1\|verify` | off | [`refpack`]: a faster RefPack decoder |
 //! | `PLUMB_PATCH_MEMORY_LOG=<minutes>` | off | [`memory`]: memory figures to `plumb-memory.log` |
 //!
@@ -14,6 +15,7 @@
 pub mod alloc;
 pub mod config;
 pub mod decode;
+pub mod loadscreen;
 pub mod memory;
 pub mod refpack;
 
@@ -45,6 +47,7 @@ pub fn install() {
     let results = [
         ("alloc", alloc::install()),
         ("refpack", refpack::install()),
+        ("loadscreen", loadscreen::install()),
         ("memory log", memory::install()),
     ];
     for (name, result) in results {
@@ -58,7 +61,7 @@ pub fn install() {
 
 /// Whether any patch is on.
 pub fn any() -> bool {
-    alloc::enabled() || refpack::enabled() || memory::enabled()
+    alloc::enabled() || refpack::enabled() || loadscreen::enabled() || memory::enabled()
 }
 
 /// Called on the main thread between frames.
@@ -76,6 +79,7 @@ pub fn report() -> Value {
     json!({
         "alloc": alloc::report(),
         "refpack": refpack::report(),
+        "loadscreen": loadscreen::report(),
     })
 }
 
@@ -91,6 +95,12 @@ pub(crate) fn ms(ticks: u64) -> f64 {
     let mut frequency = 0i64;
     unsafe { QueryPerformanceFrequency(&mut frequency) };
     ticks as f64 * 1000.0 / frequency.max(1) as f64
+}
+
+/// Overwrites code at `address` after checking that it holds `expected`.
+pub(crate) unsafe fn patch_code(address: usize, expected: &[u8], new: &[u8]) -> Result<(), String> {
+    crate::game::expect_bytes("patch site", address, expected)?;
+    unsafe { write_protected(address, new) }
 }
 
 /// Writes `bytes` at `address`, lifting the page protection for the write.
