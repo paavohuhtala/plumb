@@ -18,11 +18,11 @@ use plumb_resources::objd::is_secondary_tile;
 use plumb_resources::ttab::TtabBody;
 use plumb_resources::{Bhav, Cpf, Objd, Objf, StrTable, Ttab};
 use plumb_source::inherit::{self, CloneSpec, Inheritance};
+use plumb_source::workshop::{TakenGuids, colour_options};
 use plumb_source::{self as source, ColourOptions, GROUP_FILE, LOCAL_GROUP, PackageSymbols, Recolors, SourceTree};
 use rayon::prelude::*;
 use simantics_asm::refs::{Target, references};
 
-use crate::commands::clone::{Taken, colour_options, derive_guid};
 use crate::config::Config;
 
 const MAX_EXAMPLES: usize = 30;
@@ -86,14 +86,14 @@ pub fn run(config: &Config, out_dir: &Path) -> Result<()> {
     let started = Instant::now();
     let package = Package::open(config.objects_package()?)?;
     let game = PackageSymbols::new(&package);
-    let colours = colour_options(config)?;
-    let mut taken = Taken::new();
+    let colours = colour_options(&config.game_dir)?;
+    let mut taken = TakenGuids::default();
     let mut leads = Vec::new();
     for e in package.entries_of_type(TypeId::OBJD) {
         let Some(objd) = package.read(e).ok().and_then(|d| Objd::parse(&d).ok()) else {
             continue;
         };
-        taken.insert(objd.guid(), None);
+        taken.insert_game(objd.guid());
         if !is_secondary_tile(&objd.fields) && game.object_key(objd.guid()) == Some(e.key) {
             leads.push(objd.guid());
         }
@@ -119,7 +119,13 @@ pub fn run(config: &Config, out_dir: &Path) -> Result<()> {
 
 type Contents = BTreeMap<ResourceKey, Vec<u8>>;
 
-fn survey_object(package: &Package, game: &PackageSymbols, colours: &ColourOptions, taken: &Taken, guid: u32) -> Stats {
+fn survey_object(
+    package: &Package,
+    game: &PackageSymbols,
+    colours: &ColourOptions,
+    taken: &TakenGuids,
+    guid: u32,
+) -> Stats {
     let mut stats = Stats {
         objects: 1,
         ..Default::default()
@@ -135,7 +141,7 @@ fn check_object(
     package: &Package,
     game: &PackageSymbols,
     colours: &ColourOptions,
-    taken: &Taken,
+    taken: &TakenGuids,
     guid: u32,
     stats: &mut Stats,
 ) -> Result<(), String> {
@@ -145,8 +151,8 @@ fn check_object(
     let mut taken = taken.clone();
     let mut guids = Vec::new();
     for (i, n) in names.iter().enumerate() {
-        let g = derive_guid(&name, i, n, &taken);
-        taken.insert(g, None);
+        let g = taken.derive(&name, i, n);
+        taken.insert_game(g);
         guids.push(g);
     }
     if let Some(g) = guids.iter().find(|g| game.object_key(**g).is_some()) {

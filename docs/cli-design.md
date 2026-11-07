@@ -109,8 +109,8 @@ crates/plumb-cli/src/
   process.rs          child processes that outlive the command: standard handles kept private
   commands/
     project.rs        unpack, build, check, convert, set
-    workshop.rs       extract
-    clone.rs          clone, fork, revert
+    workshop.rs       extract; the game the workshop commands load (plumb_source::workshop)
+    clone.rs          clone, fork, revert, and the GUIDs in use from the index
     resource.rs       resource *
     saves.rs          the save reads under resource (hoods, sim, …), flattened into its enum
     package.rs        package *, the .sasm commands

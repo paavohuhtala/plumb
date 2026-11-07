@@ -174,9 +174,9 @@ struct ReadPackage {
 
 /// A file's size and modification time in nanoseconds since the Unix epoch: an update reads a
 /// package again when its stamp changes.
-type Stamp = (u64, i64);
+pub(crate) type Stamp = (u64, i64);
 
-fn stamp(path: &Path) -> Option<Stamp> {
+pub(crate) fn stamp(path: &Path) -> Option<Stamp> {
     let meta = std::fs::metadata(path).ok()?;
     let mtime = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
     Some((meta.len(), i64::try_from(mtime.as_nanos()).ok()?))
@@ -790,7 +790,7 @@ fn local_stem(path: &Path) -> String {
     name.strip_suffix(".package").unwrap_or(&name).to_owned()
 }
 
-fn path_key(path: &Path) -> String {
+pub(crate) fn path_key(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 

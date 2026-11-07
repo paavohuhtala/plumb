@@ -4,6 +4,7 @@
 mod catalog;
 mod derive;
 mod diff;
+mod guids;
 mod index;
 mod live;
 mod mods;

@@ -1,6 +1,6 @@
 //! Source trees: a package as a folder of text and raw files. [`unpack`] turns a package into
-//! one and [`build`] turns one back into a package. The layout is specified in
-//! `docs/formats/source-tree.md`.
+//! one and [`build`] turns one back into a package; [`workshop`] extracts, clones and forks
+//! game objects as source trees. The layout is specified in `docs/formats/source-tree.md`.
 
 mod build;
 mod diag;
@@ -14,6 +14,7 @@ pub mod sima;
 pub mod symbols;
 mod tree;
 mod unpack;
+pub mod workshop;
 
 pub use build::{BuildOptions, BuildReport, Built, build, check_file, file_resources, read_group_file, read_toml_form};
 pub use diag::{Diagnostic, Diagnostics, Location};

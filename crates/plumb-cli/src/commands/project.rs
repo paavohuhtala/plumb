@@ -7,9 +7,8 @@ use std::path::PathBuf;
 use anyhow::{Context as _, Result};
 use clap::Args;
 use plumb_core::Package;
-use plumb_source::{self as source, PackageSymbols};
+use plumb_source::{self as source, PackageSymbols, workshop};
 
-use crate::commands::clone;
 use crate::context::Context;
 
 /// Unpack a package into a source tree: a folder per group, BHAVs as `.sasm` (or `.sima`), other
@@ -86,20 +85,16 @@ pub struct Build {
 
 /// The game's objects.package, if a tree's manifest or a folder that inherits needs it.
 fn game_for(tree: &source::SourceTree, cx: &Context) -> Result<Option<Package>> {
-    let manifest = source::Manifest::of(tree)?;
-    Ok(
-        if manifest.names == source::Names::Game || manifest.omit_unchanged || clone::inherits(tree) {
-            Some(Package::open(cx.config()?.objects_package()?)?)
-        } else {
-            None
-        },
-    )
+    Ok(match workshop::needs_game(tree)? {
+        true => Some(Package::open(cx.config()?.objects_package()?)?),
+        false => None,
+    })
 }
 
 /// The game's colour options, if a folder of the tree inherits.
 fn colours_for(tree: &source::SourceTree, cx: &Context) -> Result<Option<source::ColourOptions>> {
-    Ok(match clone::inherits(tree) {
-        true => Some(clone::colour_options(cx.config()?)?),
+    Ok(match workshop::inherits(tree) {
+        true => Some(workshop::colour_options(&cx.config()?.game_dir)?),
         false => None,
     })
 }
