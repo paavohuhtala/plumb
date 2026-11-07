@@ -200,8 +200,14 @@ pub fn decompile_annotated(
         env,
         own_scope: Scope::of_tree(instance as u32),
     };
-    let marks = |n: u32| prepared.marks(n);
-    let expr = |n: u32| match nodes.form(n, &tree.nodes[n as usize], marks(n)) {
+    // Each node's form, built once: shaping renders the graph once per placement and split.
+    let forms: Vec<std::cell::OnceCell<Form>> = vec![std::cell::OnceCell::new(); tree.nodes.len()];
+    let form = |n: u32| {
+        forms[n as usize]
+            .get_or_init(|| nodes.form(n, &tree.nodes[n as usize], prepared.marks(n)))
+            .clone()
+    };
+    let expr = |n: u32| match form(n) {
         Form::Expr(e) => e,
         Form::Assign(_) => unreachable!("assignments are statements"),
     };
@@ -218,7 +224,7 @@ pub fn decompile_annotated(
             let Kind::Stmt(kind, n) = g.v[v as usize].kind else {
                 unreachable!("a statement vertex")
             };
-            match (kind, nodes.form(n, &tree.nodes[n as usize], marks(n))) {
+            match (kind, form(n)) {
                 (_, Form::Assign(a)) => StmtKind::Assign(a),
                 (graph::Stmt::Assert { negated }, Form::Expr(e)) => {
                     let c = ast::Cond::Node(e);
@@ -337,7 +343,7 @@ pub fn decompile_annotated(
     };
     let check = match too_deep {
         true => Err(format!("the tree nests more than {MAX_NESTING} levels deep")),
-        false => check_prepared(&function, &prepared, &nodes),
+        false => check_prepared(&function, &prepared, &form),
     };
     let mut function = function;
     let mut dead = Vec::new();
@@ -449,10 +455,11 @@ pub fn check(function: &Function, instance: u16, bhav: &Bhav, env: &dyn Program)
         env,
         own_scope: Scope::of_tree(instance as u32),
     };
-    check_prepared(function, &Prepared::new(bhav, env), &nodes)
+    let p = Prepared::new(bhav, env);
+    check_prepared(function, &p, &|i| nodes.form(i, &p.tree.nodes[i as usize], p.marks(i)))
 }
 
-fn check_prepared(function: &Function, p: &Prepared, nodes: &Nodes) -> Result<(), String> {
+fn check_prepared(function: &Function, p: &Prepared, form: &dyn Fn(u32) -> Form) -> Result<(), String> {
     let check_nodes: Vec<check::Node> = p
         .tree
         .nodes
@@ -461,7 +468,7 @@ fn check_prepared(function: &Function, p: &Prepared, nodes: &Nodes) -> Result<()
         .map(|(i, n)| {
             let (t, f) = graph::live(&p.fx[i]);
             check::Node {
-                form: match nodes.form(i as u32, n, p.marks(i as u32)) {
+                form: match form(i as u32) {
                     Form::Assign(a) => check::Form::Assign(a),
                     Form::Expr(e) => check::Form::Expr(e),
                 },

@@ -13,6 +13,7 @@ use simantics_ir::{Node, Op};
 use crate::Program;
 
 /// A node's Sima form.
+#[derive(Clone)]
 pub enum Form {
     Assign(Assign),
     Expr(NodeExpr),
