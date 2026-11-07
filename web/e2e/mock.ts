@@ -849,6 +849,7 @@ export function modDetail(path: string): ModDetail {
       overrides_game: [],
       conflicts: [modKey({ key: tuning, name: "Tuning", beneath: { package: FIX, layer: "user", hash: OLDER } })],
       more: { adds: 0, overrides_game: 0, conflicts: 0 },
+      identical: { adds: 0, overrides_game: 0, conflicts: 0 },
     };
   return {
     path,
@@ -879,6 +880,7 @@ export function modDetail(path: string): ModDetail {
       }),
     ],
     more: { adds: 0, overrides_game: 0, conflicts: 0 },
+    identical: { adds: 0, overrides_game: 0, conflicts: 1 },
   };
 }
 

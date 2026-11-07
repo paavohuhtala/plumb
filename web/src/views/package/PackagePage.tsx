@@ -16,7 +16,7 @@ import { SearchField } from "../../ui/SearchField";
 import { sharedText } from "../mods/mods";
 import { filterEntries, typeCounts } from "./entries";
 import styles from "./PackagePage.module.css";
-import { hexDigits, num } from "../../lib/format";
+import { hexDigits, listCount, num } from "../../lib/format";
 import { useGridSelection } from "../../lib/grid";
 import { Note, QueryState } from "../../ui/Note";
 import { Select } from "../../ui/Select";
@@ -145,9 +145,7 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
           ))}
         </Select>
         {entries.data && (
-          <span className={styles.dim}>
-            {rows.length === all.length ? `${num(all.length)} resources` : `${num(rows.length)} of ${num(all.length)}`}
-          </span>
+          <span className={styles.dim}>{listCount(rows.length, all.length, entries.data.total, "resource")}</span>
         )}
       </div>
       <QueryState query={entries} className={styles.note} />

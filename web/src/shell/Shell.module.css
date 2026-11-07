@@ -57,3 +57,16 @@
   margin: 40px;
   color: var(--muted);
 }
+
+/* The banner for a page whose session the daemon no longer accepts, in a row of its own under the title bar. */
+.app[data-lost] {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+
+.lost {
+  margin: 0;
+  padding: 6px 14px;
+  background: var(--err);
+  color: var(--bg);
+  font-weight: 600;
+}
