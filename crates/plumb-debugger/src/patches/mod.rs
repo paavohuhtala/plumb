@@ -14,7 +14,6 @@
 
 pub mod alloc;
 pub mod config;
-pub mod decode;
 pub mod loadscreen;
 pub mod memory;
 pub mod refpack;

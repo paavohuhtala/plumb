@@ -1,5 +1,6 @@
-//! A clone of the game's RefPack decoder (`0xEC7728`) with faster copies. Plain Rust with no
-//! dependencies, so an offline check can include it next to plumb-core's decoder.
+//! A clone of the game's RefPack decoder (`0xEC7728`) with faster copies, for the RefPack patch
+//! ([`crate::patches::refpack`]). Plain Rust with no dependencies; its tests check it against
+//! plumb-core's decoder on the host.
 //!
 //! It behaves as the game's does on every input:
 //!
@@ -119,5 +120,112 @@ unsafe fn copy_match(d: *mut u8, distance: usize, length: usize, end: *mut u8) {
                 *d.add(i) = *s.add(i);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode;
+
+    /// Bytes past the capacity, which the decoder must never write.
+    const GUARD: usize = 16;
+
+    /// Decodes a stream (from its flag bytes) into a buffer of `capacity` bytes followed by a guard.
+    fn run(stream: &[u8], capacity: usize) -> (i32, u32, Vec<u8>) {
+        let mut out = vec![0xAAu8; capacity + GUARD];
+        let mut consumed = u32::MAX;
+        // Extra input past the stream, as the game's buffers have.
+        let mut input = stream.to_vec();
+        input.extend_from_slice(&[0; 8]);
+        let result = unsafe { decode(input.as_ptr(), &mut consumed, out.as_mut_ptr(), capacity as i32) };
+        assert!(out[capacity..].iter().all(|&b| b == 0xAA), "wrote past the capacity");
+        out.truncate(capacity);
+        (result, consumed, out)
+    }
+
+    /// Compresses with plumb-core and returns the stream without its 4-byte size prefix.
+    fn compressed(data: &[u8]) -> Vec<u8> {
+        plumb_core::refpack::compress(data).unwrap()[4..].to_vec()
+    }
+
+    fn sample(len: usize, seed: u32) -> Vec<u8> {
+        // Text-like data with repeats at many distances, so every command form comes up.
+        let words: [&[u8]; 6] = [
+            b"Sims ",
+            b"object ",
+            b"tree ",
+            b"0x7FD46CD0 ",
+            b"\x00\x00\x01\x00",
+            b"aaaaaaaaaaaa",
+        ];
+        let mut state = seed;
+        let mut data = Vec::with_capacity(len);
+        while data.len() < len {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            match state >> 28 {
+                0..=9 => data.extend_from_slice(words[(state >> 16) as usize % words.len()]),
+                10..=12 => data.push((state >> 8) as u8),
+                _ => {
+                    let back = ((state >> 8) as usize % 70_000).min(data.len());
+                    let start = data.len() - back;
+                    let copy: Vec<u8> = data[start..(start + 40).min(data.len())].to_vec();
+                    data.extend_from_slice(&copy);
+                }
+            }
+        }
+        data.truncate(len);
+        data
+    }
+
+    #[test]
+    fn matches_plumb_core() {
+        for (len, seed) in [(0, 1), (1, 2), (7, 3), (100, 4), (5_000, 5), (200_000, 6), (300_000, 7)] {
+            let data = sample(len, seed);
+            let stream = compressed(&data);
+            let expected = plumb_core::refpack::decompress(&plumb_core::refpack::compress(&data).unwrap()).unwrap();
+            assert_eq!(expected, data);
+            let (result, consumed, out) = run(&stream, len);
+            assert_eq!(result, len as i32, "length {len}");
+            assert_eq!(consumed as usize, stream.len(), "length {len}");
+            assert_eq!(out, data, "length {len}");
+        }
+    }
+
+    #[test]
+    fn larger_capacity_leaves_the_rest() {
+        let data = sample(10_000, 9);
+        let (result, _, out) = run(&compressed(&data), 12_000);
+        assert_eq!(result, 10_000);
+        assert_eq!(&out[..10_000], &data[..]);
+        assert!(out[10_000..].iter().all(|&b| b == 0xAA));
+    }
+
+    #[test]
+    fn too_small_capacity_fails() {
+        let data = sample(10_000, 10);
+        let (result, consumed, _) = run(&compressed(&data), 9_000);
+        assert_eq!(result, -1);
+        assert_eq!(consumed, u32::MAX, "a failed decode leaves the count");
+    }
+
+    #[test]
+    fn overlapping_short_match() {
+        // Literal "ab" then a 2-byte command: 3 literals... built by hand: flags 0x10 0xFB, size 10,
+        // a short command with 2 literals "ab", length 8, distance 2, then a stop.
+        let stream = [0x10, 0xFB, 0, 0, 10, 0x16, 0x01, b'a', b'b', 0xFC];
+        let (result, consumed, out) = run(&stream, 10);
+        assert_eq!(result, 10);
+        assert_eq!(consumed as usize, stream.len());
+        assert_eq!(&out, b"ababababab");
+    }
+
+    #[test]
+    fn four_byte_size_header_flag() {
+        // Bit 0 of the first flag byte skips three more bytes before the size.
+        let stream = [0x11, 0xFB, 9, 9, 9, 0, 0, 3, 0xFF, b'x', b'y', b'z'];
+        let (result, consumed, out) = run(&stream, 3);
+        assert_eq!(result, 3);
+        assert_eq!(consumed as usize, stream.len());
+        assert_eq!(&out, b"xyz");
     }
 }

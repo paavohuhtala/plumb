@@ -1020,6 +1020,7 @@ dependencies = [
  "cc",
  "libmimalloc-sys",
  "minhook",
+ "plumb-core",
  "png",
  "serde",
  "serde_json",

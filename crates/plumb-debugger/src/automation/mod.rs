@@ -12,12 +12,13 @@ use std::time::Duration;
 use minhook::MinHook;
 use serde::Serialize;
 
+use crate::detour::guarded;
 use crate::log;
 
 /// Set by the launcher (`plumb game run`): `1` skips the intro movies.
 const SKIP_INTRO_VARIABLE: &str = "PLUMB_GAME_SKIP_INTRO";
 /// The same for games started without the launcher: `skip_intro = true` in `plumb-debugger.toml`
-/// ([`crate::patches::config`]), or this variable.
+/// ([`crate::settings`]), or this variable.
 const SKIP_INTRO_SETTING: &str = "PLUMB_PATCH_SKIP_INTRO";
 /// Set by the launcher: `1` skips the notice about packs without a sub-neighbourhood, a modal
 /// dialog that keeps the game paused until it is closed.
@@ -42,7 +43,7 @@ pub fn install() -> Result<(), String> {
     engine::verify()?;
     SKIP_INTRO.store(
         std::env::var(SKIP_INTRO_VARIABLE).is_ok_and(|v| v == "1")
-            || crate::patches::var(SKIP_INTRO_SETTING).is_some_and(|v| matches!(v.as_str(), "1" | "true" | "on")),
+            || crate::patches::var(SKIP_INTRO_SETTING).and_then(|v| crate::settings::flag(&v)) == Some(true),
         Ordering::Relaxed,
     );
     SKIP_NOTICE.store(
@@ -95,7 +96,9 @@ unsafe extern "thiscall" fn pack_notice_hook(view: usize) -> u8 {
 }
 
 unsafe extern "thiscall" fn mode_set_hook(manager: usize, mode: u32, flag: u32) -> usize {
-    LOT_MODE.store(mode.wrapping_add(1), Ordering::Relaxed);
+    guarded("lot mode hook", (), || {
+        LOT_MODE.store(mode.wrapping_add(1), Ordering::Relaxed)
+    });
     let original: ModeSetFn = unsafe { std::mem::transmute(ORIGINAL_MODE_SET.load(Ordering::Relaxed)) };
     unsafe { original(manager, mode, flag) }
 }

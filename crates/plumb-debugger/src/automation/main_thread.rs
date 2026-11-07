@@ -3,13 +3,14 @@
 //! The game pumps window messages with `PeekMessageA` once per frame on its main thread. A detour
 //! on it drains a queue of jobs before handing over to the original. Other threads queue a job
 //! and post `WM_NULL` to the main thread, so a job also runs while the game waits for messages.
+//! A job that hasn't started when its caller stops waiting is cancelled and never runs.
 
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use minhook::MinHook;
@@ -23,6 +24,7 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, PostThreadMessageA, WM_NULL};
 
+use crate::detour::guarded;
 use crate::log;
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -32,6 +34,11 @@ static QUEUE: Mutex<VecDeque<Job>> = Mutex::new(VecDeque::new());
 static MAIN_THREAD: AtomicU32 = AtomicU32::new(0);
 static ORIGINAL_PEEK: AtomicUsize = AtomicUsize::new(0);
 static RUNNING: AtomicBool = AtomicBool::new(false);
+
+// A job's progress.
+const QUEUED: u8 = 0;
+const STARTED: u8 = 1;
+const CANCELLED: u8 = 2;
 
 /// Hooks the message pump. Called while the game is still starting, before its main thread runs.
 pub fn install() -> Result<(), String> {
@@ -58,28 +65,52 @@ pub fn id() -> u32 {
     MAIN_THREAD.load(Ordering::Relaxed)
 }
 
-/// Runs `job` on the main thread and waits for its result.
+/// Runs `job` on the main thread and waits for its result. A job that hasn't started within
+/// `timeout` is cancelled; one that has is waited for.
 pub fn run<T: Send + 'static>(timeout: Duration, job: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     let (sender, receiver) = mpsc::channel();
+    let state = Arc::new(AtomicU8::new(QUEUED));
+    let job_state = Arc::clone(&state);
     QUEUE
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .push_back(Box::new(move || {
-            let _ = sender.send(job());
+            if job_state
+                .compare_exchange(QUEUED, STARTED, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
+                let _ = sender.send(job());
+            }
         }));
     unsafe { PostThreadMessageA(MAIN_THREAD.load(Ordering::Relaxed), WM_NULL, 0, 0) };
-    receiver
-        .recv_timeout(timeout)
-        .map_err(|_| "the game's main thread didn't run the request in time".into())
+    const PANICKED: &str = "the request panicked";
+    match receiver.recv_timeout(timeout) {
+        Ok(value) => Ok(value),
+        Err(RecvTimeoutError::Disconnected) => Err(PANICKED.into()),
+        Err(RecvTimeoutError::Timeout) => {
+            if state
+                .compare_exchange(QUEUED, CANCELLED, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
+                Err("the game's main thread didn't get to the request in time; it was cancelled".into())
+            } else {
+                receiver.recv().map_err(|_| PANICKED.into())
+            }
+        }
+    }
 }
 
 unsafe extern "system" fn peek_hook(msg: *mut MSG, window: HWND, first: u32, last: u32, remove: u32) -> i32 {
     if unsafe { GetCurrentThreadId() } == MAIN_THREAD.load(Ordering::Relaxed) && !RUNNING.swap(true, Ordering::Acquire)
     {
-        crate::profile::on_pump();
-        if crate::patches::any() {
-            crate::patches::on_pump(super::engine::game_state_if_created().unwrap_or(0));
-        }
+        guarded("the pump callbacks", (), || {
+            let state = super::engine::game_state_if_created().unwrap_or(0);
+            crate::testing::on_pump(state);
+            crate::profile::on_pump();
+            if crate::patches::any() {
+                crate::patches::on_pump(state);
+            }
+        });
         loop {
             let job = QUEUE.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
             let Some(job) = job else { break };
