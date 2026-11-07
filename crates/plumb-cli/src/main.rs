@@ -117,14 +117,23 @@ mod tests {
         Cli::command().debug_assert();
     }
 
-    /// Every MCP tool has a `plumb resource` command of the same name, printing the same text.
+    /// Every MCP tool has a `plumb resource` command of the same name, printing the same text,
+    /// except the tools that write.
     #[test]
     fn every_mcp_tool_has_a_resource_command() {
         let cli = Cli::command();
         let resource = cli.find_subcommand("resource").unwrap();
         let save = cli.find_subcommand("save").unwrap();
         for tool in plumb_server::mcp_tool_names() {
-            // Tools that change a working copy are `plumb save` commands.
+            // Tools that change a working copy are `plumb save` commands, those that write source
+            // trees top-level ones.
+            if plumb_server::cloning::WRITE_TOOLS.contains(&tool.as_str()) {
+                assert!(
+                    cli.find_subcommand(&tool).is_some(),
+                    "MCP tool {tool} has no `plumb {tool}`"
+                );
+                continue;
+            }
             match plumb_server::saves::WRITE_TOOLS.iter().find(|(t, _)| *t == tool) {
                 Some((_, verb)) => assert!(
                     save.find_subcommand(verb).is_some(),

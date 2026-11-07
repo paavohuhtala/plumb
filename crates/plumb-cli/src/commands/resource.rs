@@ -11,6 +11,7 @@ use plumb_api as api;
 use plumb_core::Package;
 use plumb_db::{GroupQuery, KeyQuery};
 use plumb_server::catalog::{self, Catalog};
+use plumb_server::cloning::{self, Env};
 use plumb_server::entity::{self, CallLimits, Direction};
 use plumb_server::{language, source, text, workspace};
 use plumb_source::{Form, LOCAL_GROUP, Layout, PackageSymbols};
@@ -96,6 +97,9 @@ pub enum Command {
     Annotate(api::Annotate),
     /// Find loaded resources by key, GUID, name or string text.
     Search(api::SearchRequest),
+    /// What a source tree's group folder that inherits (a clone, or an override of a game group)
+    /// inherits, forks and adds.
+    Lineage(api::LineageRequest),
     /// The neighbourhoods: `hoods`, `hood`, `sims`, `sim`, `relationships`, `memories`, `lots`,
     /// `lot`, `save-check`, `save-copies`, `save-diff`.
     #[command(flatten)]
@@ -129,9 +133,13 @@ impl Command {
         if let Self::Decompile { key, package, level } = &self {
             return decompile(cx, key, package.as_deref(), level.unwrap_or(2));
         }
+        if let Self::Lineage(a) = &self {
+            let env = Env::new(cx.setup()?, |path| cx.check_output(path));
+            return out.print(&cloning::lineage(&env, a)?, cloning::text::lineage);
+        }
         let index = cx.setup()?.paths.open()?;
         match self {
-            Self::Decompile { .. } | Self::Lua(_) | Self::Saves(_) => unreachable!(),
+            Self::Decompile { .. } | Self::Lua(_) | Self::Lineage(_) | Self::Saves(_) => unreachable!(),
             Self::Image { key, mip, out } => {
                 cx.check_output(&out)?;
                 let png = plumb_server::image::png(&index, &key, None, mip)?;
@@ -254,6 +262,7 @@ impl Command {
             Self::Lua(a) => json(a),
             Self::Annotate(a) => json(a),
             Self::Search(a) => json(a),
+            Self::Lineage(a) => json(a),
             Self::Catalog | Self::Libraries | Self::GameMods => Some(serde_json::json!({})),
             Self::Saves(c) => c.arguments(),
             Self::Decompile { .. } | Self::Image { .. } => None,
@@ -392,10 +401,15 @@ mod tests {
         ("save_check", &[("uri", "N001")]),
         ("save_copies", &[]),
         ("save_diff", &[("copy", "2026-11-06-1915")]),
+        ("lineage", &[("folder", "objects/retro-tv")]),
+        ("clone", &[("base", "tv"), ("out", "retro"), ("name", "Retro TV")]),
+        ("fork", &[("folder", "retro")]),
+        ("revert", &[("paths", "retro/objects/retro-tv/ttab/0081.toml")]),
     ];
 
     /// The tools with a `plumb resource` command: all but those that change a working copy,
-    /// which are `plumb save` commands.
+    /// which are `plumb save` commands, and those that write source trees, which are the
+    /// `plumb clone`, `fork` and `revert` commands. Their arguments are still read alike over MCP.
     fn resource_tools() -> Vec<String> {
         let write = plumb_server::saves::WRITE_TOOLS;
         mcp_tool_names()
@@ -411,7 +425,9 @@ mod tests {
 
     /// `required` and `extra` as MCP arguments, an HTTP query string and command-line arguments.
     fn given(required: &[(&str, &str)], extra: &[(&str, u64)]) -> (Value, String, Vec<String>) {
-        let mut json: Map<String, Value> = required.iter().map(|&(n, v)| (n.into(), json!(v))).collect();
+        // `paths` is the one list among the required arguments.
+        let value = |name: &str, v: &str| if name == "paths" { json!([v]) } else { json!(v) };
+        let mut json: Map<String, Value> = required.iter().map(|&(n, v)| (n.into(), value(n, v))).collect();
         let mut query: Vec<String> = required.iter().map(|(n, v)| format!("{n}={v}")).collect();
         let mut argv: Vec<String> = required.iter().map(|(_, v)| v.to_string()).collect();
         for &(name, value) in extra {
@@ -464,7 +480,9 @@ mod tests {
             if http == ToolHttp::Query {
                 assert_eq!(from_query.unwrap(), mcp, "{tool} over HTTP");
             }
-            assert_eq!(command_arguments(&tool, &argv).unwrap(), mcp, "plumb resource {tool}");
+            if !plumb_server::cloning::WRITE_TOOLS.contains(&tool.as_str()) {
+                assert_eq!(command_arguments(&tool, &argv).unwrap(), mcp, "plumb resource {tool}");
+            }
         }
     }
 

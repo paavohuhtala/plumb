@@ -32,6 +32,10 @@ use crate::workspace::{BadRequest, Setup};
 /// Refuses the paths a plan must not write.
 type Check<'a> = Box<dyn Fn(&Path) -> Result<()> + 'a>;
 
+/// The MCP tools that write source trees, each the `plumb` command of the same name. They have
+/// no `plumb resource` command, since those only read.
+pub const WRITE_TOOLS: [&str; 3] = ["clone", "fork", "revert"];
+
 /// The install a request works against, and the rule for the folders it may write: `check` is
 /// asked about every path the plan writes or deletes, and refuses the game's user folder.
 pub struct Env<'a> {

@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use plumb_core::install::find_uc_packs;
 
 /// Machine-specific settings, read from `plumb.local.toml` (gitignored) unless `--config` or
 /// `PLUMB_CONFIG` names another file.
@@ -55,11 +54,6 @@ impl Config {
 
     /// The newest pack's `objects.package`, the only copy the game reads (R3).
     pub fn objects_package(&self) -> Result<PathBuf> {
-        let pack = find_uc_packs(&self.game_dir)
-            .into_iter()
-            .rev()
-            .map(|p| p.data_dir.join("Res/Objects/objects.package"))
-            .find(|p| p.is_file());
-        pack.context("no objects.package found under the game folder")
+        plumb_server::cloning::objects_package(&self.game_dir)
     }
 }

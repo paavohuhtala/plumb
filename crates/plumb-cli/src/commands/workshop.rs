@@ -7,11 +7,10 @@ use std::path::PathBuf;
 use anyhow::{Result, anyhow};
 use clap::Args;
 use plumb_core::Package;
+use plumb_source::PackageSymbols;
 use plumb_source::workshop::{self, Error};
-use plumb_source::{ColourOptions, PackageSymbols};
 
 use crate::commands::parse_hex;
-use crate::config::Config;
 use crate::context::Context;
 
 /// Extract a game object's group from objects.package into a source tree that overrides it.
@@ -53,13 +52,6 @@ impl Extract {
         );
         Ok(())
     }
-}
-
-/// The game's objects.package and colour options, which the workshop works against.
-pub fn open_game(config: &Config) -> Result<(Package, ColourOptions)> {
-    let package = Package::open(config.objects_package()?)?;
-    let colours = workshop::colour_options(&config.game_dir)?;
-    Ok((package, colours))
 }
 
 /// A workshop refusal as the CLI reports it: for an ambiguous query, the matches listed first and
