@@ -35,6 +35,9 @@ use crate::symbols::{PackageSymbols, Resources};
 use crate::tree::{GROUP_FILE, LOCAL_GROUP, MANIFEST, Manifest, Names, SourceTree};
 use crate::unpack::{Form, Layout, english_only};
 
+mod lineage;
+pub use lineage::*;
+
 /// Which of the base's colour options a clone gets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Recolors {

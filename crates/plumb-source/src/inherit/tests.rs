@@ -768,3 +768,105 @@ fn keys_are_read_with_or_without_plumb() {
         assert_eq!(parse_key(bad), None, "{bad}");
     }
 }
+
+#[test]
+fn a_lineage_lists_inherited_forked_and_added_parts() {
+    let f = Fixture::new();
+    let game = PackageSymbols::new(&f.game);
+    let colours = f.colours();
+    let mut clone = clone_object(&game, Some(&colours), &spec(&[CLONE], false)).unwrap();
+    let folder = open_folder(&clone.tree, &clone.folder, &game, Some(&colours), None).unwrap();
+    let ttab = folder.resolve("ttab/81").unwrap();
+    let forked = fork(
+        &clone.tree,
+        &folder.path,
+        &folder.inheritance,
+        &ttab,
+        None,
+        None,
+        &folder.current,
+        &game,
+    )
+    .unwrap();
+    clone.tree.files.extend(forked.files);
+    let added = format!("{}bcon/2000.toml", clone.folder);
+    clone
+        .tree
+        .files
+        .insert(added.clone(), b"instance = 0x2000\nvalues = [{ value = 1 }]\n".to_vec());
+
+    let lineage = |tree: &SourceTree, game: &PackageSymbols| {
+        let folder = open_folder(tree, &clone.folder, game, Some(&colours), None).unwrap();
+        folder.lineage(tree, game)
+    };
+    let l = lineage(&clone.tree, &game);
+    assert_eq!(
+        (l.group, l.base, l.base_group),
+        (LOCAL_GROUP, Base::Object(TV), TV_GROUP)
+    );
+    assert!(l.builds && !l.is_override && l.diagnostics.iter().all(|d| !d.message.contains("changed")));
+    let part = |key: ResourceKey| l.parts.iter().find(|p| p.key == key).unwrap();
+
+    let t = part(ttab[0]);
+    assert_eq!(t.status, PartStatus::Forked);
+    assert_eq!(t.base.unwrap().key.group, TV_GROUP);
+    assert_eq!(
+        t.forked_from.as_deref(),
+        Some(fork_base(&[t.base.unwrap().hash]).as_str())
+    );
+    assert!(t.same && !t.drift && t.fork_hash.is_some() && t.file.as_deref().unwrap().contains("ttab"));
+
+    let b = part(local(TypeId::BCON, 0x2000));
+    assert_eq!(
+        (b.status, b.base, b.file.as_deref()),
+        (PartStatus::Added, None, Some(added.as_str()))
+    );
+    let i = part(local(TypeId::BCON, 0x1000));
+    assert_eq!(
+        (i.status, i.file.as_deref(), i.fork_hash.as_deref()),
+        (PartStatus::Inherited, None, None)
+    );
+    assert!(i.base.is_some());
+    // The tile's OBJD is forked at creation with the clone's GUID.
+    assert_eq!(part(local(TypeId::OBJD, 0x41A7)).status, PartStatus::Forked);
+    assert_eq!(l.tiles.len(), 1);
+    assert_eq!(l.tiles[0].base_guid, TV);
+    assert_eq!(
+        l.tiles[0].own.as_ref().map(|o| (o.0, o.1.as_str())),
+        Some((CLONE, "Retro TV"))
+    );
+    // A swatch re-keyed from the base is a part of its own, with the base's key.
+    let swatch: Vec<_> = l.parts.iter().filter(|p| p.key.type_id == TypeId::MMAT).collect();
+    assert_eq!(swatch.len(), 2);
+    assert!(
+        swatch
+            .iter()
+            .all(|p| p.status == PartStatus::Inherited && p.base.unwrap().key.group == 0x1C05_0000)
+    );
+    // The inherited tree naming the base's GUID, and the library.
+    assert!(
+        l.base_guid_refs
+            .iter()
+            .any(|r| r.key == local(TypeId::BHAV, 0x1001) && r.guid == TV && r.file.is_none())
+    );
+    assert_eq!(
+        l.library.as_ref().unwrap().group,
+        plumb_core::hash::group_hash(b"TestGlobals")
+    );
+    assert_eq!(l.with_status(PartStatus::Added).count(), 1);
+    assert_eq!(l.drifted().count(), 0);
+
+    // When the game's TTAB changes, the fork shows it.
+    let mut files = game_files();
+    let moved = files.iter_mut().find(|(p, _)| *p == "o/ttab/81.toml").unwrap();
+    moved.1 = "instance = 0x81\nformat = 0x54\n[[interaction]]\naction = 0x1001\n";
+    let moved = package(&files);
+    let l = lineage(&clone.tree, &PackageSymbols::new(&moved));
+    let drifted: Vec<ResourceKey> = l.drifted().map(|p| p.key).collect();
+    assert_eq!(drifted, ttab);
+    let t = l.parts.iter().find(|p| p.key == ttab[0]).unwrap();
+    assert_ne!(
+        t.forked_from.as_deref(),
+        Some(fork_base(&[t.base.unwrap().hash]).as_str())
+    );
+}
