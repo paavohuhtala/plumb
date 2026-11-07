@@ -7,7 +7,7 @@ import { useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { Entry } from "../../api/Entry";
 import { useEditors, usePicked } from "../../lib/editors";
-import { useEntries, useGameMods, useMods, usePackages } from "../../lib/queries";
+import { useEntries, useGameMods, useMods, usePackages, useTypeSummary } from "../../lib/queries";
 import type { Package } from "../../api/Package";
 import { capital, evidenceText, originText } from "../mods/gameMods";
 import { navigate, type Route } from "../../route";
@@ -61,6 +61,15 @@ function Provenance({ pkg }: { pkg: Package }) {
       {mod && `, part of ${mod}`}
       {why && `: ${why}`}. <LinkButton onClick={() => navigate({ view: "mods" })}>Open in Mods</LinkButton>
     </p>
+  );
+}
+
+/** A type in the filter. A native option can't hold the hover label, so it is the option's title. */
+function TypeOption({ type, count }: { type: string; count: number }) {
+  return (
+    <option value={type} title={useTypeSummary(type)}>
+      {type} ({num(count)})
+    </option>
   );
 }
 
@@ -132,9 +141,7 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
         <Select aria-label="Type" value={type} onChange={(e) => setType(e.target.value)}>
           <option value="">All types</option>
           {types.map(([t, count]) => (
-            <option key={t} value={t}>
-              {t} ({num(count)})
-            </option>
+            <TypeOption key={t} type={t} count={count} />
           ))}
         </Select>
         {entries.data && (

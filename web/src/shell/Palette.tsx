@@ -2,6 +2,7 @@
 // narrow it. The daemon matches the text; each result says where it lives.
 import { typeOf } from "../lib/keys";
 import { ObjectMark } from "../ui/ObjectMark";
+import { KeyId } from "../ui/TypeName";
 import type { SearchKind } from "../api/SearchKind";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog } from "@base-ui/react/dialog";
@@ -142,7 +143,7 @@ function Results({ query, scope, pick }: { query: string; scope: Scope; pick: Pi
                 ) : (
                   <Icon name={g.icon} />
                 )}
-                <span className={styles.text}>{highlight(hit.text || hit.key, text)}</span>
+                <span className={styles.text}>{hit.text ? highlight(hit.text, text) : <KeyId id={hit.key} />}</span>
                 {hit.kind !== "lua" && <span className={styles.where}>{where(hit)}</span>}
               </Command.Item>
             ))}
