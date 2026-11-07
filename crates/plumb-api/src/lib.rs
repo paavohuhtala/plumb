@@ -81,6 +81,9 @@ pub use tools::*;
 mod game;
 pub use game::*;
 
+mod patterns;
+pub use patterns::*;
+
 /// What the daemon serves.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -1731,6 +1734,8 @@ mod tests {
         names_are_json::<HoodOrigin>(HoodOrigin::NAMES);
         names_are_json::<MemoryKind>(MemoryKind::NAMES);
         names_are_json::<TestResultKind>(TestResultKind::NAMES);
+        names_are_json::<PatternKind>(PatternKind::NAMES);
+        names_are_json::<PatternSource>(PatternSource::NAMES);
     }
 
     #[test]

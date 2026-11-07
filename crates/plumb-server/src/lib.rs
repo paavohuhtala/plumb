@@ -24,6 +24,7 @@ pub mod lua;
 mod mcp;
 pub mod mods;
 pub mod open;
+pub mod patterns;
 pub mod saves;
 pub mod source;
 pub mod text;

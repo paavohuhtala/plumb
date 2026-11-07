@@ -74,6 +74,8 @@ pub enum Command {
     Catalog,
     /// The loaded objects in a catalog category and its subcategories.
     Objects(api::ObjectsRequest),
+    /// The floor and wall patterns Build mode offers, with their materials and textures.
+    Patterns(api::PatternsRequest),
     /// The semi-global libraries, the global group first, with their tree and object counts.
     Libraries,
     /// The mods installed in the game folder: the game packages that aren't Maxis's, by mod
@@ -230,6 +232,10 @@ impl Command {
                 text::catalog(roots)
             }),
             Self::GameMods => out.print(&plumb_server::game_mods::game_mods(&index.packages()?), text::game_mods),
+            Self::Patterns(a) => {
+                let all = plumb_server::patterns::read(&index, &cx.setup()?.game_dir)?;
+                out.print(&plumb_server::patterns::list(&all, &a), plumb_server::patterns::text)
+            }
             Self::Objects(a) => {
                 let lang = language::parse(a.lang.as_deref())?;
                 let filter = catalog::Filter {
@@ -259,6 +265,7 @@ impl Command {
             Self::Resolve(a) => json(a),
             Self::Callers(a) | Self::Callees(a) => json(a),
             Self::Objects(a) => json(a),
+            Self::Patterns(a) => json(a),
             Self::Lua(a) => json(a),
             Self::Annotate(a) => json(a),
             Self::Search(a) => json(a),
@@ -382,6 +389,7 @@ mod tests {
         ("callees", &[("key", "plumb:tree/7FD46CD0/105")]),
         ("catalog", &[]),
         ("objects", &[]),
+        ("patterns", &[]),
         ("libraries", &[]),
         ("lua", &[("query", "Lot")]),
         (

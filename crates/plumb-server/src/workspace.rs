@@ -57,6 +57,7 @@ pub struct Workspace {
     pub(crate) mmats: Cached<crate::colours::ByObject>,
     pub(crate) mod_copies: Cached<crate::mods::Copies>,
     pub(crate) thumbnail_seeds: Cached<crate::thumbnail::Seeds>,
+    pub(crate) patterns: Cached<Vec<api::PatternSummary>>,
     /// The temps each shared tree returns results in, over the whole load order.
     results: Cached<sima_program::Results>,
     libraries: Cached<Vec<api::LibrarySummary>>,
@@ -99,6 +100,7 @@ impl Workspace {
             mmats: Cached::default(),
             mod_copies: Cached::default(),
             thumbnail_seeds: Cached::default(),
+            patterns: Cached::default(),
             results: Cached::default(),
             libraries: Cached::default(),
             types: Cached::default(),

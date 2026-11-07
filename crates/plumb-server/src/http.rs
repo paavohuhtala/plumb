@@ -76,6 +76,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/shutdown", post(shutdown))
         .merge(crate::saves::http::routes())
         .merge(crate::cloning::http::routes())
+        .merge(crate::patterns::routes())
         .route("/mcp", post(mcp_post).get(not_allowed).delete(mcp_delete))
         .route("/lsp", get(crate::lsp::lsp))
         .fallback(frontend)
