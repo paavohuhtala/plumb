@@ -3,8 +3,7 @@
 // The resources list is virtualized, so a package of thousands scrolls as fast as one of ten; a click shows one in
 // the inspector, a double click or Enter opens it.
 import { ObjectMark } from "../../ui/ObjectMark";
-import { useMemo, useRef, useState } from "react";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { useMemo, useState } from "react";
 import type { Entry } from "../../api/Entry";
 import { useEditors, usePicked } from "../../lib/editors";
 import { useEntries, useGameMods, useMods, usePackages, useTypeSummary } from "../../lib/queries";
@@ -17,7 +16,7 @@ import { sharedText } from "../mods/mods";
 import { filterEntries, typeCounts } from "./entries";
 import styles from "./PackagePage.module.css";
 import { hexDigits, listCount, num } from "../../lib/format";
-import { useGridSelection } from "../../lib/grid";
+import { DataTable, type Column } from "../../ui/DataTable";
 import { Note, QueryState } from "../../ui/Note";
 import { Select } from "../../ui/Select";
 import { LinkButton } from "../../ui/LinkButton";
@@ -74,6 +73,53 @@ function TypeOption({ type, count }: { type: string; count: number }) {
   );
 }
 
+function entryColumns(named: boolean, resources: boolean): Column<Entry>[] {
+  return [
+    {
+      id: "type",
+      header: "Type",
+      width: 90,
+      className: styles.type,
+      cell: (e) => <TypeName name={e.type_name} />,
+    },
+    ...(named
+      ? [
+          {
+            id: "name",
+            header: "Name",
+            cellTitle: (e: Entry) => e.name ?? undefined,
+            cell: (e: Entry) => (
+              <span className={styles.named}>
+                {e.type_name === "OBJD" && <ObjectMark objectKey={e.key} size={20} />}
+                <span className={styles.name}>{e.name}</span>
+              </span>
+            ),
+          },
+        ]
+      : []),
+    { id: "group", header: "Group", width: 110, className: styles.code, cell: (e) => hexDigits(e.group) },
+    { id: "instance", header: "Instance", width: 110, className: styles.code, cell: (e) => hexDigits(e.instance) },
+    ...(resources
+      ? [
+          {
+            id: "resource",
+            header: "Resource",
+            width: 110,
+            className: styles.code,
+            cell: (e: Entry) => (e.resource ? hexDigits(e.resource) : ""),
+          },
+        ]
+      : []),
+    {
+      id: "size",
+      header: "Size",
+      width: 100,
+      numeric: true,
+      cell: (e) => (e.size === null ? "Unreadable" : num(e.size)),
+    },
+  ];
+}
+
 export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
   const entries = useEntries(path);
   const packages = usePackages();
@@ -86,33 +132,13 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
   const route: Route = { view: "package", path };
   const pick = useEditors((s) => s.pick);
   const selected = usePicked(tabId, route, "entry")?.entry.idx;
-  const scroller = useRef<HTMLDivElement>(null);
-  const virtual = useVirtualizer({
-    count: rows.length,
-    getScrollElement: () => scroller.current,
-    estimateSize: () => ROW_HEIGHT,
-    overscan: 16,
-  });
-  const items = virtual.getVirtualItems();
-  const top = items[0]?.start ?? 0;
-  const bottom = virtual.getTotalSize() - (items.at(-1)?.end ?? 0);
   const at = rows.findIndex((e) => e.idx === selected);
   const resources = all.some((e) => e.resource !== 0);
   const named = all.some((e) => e.name);
   const file = path.split("/").pop() ?? path;
   const folder = pkg ? pkg.rel.split("/").slice(0, -1).join("/") : "";
 
-  const grid = useGridSelection({
-    id: `${tabId}-entries`,
-    rows,
-    at,
-    select: (index) => {
-      pick(tabId, route, { kind: "entry", entry: rows[index] });
-      virtual.scrollToIndex(index);
-    },
-    open,
-    page: () => Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / ROW_HEIGHT) - 1),
-  });
+  const columns = entryColumns(named, resources);
 
   return (
     <div className={styles.view}>
@@ -152,46 +178,19 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
       <QueryState query={entries} className={styles.note} />
       {entries.data && rows.length === 0 && <Note className={styles.note}>No resources match.</Note>}
       {rows.length > 0 && (
-        <div ref={scroller} className={styles.scroller}>
-          <table className={styles.table} aria-label="Resources" aria-rowcount={rows.length + 1} {...grid.grid}>
-            <thead>
-              <tr aria-rowindex={1}>
-                <th>Type</th>
-                {named && <th>Name</th>}
-                <th>Group</th>
-                <th>Instance</th>
-                {resources && <th>Resource</th>}
-                <th className={styles.num}>Size</th>
-              </tr>
-            </thead>
-            <tbody>
-              {top > 0 && <tr aria-hidden="true" style={{ height: top }} />}
-              {items.map((v) => {
-                const e = rows[v.index];
-                return (
-                  <tr key={v.key} {...grid.row(v.index)} aria-rowindex={v.index + 2} className={styles.row}>
-                    <td className={styles.type}>
-                      <TypeName name={e.type_name} />
-                    </td>
-                    {named && (
-                      <td title={e.name ?? undefined}>
-                        <span className={styles.named}>
-                          {e.type_name === "OBJD" && <ObjectMark objectKey={e.key} size={20} />}
-                          <span className={styles.name}>{e.name}</span>
-                        </span>
-                      </td>
-                    )}
-                    <td className={styles.code}>{hexDigits(e.group)}</td>
-                    <td className={styles.code}>{hexDigits(e.instance)}</td>
-                    {resources && <td className={styles.code}>{e.resource ? hexDigits(e.resource) : ""}</td>}
-                    <td className={styles.num}>{e.size === null ? "Unreadable" : num(e.size)}</td>
-                  </tr>
-                );
-              })}
-              {bottom > 0 && <tr aria-hidden="true" style={{ height: bottom }} />}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          label="Resources"
+          rows={rows}
+          columns={columns}
+          rowKey={(e) => String(e.idx)}
+          rowHeight={ROW_HEIGHT}
+          selection={{
+            id: `${tabId}-entries`,
+            at,
+            select: (index) => pick(tabId, route, { kind: "entry", entry: rows[index] }),
+            open,
+          }}
+        />
       )}
     </div>
   );

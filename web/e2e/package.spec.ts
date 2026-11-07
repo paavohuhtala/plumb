@@ -1,5 +1,20 @@
 import { expect, test } from "./fixtures";
-import { FIX } from "./mock";
+import { FIX, entries } from "./mock";
+
+test("a package of thousands of resources draws only the rows in view", async ({ page, visit }) => {
+  const items = Array.from({ length: 5000 }, (_, i) => ({
+    ...entries.items[0],
+    idx: i,
+    key: `plumb:STR#/7F2785FB/${(i + 1).toString(16).toUpperCase().padStart(8, "0")}`,
+    instance: i + 1,
+  }));
+  await page.route("**/api/entries?*", (route) => route.fulfill({ json: { total: 5000, offset: 0, items } }));
+  await visit({ view: "package", path: FIX });
+  const grid = page.getByRole("grid", { name: "Resources" });
+  await expect(grid.getByRole("row").first()).toBeVisible();
+  expect(await grid.getByRole("row").count()).toBeLessThan(120);
+  await expect(page.getByText("5,000 resources")).toBeVisible();
+});
 
 test("a mod's package lists its resources by type, and says what the mod does", async ({ page, visit }) => {
   await visit({ view: "package", path: FIX });

@@ -67,7 +67,7 @@ function edits(a: string[], b: string[], limit: number): Op[] | null {
     x--;
     y--;
   }
-  return ops.reverse();
+  return ops.toReversed();
 }
 
 /**

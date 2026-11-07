@@ -89,8 +89,9 @@ test("text that reads the same but whose copies differ is compared as bytes, not
   await expect(editors).not.toContainText("No differences");
 });
 
+const lines = (prefix: string) => Array.from({ length: 3000 }, (_, i) => `${prefix} ${i}`).join("\n");
+
 test("texts that differ throughout are too large to compare, and say so", async ({ page, visit }) => {
-  const lines = (prefix: string) => Array.from({ length: 3000 }, (_, i) => `${prefix} ${i}`).join("\n");
   await page.route("**/api/read?*", (route) => {
     const url = new URL(route.request().url());
     return route.fulfill({

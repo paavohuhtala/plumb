@@ -32,6 +32,7 @@ import {
 import menuStyles from "../../ui/Menu.module.css";
 import styles from "./ModsPage.module.css";
 import { TypeName } from "../../ui/TypeName";
+import { DataTable, type Column } from "../../ui/DataTable";
 
 /** How many of the mods whose copies are overridden a row names before "and N more" expands the rest. */
 const OVERRIDDEN_SHOWN = 3;
@@ -161,6 +162,76 @@ function CompareWith({ item, nameOf }: { item: Conflict; nameOf: (p: string) => 
   );
 }
 
+function resourceColumns({
+  nameOf,
+  conflicts,
+  mods,
+}: {
+  nameOf: (p: string) => string;
+  conflicts: boolean;
+  mods: boolean;
+}): Column<Conflict>[] {
+  const columns: Column<Conflict>[] = [
+    {
+      id: "resource",
+      header: "Resource",
+      cell: (k) => (
+        <>
+          <button
+            type="button"
+            className={styles.name}
+            title={k.key}
+            onClick={() => navigate({ view: "resource", key: k.key })}
+          >
+            {k.name ?? bareKey(k.key)}
+          </button>
+          {k.overrides_game && <div className={styles.folder}>Replaces a game resource</div>}
+        </>
+      ),
+    },
+    { id: "type", header: "Type", width: 70, className: styles.type, cell: (k) => <TypeName name={k.type_name} /> },
+  ];
+  if (conflicts)
+    columns.push({
+      id: "category",
+      header: "Category",
+      width: 90,
+      className: styles.dim,
+      cell: (k) => categoryName(k.category),
+    });
+  if (mods)
+    columns.push(
+      {
+        id: "used",
+        header: "Used",
+        title: "The copy the game loads; it loads last.",
+        width: 160,
+        // Copies are in use order: the one the game loads, then the others.
+        cell: (k) => k.copies[0] && <ModLinks packages={[k.copies[0].package]} nameOf={nameOf} />,
+      },
+      {
+        id: "overridden",
+        header: "Overridden",
+        width: 240,
+        cell: (k) =>
+          conflicts ? (
+            <CopyMods item={k} nameOf={nameOf} />
+          ) : (
+            <Overridden packages={k.copies.slice(1).map((o) => o.package)} nameOf={nameOf} />
+          ),
+      },
+    );
+  if (conflicts)
+    columns.push({
+      id: "compare",
+      ariaLabel: "Compare",
+      width: 90,
+      className: styles.act,
+      cell: (k) => <CompareWith item={k} nameOf={nameOf} />,
+    });
+  return columns;
+}
+
 /** Resources, each with its type; conflicts also have a category and a way to compare the copies. The mods whose
  *  copies are used and overridden are a column of each row, unless `mods` is off because the group shows them once. */
 function Resources({
@@ -176,67 +247,18 @@ function Resources({
   conflicts: boolean;
   mods: boolean;
 }) {
+  const columns = resourceColumns({ nameOf, conflicts, mods });
   return (
-    <table className={`${styles.table} ${styles.aligned}`} aria-label={label}>
-      <colgroup>
-        <col />
-        <col style={{ width: 70 }} />
-        {conflicts && <col style={{ width: 90 }} />}
-        {mods && <col style={{ width: 160 }} />}
-        {mods && <col style={{ width: 240 }} />}
-        {conflicts && <col style={{ width: 90 }} />}
-      </colgroup>
-      <thead>
-        <tr>
-          <th>Resource</th>
-          <th>Type</th>
-          {conflicts && <th>Category</th>}
-          {mods && <th title="The copy the game loads; it loads last.">Used</th>}
-          {mods && <th>Overridden</th>}
-          {conflicts && <th aria-label="Compare" />}
-        </tr>
-      </thead>
-      <tbody>
-        {items.map((k) => {
-          // Copies are in use order: the one the game loads, then the others.
-          const [winner, ...others] = k.copies;
-          return (
-            <tr key={k.key} data-harmless={!conflicts || undefined}>
-              <td>
-                <button
-                  type="button"
-                  className={styles.name}
-                  title={k.key}
-                  onClick={() => navigate({ view: "resource", key: k.key })}
-                >
-                  {k.name ?? bareKey(k.key)}
-                </button>
-                {k.overrides_game && <div className={styles.folder}>Replaces a game resource</div>}
-              </td>
-              <td className={styles.type}>
-                <TypeName name={k.type_name} />
-              </td>
-              {conflicts && <td className={styles.dim}>{categoryName(k.category)}</td>}
-              {mods && <td>{winner && <ModLinks packages={[winner.package]} nameOf={nameOf} />}</td>}
-              {mods && (
-                <td>
-                  {conflicts ? (
-                    <CopyMods item={k} nameOf={nameOf} />
-                  ) : (
-                    <Overridden packages={others.map((o) => o.package)} nameOf={nameOf} />
-                  )}
-                </td>
-              )}
-              {conflicts && (
-                <td className={styles.act}>
-                  <CompareWith item={k} nameOf={nameOf} />
-                </td>
-              )}
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <DataTable
+      label={label}
+      rows={items}
+      columns={columns}
+      rowKey={(k) => k.key}
+      rowHeight={40}
+      maxHeight={520}
+      wrap
+      rowProps={() => ({ "data-harmless": !conflicts || undefined })}
+    />
   );
 }
 
