@@ -1210,7 +1210,8 @@ mod tests {
                 "lineage",
                 "clone",
                 "fork",
-                "revert"
+                "revert",
+                "patterns"
             ]
         );
         let call_tool = r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"overrides","arguments":{"key":"BHAV/7FD46CD0/2042"}}}"#;
