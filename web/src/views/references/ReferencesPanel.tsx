@@ -7,7 +7,7 @@ import { useReferenceTarget } from "../../lib/references";
 import { selectOnOpen } from "../../lib/selection";
 import { navigate } from "../../route";
 import styles from "./ReferencesPanel.module.css";
-import { hex } from "../../lib/format";
+import { hex, listCount, num } from "../../lib/format";
 import { bareKey } from "../../lib/keys";
 import { Note } from "../../ui/Note";
 import { LinkButton } from "../../ui/LinkButton";
@@ -94,14 +94,14 @@ export function ReferencesPanel() {
         <span className={styles.dim}>{bareKey(r.key)}</span>
       </div>
       <section aria-label="Used by">
-        <h4>
-          Used by {used}
-          {r.more_incoming > 0 && <span className={styles.dim}>, first {r.incoming.length} shown</span>}
-        </h4>
+        <h4>Used by {num(used)}</h4>
         {r.incoming.length ? <Incoming refs={r.incoming} /> : <Note className={styles.empty}>Nothing</Note>}
+        {r.more_incoming > 0 && (
+          <Note className={styles.empty}>{listCount(r.incoming.length, r.incoming.length, used, "reference")}</Note>
+        )}
       </section>
       <section aria-label="Uses">
-        <h4>Uses {r.outgoing.length}</h4>
+        <h4>Uses {num(r.outgoing.length)}</h4>
         {r.outgoing.length ? <Outgoing refs={r.outgoing} /> : <Note className={styles.empty}>Nothing</Note>}
       </section>
     </div>

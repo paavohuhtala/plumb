@@ -659,7 +659,7 @@ export const lua: LuaApi = {
 };
 
 /** References of any key: the television's tree calls it at node 1 and its pie menu runs it; it calls Idle. */
-const referencesOf = (key: string): References => ({
+export const referencesOf = (key: string): References => ({
   key,
   name: "Idle",
   incoming: [

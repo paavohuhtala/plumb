@@ -1,6 +1,6 @@
 // What the IDE does when something goes wrong: a view that throws, a list the daemon cut short, a lost session.
 import { expect, test } from "./fixtures";
-import { FIX, modDetail } from "./mock";
+import { FIX, modDetail, referencesOf, tree } from "./mock";
 
 test("a view that throws is replaced in its tab only, and retried", async ({ page, visit }) => {
   // A resource list with a hole in it breaks the package view while it renders.
@@ -84,4 +84,43 @@ test("the token is encoded in the event stream's address", async ({ page }) => {
   await expect.poll(() => urls.length).toBeGreaterThan(0);
   expect(new URL(urls[0]).searchParams.get("token")).toBe("a b&c");
   expect(urls[0]).toContain("token=a%20b%26c");
+});
+
+test("references the daemon cut short say how many there are", async ({ page, visit }) => {
+  await page.route("**/api/references?*", (route) =>
+    route.fulfill({ json: { ...referencesOf(tree.key), more_incoming: 1201 } }),
+  );
+  await visit({ view: "resource", key: tree.uri });
+  await page.getByRole("button", { name: "1 caller" }).click();
+  const used = page.getByRole("region", { name: "Used by" });
+  await expect(used.getByRole("heading", { name: "Used by 1,203" })).toBeVisible();
+  await expect(used.getByText("First 2 of 1,203 references")).toBeVisible();
+});
+
+test("a tree's callers and runs cut short say so in the calls list", async ({ page, visit }) => {
+  await page.route("**/api/tree?*", (route) => route.fulfill({ json: { ...tree, more: 7 } }));
+  await visit({ view: "resource", key: tree.uri });
+  const editors = page.getByRole("region", { name: "Editors" });
+  await editors.getByRole("button", { name: "Calls" }).click();
+  await editors.getByRole("button", { name: "List" }).click();
+  await expect(editors.getByRole("region", { name: "Run by" }).getByText("And 7 more callers and runs")).toBeVisible();
+});
+
+test("a search that fills the palette says it may have more", async ({ page, visit }) => {
+  const hits = Array.from({ length: 40 }, (_, i) => ({
+    key: `plumb:BCON/7F2785FB/${1000 + i}`,
+    kind: "key",
+    text: `Constants ${i}`,
+    index: null,
+    language: null,
+    layer: "game",
+    pack: "Base",
+    rel: "Res/Objects/objects.package",
+  }));
+  await page.route("**/api/search?*", (route) => route.fulfill({ json: hits }));
+  await visit({ view: "home" });
+  await page.keyboard.press("Control+p");
+  await page.keyboard.type("constants");
+  const palette = page.getByRole("dialog", { name: "Go to anything" });
+  await expect(palette.getByText("First 40 matches. Type more to narrow them.")).toBeVisible();
 });
