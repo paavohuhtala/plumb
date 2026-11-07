@@ -11,7 +11,7 @@ import { takeFocusRequest } from "../lib/editors";
 import { ENGLISH, setLanguage, useLanguageMenu } from "../lib/language";
 import { setPaletteOpen, usePalette } from "../lib/palette";
 import { place } from "../lib/place";
-import { useSearch } from "../lib/queries";
+import { SEARCH_LIMIT, useSearch } from "../lib/queries";
 import { navigate, type Route } from "../route";
 import type { SearchHit } from "../api/SearchHit";
 import { Icon, type IconName } from "../ui/Icon";
@@ -150,6 +150,9 @@ function Results({ query, scope, pick }: { query: string; scope: Scope; pick: Pi
           </Command.Group>
         );
       })}
+      {hits.length >= SEARCH_LIMIT && (
+        <div className={styles.note}>First {SEARCH_LIMIT} matches. Type more to narrow them.</div>
+      )}
       {commands.length > 0 && (
         <Command.Group heading="Commands" className={styles.group}>
           {commands.map((c) => (
