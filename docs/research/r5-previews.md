@@ -121,7 +121,7 @@ For three.js, build the node tree in game space and put one rotation of −90° 
 
 An object's front faces +Y (**Verified**). The object thumbnail camera sits on the +Y side ([Thumbnails](#thumbnails)), and rendering that camera's silhouettes against 120 base-game seed thumbnails matches better than the same camera on the −Y side in 74 objects and worse in 7, decisively for wall-hung paintings, statues and the diving board. After the root rotation, the front faces three.js −Z.
 
-`stdMatCullMode cullClockwise` (the default) then means three.js `FrontSide` and `none` means `DoubleSide`. This is **Inferred**: check it on an object with text on it.
+Triangles wind counter-clockwise seen from the side their stored normals point to (right-handed game space). This holds in 5,856 of 5,897 triangle groups across 3,000 GMDCs; 2 wind the other way and 39 are mixed (**Verified** by data). So `stdMatCullMode cullClockwise` (the default) culls back faces and means three.js `FrontSide`, and `none` means `DoubleSide`.
 
 ## Materials
 
@@ -376,6 +376,5 @@ Each with what would settle it:
 
 1. Whether the thumbnail rig, which has no ambient light, uses plain `colour × intensity` (the lot formula with ambient 0), and whether objects receive the `Sims`-group eyefill. Settle by logging the constants while a buy-mode thumbnail renders.
 2. MMAT run time: how an object's state picks the `objectStateIndex` variant, and the order of swatches in design mode. Settle with RE of the material-state code behind primitive `0x6D` and the swatch panel.
-3. Cull winding after the root rotation. Settle by rendering an object with text on it.
-4. The wall UV generator and diagonal walls; how drop-shadow quads are placed and what `tsNoShadow` does. Settle with a capture of a wall's vertex buffer.
-5. The resource word hashed into custom floor and wall thumbnail keys. Settle with a breakpoint on the hash call.
+3. The wall UV generator and diagonal walls; how drop-shadow quads are placed and what `tsNoShadow` does. Settle with a capture of a wall's vertex buffer.
+4. The resource word hashed into custom floor and wall thumbnail keys. Settle with a breakpoint on the hash call.
