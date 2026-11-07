@@ -58,6 +58,7 @@ fn parse_recolors(s: &str) -> Result<Recolors, String> {
 
 impl Clone {
     pub fn run(self, cx: &Context) -> Result<()> {
+        cx.check_output(&self.out)?;
         let config = cx.config()?;
         let game_package = Package::open(config.objects_package()?)?;
         let game = PackageSymbols::new(&game_package);
@@ -254,6 +255,7 @@ impl Fork {
     pub fn run(self, cx: &Context) -> Result<()> {
         let config = cx.config()?;
         let (root, folder_path) = tree_root(&self.folder)?;
+        cx.check_output(&root)?;
         let tree = SourceTree::read(&root)?;
         let game_package = Package::open(config.objects_package()?)?;
         let game = PackageSymbols::new(&game_package);
@@ -362,6 +364,7 @@ impl Revert {
                     (root, folder, Some(rel))
                 }
             };
+            cx.check_output(&root)?;
             let tree = SourceTree::read(&root)?;
             let group_path = format!("{folder_path}{GROUP_FILE}");
             let (_, inherits) = source::read_group_file(&group_path, &tree.files[&group_path])?;

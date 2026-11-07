@@ -93,6 +93,8 @@ plumb [--config <file>] [--db <file>] <command>
 - **Names match MCP tools and HTTP routes.** `plumb resource <tool>` exists for every read tool and prints the same text from the same renderer (`plumb_server::text`). Short forms are aliases (`refs`). A test in `main.rs` walks `plumb_server::mcp_tool_names()` and checks that each tool has its subcommand, so a new MCP read tool needs its command in the same change.
 - **Global options are declared once** (`--config`, `--db`, and `-C <project>` when projects arrive) with `global = true`, not per command.
 - **No paths relative to the working directory as defaults.** Report output (`survey`, `browse`) defaults to `docs/local/<name>` next to the config file (`Config::local_dir`), so it lands in the same place from any working directory.
+- **Nothing is written to the user's game folder in Documents.** Every command that writes or deletes files passes each output path through `Context::check_output` first, which resolves it (following `..` and links) and refuses it inside the config's `user_dir` or any `EA Games\The Sims 2…` folder in Documents.
+- **Surveys are gates.** A survey lists the packages and resources it couldn't read in its report and exits non-zero when it skipped any or found a mismatch, after writing the report.
 - **Machine-readable output** comes as `--json` on query commands, writing the `plumb-api` types the web UI reads, when scripts need it.
 - **Save entities have their own URIs** (`plumb:sim/N001/0x0012`, [save-editing.md](save-editing.md#addresses)). The save reads take them with or without `plumb:` and their kind (`plumb resource sim N001/0x12`), and print from `plumb_server::saves::text`. They read the user's neighbourhoods in place and never write them.
 
@@ -101,7 +103,8 @@ plumb [--config <file>] [--db <file>] <command>
 ```
 crates/plumb-cli/src/
   main.rs             Cli, the top-level Command enum, dispatch
-  context.rs          Context: global options, Config and index Setup loaded on first use
+  context.rs          Context: global options, Config and index Setup loaded on first use, check_output
+  paths.rs            path checks: plain names, resolving, containment
   commands/
     project.rs        unpack, build, check, convert, set
     workshop.rs       extract

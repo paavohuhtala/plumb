@@ -9,6 +9,7 @@ use plumb_db::IndexPaths;
 use plumb_server::{Setup, language};
 
 use crate::config::Config;
+use crate::paths;
 
 pub struct Context {
     config_path: Option<PathBuf>,
@@ -41,6 +42,9 @@ impl Context {
             return Ok(setup);
         }
         let config = self.config()?;
+        if let Some(db) = &self.db {
+            self.check_output(db)?;
+        }
         let game_language = plumb_core::install::game_language();
         let mut languages = Vec::new();
         for code in &config.languages {
@@ -71,6 +75,20 @@ impl Context {
         Ok(plumb_server::daemon_path(&self.setup()?.paths.game))
     }
 
+    /// Refuses a path to write or delete that lies in the user's game folder in Documents, which
+    /// Plumb only reads: the config's `user_dir`, and any `EA Games\The Sims 2…` folder in the
+    /// system's Documents folder, so the rule holds without a config too.
+    pub fn check_output(&self, path: &Path) -> Result<()> {
+        let mut folders: Vec<PathBuf> = self
+            .config()
+            .ok()
+            .and_then(|c| c.user_dir.clone())
+            .into_iter()
+            .collect();
+        folders.extend(dirs::document_dir().map_or_else(Vec::new, |d| game_user_folders(&d)));
+        paths::refuse_inside(path, &folders)
+    }
+
     /// The annotation folders of this setup.
     pub fn annotations(&self) -> Result<plumb_server::annotations::Store> {
         Ok(plumb_server::annotations::Store::new(self.setup()?.annotations.clone()))
@@ -80,6 +98,18 @@ impl Context {
     pub fn library(&self) -> Result<plumb_server::library::Store> {
         Ok(plumb_server::library::Store::new(self.setup()?.library.clone()))
     }
+}
+
+/// The game's user folders in a Documents folder: `EA Games\The Sims 2…`, one per edition.
+fn game_user_folders(documents: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(documents.join("EA Games")) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().to_lowercase().starts_with("the sims 2"))
+        .map(|e| e.path())
+        .collect()
 }
 
 /// Where annotations are read from, in order: the user's folder, which edits go to, then the
@@ -106,4 +136,44 @@ fn library_folders(config: &Config) -> Vec<PathBuf> {
         .iter()
         .filter_map(|a| Some(a.parent()?.join("library")))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `check_output` refuses the config's `user_dir` and anything in it however the path is
+    /// spelled, and an explicit index file there.
+    #[test]
+    fn check_output_refuses_the_user_folder() {
+        let dir = std::env::temp_dir().join(format!("plumb-check-output-{}", std::process::id()));
+        let user = dir.join("Documents/EA Games/The Sims 2 Ultimate Collection");
+        std::fs::create_dir_all(user.join("Downloads")).unwrap();
+        let config = dir.join("plumb.local.toml");
+        let text = format!("game_dir = '{}'\nuser_dir = '{}'\n", dir.display(), user.display());
+        std::fs::write(&config, text).unwrap();
+        let cx = Context::new(Some(config.clone()), None);
+
+        assert!(cx.check_output(&user).is_err());
+        assert!(cx.check_output(&user.join("Downloads/ts2test-x.package")).is_err());
+        assert!(cx.check_output(&user.join("Neighborhoods/N001/new")).is_err());
+        let around = dir.join("out/../Documents/EA Games/The Sims 2 Ultimate Collection/x");
+        assert!(cx.check_output(&around).is_err());
+        if cfg!(windows) {
+            let shouted = PathBuf::from(user.to_string_lossy().to_uppercase()).join("Downloads");
+            assert!(cx.check_output(&shouted).is_err());
+        }
+        assert!(cx.check_output(&dir.join("out/x.package")).is_ok());
+        assert!(cx.check_output(&user.join("../../other")).is_ok());
+
+        let cx = Context::new(Some(config), Some(user.join("game.db")));
+        let Err(error) = cx.setup() else {
+            panic!("an index file in the user folder")
+        };
+        assert!(format!("{error:#}").contains("only reads"), "{error:#}");
+
+        assert_eq!(game_user_folders(&dir.join("Documents")), vec![user.clone()]);
+        assert!(game_user_folders(&dir.join("missing")).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

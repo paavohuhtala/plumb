@@ -20,6 +20,8 @@ pub struct RepackStats {
     pub refused: usize,
     /// Repacked output that doesn't parse cleanly or loses or changes a resource.
     pub mismatches: usize,
+    /// The unreadable packages, and why.
+    pub skipped: Vec<String>,
     /// Repacked output identical to the input file.
     pub byte_identical: usize,
     pub resources: usize,
@@ -32,6 +34,7 @@ impl RepackStats {
         self.unreadable += other.unreadable;
         self.refused += other.refused;
         self.mismatches += other.mismatches;
+        self.skipped.extend(other.skipped);
         self.byte_identical += other.byte_identical;
         self.resources += other.resources;
         for e in other.examples {
@@ -56,10 +59,11 @@ pub fn run(config: &Config, out_dir: &Path) -> Result<()> {
 
     std::fs::create_dir_all(out_dir)?;
     std::fs::write(out_dir.join("packages.json"), serde_json::to_string_pretty(&by_source)?)?;
-    let md = report(&by_source);
+    let skipped: Vec<String> = by_source.values().flat_map(|s| s.skipped.iter().cloned()).collect();
+    let md = report(&by_source) + &super::skipped_section(&skipped);
     std::fs::write(out_dir.join("packages.md"), &md)?;
     println!("{md}");
-    Ok(())
+    super::verdict(&skipped, by_source.values().map(|s| s.mismatches).sum())
 }
 
 fn survey_package(file: &PackageFile) -> RepackStats {
@@ -68,13 +72,16 @@ fn survey_package(file: &PackageFile) -> RepackStats {
         ..Default::default()
     };
     let context = file.relative_path();
-    let Ok(input) = std::fs::read(&file.path) else {
-        stats.unreadable = 1;
-        return stats;
-    };
-    let Ok(original) = Package::parse(input.clone()) else {
-        stats.unreadable = 1;
-        return stats;
+    let read = std::fs::read(&file.path)
+        .map_err(anyhow::Error::from)
+        .and_then(|input| Ok((Package::parse(input.clone())?, input)));
+    let (original, input) = match read {
+        Ok(read) => read,
+        Err(e) => {
+            stats.unreadable = 1;
+            stats.skipped.push(super::unreadable(file, None, e));
+            return stats;
+        }
     };
     let output = match original.repack().and_then(|w| w.write()) {
         Ok(bytes) => bytes,

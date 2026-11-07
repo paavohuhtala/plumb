@@ -97,6 +97,8 @@ Each run uses its own user data folder, so tests never touch the user's saves or
 
 Packages under the scratch `Downloads/` are the test's own and never reach the user's Downloads. Only the neighbourhoods copied in are visible.
 
+The cache folder is `Plumb/<kind>/<hood>` in the user cache directory, and `--hood` takes only a neighbourhood folder name (a letter and three digits). Before Plumb clears or deletes the folder it resolves it, following links, and refuses unless it lies inside `Plumb/<kind>`. `plumb` commands refuse output paths inside the user's game folder in Documents.
+
 ### `plumb game`
 
 ```

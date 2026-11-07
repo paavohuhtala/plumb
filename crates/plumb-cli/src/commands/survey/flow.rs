@@ -163,6 +163,8 @@ fn content_hash(bytes: &[u8]) -> u64 {
 struct PackageContents {
     bhavs: Vec<(u32, u16, Vec<u8>)>,
     globs: Vec<(u32, u32)>,
+    /// What couldn't be read, after the package's path: `: <error>`, or ` <key>: <error>`.
+    unreadable: Vec<String>,
 }
 
 /// The group the game moves a package's local-group (`0xFFFFFFFF` and `0xFFFFFFFE`) resources
@@ -181,9 +183,14 @@ fn read_package(path: &Path) -> PackageContents {
     let mut out = PackageContents {
         bhavs: Vec::new(),
         globs: Vec::new(),
+        unreadable: Vec::new(),
     };
-    let Ok(package) = Package::open(path) else {
-        return out;
+    let package = match Package::open(path) {
+        Ok(package) => package,
+        Err(e) => {
+            out.unreadable.push(format!(": {e}"));
+            return out;
+        }
     };
     let local = local_group(path);
     let regroup = |g: u32| if plumb_db::is_local(g) { local } else { g };
@@ -194,8 +201,9 @@ fn read_package(path: &Path) -> PackageContents {
         if !seen.insert((g, i)) {
             continue;
         }
-        if let Ok(data) = package.read(entry) {
-            out.bhavs.push((g, i as u16, data.into_owned()));
+        match package.read(entry) {
+            Ok(data) => out.bhavs.push((g, i as u16, data.into_owned())),
+            Err(e) => out.unreadable.push(format!(" {}: {e}", entry.key)),
         }
     }
     let mut glob_groups = HashSet::new();
@@ -204,8 +212,14 @@ fn read_package(path: &Path) -> PackageContents {
         if !glob_groups.insert(g) {
             continue;
         }
-        if let Ok(data) = package.read(entry)
-            && let Ok(glob) = Glob::parse(&data)
+        let data = match package.read(entry) {
+            Ok(data) => data,
+            Err(e) => {
+                out.unreadable.push(format!(" {}: {e}", entry.key));
+                continue;
+            }
+        };
+        if let Ok(glob) = Glob::parse(&data)
             && let Some(semi) = glob.semiglobal_group()
         {
             out.globs.push((g, semi));
@@ -243,6 +257,8 @@ pub struct Corpus {
     install_semi: HashSet<u32>,
     dl_semi: HashSet<u32>,
     pub load: Agg,
+    /// Packages and resources that couldn't be read.
+    pub skipped: Vec<String>,
 }
 
 struct Ns<'a> {
@@ -261,6 +277,7 @@ fn load(config: &Config) -> Corpus {
     let mut install_map: HashMap<(u32, u16), (Vec<u8>, String)> = HashMap::new();
     let mut install_glob: HashMap<u32, u32> = HashMap::new();
     let mut all_hashes = HashSet::new();
+    let mut skipped = Vec::new();
     for (pi, pack) in packs.iter().enumerate() {
         let files = install::find_packages(&pack.data_dir);
         let contents: Vec<_> = files.par_iter().map(|f| read_package(f)).collect();
@@ -271,6 +288,7 @@ fn load(config: &Config) -> Corpus {
                 .display()
                 .to_string()
                 .replace('\\', "/");
+            skipped.extend(c.unreadable.iter().map(|u| format!("{} {rel}{u}", pack.pack.code)));
             let lower = rel.to_ascii_lowercase();
             let dead = pi != newest && NEWEST_ONLY.iter().any(|p| lower.starts_with(p));
             // Neighbourhood saves and templates: per-Sim and per-lot local copies, loaded with
@@ -325,6 +343,7 @@ fn load(config: &Config) -> Corpus {
                 .display()
                 .to_string()
                 .replace('\\', "/");
+            skipped.extend(c.unreadable.iter().map(|u| format!("Downloads {rel}{u}")));
             load.c("downloads stored BHAVs", c.bhavs.len() as u64);
             if !c.bhavs.is_empty() {
                 load.inc("downloads packages with BHAVs");
@@ -410,6 +429,7 @@ fn load(config: &Config) -> Corpus {
         install_semi,
         dl_semi,
         load,
+        skipped,
     }
 }
 
@@ -1599,12 +1619,13 @@ pub fn run(config: &Config, out_dir: &Path) -> Result<()> {
         "load": corpus.load,
         "install": install,
         "downloads": downloads,
+        "skipped": corpus.skipped,
     });
     std::fs::write(out_dir.join("flow.json"), serde_json::to_string_pretty(&json)?)?;
-    let md = report(&corpus.load, &install, &downloads, loaded, elapsed);
+    let md = report(&corpus.load, &install, &downloads, loaded, elapsed) + &super::skipped_section(&corpus.skipped);
     std::fs::write(out_dir.join("flow.md"), &md)?;
     println!("{md}");
-    Ok(())
+    super::verdict(&corpus.skipped, 0)
 }
 
 fn pct(a: u64, b: u64) -> String {

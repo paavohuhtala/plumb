@@ -8,6 +8,8 @@ use clap::Subcommand;
 use plumb_api as api;
 use plumb_server::lua;
 
+use crate::context::Context;
+
 #[derive(Subcommand)]
 pub enum Command {
     /// A LuaLS definition file (`---@meta`) for the engine API one Lua state sees.
@@ -22,12 +24,15 @@ pub enum Command {
 }
 
 impl Command {
-    pub fn run(self) -> Result<()> {
+    pub fn run(self, cx: &Context) -> Result<()> {
         match self {
             Self::Stubs { state, out } => {
                 let text = stubs(lua::api(), &state)?;
                 match out {
-                    Some(path) => std::fs::write(&path, text).with_context(|| format!("writing {}", path.display())),
+                    Some(path) => {
+                        cx.check_output(&path)?;
+                        std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))
+                    }
                     None => {
                         print!("{text}");
                         Ok(())

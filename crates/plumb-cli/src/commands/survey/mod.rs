@@ -1,14 +1,17 @@
 //! `plumb survey`: corpus-wide checks and statistics over every package of the install and the
-//! Downloads folder, for toolchain development.
+//! Downloads folder, for toolchain development. A survey lists what it couldn't read and fails
+//! when it skipped anything or found a mismatch, once its report is written.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
+use std::fmt::{Display, Write as _};
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use clap::{Args, Subcommand};
+use plumb_core::ResourceKey;
 
 use crate::context::Context;
+use crate::corpus::PackageFile;
 
 pub mod bhav;
 pub mod clone;
@@ -79,6 +82,7 @@ impl Survey {
     pub fn run(self, cx: &Context) -> Result<()> {
         let config = cx.config()?;
         let out = self.out.unwrap_or_else(|| config.local_dir("survey"));
+        cx.check_output(&out)?;
         match self.kind {
             Kind::Inventory { recompress } => inventory::run(config, &out, recompress),
             Kind::Bhav => bhav::run(config, &out),
@@ -95,6 +99,37 @@ impl Survey {
 }
 
 pub type Histogram = BTreeMap<u32, usize>;
+
+/// A package, or with `key` one of its resources, that a survey couldn't read, and why.
+pub fn unreadable(file: &PackageFile, key: Option<&ResourceKey>, error: impl Display) -> String {
+    match key {
+        Some(key) => format!("{} {} {key}: {error}", file.source, file.relative_path()),
+        None => format!("{} {}: {error}", file.source, file.relative_path()),
+    }
+}
+
+/// The report's section listing what a survey skipped, empty when it skipped nothing.
+pub fn skipped_section(skipped: &[String]) -> String {
+    let mut md = String::new();
+    if !skipped.is_empty() {
+        writeln!(md, "\n## Skipped: {} unreadable\n", skipped.len()).unwrap();
+        for s in skipped {
+            writeln!(md, "- {s}").unwrap();
+        }
+    }
+    md
+}
+
+/// Ends a survey whose report is written: fails when it skipped packages or resources it
+/// couldn't read, or found mismatches.
+pub fn verdict(skipped: &[String], mismatches: usize) -> Result<()> {
+    ensure!(
+        skipped.is_empty() && mismatches == 0,
+        "{mismatches} mismatches, {} packages or resources skipped as unreadable",
+        skipped.len()
+    );
+    Ok(())
+}
 
 pub fn merge_hist<K: Ord>(mine: &mut BTreeMap<K, usize>, theirs: BTreeMap<K, usize>) {
     for (k, v) in theirs {
@@ -163,4 +198,25 @@ pub fn summary(h: &Histogram) -> String {
         quantile(0.99),
         h.keys().last().unwrap()
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn surveys_fail_on_skips_and_mismatches() {
+        assert!(verdict(&[], 0).is_ok());
+        assert!(verdict(&[], 1).is_err());
+        let skipped = vec!["Downloads broken.package: not a DBPF file".to_owned()];
+        assert!(verdict(&skipped, 0).is_err());
+        assert!(skipped_section(&[]).is_empty());
+        assert!(skipped_section(&skipped).contains("- Downloads broken.package: not a DBPF file"));
+        let file = PackageFile {
+            source: "Downloads".to_owned(),
+            root: PathBuf::from("dl"),
+            path: PathBuf::from("dl").join("a").join("b.package"),
+        };
+        assert_eq!(unreadable(&file, None, "bad"), "Downloads a/b.package: bad");
+    }
 }

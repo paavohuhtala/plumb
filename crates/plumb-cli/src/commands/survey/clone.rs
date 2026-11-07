@@ -115,7 +115,7 @@ pub fn run(config: &Config, out_dir: &Path) -> Result<()> {
     let md = report(&stats, objds, colours.len(), started.elapsed().as_secs_f64());
     std::fs::write(out_dir.join("clone.md"), &md)?;
     println!("{md}");
-    Ok(())
+    super::verdict(&[], stats.mismatches)
 }
 
 type Contents = BTreeMap<ResourceKey, Vec<u8>>;

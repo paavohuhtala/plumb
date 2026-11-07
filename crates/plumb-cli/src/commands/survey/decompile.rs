@@ -39,6 +39,8 @@ pub struct Stats {
     pub panics: usize,
     /// Trees whose Sima, lowered again, doesn't run the same nodes.
     pub mismatches: usize,
+    /// Packages and resources that couldn't be read.
+    pub skipped: Vec<String>,
     /// Trees whose printed Sima doesn't parse back to the same function.
     pub parse_errors: usize,
     /// Trees whose printed Sima formats to text without its comments, or that formats again
@@ -147,6 +149,7 @@ impl Stats {
         self.nodes += o.nodes;
         self.panics += o.panics;
         self.mismatches += o.mismatches;
+        self.skipped.extend(o.skipped);
         self.parse_errors += o.parse_errors;
         self.format_errors += o.format_errors;
         self.uncommented += o.uncommented;
@@ -267,10 +270,11 @@ pub fn run(config: &Config, out_dir: &Path, annotations: Option<Annotations>) ->
     std::fs::create_dir_all(out_dir)?;
     let json = serde_json::json!({ "install": install, "downloads": downloads });
     std::fs::write(out_dir.join("decompile.json"), serde_json::to_string_pretty(&json)?)?;
-    let md = report(&install, &downloads, started.elapsed().as_secs_f64());
+    let skipped = [install.skipped.as_slice(), &downloads.skipped].concat();
+    let md = report(&install, &downloads, started.elapsed().as_secs_f64()) + &super::skipped_section(&skipped);
     std::fs::write(out_dir.join("decompile.md"), &md)?;
     println!("{md}");
-    Ok(())
+    super::verdict(&skipped, install.mismatches + downloads.mismatches)
 }
 
 fn survey_package(
@@ -279,8 +283,12 @@ fn survey_package(
     shipped: Option<&Arc<::sima::library::Declarations>>,
 ) -> Stats {
     let mut stats = Stats::default();
-    let Ok(package) = Package::open(&file.path) else {
-        return stats;
+    let package = match Package::open(&file.path) {
+        Ok(package) => package,
+        Err(e) => {
+            stats.skipped.push(super::unreadable(file, None, e));
+            return stats;
+        }
     };
     let symbols = PackageSymbols::new(&package);
     let results = sima::package_results(&package, &symbols);
@@ -306,7 +314,13 @@ fn survey_package(
     let declarations = synthetic.or_else(|| shipped.cloned());
     let types = sima::package_types(&symbols, declarations.as_deref());
     for entry in package.entries_of_type(TypeId::BHAV) {
-        let Ok(data) = package.read(entry) else { continue };
+        let data = match package.read(entry) {
+            Ok(data) => data,
+            Err(e) => {
+                stats.skipped.push(super::unreadable(file, Some(&entry.key), e));
+                continue;
+            }
+        };
         let Ok(bhav) = Bhav::parse(&data) else { continue };
         let at = || format!("{} {} {}", file.source, file.relative_path(), entry.key);
         stats.trees += 1;

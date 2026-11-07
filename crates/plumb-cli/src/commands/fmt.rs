@@ -23,6 +23,9 @@ pub struct Fmt {
 impl Fmt {
     pub fn run(self, cx: &Context) -> Result<()> {
         let dir = &self.source;
+        if !self.check {
+            cx.check_output(dir)?;
+        }
         let tree = source::SourceTree::read(dir)?;
         let manifest = source::Manifest::of(&tree)?;
         let game = if manifest.names == source::Names::Game || manifest.omit_unchanged {

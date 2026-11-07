@@ -108,10 +108,17 @@ pub fn run(config: &Config, out_dir: &Path) -> Result<()> {
     std::fs::create_dir_all(out_dir)?;
     let json = serde_json::json!({ "templates": templates, "user": user });
     std::fs::write(out_dir.join("saves.json"), serde_json::to_string_pretty(&json)?)?;
+    // The report lists the unreadable packages under each corpus.
+    let skipped = [templates.unreadable.as_slice(), &user.unreadable].concat();
     let md = report(&[("Templates", &templates), ("User neighbourhoods", &user)]);
     std::fs::write(out_dir.join("saves.md"), &md)?;
     println!("{md}");
-    Ok(())
+    let differs = [&templates, &user]
+        .iter()
+        .flat_map(|c| c.types.values())
+        .map(|t| t.differs)
+        .sum();
+    super::verdict(&skipped, differs)
 }
 
 fn survey(hoods: &[HoodFolder]) -> Corpus {

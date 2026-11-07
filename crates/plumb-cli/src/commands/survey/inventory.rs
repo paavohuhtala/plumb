@@ -75,11 +75,22 @@ pub fn run(config: &Config, out_dir: &Path, recompress: bool) -> Result<()> {
 
     std::fs::create_dir_all(out_dir)?;
     std::fs::write(out_dir.join("inventory.json"), serde_json::to_string_pretty(&reports)?)?;
-    let summary = summarize(&reports);
+    let mut skipped = Vec::new();
+    for r in &reports {
+        let at = format!("{} {}", r.source, r.path);
+        skipped.extend(r.error.iter().map(|e| format!("{at}: {e}")));
+        skipped.extend(r.decompress_errors.iter().map(|e| format!("{at}: {e}")));
+    }
+    let summary = summarize(&reports) + &super::skipped_section(&skipped);
     std::fs::write(out_dir.join("inventory.md"), &summary)?;
     println!("{summary}");
     eprintln!("wrote {}", out_dir.display());
-    Ok(())
+    let failed = reports
+        .iter()
+        .filter_map(|r| r.recompress.as_ref())
+        .map(|r| r.failed)
+        .sum();
+    super::verdict(&skipped, failed)
 }
 
 fn inspect(job: &corpus::PackageFile, recompress: bool) -> PackageReport {
@@ -132,11 +143,7 @@ fn inspect(job: &corpus::PackageFile, recompress: bool) -> PackageReport {
                     }
                 }
             }
-            Err(e) => {
-                if report.decompress_errors.len() < 10 {
-                    report.decompress_errors.push(e.to_string());
-                }
-            }
+            Err(e) => report.decompress_errors.push(format!("{}: {e}", entry.key)),
         }
     }
     if recompress {
