@@ -802,16 +802,18 @@ async fn send_events(
     if socket.send(text(&hello)).await.is_err() {
         return;
     }
+    // A client that fell behind missed events, so it reads everything again.
+    let resync = || text(&api::Event::Resync);
     loop {
         tokio::select! {
             event = events.recv() => match event {
                 Ok(e) => if socket.send(text(&e)).await.is_err() { return },
-                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Lagged(_)) => if socket.send(resync()).await.is_err() { return },
                 Err(broadcast::error::RecvError::Closed) => return,
             },
             event = next_agent(&mut agents) => match event {
                 Ok(e) => if socket.send(text(&e)).await.is_err() { return },
-                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Lagged(_)) => if socket.send(resync()).await.is_err() { return },
                 Err(broadcast::error::RecvError::Closed) => agents = None,
             },
             incoming = socket.recv() => match incoming {
@@ -1059,6 +1061,21 @@ mod tests {
         if response.status() == StatusCode::OK {
             assert_eq!(response.headers()[header::CONTENT_SECURITY_POLICY], CSP);
         }
+    }
+
+    #[tokio::test]
+    async fn a_lagging_event_socket_resyncs() {
+        let state = serve("ws-lag").await;
+        let mut socket = connect(&state, "/api/events?token=secret", &[]).await.unwrap();
+        assert_eq!(next_type(&mut socket).await, "hello");
+        // Sent without yielding, so the socket's task falls behind the channel.
+        for i in 0..100 {
+            let _ = state.ws.events.send(api::Event::Annotated {
+                tree: format!("plumb:tree/7FD46CD0/{i:X}"),
+            });
+        }
+        assert_eq!(next_type(&mut socket).await, "resync");
+        assert_eq!(next_type(&mut socket).await, "annotated");
     }
 
     async fn call(app: &Router, request: Request<Body>) -> (StatusCode, Value) {

@@ -1,6 +1,6 @@
 //! The MCP sessions talking to the daemon, announced to the web UI as agent events: a session
 //! starts with `initialize` and carries its id in the `Mcp-Session-Id` header, calls tools, and
-//! ends with a `DELETE /mcp` or by going idle.
+//! ends with a `DELETE /mcp` or by going idle. An idle session is forgotten after [`FORGET`].
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -13,6 +13,10 @@ use crate::cache::lock;
 
 /// How long a session may go without a request before it counts as gone.
 pub const IDLE: Duration = Duration::from_secs(30 * 60);
+
+/// How long a session is remembered after its last request, so a client coming back keeps its
+/// name.
+pub const FORGET: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// What a session that comes back with an id this daemon didn't give out is called.
 const UNKNOWN: &str = "unknown";
@@ -105,20 +109,26 @@ impl Agents {
         true
     }
 
-    /// Announces the sessions without a request for [`IDLE`] as gone.
+    /// Announces the sessions without a request for [`IDLE`] as gone, and forgets the ones
+    /// without one for [`FORGET`].
     pub fn sweep(&self) {
         self.sweep_at(Instant::now());
     }
 
     fn sweep_at(&self, now: Instant) {
-        let gone: Vec<(String, String)> = lock(&self.sessions)
-            .iter_mut()
-            .filter(|(_, s)| s.live && now.saturating_duration_since(s.last_seen) >= IDLE)
-            .map(|(id, s)| {
-                s.live = false;
-                (id.clone(), s.client_name.clone())
-            })
-            .collect();
+        let gone: Vec<(String, String)> = {
+            let mut sessions = lock(&self.sessions);
+            let gone = sessions
+                .iter_mut()
+                .filter(|(_, s)| s.live && now.saturating_duration_since(s.last_seen) >= IDLE)
+                .map(|(id, s)| {
+                    s.live = false;
+                    (id.clone(), s.client_name.clone())
+                })
+                .collect();
+            sessions.retain(|_, s| now.saturating_duration_since(s.last_seen) < FORGET);
+            gone
+        };
         for (id, name) in gone {
             self.send(&id, &name, api::AgentStatus::Disconnected, None, None);
         }
@@ -217,5 +227,20 @@ mod tests {
                 (Called, UNKNOWN, Some("search")),
             ]
         );
+    }
+
+    #[test]
+    fn forgets_long_idle_sessions() {
+        let agents = Agents::default();
+        let id = agents.connect("claude-code");
+        agents.called("stranger", "read", None);
+        agents.sweep_at(Instant::now() + IDLE);
+        assert_eq!(lock(&agents.sessions).len(), 2);
+        // Back within the day, it keeps its name.
+        agents.seen(&id);
+        assert_eq!(agents.list()[0].client_name, "claude-code");
+        agents.sweep_at(Instant::now() + FORGET);
+        assert!(lock(&agents.sessions).is_empty());
+        assert!(!agents.disconnect(&id));
     }
 }

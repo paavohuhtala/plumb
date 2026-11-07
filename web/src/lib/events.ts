@@ -38,6 +38,8 @@ export function describe(e: DaemonEvent): string {
       return `${layer(e.layer)}: indexing failed: ${e.message}`;
     case "annotated":
       return `Annotated ${e.tree}`;
+    case "resync":
+      return "Missed events, reloading";
     case "agent":
       if (e.status === "called") return `${e.client_name} called ${e.tool ?? "a tool"}${e.uri ? ` on ${e.uri}` : ""}`;
       return `${e.client_name} ${e.status}`;

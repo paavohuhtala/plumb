@@ -385,6 +385,8 @@ pub enum Event {
     Annotated {
         tree: String,
     },
+    /// The connection fell behind and events were dropped: anything may have changed.
+    Resync,
 }
 
 /// What `/api/events?agents=true` pushes besides [`Event`]s: MCP sessions coming and going and

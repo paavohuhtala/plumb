@@ -69,7 +69,7 @@ function useShellEffects() {
       useDaemonEvents.getState().add(event);
       // Every hello after the first follows a reconnect, and the daemon may have changed meanwhile.
       if (event.type === "hello" && hellos.current++ > 0) void client.invalidateQueries();
-      if (event.type === "indexed") void client.invalidateQueries();
+      if (event.type === "indexed" || event.type === "resync") void client.invalidateQueries();
       if (event.type === "indexing" || event.type === "index_failed")
         void client.invalidateQueries({ queryKey: ["status"] });
       if (event.type === "annotated") void refetchSources(client, event.tree);
