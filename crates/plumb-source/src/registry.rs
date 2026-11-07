@@ -227,7 +227,7 @@ fn sound_name(resources: &dyn Resources, key: ResourceKey, data: &[u8]) -> Strin
 fn label_name(resources: &dyn Resources, key: ResourceKey, data: &[u8]) -> String {
     match filename(resources, key, data) {
         name if name.is_empty() => resources
-            .get(&ResourceKey::new(TypeId::BHAV, key.group, key.instance, 0))
+            .prefix(&ResourceKey::new(TypeId::BHAV, key.group, key.instance, 0), 64)
             .and_then(|d| d.first_chunk().map(filename_text))
             .unwrap_or_default(),
         name => name,

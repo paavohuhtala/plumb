@@ -9,6 +9,7 @@ use plumb_core::dbpf::Anomaly;
 use plumb_core::{Package, ResourceKey, TypeId};
 use plumb_resources::str::is_english_only_table;
 use plumb_resources::{Bhav, Cpf, StrTable};
+use rayon::prelude::*;
 use simantics_asm::forms::{self, ttab::Notes};
 use simantics_asm::{Context, assemble_with, disassemble};
 
@@ -73,30 +74,16 @@ pub fn unpack_with(
     out.tree
         .files
         .insert(MANIFEST.to_owned(), manifest.to_toml().into_bytes());
-    let mut written = HashSet::new();
     let mut paths = HashMap::new();
     let mut trees = Vec::new();
-    for group in layout.groups() {
-        let group_file = layout.group_file(package, group);
-        written.extend(group_file.holds.iter().copied());
-        let mut files = vec![group_file];
-        for &key in layout.keys(group) {
-            if written.contains(&key) {
-                continue;
-            }
-            let file = match layout.resource_file(package, &symbols, key) {
-                Some(file) => file,
-                None => {
-                    // Reading it again gives the reason.
-                    let entry = package.find(&key).ok_or_else(|| anyhow!("{key} is missing"))?;
-                    package.read(entry)?;
-                    bail!("{key} can't be read");
-                }
-            };
-            written.extend(file.holds.iter().copied());
-            files.push(file);
-        }
-        for file in files {
+    // Groups are written apart, since no file holds resources of another group.
+    let groups: Vec<u32> = layout.groups().collect();
+    let files: Vec<Result<Vec<ResourceFile>>> = groups
+        .par_iter()
+        .map(|&group| layout.group_files(package, &symbols, group))
+        .collect();
+    for (group, files) in groups.into_iter().zip(files) {
+        for file in files? {
             let holds = match file.holds.first() {
                 Some(key) => key.to_string(),
                 None => format!("the group.toml of group 0x{group:08X}"),
@@ -336,6 +323,28 @@ impl Layout {
     /// A group's resources, sorted.
     pub fn keys(&self, group: u32) -> &[ResourceKey] {
         self.groups.get(&group).map_or(&[], |g| &g.keys)
+    }
+
+    /// Every file of a group as [`unpack`] writes them, its `group.toml` first; fails on a
+    /// resource that can't be read.
+    fn group_files(&self, package: &Package, symbols: &PackageSymbols, group: u32) -> Result<Vec<ResourceFile>> {
+        let group_file = self.group_file(package, group);
+        let mut written: HashSet<ResourceKey> = group_file.holds.iter().copied().collect();
+        let mut files = vec![group_file];
+        for &key in self.keys(group) {
+            if written.contains(&key) {
+                continue;
+            }
+            let Some(file) = self.resource_file(package, symbols, key) else {
+                // Reading it again gives the reason.
+                let entry = package.find(&key).ok_or_else(|| anyhow!("{key} is missing"))?;
+                package.read(entry)?;
+                bail!("{key} can't be read");
+            };
+            written.extend(file.holds.iter().copied());
+            files.push(file);
+        }
+        Ok(files)
     }
 
     /// A group's `group.toml`, holding its GLOB if it has the one a `semiglobal` key can say.

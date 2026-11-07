@@ -74,14 +74,30 @@ pub fn decompress(data: &[u8]) -> Result<Vec<u8>, RefPackError> {
     decompress_stream(&data[HEADER_LEN..], header.uncompressed_len as usize)
 }
 
+/// The first `len` bytes a resource including its 9-byte header decompresses to, or all of them
+/// if it has fewer. Decoding stops there, so only the commands that far are checked.
+pub fn decompress_prefix(data: &[u8], len: usize) -> Result<Vec<u8>, RefPackError> {
+    let header = Header::parse(data)?;
+    decode(&data[HEADER_LEN..], header.uncompressed_len as usize, len)
+}
+
 /// Decompresses a bare command stream into exactly `uncompressed_len` bytes.
 pub fn decompress_stream(stream: &[u8], uncompressed_len: usize) -> Result<Vec<u8>, RefPackError> {
-    let mut out = Vec::with_capacity(uncompressed_len);
+    decode(stream, uncompressed_len, usize::MAX)
+}
+
+/// Decodes a command stream of `uncompressed_len` bytes, stopping once `limit` are decoded.
+fn decode(stream: &[u8], uncompressed_len: usize, limit: usize) -> Result<Vec<u8>, RefPackError> {
+    let mut out = Vec::with_capacity(uncompressed_len.min(limit));
     let mut pos = 0;
 
     let byte = |pos: usize| stream.get(pos).copied().ok_or(RefPackError::TruncatedStream(pos));
 
     loop {
+        if out.len() >= limit {
+            out.truncate(limit);
+            return Ok(out);
+        }
         let start = pos;
         let cc = byte(pos)? as usize;
         let (literal_len, copy_len, distance, command_len) = if cc & 0x80 == 0 {
@@ -143,6 +159,7 @@ pub fn decompress_stream(stream: &[u8], uncompressed_len: usize) -> Result<Vec<u
             actual: out.len(),
         });
     }
+    out.truncate(limit);
     Ok(out)
 }
 
@@ -323,6 +340,20 @@ mod tests {
         assert_eq!(header.compressed_len as usize, packed.len());
         assert_eq!(header.uncompressed_len as usize, data.len());
         assert_eq!(decompress(&packed).unwrap(), data);
+        for len in [0, 1, 64, data.len(), data.len() + 1] {
+            assert_eq!(decompress_prefix(&packed, len).unwrap(), &data[..len.min(data.len())]);
+        }
+    }
+
+    #[test]
+    fn prefixes_stop_decoding() {
+        // A corrupt back-reference after the first 64 bytes is past the prefix.
+        let data: Vec<u8> = (0..200u32).map(|i| (i * 7 % 251) as u8).collect();
+        let mut packed = compress(&data).unwrap();
+        let last = packed.len() - 1;
+        packed[last] = 0xFF;
+        assert!(decompress(&packed).is_err());
+        assert_eq!(decompress_prefix(&packed, 64).unwrap(), &data[..64]);
     }
 
     #[test]

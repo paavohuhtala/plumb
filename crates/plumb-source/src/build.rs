@@ -13,7 +13,7 @@ use crate::inherit::{self, ColourOptions, Inherit, RawInherit, Recolors, resourc
 use crate::meta;
 use crate::naming::{group_token, parse_key_token, parse_raw_name};
 use crate::registry::{self, Kind};
-use crate::sima::{Map, Sima, SimaFile};
+use crate::sima::{Sima, SimaFile};
 use crate::symbols::{GLOBAL_GROUP, PackageSymbols, Resources, tree_name};
 use crate::tree::{GROUP_FILE, MANIFEST, Manifest, Names, SourceTree};
 use crate::unpack::english_only;
@@ -93,6 +93,26 @@ impl Resources for SourceResources<'_> {
             Some(name) => tree_name(name),
             None => tree_name(self.get(key)?.get(..64)?),
         }
+    }
+}
+
+/// Resources by key, `top` over `under`.
+struct Over<'m, 't> {
+    top: &'m BTreeMap<ResourceKey, Cow<'t, [u8]>>,
+    under: &'m BTreeMap<ResourceKey, Cow<'t, [u8]>>,
+}
+
+impl Resources for Over<'_, '_> {
+    fn keys(&self) -> Vec<ResourceKey> {
+        let keys: BTreeSet<ResourceKey> = self.top.keys().chain(self.under.keys()).copied().collect();
+        keys.into_iter().collect()
+    }
+
+    fn get(&self, key: &ResourceKey) -> Option<Cow<'_, [u8]>> {
+        self.top
+            .get(key)
+            .or_else(|| self.under.get(key))
+            .map(|d| Cow::Borrowed(&**d))
     }
 }
 
@@ -568,8 +588,9 @@ pub fn build_resources_inheriting<'t>(
         source.resources.insert(key, Cow::Owned(data));
     }
 
+    // Trees are built apart from the resources the names come from, which then take them in.
     let symbols = PackageSymbols::layered(&source, base);
-    let mut resources: BTreeMap<_, _> = source.resources.iter().map(|(&k, d)| (k, d.clone())).collect();
+    let mut trees: BTreeMap<ResourceKey, Cow<'t, [u8]>> = BTreeMap::new();
     for f in sasm.iter().filter(|f| !f.sima) {
         let assembled = assemble_allocated(
             f.text,
@@ -578,7 +599,7 @@ pub fn build_resources_inheriting<'t>(
         )
         .map_err(|e| Diagnostic::asm(f.path, f.text, &e));
         for a in problems.take(assembled).unwrap_or_default() {
-            resources.insert(
+            trees.insert(
                 ResourceKey::new(TypeId::BHAV, f.group, a.instance, 0),
                 Cow::Owned(a.bhav.to_bytes()),
             );
@@ -596,12 +617,16 @@ pub fn build_resources_inheriting<'t>(
         .collect();
     // `read_file` refuses `.sima` files without a compiler.
     if let (false, Some(compiler)) = (sima_files.is_empty(), sima) {
-        let compiled = compiler.compile_warning(&sima_files, &Map(&resources), &symbols, &mut warnings);
-        for (f, trees) in sima_files.iter().zip(compiled) {
-            match trees {
-                Ok(trees) => {
-                    for (instance, data) in trees {
-                        resources.insert(ResourceKey::new(TypeId::BHAV, f.group, instance, 0), Cow::Owned(data));
+        let assembled = Over {
+            top: &trees,
+            under: &source.resources,
+        };
+        let compiled = compiler.compile_warning(&sima_files, &assembled, &symbols, &mut warnings);
+        for (f, compiled) in sima_files.iter().zip(compiled) {
+            match compiled {
+                Ok(compiled) => {
+                    for (instance, data) in compiled {
+                        trees.insert(ResourceKey::new(TypeId::BHAV, f.group, instance, 0), Cow::Owned(data));
                     }
                 }
                 Err(found) => problems.0.extend(found),
@@ -609,6 +634,9 @@ pub fn build_resources_inheriting<'t>(
         }
     }
     drop(sima_files);
+    drop(symbols);
+    let mut resources = source.resources;
+    resources.append(&mut trees);
     problems.check()?;
     report.unchanged = check_inherited(&inherited, &resources, &origin, &mut warnings);
     report.warnings = warnings;
