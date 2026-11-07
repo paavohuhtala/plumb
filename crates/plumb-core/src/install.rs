@@ -1,4 +1,4 @@
-//! Locating game content on disk.
+//! Locating game content on disk, and the order the game's scanner finds packages in.
 //!
 //! The pack order here is provisional: it follows release order, which is the working
 //! assumption until research on the game's loader (R3) confirms the real override order.
@@ -76,18 +76,63 @@ pub fn find_uc_packs(game_dir: &Path) -> Vec<InstalledPack> {
         .collect()
 }
 
-/// All `.package` files below `dir`, sorted by path for deterministic output.
-pub fn find_packages(dir: &Path) -> Vec<PathBuf> {
-    let mut paths: Vec<PathBuf> = WalkDir::new(dir)
-        .follow_links(true)
+/// The `.package` files under `dir` in the order the game's scanner reaches them: each folder's
+/// entries in NTFS directory order, files and folders mixed, a folder's contents where it appears
+/// ([r3-resource-loading.md](../../../docs/research/r3-resource-loading.md)). The game doesn't
+/// sort, so the order is the file system's: names upper-cased char by char and compared as UTF-16
+/// code units ([`ntfs_key`]). `*.files`, `*.sgfiles` and `Thumbnails` folders hold loose files,
+/// not packages, and folders named in `skip` (lower case) are left out. Links are not followed.
+pub fn packages_in_scan_order(dir: &Path, skip: &[&str]) -> Vec<PathBuf> {
+    walk(dir, |e| {
+        let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+        let loose = name.ends_with(".files") || name.ends_with(".sgfiles") || name == "thumbnails";
+        !(e.file_type().is_dir() && e.depth() > 0 && (loose || skip.contains(&name.as_str())))
+    })
+}
+
+/// Every `.package` file under `dir`, those in folders the scanner skips too, in the scanner's
+/// order: for surveys of all the files there are, not for anything that depends on what the game
+/// loads.
+pub fn every_package(dir: &Path) -> Vec<PathBuf> {
+    walk(dir, |_| true)
+}
+
+/// The package files under `dir` in NTFS order, into the folders `enter` accepts.
+fn walk(dir: &Path, enter: impl FnMut(&walkdir::DirEntry) -> bool) -> Vec<PathBuf> {
+    WalkDir::new(dir)
+        .sort_by(|a, b| {
+            let key = |e: &walkdir::DirEntry| ntfs_key(&e.file_name().to_string_lossy());
+            key(a).cmp(&key(b))
+        })
         .into_iter()
+        .filter_entry(enter)
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_file())
         .map(|e| e.into_path())
-        .filter(|p| p.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("package")))
-        .collect();
-    paths.sort();
-    paths
+        .filter(|p| p.file_name().is_some_and(|n| is_package_name(&n.to_string_lossy())))
+        .collect()
+}
+
+/// A file name's NTFS sort key. NTFS upper-cases through a one-to-one table, so a char whose
+/// upper case is several chars (`ß`) stays as it is, and compares UTF-16 code units.
+pub fn ntfs_key(name: &str) -> Vec<u16> {
+    let upper = name.chars().map(|c| {
+        let mut up = c.to_uppercase();
+        match (up.next(), up.next()) {
+            (Some(u), None) => u,
+            _ => c,
+        }
+    });
+    upper.collect::<String>().encode_utf16().collect()
+}
+
+/// Whether the game's scanner loads a file of this name: it ends in `.package`, any case, which
+/// includes a file named just `.package`.
+pub fn is_package_name(name: &str) -> bool {
+    let ext = ".package";
+    name.len() >= ext.len()
+        && name.is_char_boundary(name.len() - ext.len())
+        && name[name.len() - ext.len()..].eq_ignore_ascii_case(ext)
 }
 
 /// The STR# language ID the game plays in, read as the game reads it
@@ -181,8 +226,24 @@ mod registry {
 }
 
 #[cfg(test)]
-mod language_tests {
-    use super::installer_language;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ntfs_order() {
+        let mut names = ["_u", "c", "B", "a", "ßa", "st", "\u{1F600}", "\u{FF21}"];
+        names.sort_by_key(|n| ntfs_key(n));
+        assert_eq!(names, ["a", "B", "c", "st", "_u", "ßa", "\u{1F600}", "\u{FF21}"]);
+    }
+
+    #[test]
+    fn package_names() {
+        assert!(is_package_name("x.PACKAGE"));
+        assert!(is_package_name("z.bundle.package"));
+        assert!(is_package_name(".package"));
+        assert!(!is_package_name("y.package.off"));
+        assert!(!is_package_name("package"));
+    }
 
     #[test]
     fn maps_installer_language_numbers() {

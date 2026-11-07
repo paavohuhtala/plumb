@@ -279,7 +279,7 @@ fn load(config: &Config) -> Corpus {
     let mut all_hashes = HashSet::new();
     let mut skipped = Vec::new();
     for (pi, pack) in packs.iter().enumerate() {
-        let files = install::find_packages(&pack.data_dir);
+        let files = install::every_package(&pack.data_dir);
         let contents: Vec<_> = files.par_iter().map(|f| read_package(f)).collect();
         for (path, c) in files.iter().zip(contents) {
             let rel = path
@@ -333,7 +333,7 @@ fn load(config: &Config) -> Corpus {
     let mut dl_map: HashMap<(u32, u16), (Vec<u8>, String)> = HashMap::new();
     let mut dl_glob_only: HashMap<u32, u32> = HashMap::new();
     if let Some(downloads) = config.downloads_dir().filter(|d| d.is_dir()) {
-        let files = install::find_packages(&downloads);
+        let files = install::every_package(&downloads);
         load.c("downloads packages", files.len() as u64);
         let contents: Vec<_> = files.par_iter().map(|f| read_package(f)).collect();
         for (path, c) in files.iter().zip(contents) {

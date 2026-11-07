@@ -28,7 +28,7 @@ impl PackageFile {
 pub fn collect(config: &Config) -> Vec<PackageFile> {
     let mut files = Vec::new();
     for installed in install::find_uc_packs(&config.game_dir) {
-        for path in install::find_packages(&installed.data_dir) {
+        for path in install::every_package(&installed.data_dir) {
             files.push(PackageFile {
                 source: installed.pack.code.to_owned(),
                 root: installed.data_dir.clone(),
@@ -37,7 +37,7 @@ pub fn collect(config: &Config) -> Vec<PackageFile> {
         }
     }
     if let Some(downloads) = config.downloads_dir().filter(|d| d.is_dir()) {
-        for path in install::find_packages(&downloads) {
+        for path in install::every_package(&downloads) {
             files.push(PackageFile {
                 source: "Downloads".to_owned(),
                 root: downloads.clone(),

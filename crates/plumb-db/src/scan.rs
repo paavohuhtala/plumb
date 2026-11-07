@@ -3,8 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use plumb_core::install::{InstalledPack, find_uc_packs};
-use walkdir::WalkDir;
+use plumb_core::install::{InstalledPack, find_uc_packs, packages_in_scan_order};
 
 /// What a package is to the game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,71 +198,4 @@ fn relative(root: &Path, path: &Path) -> String {
         .unwrap_or(path)
         .to_string_lossy()
         .replace('\\', "/")
-}
-
-/// The `.package` files under `dir` in the order the game's scanner reaches them: each folder's
-/// entries in NTFS directory order, files and folders mixed, a folder's contents where it appears.
-/// The game doesn't sort, so the order is the file system's: names upper-cased char by char and
-/// compared as UTF-16 code units ([`ntfs_key`]). `*.files`, `*.sgfiles` and `Thumbnails` folders hold loose files, not packages, and
-/// folders named in `skip` (lower case) are left out.
-pub fn packages_in_scan_order(dir: &Path, skip: &[&str]) -> Vec<PathBuf> {
-    WalkDir::new(dir)
-        .sort_by(|a, b| {
-            let key = |e: &walkdir::DirEntry| ntfs_key(&e.file_name().to_string_lossy());
-            key(a).cmp(&key(b))
-        })
-        .into_iter()
-        .filter_entry(|e| {
-            let name = e.file_name().to_string_lossy().to_ascii_lowercase();
-            let loose = name.ends_with(".files") || name.ends_with(".sgfiles") || name == "thumbnails";
-            !(e.file_type().is_dir() && e.depth() > 0 && (loose || skip.contains(&name.as_str())))
-        })
-        .filter_map(Result::ok)
-        .filter(|e| e.file_type().is_file())
-        .map(|e| e.into_path())
-        .filter(|p| p.file_name().is_some_and(|n| is_package_name(&n.to_string_lossy())))
-        .collect()
-}
-
-/// A file name's NTFS sort key. NTFS upper-cases through a one-to-one table, so a char whose
-/// upper case is several chars (`ß`) stays as it is, and compares UTF-16 code units.
-fn ntfs_key(name: &str) -> Vec<u16> {
-    let upper = name.chars().map(|c| {
-        let mut up = c.to_uppercase();
-        match (up.next(), up.next()) {
-            (Some(u), None) => u,
-            _ => c,
-        }
-    });
-    upper.collect::<String>().encode_utf16().collect()
-}
-
-/// Whether the game's scanner loads a file of this name: it ends in `.package`, any case, which
-/// includes a file named just `.package`.
-fn is_package_name(name: &str) -> bool {
-    let ext = ".package";
-    name.len() >= ext.len()
-        && name.is_char_boundary(name.len() - ext.len())
-        && name[name.len() - ext.len()..].eq_ignore_ascii_case(ext)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ntfs_order() {
-        let mut names = ["_u", "c", "B", "a", "ßa", "st", "\u{1F600}", "\u{FF21}"];
-        names.sort_by_key(|n| ntfs_key(n));
-        assert_eq!(names, ["a", "B", "c", "st", "_u", "ßa", "\u{1F600}", "\u{FF21}"]);
-    }
-
-    #[test]
-    fn package_names() {
-        assert!(is_package_name("x.PACKAGE"));
-        assert!(is_package_name("z.bundle.package"));
-        assert!(is_package_name(".package"));
-        assert!(!is_package_name("y.package.off"));
-        assert!(!is_package_name("package"));
-    }
 }

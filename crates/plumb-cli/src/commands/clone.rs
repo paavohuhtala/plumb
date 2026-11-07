@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use clap::Args;
+use plumb_core::install::packages_in_scan_order;
 use plumb_core::{Package, ResourceKey, TypeId};
 use plumb_resources::Objd;
 use plumb_resources::bin::filename_text;
@@ -516,13 +517,12 @@ pub fn colour_options(config: &Config) -> Result<ColourOptions> {
     let mut colours = ColourOptions::default();
     for pack in plumb_core::install::find_uc_packs(&config.game_dir) {
         let res = pack.data_dir.join("Res");
-        let mut paths = plumb_core::install::find_packages(&res.join("Catalog"));
-        if let Ok(dir) = std::fs::read_dir(res.join("Sims3D")) {
-            paths.extend(dir.flatten().map(|e| e.path()).filter(|p| {
-                let name = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-                name.contains("mmat") && name.ends_with(".package")
-            }));
-        }
+        let mut paths = packages_in_scan_order(&res.join("Catalog"), &[]);
+        let sims3d = res.join("Sims3D");
+        paths.extend(packages_in_scan_order(&sims3d, &[]).into_iter().filter(|p| {
+            let name = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+            p.parent() == Some(sims3d.as_path()) && name.contains("mmat")
+        }));
         for path in paths {
             let package = Package::open(&path).with_context(|| format!("reading {}", path.display()))?;
             if package.entries_of_type(TypeId::MMAT).next().is_some() {
@@ -562,7 +562,7 @@ pub fn taken_guids(config: &Config, game: &Package) -> Taken {
     };
     add(game, true);
     if let Some(downloads) = config.downloads_dir().filter(|d| d.is_dir()) {
-        for path in plumb_core::install::find_packages(&downloads) {
+        for path in packages_in_scan_order(&downloads, &[]) {
             if let Ok(p) = Package::open(&path) {
                 add(&p, false);
             }
