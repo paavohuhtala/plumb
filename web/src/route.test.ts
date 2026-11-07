@@ -15,6 +15,7 @@ const EVERY: Route[] = [
   { view: "mods" },
   { view: "mods", path: "C:/Mods/tv-fix.package" },
   { view: "mods", show: "conflicts" },
+  { view: "mods", show: "conflicts", group: "plumb:BCON/7F2785FB/1001" },
   { view: "diff", a: "plumb:BHAV/7FD46CD0/118@aa", b: "plumb:BHAV/7FD46CD0/118@bb" },
   { view: "resource", key: "plumb:STR#/7F2785FB/12D" },
   { view: "resource", key: "plumb:object/3738A2E9", part: "interactions" },

@@ -5,7 +5,6 @@ import type { CallTree } from "../src/api/CallTree";
 import type { Annotate } from "../src/api/Annotate";
 import type { Category } from "../src/api/Category";
 import type { ColourOptions } from "../src/api/ColourOptions";
-import type { Conflicts } from "../src/api/Conflicts";
 import type { Entry } from "../src/api/Entry";
 import type { Conflict } from "../src/api/Conflict";
 import type { ConflictGroups } from "../src/api/ConflictGroups";
@@ -697,38 +696,6 @@ export const mods: Mods = {
   ],
 };
 
-/** The keys the two mods collide on: their tuning differs, a shared texture is identical. */
-const conflicts: Conflicts = {
-  items: [
-    {
-      key: `plumb:BCON/${TV}/1001`,
-      name: "Tuning",
-      type_name: "BCON",
-      copies: [
-        { package: SET, hash: "d".repeat(32), position: 1 },
-        { package: FIX, hash: OLDER, position: 0 },
-      ],
-      identical: false,
-      overrides_game: true,
-      category: "behaviour",
-    },
-    {
-      key: "plumb:TXTR/1C0532FA/77",
-      name: "tv-screen",
-      type_name: "TXTR",
-      copies: [
-        { package: SET, hash: "e".repeat(32), position: 1 },
-        { package: FIX, hash: "e".repeat(32), position: 0 },
-      ],
-      identical: true,
-      overrides_game: false,
-      category: "visual",
-    },
-  ],
-  more: 0,
-  identical: 1,
-};
-
 const grouped = (over: Partial<Conflict> & Pick<Conflict, "key" | "category">): Conflict => ({
   name: null,
   type_name: over.key.replace(/^plumb:/, "").split("/")[0],
@@ -1145,7 +1112,6 @@ export async function mockDaemon(page: Page) {
       colours: colourOptions(key),
       mods,
       "game-mods": gameMods,
-      conflicts,
       "mods/package": modDetail(url.searchParams.get("path") ?? ""),
       "conflicts/groups": conflictGroups,
       "conflicts/duplicates": {

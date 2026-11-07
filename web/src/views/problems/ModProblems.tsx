@@ -1,60 +1,63 @@
-// Problems for a focused Mods tab: the keys mods differ on, for one mod or across them all, each opening a
-// comparison of the copy the game uses with the one it hides. Identical copies change nothing and aren't problems.
-import { useConflicts, useModDetail, useMods } from "../../lib/queries";
+// Problems for a focused Mods tab: each group of mods that conflict, and each patch whose base loads after it, so it
+// has no effect. For one mod, the groups it is in; across all of them, every group. A row opens its group in the
+// Conflicts view. A patch that works is intended and isn't a problem.
+import type { ConflictGroup } from "../../api/ConflictGroup";
+import { count } from "../../lib/format";
+import { useConflictGroups, useMods } from "../../lib/queries";
 import { navigate, type Route } from "../../route";
 import { Icon } from "../../ui/Icon";
-import { compareRoute } from "../diff/side";
-import { keyStatus, modName } from "../mods/mods";
-import styles from "./Problems.module.css";
-import { bareKey } from "../../lib/keys";
-import { count } from "../../lib/format";
 import { Note } from "../../ui/Note";
+import { categoryCounts, categoryName, conflictsText, groupId, groupLabel, patchText, tally } from "../mods/conflicts";
+import { modName } from "../mods/mods";
+import styles from "./Problems.module.css";
 
-type ModProblem = { key: string; label: string; detail: string; compare: Route | null };
+type ModProblem = { key: string; label: string; detail: string; open: Route };
 
 /** The problems once they are loaded, or why they couldn't be. */
 export type ModProblemState = { items?: ModProblem[]; error?: Error };
+
+const inConflicts = (group: string): Route => ({ view: "mods", show: "conflicts", group });
+
+/** The groups that are problems: conflicts, and patches that have no effect. */
+const isProblem = (g: ConflictGroup) => !g.patch || !g.patch.applies;
 
 /** The problems of the mod at `path`, or of all mods without one; none while `route` isn't a Mods tab. */
 export function useModProblems(route: Route | undefined): ModProblemState | undefined {
   const mods = route?.view === "mods";
   const path = mods ? route.path : undefined;
   const all = useMods();
-  const detail = useModDetail(path ?? "", !!path);
-  const conflicts = useConflicts(mods && !path);
+  const groups = useConflictGroups(mods);
   if (!mods) return undefined;
   const byPath = new Map(all.data?.packages.map((p) => [p.path, p]) ?? []);
   const nameOf = (p: string) => modName(byPath.get(p)?.rel ?? p);
-  const error = (path ? detail.error : conflicts.error) ?? undefined;
-  if (error) return { error };
-  if (path)
-    return {
-      items: detail.data?.conflicts
-        .filter((k) => !k.same_as_beneath)
-        .map((k) => ({
-          key: k.key,
-          label: k.name ?? bareKey(k.key),
-          detail: keyStatus(k, nameOf),
-          compare: compareRoute(k.key, k.beneath?.hash, k.hash),
-        })),
-    };
+  if (groups.error) return { error: groups.error };
   return {
-    items: conflicts.data?.items
-      .filter((c) => !c.identical)
-      .map((c) => {
-        const [winner, ...hidden] = c.copies;
-        return {
-          key: c.key,
-          label: c.name ?? bareKey(c.key),
-          detail: `${nameOf(winner.package)} hides ${hidden.map((h) => nameOf(h.package)).join(", ")}`,
-          compare: compareRoute(c.key, hidden[0]?.hash, winner.hash),
-        };
-      }),
+    items: groups.data?.groups
+      .filter((g) => isProblem(g) && (!path || g.packages.includes(path)))
+      .map((g) => ({
+        key: groupId(g),
+        label: g.patch ? patchText(g.patch, nameOf) : groupLabel(g, nameOf),
+        detail: g.patch
+          ? ""
+          : [
+              count(g.items.length, "resource"),
+              ...categoryCounts(g.items).map(([c, n]) => `${categoryName(c)} ${n}`),
+            ].join(", "),
+        open: inConflicts(groupId(g)),
+      })),
   };
 }
 
-export const modProblemText = (items: ModProblem[]) =>
-  items.length ? count(items.length, "conflict") : "No conflicts";
+/** What the status bar says of the mods: the conflicts, and patches that have no effect. */
+export function useConflictSummary() {
+  const groups = useConflictGroups();
+  if (!groups.data) return undefined;
+  const t = tally(groups.data.groups);
+  return {
+    text: t.inert ? `${conflictsText(t)}, ${count(t.inert, "patch has", "patches have")} no effect` : conflictsText(t),
+    problems: t.conflicts + t.inert,
+  };
+}
 
 export function ModProblems({ state }: { state: ModProblemState | undefined }) {
   const items = state?.items;
@@ -76,14 +79,9 @@ export function ModProblems({ state }: { state: ModProblemState | undefined }) {
       {items.map((p) => (
         <li key={p.key} data-severity="warning">
           <Icon name="alert" size={13} />
-          <button
-            type="button"
-            className={styles.row}
-            disabled={!p.compare}
-            onClick={() => p.compare && navigate(p.compare)}
-          >
+          <button type="button" className={styles.row} onClick={() => navigate(p.open)}>
             {p.label}
-            <span className={styles.nodes}>{p.detail}</span>
+            {p.detail && <span className={styles.nodes}>{p.detail}</span>}
           </button>
         </li>
       ))}

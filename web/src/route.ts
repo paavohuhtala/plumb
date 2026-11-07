@@ -12,8 +12,9 @@ export type Route =
   | { view: "package"; path: string }
   /** The game's Lua API, at an owner (`globals` or a namespace or class name) or a function (its `plumb:lua/` id). */
   | { view: "lua"; at?: string }
-  /** The installed mods in load order, what one of them (by its package path) does, or the keys they collide on. */
-  | { view: "mods"; path?: string; show?: "conflicts" }
+  /** The installed mods in load order, what one of them (by its package path) does, or where they collide, with one
+   *  group open: the key of the first resource in it. */
+  | { view: "mods"; path?: string; show?: "conflicts"; group?: string }
   /** Two resources compared side by side, each `key` or `key@hash` for one copy of it. */
   | { view: "diff"; a: string; b: string }
   /** `part` picks a view of an object or tree page; without it, the first. A tree's key can carry the object it
@@ -54,6 +55,7 @@ export function isRoute(value: unknown): value is Route {
     (r.view === "diff" && typeof r.a === "string" && typeof r.b === "string") ||
     (r.view === "mods" &&
       (r.path === undefined || typeof r.path === "string") &&
+      (r.group === undefined || typeof r.group === "string") &&
       (r.show ?? "conflicts") === "conflicts") ||
     (r.view === "resource" &&
       typeof r.key === "string" &&
@@ -76,7 +78,10 @@ export function parse(pathname: string, search: string): Route {
   if (pathname === "/diff" && q.get("a") && q.get("b")) return { view: "diff", a: q.get("a")!, b: q.get("b")! };
   if (pathname === "/mods") {
     if (q.get("path")) return { view: "mods", path: q.get("path")! };
-    return q.get("show") === "conflicts" ? { view: "mods", show: "conflicts" } : { view: "mods" };
+    if (q.get("show") !== "conflicts") return { view: "mods" };
+    return q.get("group")
+      ? { view: "mods", show: "conflicts", group: q.get("group")! }
+      : { view: "mods", show: "conflicts" };
   }
   if (pathname === "/lua") return q.get("at") ? { view: "lua", at: q.get("at")! } : { view: "lua" };
   if (pathname === "/resource" && key) {
@@ -102,6 +107,7 @@ export function href(route: Route): string {
       return `/diff?${new URLSearchParams({ a: route.a, b: route.b })}`;
     case "mods":
       if (route.path) return `/mods?${new URLSearchParams({ path: route.path })}`;
+      if (route.show && route.group) return `/mods?${new URLSearchParams({ show: route.show, group: route.group })}`;
       return route.show ? `/mods?show=${route.show}` : "/mods";
     case "lua":
       return route.at ? `/lua?${new URLSearchParams({ at: route.at })}` : "/lua";

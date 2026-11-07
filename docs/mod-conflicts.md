@@ -1,6 +1,6 @@
 # Mod conflicts
 
-Two mods conflict when both carry the same resource, so the game can use only one of them. The Mods view lists every such resource, grouped by the mods involved. The [reference](#reference) below says how the daemon finds them.
+Two mods conflict when both carry the same resource, so the game can use only one of them. The Mods view lists the resources they collide on, grouped by the mods involved. A mod that overrides another on purpose is a patch, not a conflict. The [reference](#reference) below says how the daemon finds them.
 
 ## Load order
 
@@ -10,10 +10,10 @@ The Mods view shows the copy the game loads as **Used** and the others as **Over
 
 ## Conflicts and duplicates
 
-- A **conflict** is a resource whose copies differ. Which copy is used changes what the game does.
-- A **duplicate** has identical copies in every mod. Which one is used makes no difference, so duplicates are listed apart.
+- A **conflict** is a group of mods that carry resources with differing copies, so which copy is used changes what the game does. The view counts groups: "15 conflicts" is 15 groups of mods, and each row shows how many resources it holds.
+- A **duplicate** is a resource whose copies are identical in every mod. Which one is used makes no difference, so duplicates are counted and listed apart.
 
-Each conflict has a category, from the kind of resource, that says what is likely to change when the other copy is used:
+Each resource has a category, from its kind, that says what is likely to change when the other copy is used:
 
 - **Behaviour**: code and tuning. Objects act differently or stop working, so this is the category most likely to break a game.
 - **Visual**: meshes, textures and other things you see.
@@ -22,11 +22,13 @@ Each conflict has a category, from the kind of resource, that says what is likel
 
 ## Patches
 
-Some mods are written to change another mod, and conflict with it on purpose. A group reads "A patches B" when the daemon finds that A is a patch of B. A patch works when its copies are the ones in use, which takes it loading after its base. When the base loads after it, the patch has no effect on those resources and the group says so: rename one of them so the patch sorts later.
+Some mods are written to change another mod. That is intended, so it isn't a conflict: the group reads "A patches B" and is counted as a patch. A patch works when its copies are the ones in use, which takes it loading after its base.
+
+When the base loads after the patch, the patch has no effect. That is a problem, not a conflict: the view counts it with the patches ("2 patches, 1 has no effect"), the group says why, and the Problems panel warns of it. Rename one of the two so the patch sorts later.
 
 ## A resource that replaces the game's
 
-"Replaces a game resource" marks a conflict whose resource the base game or an expansion also has. The game's copy is the one beneath all the mods, so the mod whose copy is used replaces the game's version as well.
+"Replaces a game resource" marks a resource that the base game or an expansion also has. The game's copy is the one beneath all the mods, so the mod whose copy is used replaces the game's version as well.
 
 ## Resolving a conflict
 

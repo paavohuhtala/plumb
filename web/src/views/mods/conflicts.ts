@@ -48,3 +48,30 @@ export function patchText(patch: ConflictPatch, nameOf: (path: string) => string
     ? `${by} patches ${base}`
     : `${by} patches ${base}, but ${base} loads after it, so it has no effect`;
 }
+
+/** Real conflicts are the groups no patch explains; a patch is an intended override, or a problem when its base
+ *  loads after it and it has no effect. */
+export type Tally = { conflicts: number; patches: number; inert: number };
+
+export function tally(groups: readonly ConflictGroup[]): Tally {
+  const patches = groups.filter((g) => g.patch);
+  return {
+    conflicts: groups.length - patches.length,
+    patches: patches.length,
+    inert: patches.filter((g) => !g.patch?.applies).length,
+  };
+}
+
+/** "15 conflicts", or "No conflicts". */
+export const conflictsText = (t: Tally) => (t.conflicts ? count(t.conflicts, "conflict") : "No conflicts");
+
+/** "2 patches, 1 has no effect", "1 patch", or nothing without patches. */
+export function patchesText(t: Tally): string {
+  if (!t.patches) return "";
+  const n = count(t.patches, "patch", "patches");
+  if (!t.inert) return n;
+  return `${n}, ${t.inert === 1 ? "1 has" : `${t.inert} have`} no effect`;
+}
+
+/** The key that names a group in a route: its first resource's, which no other group has. */
+export const groupId = (group: ConflictGroup): string => group.items[0]?.key ?? group.packages.join("|");
