@@ -16,7 +16,7 @@ const loaded = (img: ReturnType<Page["locator"]>) =>
 test("a category in the browser opens everything under it", async ({ page, visit }) => {
   await visit({ view: "home" });
   await sidebar(page)
-    .getByRole("button", { name: /^Electronics/ })
+    .getByRole("treeitem", { name: /^Electronics/ })
     .click();
   await expect(page).toHaveURL(/\/catalog\?path=buy%2Felectronics/);
   await expect(page.getByRole("tab", { name: "Electronics" })).toBeVisible();
@@ -24,10 +24,28 @@ test("a category in the browser opens everything under it", async ({ page, visit
   // The list spans two categories, so it has a Category column.
   await expect(grid(page).getByRole("columnheader", { name: "Category" })).toBeVisible();
 
-  // Only the chevron expands.
-  await expect(sidebar(page).getByRole("button", { name: /^Audio/ })).toBeHidden();
-  await sidebar(page).getByRole("button", { name: "Expand Electronics" }).click();
-  await expect(sidebar(page).getByRole("button", { name: /^Audio/ })).toBeVisible();
+  // Opening the list doesn't expand the category; the arrow keys do, and walk the tree.
+  const tree = sidebar(page).getByRole("tree", { name: "Catalog" });
+  const electronics = tree.getByRole("treeitem", { name: /^Electronics/ });
+  const audio = tree.getByRole("treeitem", { name: /^Audio/ });
+  await expect(audio).toBeHidden();
+  await expect(electronics).toHaveAttribute("aria-expanded", "false");
+  await electronics.press("ArrowRight");
+  await expect(audio).toBeVisible();
+  await electronics.press("ArrowRight");
+  const tvs = tree.getByRole("treeitem", { name: /^TVs and computers/ });
+  await expect(tvs).toBeFocused();
+  await tvs.press("ArrowDown");
+  await expect(audio).toBeFocused();
+  await audio.press("ArrowLeft");
+  await expect(electronics).toBeFocused();
+  await electronics.press("ArrowLeft");
+  await expect(audio).toBeHidden();
+  await expect(electronics).toHaveAttribute("aria-expanded", "false");
+  await electronics.press("ArrowDown");
+  await expect(tree.getByRole("treeitem").nth(2)).toBeFocused();
+  await electronics.press("Home");
+  await expect(tree.getByRole("treeitem").first()).toBeFocused();
 });
 
 test("rows show the game's thumbnail where it has one, asking once for each object", async ({ page, visit }) => {

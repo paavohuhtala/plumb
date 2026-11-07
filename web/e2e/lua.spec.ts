@@ -4,8 +4,8 @@ test("the Lua API lists functions by owner, and a function shows in the inspecto
   await visit({ view: "home" });
   await page.getByRole("navigation", { name: "Sidebar views" }).getByRole("button", { name: "Documentation" }).click();
   const browser = page.getByRole("group", { name: "Lua API" });
-  await browser.getByRole("button", { name: "Expand Classes" }).click();
-  await browser.getByRole("button", { name: /^Inventory/ }).click();
+  await browser.getByRole("treeitem", { name: /^Classes/ }).click();
+  await browser.getByRole("treeitem", { name: /^Inventory/ }).click();
   await expect(page).toHaveURL(/\/lua\?at=Inventory$/);
 
   const editors = page.getByRole("region", { name: "Editors" });

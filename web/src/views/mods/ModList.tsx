@@ -7,6 +7,7 @@ import { Segmented } from "../../ui/Segmented";
 import { differing, filterMods, modFolder, modName, sharedText, type ModFilter } from "./mods";
 import styles from "./ModsPage.module.css";
 import { num } from "../../lib/format";
+import { DataTable, type Column } from "../../ui/DataTable";
 
 const FILTERS = [
   ["all", "All"],
@@ -15,6 +16,38 @@ const FILTERS = [
 ] as const;
 
 const openMod = (path: string) => navigate({ view: "mods", path });
+
+const COLUMNS: Column<ModPackage>[] = [
+  { id: "order", header: "Order", width: 70, numeric: true, className: styles.dim, cell: (p) => p.position + 1 },
+  {
+    id: "package",
+    header: "Package",
+    cell: (p) => (
+      <>
+        <button type="button" className={styles.name} onClick={() => openMod(p.path)}>
+          {modName(p.rel)}
+        </button>
+        <div className={styles.folder}>{modFolder(p.rel)}</div>
+      </>
+    ),
+  },
+  { id: "entries", header: "Resources", width: 100, numeric: true, cell: (p) => num(p.entries) },
+  { id: "adds", header: "Adds", width: 90, numeric: true, cell: (p) => num(p.adds) },
+  {
+    id: "over",
+    header: "Over the game",
+    width: 120,
+    numeric: true,
+    cell: (p) => (p.overrides_game ? num(p.overrides_game) : ""),
+  },
+  {
+    id: "shared",
+    header: "Shared with mods",
+    width: 200,
+    numeric: true,
+    cell: (p) => <span className={differing(p) ? undefined : styles.dim}>{p.conflicts ? sharedText(p) : ""}</span>,
+  },
+];
 
 export function ModList({ packages }: { packages: ModPackage[] }) {
   const [text, setText] = useState("");
@@ -31,35 +64,15 @@ export function ModList({ packages }: { packages: ModPackage[] }) {
             : `${num(shown.length)} of ${num(packages.length)}`}
         </span>
       </div>
-      <table className={styles.table} aria-label="Mods">
-        <thead>
-          <tr>
-            <th className={styles.num}>Order</th>
-            <th>Package</th>
-            <th className={styles.num}>Resources</th>
-            <th className={styles.num}>Adds</th>
-            <th className={styles.num}>Over the game</th>
-            <th className={styles.num}>Shared with mods</th>
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((p) => (
-            <tr key={p.path}>
-              <td className={`${styles.num} ${styles.dim}`}>{p.position + 1}</td>
-              <td>
-                <button type="button" className={styles.name} onClick={() => openMod(p.path)}>
-                  {modName(p.rel)}
-                </button>
-                <div className={styles.folder}>{modFolder(p.rel)}</div>
-              </td>
-              <td className={styles.num}>{num(p.entries)}</td>
-              <td className={styles.num}>{num(p.adds)}</td>
-              <td className={styles.num}>{p.overrides_game ? num(p.overrides_game) : ""}</td>
-              <td className={`${styles.num} ${differing(p) ? "" : styles.dim}`}>{p.conflicts ? sharedText(p) : ""}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <DataTable
+        label="Mods"
+        rows={shown}
+        columns={COLUMNS}
+        rowKey={(p) => p.path}
+        rowHeight={44}
+        maxHeight="70vh"
+        wrap
+      />
     </>
   );
 }

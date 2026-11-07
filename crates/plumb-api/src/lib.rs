@@ -1025,10 +1025,6 @@ pub struct ModPackage {
     pub wins: u32,
     /// Of those, the ones whose copies are all the same, so sharing them changes nothing.
     pub identical: u32,
-    /// Its resources by type, the commonest first.
-    pub types: Vec<TypeCount>,
-    /// The mods it shares keys with, the most shared first.
-    pub with: Vec<ModOverlap>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -1063,6 +1059,10 @@ pub struct ModDetail {
     /// Keys of each list, shown or left out, byte-identical to the copy beneath.
     #[serde(default)]
     pub identical: ModMore,
+    /// Its resources by type, the commonest first.
+    pub types: Vec<TypeCount>,
+    /// The mods it shares keys with, the most shared first.
+    pub with: Vec<ModOverlap>,
 }
 
 /// A count for each of a mod's key lists.

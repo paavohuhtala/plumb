@@ -9,6 +9,7 @@ import styles from "./ObjectPage.module.css";
 import { instanceHex } from "../../lib/keys";
 import { count } from "../../lib/format";
 import { Note } from "../../ui/Note";
+import { ShowMore } from "../../ui/ShowMore";
 import { Sect } from "./Sect";
 
 /** How many library trees the Code view lists before a button shows the rest. */
@@ -87,9 +88,7 @@ export function Code({ o }: { o: GameObject }) {
           )}
           {shown.length > 0 && <TreeTable trees={shown} owner={o.group} />}
           {shown.length < trees.length && (
-            <button type="button" className={styles.more} onClick={() => setAll(true)}>
-              {trees.length - shown.length} more
-            </button>
+            <ShowMore count={trees.length - shown.length} onShow={() => setAll(true)} className={styles.more} />
           )}
         </Sect>
       )}

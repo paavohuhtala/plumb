@@ -92,15 +92,6 @@
   text-decoration: underline;
 }
 
-/* Tables of resources under each other keep their columns in line. */
-.aligned {
-  table-layout: fixed;
-}
-
-.aligned td {
-  overflow-wrap: anywhere;
-}
-
 /* Who is used and who is overridden, once for a group: a term and its mods per line. */
 .sets {
   display: grid;

@@ -7,6 +7,7 @@ import { differing, modName, sharedText } from "../views/mods/mods";
 import styles from "../ui/Tree.module.css";
 import { num } from "../lib/format";
 import { QueryState } from "../ui/Note";
+import { Tree } from "../ui/Tree";
 
 /** How many of the mods whose keys differ the Browser lists. */
 const SHOWN = 8;
@@ -23,40 +24,27 @@ export function ModsRow() {
     .toSorted((a, b) => differing(b) - differing(a))
     .slice(0, SHOWN);
   return (
-    <div className={styles.tree}>
-      <ul className={styles.list}>
-        <li>
-          <div className={styles.split}>
-            <span className={styles.expander} />
-            <button
-              type="button"
-              className={styles.row}
-              aria-current={current === "" || undefined}
-              onClick={() => navigate({ view: "mods" })}
-            >
-              <span className={styles.name}>All mods</span>
-              <span className={styles.count}>{num(mods.data.packages.length)}</span>
-            </button>
-          </div>
-        </li>
-        {shared.map((p) => (
-          <li key={p.path}>
-            <div className={styles.split} style={{ paddingLeft: 12 }}>
-              <span className={styles.expander} />
-              <button
-                type="button"
-                className={styles.row}
-                aria-current={current === p.path || undefined}
-                title={sharedText(p)}
-                onClick={() => navigate({ view: "mods", path: p.path })}
-              >
-                <span className={styles.name}>{modName(p.rel)}</span>
-                <span className={styles.count}>{differing(p).toLocaleString("en-US")}</span>
-              </button>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <Tree
+      label="Mods"
+      nodes={[
+        {
+          id: "all",
+          label: "All mods",
+          count: num(mods.data.packages.length),
+          current: current === "",
+          // The mods that differ sit under it, as the Browser has always shown them.
+          open: true,
+          children: shared.map((p) => ({
+            id: p.path,
+            label: modName(p.rel),
+            title: sharedText(p),
+            count: num(differing(p)),
+            current: current === p.path,
+            onActivate: () => navigate({ view: "mods", path: p.path }),
+          })),
+          onActivate: () => navigate({ view: "mods" }),
+        },
+      ]}
+    />
   );
 }

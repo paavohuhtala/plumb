@@ -1,7 +1,8 @@
 // The status bar's game language picker: the game's language and English first, then every other language the
 // install has. Search covers only the indexed ones, so the rest are grouped apart.
 import { Menu } from "@base-ui/react/menu";
-import { setLanguage, useLanguageMenu } from "../lib/language";
+import { setLanguage } from "../lib/language";
+import { useLanguageMenu } from "../lib/queries";
 import type { Language } from "../api/Language";
 import { Icon } from "../ui/Icon";
 import styles from "../ui/Menu.module.css";

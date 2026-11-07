@@ -1,8 +1,7 @@
 // The objects under a catalog category, as in mockup 03: breadcrumbs that widen the list, filters by text and pack,
 // and a table sorted by any column or a grid of pictures. A click shows an object in the inspector; a double click
 // or Enter opens it.
-import { useMemo, useRef, useState } from "react";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { useMemo, useState } from "react";
 import type { ObjectSummary } from "../../api/ObjectSummary";
 import { ALL_OBJECTS, byPath, catalogCrumbs } from "../../lib/catalog";
 import { useEditors, usePicked } from "../../lib/editors";
@@ -14,7 +13,7 @@ import { Thumbnail } from "../../ui/Thumbnail";
 import { NEEDS, firstDesc, matches, money, packOf, rating, sortObjects, type Sort, type SortKey } from "./objects";
 import styles from "./CatalogView.module.css";
 import { listCount, num } from "../../lib/format";
-import { useGridSelection } from "../../lib/grid";
+import { DataTable, type Column } from "../../ui/DataTable";
 import { Note, QueryState } from "../../ui/Note";
 import { Select } from "../../ui/Select";
 import { Segmented } from "../../ui/Segmented";
@@ -38,32 +37,92 @@ const open = (o: ObjectSummary) => navigate({ view: "resource", key: o.uri });
 /** Which object a row is: several definitions can share a GUID, so the OBJD's key goes with it. */
 const idOf = (o: ObjectSummary) => `${o.key} ${o.uri}`;
 
-function Header({
+/** A column header that sorts by its column. */
+function SortButton({
   label,
   sortKey,
   sort,
-  numeric,
   onSort,
 }: {
   label: string;
   sortKey: SortKey;
   sort: Sort;
-  numeric?: boolean;
   onSort: (key: SortKey) => void;
 }) {
   const on = sort.key === sortKey;
   return (
-    <th className={numeric ? styles.num : undefined} aria-sort={on ? (sort.desc ? "descending" : "ascending") : "none"}>
-      <button type="button" onClick={() => onSort(sortKey)}>
-        {label}
-        {on && (
-          <span className={styles.arrow} aria-hidden="true">
-            {sort.desc ? "▼" : "▲"}
-          </span>
-        )}
-      </button>
-    </th>
+    <button type="button" onClick={() => onSort(sortKey)}>
+      {label}
+      {on && (
+        <span className={styles.arrow} aria-hidden="true">
+          {sort.desc ? "▼" : "▲"}
+        </span>
+      )}
+    </button>
   );
+}
+
+function objectColumns({
+  sort,
+  onSort,
+  several,
+  needs,
+  categoryName,
+}: {
+  sort: Sort;
+  onSort: (key: SortKey) => void;
+  several: boolean;
+  needs: readonly (readonly [string, string])[];
+  categoryName: (path: string) => string;
+}): Column<ObjectSummary>[] {
+  const sorted = (key: SortKey): Column<ObjectSummary>["sort"] =>
+    sort.key === key ? (sort.desc ? "descending" : "ascending") : "none";
+  const column = (
+    id: SortKey,
+    label: string,
+    rest: Partial<Column<ObjectSummary>> & Pick<Column<ObjectSummary>, "cell">,
+  ) =>
+    ({
+      id,
+      header: <SortButton label={label} sortKey={id} sort={sort} onSort={onSort} />,
+      sort: sorted(id),
+      ...rest,
+    }) satisfies Column<ObjectSummary>;
+  const columns: Column<ObjectSummary>[] = [
+    column("name", "Name", {
+      className: styles.name,
+      cellTitle: (o) => (o.name_en ? `${o.name}\n${o.name_en}` : o.name),
+      cell: (o) => (
+        <div className={styles.nameCell}>
+          <Thumbnail objectKey={o.key} size={32} />
+          <div className={styles.nameText}>
+            <b>{o.name}</b>
+            {o.name_en ? (
+              <small lang="en">{o.name_en}</small>
+            ) : (
+              o.definition && o.definition !== o.name && <small>{o.definition}</small>
+            )}
+          </div>
+        </div>
+      ),
+    }),
+    ...(several
+      ? [
+          column("category", "Category", {
+            width: WIDTHS.category,
+            className: styles.dim,
+            cell: (o) => categoryName(o.category),
+          }),
+        ]
+      : []),
+    column("price", "Price", { width: WIDTHS.price, numeric: true, cell: (o) => money(o.price) }),
+    ...needs.map(([n, name]) =>
+      column(`need:${n}`, name, { width: needWidth(n), numeric: true, cell: (o) => rating(o, n) || "" }),
+    ),
+    column("pack", "Pack", { width: WIDTHS.pack, cell: (o) => packOf(o) }),
+    column("library", "Library", { width: WIDTHS.library, className: styles.dim, cell: (o) => o.library }),
+  ];
+  return columns;
 }
 
 export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
@@ -97,32 +156,12 @@ export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
     return sortObjects(shown, sort, (p) => categories.get(p)?.name ?? p);
   }, [all, filter, pack, sort, categories]);
 
-  const scroller = useRef<HTMLDivElement>(null);
-  const virtual = useVirtualizer({
-    count: rows.length,
-    getScrollElement: () => scroller.current,
-    estimateSize: () => ROW_HEIGHT,
-    overscan: 12,
-  });
-  const items = virtual.getVirtualItems();
-  const top = items[0]?.start ?? 0;
-  const bottom = virtual.getTotalSize() - (items.at(-1)?.end ?? 0);
   const at = rows.findIndex((o) => idOf(o) === selected);
 
-  const grid = useGridSelection({
-    id: `${tabId}-objects`,
-    rows,
-    at,
-    select: (index) => {
-      pick(tabId, route, { kind: "object", object: rows[index] });
-      virtual.scrollToIndex(index);
-    },
-    open,
-    page: () => Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / ROW_HEIGHT) - 1),
-  });
   const onSort = (key: SortKey) =>
     setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: firstDesc(key) }));
 
+  const columns = objectColumns({ sort, onSort, several, needs, categoryName });
   const title = path ? (categories.get(path)?.name ?? path.split("/").pop()) : ALL_OBJECTS;
   const total = all.length;
   const noun = total === 1 ? "object" : "objects";
@@ -174,85 +213,28 @@ export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
         />
       )}
       {rows.length > 0 && layout === "table" && (
-        <div ref={scroller} className={styles.scroller}>
-          <table
-            className={styles.table}
-            style={{
-              minWidth:
-                NAME_WIDTH +
-                (several ? WIDTHS.category : 0) +
-                WIDTHS.price +
-                needs.reduce((w, [n]) => w + needWidth(n), 0) +
-                WIDTHS.pack +
-                WIDTHS.library,
-            }}
-            aria-label="Objects"
-            aria-rowcount={rows.length + 1}
-            {...grid.grid}
-          >
-            <colgroup>
-              <col />
-              {several && <col style={{ width: WIDTHS.category }} />}
-              <col style={{ width: WIDTHS.price }} />
-              {needs.map(([n]) => (
-                <col key={n} style={{ width: needWidth(n) }} />
-              ))}
-              <col style={{ width: WIDTHS.pack }} />
-              <col style={{ width: WIDTHS.library }} />
-            </colgroup>
-            <thead>
-              <tr aria-rowindex={1}>
-                <Header label="Name" sortKey="name" sort={sort} onSort={onSort} />
-                {several && <Header label="Category" sortKey="category" sort={sort} onSort={onSort} />}
-                <Header label="Price" sortKey="price" sort={sort} numeric onSort={onSort} />
-                {needs.map(([n, name]) => (
-                  <Header key={n} label={name} sortKey={`need:${n}`} sort={sort} numeric onSort={onSort} />
-                ))}
-                <Header label="Pack" sortKey="pack" sort={sort} onSort={onSort} />
-                <Header label="Library" sortKey="library" sort={sort} onSort={onSort} />
-              </tr>
-            </thead>
-            <tbody>
-              {top > 0 && <tr aria-hidden="true" style={{ height: top }} />}
-              {items.map((v) => {
-                const o = rows[v.index];
-                return (
-                  <tr
-                    // Rows hold no state, so each keeps its place in the window and takes the object shown there.
-                    key={v.key}
-                    {...grid.row(v.index)}
-                    aria-rowindex={v.index + 2}
-                    className={styles.row}
-                  >
-                    <td className={styles.name} title={o.name_en ? `${o.name}\n${o.name_en}` : o.name}>
-                      <div className={styles.nameCell}>
-                        <Thumbnail objectKey={o.key} size={32} />
-                        <div className={styles.nameText}>
-                          <b>{o.name}</b>
-                          {o.name_en ? (
-                            <small lang="en">{o.name_en}</small>
-                          ) : (
-                            o.definition && o.definition !== o.name && <small>{o.definition}</small>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-                    {several && <td className={styles.dim}>{categoryName(o.category)}</td>}
-                    <td className={styles.num}>{money(o.price)}</td>
-                    {needs.map(([n]) => (
-                      <td key={n} className={styles.num}>
-                        {rating(o, n) || ""}
-                      </td>
-                    ))}
-                    <td>{packOf(o)}</td>
-                    <td className={styles.dim}>{o.library}</td>
-                  </tr>
-                );
-              })}
-              {bottom > 0 && <tr aria-hidden="true" style={{ height: bottom }} />}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          label="Objects"
+          rows={rows}
+          columns={columns}
+          // Several definitions can share a GUID, so the OBJD's key goes with it.
+          rowKey={idOf}
+          rowHeight={ROW_HEIGHT}
+          minWidth={
+            NAME_WIDTH +
+            (several ? WIDTHS.category : 0) +
+            WIDTHS.price +
+            needs.reduce((w, [n]) => w + needWidth(n), 0) +
+            WIDTHS.pack +
+            WIDTHS.library
+          }
+          selection={{
+            id: `${tabId}-objects`,
+            at,
+            select: (index) => pick(tabId, route, { kind: "object", object: rows[index] }),
+            open,
+          }}
+        />
       )}
     </div>
   );
