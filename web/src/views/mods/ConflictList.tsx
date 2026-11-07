@@ -1,106 +1,226 @@
-// The keys installed mods collide on: which mod's copy the game uses and which it hides. Keys whose copies are all
-// identical change nothing and stay hidden until asked for; the rest compare the copy in use with the one it hides.
+// The resources installed mods collide on, as the game loads them: the copy that loads last is used and the others
+// are overridden. Conflicts, whose copies differ, are grouped by the mods involved, each group with the categories of
+// its conflicts and its resources a click away; a group that is one mod patching another reads as intended.
+// Duplicates, whose copies are identical, change nothing and wait in their own section until asked for.
 import { useState } from "react";
-import { useConflicts } from "../../lib/queries";
-import { navigate } from "../../route";
-import styles from "./ModsPage.module.css";
-import { bareKey } from "../../lib/keys";
+import type { Conflict } from "../../api/Conflict";
+import type { ConflictGroup } from "../../api/ConflictGroup";
 import { count, num } from "../../lib/format";
-import { compareRoute } from "../diff/side";
-import { Note, QueryState } from "../../ui/Note";
+import { bareKey } from "../../lib/keys";
+import { useConflictGroups, useDuplicates } from "../../lib/queries";
+import { navigate } from "../../route";
+import { Icon } from "../../ui/Icon";
 import { LinkButton } from "../../ui/LinkButton";
+import { Note, QueryState } from "../../ui/Note";
+import { compareRoute } from "../diff/side";
+import { categoryCounts, categoryName, groupLabel, patchText } from "./conflicts";
+import styles from "./ModsPage.module.css";
 
-/** How many of the mods whose copies are hidden a row names. */
-const HIDDEN_SHOWN = 3;
+/** How many of the mods whose copies are overridden a row names before "and N more" expands the rest. */
+const OVERRIDDEN_SHOWN = 3;
+
+export const openConflictsDoc = () => navigate({ view: "docs", page: "mod-conflicts" });
+
+function ModLinks({ packages, nameOf }: { packages: string[]; nameOf: (p: string) => string }) {
+  return packages.map((p, i) => (
+    <span key={p}>
+      {i > 0 && ", "}
+      <button type="button" className={styles.name} onClick={() => navigate({ view: "mods", path: p })}>
+        {nameOf(p)}
+      </button>
+    </span>
+  ));
+}
+
+/** The mods whose copies lose, the first few and a button that shows the rest in place. */
+function Overridden({ packages, nameOf }: { packages: string[]; nameOf: (p: string) => string }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? packages : packages.slice(0, OVERRIDDEN_SHOWN);
+  return (
+    <>
+      <ModLinks packages={shown} nameOf={nameOf} />
+      {!all && packages.length > OVERRIDDEN_SHOWN && (
+        <>
+          {" "}
+          <LinkButton className={styles.link} onClick={() => setAll(true)}>
+            and {num(packages.length - OVERRIDDEN_SHOWN)} more
+          </LinkButton>
+        </>
+      )}
+    </>
+  );
+}
+
+/** Resources with the mod whose copy the game uses and those it overrides; conflicts also carry a category and a
+ *  way to compare the copies. */
+function Resources({
+  items,
+  nameOf,
+  label,
+  conflicts,
+}: {
+  items: Conflict[];
+  nameOf: (p: string) => string;
+  label: string;
+  conflicts: boolean;
+}) {
+  return (
+    <table className={`${styles.table} ${styles.aligned}`} aria-label={label}>
+      <colgroup>
+        <col />
+        <col style={{ width: 70 }} />
+        {conflicts && <col style={{ width: 90 }} />}
+        <col style={{ width: 160 }} />
+        <col style={{ width: 240 }} />
+        {conflicts && <col style={{ width: 90 }} />}
+      </colgroup>
+      <thead>
+        <tr>
+          <th>Resource</th>
+          <th>Type</th>
+          {conflicts && <th>Category</th>}
+          <th title="The copy the game loads; it loads last.">Used</th>
+          <th>Overridden</th>
+          {conflicts && <th aria-label="Compare" />}
+        </tr>
+      </thead>
+      <tbody>
+        {items.map((k) => {
+          // Copies are in use order: the one the game loads, then those it overrides.
+          const [winner, ...overridden] = k.copies;
+          const compare = conflicts ? compareRoute(k.key, overridden[0]?.hash, winner?.hash) : null;
+          return (
+            <tr key={k.key} data-harmless={!conflicts || undefined}>
+              <td>
+                <button
+                  type="button"
+                  className={styles.name}
+                  title={k.key}
+                  onClick={() => navigate({ view: "resource", key: k.key })}
+                >
+                  {k.name ?? bareKey(k.key)}
+                </button>
+                {k.overrides_game && <div className={styles.folder}>Replaces a game resource</div>}
+              </td>
+              <td className={styles.type}>{k.type_name}</td>
+              {conflicts && <td className={styles.dim}>{categoryName(k.category)}</td>}
+              <td>{winner && <ModLinks packages={[winner.package]} nameOf={nameOf} />}</td>
+              <td>
+                <Overridden packages={overridden.map((o) => o.package)} nameOf={nameOf} />
+              </td>
+              {conflicts && (
+                <td className={styles.act}>
+                  {compare && (
+                    <LinkButton className={styles.link} onClick={() => navigate(compare)}>
+                      Compare
+                    </LinkButton>
+                  )}
+                </td>
+              )}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function Group({
+  group,
+  nameOf,
+  open: initiallyOpen,
+}: {
+  group: ConflictGroup;
+  nameOf: (p: string) => string;
+  open: boolean;
+}) {
+  const [open, setOpen] = useState(initiallyOpen);
+  const label = groupLabel(group, nameOf);
+  const patch = group.patch;
+  return (
+    <div className={styles.group} data-patch={patch ? (patch.applies ? "applies" : "inert") : undefined}>
+      <button type="button" className={styles.groupHead} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className={styles.twisty} aria-hidden="true">
+          {open ? "▾" : "▸"}
+        </span>
+        <span className={styles.groupTitle}>{label}</span>
+        <span className={styles.dim}>{count(group.items.length, "resource")}</span>
+        <span className={styles.cats}>
+          {categoryCounts(group.items).map(([c, n]) => (
+            <span key={c} data-severe={c === "behaviour" || undefined}>
+              {categoryName(c)} {num(n)}
+            </span>
+          ))}
+        </span>
+      </button>
+      {patch && (
+        <p className={styles.patch} title={patch.signals.join("\n") || undefined}>
+          <Icon name={patch.applies ? "check" : "alert"} size={14} />
+          {patchText(patch, nameOf)}
+        </p>
+      )}
+      {open && <Resources items={group.items} nameOf={nameOf} label={`Conflicts of ${label}`} conflicts />}
+    </div>
+  );
+}
+
+/** Resources with identical copies, fetched a page at a time once the section is opened. */
+function Duplicates({ total, nameOf }: { total: number; nameOf: (p: string) => string }) {
+  const [open, setOpen] = useState(false);
+  const duplicates = useDuplicates(open);
+  const items = duplicates.data?.pages.flatMap((p) => p.items) ?? [];
+  return (
+    <div className={styles.group}>
+      <button type="button" className={styles.groupHead} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className={styles.twisty} aria-hidden="true">
+          {open ? "▾" : "▸"}
+        </span>
+        <span className={styles.groupTitle}>Harmless duplicates ({num(total)})</span>
+      </button>
+      {open && (
+        <>
+          <p className={styles.explain}>Every mod carries the same copy, so which one is used makes no difference.</p>
+          <QueryState query={duplicates} loading="Reading duplicates" className={styles.note} />
+          {items.length > 0 && (
+            <Resources items={items} nameOf={nameOf} label="Harmless duplicates" conflicts={false} />
+          )}
+          {duplicates.hasNextPage && (
+            <p className={styles.explain}>
+              <LinkButton className={styles.link} onClick={() => void duplicates.fetchNextPage()}>
+                {duplicates.isFetchingNextPage ? "Loading" : "Load more"}
+              </LinkButton>{" "}
+              <span className={styles.dim}>
+                {num(items.length)} of {num(total)}
+              </span>
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 
 export function ConflictList({ nameOf }: { nameOf: (path: string) => string }) {
-  const conflicts = useConflicts();
-  const [identical, setIdentical] = useState(false);
-  if (conflicts.isPending || conflicts.error)
-    return <QueryState query={conflicts} loading="Reading every mod" className={styles.note} />;
-  const c = conflicts.data;
-  const shown = identical ? c.items : c.items.filter((k) => !k.identical);
-  const total = c.items.length + c.more;
+  const groups = useConflictGroups();
+  if (groups.isPending || groups.error)
+    return <QueryState query={groups} loading="Reading every mod" className={styles.note} />;
+  const { groups: list, duplicates } = groups.data;
+  const conflicts = list.reduce((n, g) => n + g.items.length, 0);
   return (
     <>
       <div className={styles.controls}>
-        <span>{count(total - c.identical, "key differs", "keys differ")} between mods</span>
-        <label className={styles.check}>
-          <input type="checkbox" checked={identical} onChange={(e) => setIdentical(e.target.checked)} />
-          Show {num(c.identical)} with identical copies
-        </label>
+        <b>{count(conflicts, "conflict")}</b>
+        <span className={styles.dim}>{count(duplicates, "harmless duplicate")}</span>
+        <button type="button" className={styles.help} aria-label="About mod conflicts" onClick={openConflictsDoc}>
+          ?
+        </button>
       </div>
-      {shown.length === 0 && <Note className={styles.note}>No mods differ on a shared key.</Note>}
-      {shown.length > 0 && (
-        <table className={styles.table} aria-label="Conflicts">
-          <thead>
-            <tr>
-              <th>Resource</th>
-              <th>Type</th>
-              <th>In use</th>
-              <th>Hidden</th>
-              <th aria-label="Compare" />
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((k) => {
-              const [winner, ...hidden] = k.copies;
-              const compare = k.identical ? null : compareRoute(k.key, hidden[0]?.hash, winner?.hash);
-              return (
-                <tr key={k.key} data-harmless={k.identical || undefined}>
-                  <td>
-                    <button
-                      type="button"
-                      className={styles.name}
-                      onClick={() => navigate({ view: "resource", key: k.key })}
-                    >
-                      {k.name ?? bareKey(k.key)}
-                    </button>
-                    {k.overrides_game && <div className={styles.folder}>Also in the game</div>}
-                  </td>
-                  <td className={styles.type}>{k.type_name}</td>
-                  <td>
-                    {winner && (
-                      <button
-                        type="button"
-                        className={styles.name}
-                        onClick={() => navigate({ view: "mods", path: winner.package })}
-                      >
-                        {nameOf(winner.package)}
-                      </button>
-                    )}
-                  </td>
-                  <td>
-                    {hidden.slice(0, HIDDEN_SHOWN).map((h, i) => (
-                      <span key={h.package}>
-                        {i > 0 && ", "}
-                        <button
-                          type="button"
-                          className={styles.name}
-                          onClick={() => navigate({ view: "mods", path: h.package })}
-                        >
-                          {nameOf(h.package)}
-                        </button>
-                      </span>
-                    ))}
-                    {hidden.length > HIDDEN_SHOWN && (
-                      <span className={styles.dim}> and {num(hidden.length - HIDDEN_SHOWN)} more</span>
-                    )}
-                  </td>
-                  <td className={styles.act}>
-                    {compare && (
-                      <LinkButton className={styles.link} onClick={() => navigate(compare)}>
-                        Compare
-                      </LinkButton>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
-      {c.more > 0 && <Note className={styles.note}>And {num(c.more)} more</Note>}
+      <p className={styles.explain}>Mods that carry the same resource. The game uses the copy that loads last.</p>
+      {list.length === 0 && <Note className={styles.note}>No mods conflict.</Note>}
+      {list.map((g) => (
+        <Group key={g.packages.join("|")} group={g} nameOf={nameOf} open={list.length === 1} />
+      ))}
+      {duplicates > 0 && <Duplicates total={duplicates} nameOf={nameOf} />}
     </>
   );
 }

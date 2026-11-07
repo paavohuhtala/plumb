@@ -17,6 +17,12 @@ export const DOCS: Place[] = [
     summary: "The language trees are written in, and the nodes each construct becomes",
   },
   {
+    route: { view: "docs", page: "mod-conflicts" },
+    icon: "alert",
+    name: "Mod conflicts",
+    summary: "Load order, conflicts and duplicates, patches, and how to resolve them",
+  },
+  {
     route: { view: "docs" },
     icon: "file",
     name: "Formats",

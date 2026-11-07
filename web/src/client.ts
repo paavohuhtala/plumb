@@ -1,6 +1,6 @@
 // Talking to the daemon: the session token, JSON requests and the event websocket.
 import { useEffect, useState } from "react";
-import type { Event } from "./api/Event";
+import type { DaemonEvent } from "./lib/events";
 
 const TOKEN_KEY = "plumb-token";
 
@@ -78,7 +78,7 @@ export async function post<T>(path: string, body: unknown): Promise<T> {
 export const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Calls `onEvent` for every event the daemon pushes, reconnecting when the connection drops. */
-export function useEvents(onEvent: (event: Event) => void): boolean {
+export function useEvents(onEvent: (event: DaemonEvent) => void): boolean {
   const [connected, setConnected] = useState(false);
   useEffect(() => {
     let socket: WebSocket | undefined;
@@ -88,7 +88,7 @@ export function useEvents(onEvent: (event: Event) => void): boolean {
       const scheme = location.protocol === "https:" ? "wss" : "ws";
       socket = new WebSocket(`${scheme}://${location.host}/api/events?token=${token}`);
       socket.addEventListener("open", () => setConnected(true));
-      socket.addEventListener("message", (m) => onEvent(JSON.parse(m.data as string) as Event));
+      socket.addEventListener("message", (m) => onEvent(JSON.parse(m.data as string) as DaemonEvent));
       socket.addEventListener("close", () => {
         // A socket closed by the cleanup below says nothing about the connection that replaced it.
         if (stopped) return;

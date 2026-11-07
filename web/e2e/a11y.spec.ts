@@ -14,6 +14,8 @@ const VIEWS: [string, Route][] = [
   ["tree graph", { view: "resource", key: tree.key, part: "graph" }],
   ["package", { view: "package", path: FIX }],
   ["mods", { view: "mods" }],
+  ["conflicts", { view: "mods", show: "conflicts" }],
+  ["mod conflicts guide", { view: "docs", page: "mod-conflicts" }],
   ["docs index", { view: "docs" }],
   ["docs page", { view: "docs", page: "formats/ttab" }],
   ["Lua API", { view: "lua" }],

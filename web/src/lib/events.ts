@@ -1,13 +1,17 @@
 // The daemon's event stream: the connection state and a log of recent events for the Output panel.
 import { create } from "zustand";
+import type { AgentEvent } from "../api/AgentEvent";
 import type { Event } from "../api/Event";
 
-export type LoggedEvent = { id: number; at: Date; event: Event };
+/** What the daemon pushes: its own events, and the agents' when the stream asks for them. */
+export type DaemonEvent = Event | AgentEvent;
+
+export type LoggedEvent = { id: number; at: Date; event: DaemonEvent };
 
 type Events = {
   connected: boolean;
   log: LoggedEvent[];
-  add: (event: Event) => void;
+  add: (event: DaemonEvent) => void;
   setConnected: (connected: boolean) => void;
 };
 
@@ -22,7 +26,7 @@ export const useDaemonEvents = create<Events>()((set) => ({
 
 const layer = (l: string) => (l === "game" ? "Game" : "User content");
 
-export function describe(e: Event): string {
+export function describe(e: DaemonEvent): string {
   switch (e.type) {
     case "hello":
       return `Connected to plumb ${e.version}`;
@@ -34,5 +38,8 @@ export function describe(e: Event): string {
       return `${layer(e.layer)}: indexing failed: ${e.message}`;
     case "annotated":
       return `Annotated ${e.tree}`;
+    case "agent":
+      if (e.status === "called") return `${e.client_name} called ${e.tool ?? "a tool"}${e.uri ? ` on ${e.uri}` : ""}`;
+      return `${e.client_name} ${e.status}`;
   }
 }

@@ -8,7 +8,7 @@ test("the first tab sums up the install and leads to its parts", async ({ page, 
   await expect(editors.getByRole("region", { name: "Packs" }).getByRole("row")).toHaveCount(3);
   const start = editors.getByRole("region", { name: "Start here" });
   await expect(start.getByRole("button", { name: /^Mods/ })).toContainText("2 installed, 2 in the game folder");
-  await expect(start.getByRole("button", { name: /^Conflicts/ })).toContainText("1 key differs between mods");
+  await expect(start.getByRole("button", { name: /^Conflicts/ })).toContainText("1 conflict");
   await start.getByRole("button", { name: /^Conflicts/ }).click();
   await expect(page).toHaveURL(/\/mods\?show=conflicts$/);
 });

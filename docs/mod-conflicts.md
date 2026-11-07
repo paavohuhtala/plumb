@@ -1,21 +1,56 @@
-# Conflicts between mods
+# Mod conflicts
 
-A conflict is a resource key that two or more installed user packages carry. The game uses the copy in the package that loads last ([r3-resource-loading.md](research/r3-resource-loading.md)), so the others are hidden. Collisions between a mod and the game itself are overrides, listed per mod and not here. The daemon computes everything below from the user index at request time (`plumb-server/src/conflicts.rs`, with the keying in `mods.rs`).
+Two mods conflict when both carry the same resource, so the game can use only one of them. The Mods view lists every such resource, grouped by the mods involved. The [reference](#reference) below says how the daemon finds them.
 
-## What collides
+## Load order
 
-Keys are compared as the index stores them, with local-group (`0xFFFFFFFF`) resources keyed by file stem, so same-named packages collide on all their local resources. Two exceptions:
+The game reads every package once at startup and, for each resource, uses the copy in the package it registered last. Packages register in the order the folder listing returns them: depth first, and on NTFS by file name, upper-cased and compared as text, with files and folders mixed. So `a` loads before `B`, `10` before `9`, and `_` after the letters: an `_` prefix makes a package load late. A mod that must win is named to sort after the mods it conflicts with, which is what the `zz` prefixes are for.
+
+The Mods view shows the copy the game loads as **Used** and the others as **Overridden**. The Used copy loads last.
+
+## Conflicts and duplicates
+
+- A **conflict** is a resource whose copies differ. Which copy is used changes what the game does.
+- A **duplicate** has identical copies in every mod. Which one is used makes no difference, so duplicates are listed apart.
+
+Each conflict has a category, from the kind of resource, that says what is likely to change when the other copy is used:
+
+- **Behaviour**: code and tuning. Objects act differently or stop working, so this is the category most likely to break a game.
+- **Visual**: meshes, textures and other things you see.
+- **Text**: names and descriptions.
+- **Other**: everything else.
+
+## Patches
+
+Some mods are written to change another mod, and conflict with it on purpose. A group reads "A patches B" when the daemon finds that A is a patch of B. A patch works when its copies are the ones in use, which takes it loading after its base. When the base loads after it, the patch has no effect on those resources and the group says so: rename one of them so the patch sorts later.
+
+## A resource that replaces the game's
+
+"Replaces a game resource" marks a conflict whose resource the base game or an expansion also has. The game's copy is the one beneath all the mods, so the mod whose copy is used replaces the game's version as well.
+
+## Resolving a conflict
+
+- **Compare** shows the Used copy against an Overridden one, as text, so you can see what the other copy would have changed.
+- **Remove a mod** when one of the two does what you wanted from both.
+- **Change the load order** by renaming a package or the folder it is in, so the one you want sorts last.
+- Leave it when the Used copy is the one you wanted, which is the usual case for a patch.
+
+## Reference
+
+The daemon computes everything here from the user index at request time (`plumb-server/src/conflicts.rs`, with the keying in `mods.rs`). Collisions between a mod and the game itself are overrides, listed per mod and not as conflicts.
+
+### What collides
+
+Resources are compared by key as the index stores them, with local-group (`0xFFFFFFFF`) resources keyed by file stem, so same-named packages collide on all their local resources. Two exceptions:
 
 - A `*.bundle.package` keeps `0xFFFFFFFF`, but the game resolves its local resources per package: EA's bonus bundles carry the same OBJD, GLOB, STR# and TTAB keys and work side by side. So each bundle's local resources are its own and never collide. **Inferred**; the mechanism is not traced yet. Bundles' resources in real groups follow the normal rules.
 - `counts_as_conflict` decides whether a shared key is a conflict at all. Today every key carried by two or more packages is; the CAS types the game may merge or read per package (NmaP, `CDB467B8`, `ADEE8D84`, maybe 3IDR and GZPS) are being checked.
 
-Keys whose copies are all byte-identical change nothing and are listed apart as duplicates, a page at a time.
+### Groups
 
-## Groups
+Conflicts are grouped by the set of packages carrying the key. A group lists its packages in load order (the last one is used), their common folder under Downloads, the categories of its resources and every resource. Groups without an applying patch come first, then by their most severe category, then by size.
 
-Conflicts with differing copies are grouped by the set of packages carrying the key. A group lists its packages in load order (the last one wins), their common folder under Downloads, the categories of its keys and every key. Groups without an applying patch come first, then by their most severe category, then by size.
-
-Each key has a category, most severe first:
+Each resource has a category, most severe first:
 
 | Category | Types |
 |---|---|
@@ -24,9 +59,9 @@ Each key has a category, most severe first:
 | Text | STR#, CTSS, TTAs, CATS |
 | Other | everything else |
 
-## Patches
+### Patch rules
 
-A patch, fix or update mod overrides another mod on purpose; the group shows it as intended instead of as an accident, and says whether the patch actually wins.
+A patch, fix or update mod overrides another mod on purpose; the group shows it as intended instead of as an accident, and says whether the patch actually applies.
 
 The base is the group's package with the most entries in the groups its conflicting keys lie in, then the largest. Every other package is classified against it. It is a patch when it is smaller than the base (at most half its resources and fewer bytes) and either:
 
@@ -35,9 +70,9 @@ The base is the group's package with the most entries in the groups its conflict
 
 A package with the same file name as its base is not a patch unless named as one: the two share a local group and are usually copies or versions of one download. A shared key in a game group (two global mods changing the same Maxis tree) never counts as being in the base's group.
 
-The patch **applies** when its copies are the ones in use for every key of the group. The signals are the short reasons that held: "smaller than its base", "named as a fix", "named after its base", "mostly its base's resources", "in its base's own group", "in its base's folder". A group with several patches of its base shows the one that applies, else the one loading last, with "one of N patches of its base here".
+The patch **applies** when its copies are the ones in use for every resource of the group. The signals are the short reasons that held: "smaller than its base", "named as a fix", "named after its base", "mostly its base's resources", "in its base's own group", "in its base's folder". A group with several patches of its base shows the one that applies, else the one loading last, with "one of N patches of its base here".
 
-## API
+### API
 
 - `GET /api/conflicts/groups`: `ConflictGroups { groups, duplicates }`, every group uncut.
-- `GET /api/conflicts/duplicates?offset=&limit=`: `ConflictPage { items, total }`, the identical-copy keys by key.
+- `GET /api/conflicts/duplicates?offset=&limit=`: `ConflictPage { items, total }`, the resources with identical copies, a page at a time.

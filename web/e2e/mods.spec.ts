@@ -29,22 +29,113 @@ test("mods list in load order, and a mod shows what it shares and which copy win
   await expect(editors.getByRole("region", { name: "Differences" })).toContainText("Watch Movie Now");
 });
 
-test("conflicts list the keys whose copies differ, identical ones on request", async ({ page, visit }) => {
+test("conflicts group by the mods involved, and a group opens its resources", async ({ page, visit }) => {
   await visit({ view: "mods" });
   const editors = page.getByRole("region", { name: "Editors" });
   await editors.getByRole("button", { name: "Conflicts" }).click();
   await expect(page).toHaveURL(/\/mods\?show=conflicts$/);
-  const table = editors.getByRole("table", { name: "Conflicts" });
-  await expect(table.getByRole("row")).toHaveCount(2);
-  await expect(table).toContainText("Tuning");
-  await expect(table).toContainText("Also in the game");
+  await expect(editors).toContainText("4 conflicts");
+  await expect(editors).toContainText("3 harmless duplicates");
+  await expect(editors).not.toContainText(/And \d+ more/);
+
+  const head = editors.getByRole("button", { name: /^tv-fix and tv-set/ });
+  await expect(head).toContainText("2 resourcesBehaviour 1Text 1");
+  await expect(head).toHaveAttribute("aria-expanded", "false");
+  await head.click();
+  const table = editors.getByRole("table", { name: "Conflicts of tv-fix and tv-set" });
+  await expect(table.getByRole("row")).toHaveCount(3);
+  await expect(table.getByRole("columnheader", { name: "Used" })).toHaveAttribute(
+    "title",
+    "The copy the game loads; it loads last.",
+  );
+  const tuning = table.getByRole("row", { name: /Tuning/ });
+  await expect(tuning).toContainText("BCON");
+  await expect(tuning).toContainText("Behaviour");
+  await expect(tuning).toContainText("Replaces a game resource");
+  await expect(tuning.getByRole("button", { name: "tv-set" })).toBeVisible();
+  await expect(tuning.getByRole("button", { name: "tv-fix" })).toBeVisible();
+
+  // Overridden copies past the first few expand in place.
+  const names = table.getByRole("row", { name: /Channel names/ });
+  await expect(names).toContainText("and 2 more");
+  await expect(names.getByRole("button", { name: "d", exact: true })).toHaveCount(0);
+  await names.getByRole("button", { name: "and 2 more" }).click();
+  await expect(names).not.toContainText("and 2 more");
+  await expect(names.getByRole("button", { name: "d", exact: true })).toBeVisible();
+
   await page.getByRole("contentinfo").getByRole("button", { name: "1 conflict" }).click();
   await expect(page.getByRole("list", { name: "Problems" })).toContainText("tv-set hides tv-fix");
-  await editors.getByRole("checkbox", { name: "Show 1 with identical copies" }).check();
-  await expect(table.getByRole("row")).toHaveCount(3);
-  await table.getByRole("button", { name: "Compare" }).click();
+  await tuning.getByRole("button", { name: "Compare" }).click();
   await expect(page).toHaveURL(/\/diff\?a=plumb%3ABCON.*b{32}&b=plumb%3ABCON.*d{32}$/);
   await expect(editors.getByRole("region", { name: "Differences" })).toContainText("values = [1, 2]");
+});
+
+test("a patch reads as intended when it applies, and says why when it doesn't", async ({ page, visit }) => {
+  await visit({ view: "mods", show: "conflicts" });
+  const editors = page.getByRole("region", { name: "Editors" });
+  // A group whose mods share a folder is named by it.
+  await expect(editors.getByRole("button", { name: /^Hair, 2 mods/ })).toBeVisible();
+  const works = editors.getByText("hair-patch patches hair-base", { exact: true });
+  await expect(works).toBeVisible();
+  await expect(works).toHaveAttribute("title", "adds nothing\nsame keys as the base");
+  await expect(
+    editors.getByText("lamp-fix patches lamp, but lamp loads after it, so it has no effect", { exact: true }),
+  ).toBeVisible();
+});
+
+/** A duplicate: the same resource in both mods, with the same contents. */
+const row = (n: number) => ({
+  key: `plumb:TXTR/1C0532FA/${n}`,
+  name: `tv-screen-${n}`,
+  type_name: "TXTR",
+  category: "other",
+  identical: true,
+  overrides_game: false,
+  copies: [
+    { package: "C:/Downloads/Fixes/tv-fix.package", hash: null, position: 1 },
+    { package: "C:/Downloads/Set/tv-set.package", hash: null, position: 0 },
+  ],
+});
+
+test("duplicates load a page at a time once their section is opened", async ({ page, visit }) => {
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/conflicts/duplicates")) asked.push(new URL(r.url()).searchParams.get("offset")!);
+  });
+  await page.route("**/api/conflicts/duplicates?*", (route) => {
+    const offset = Number(new URL(route.request().url()).searchParams.get("offset"));
+    return route.fulfill({ json: { total: 3, items: offset === 0 ? [row(1), row(2)] : [row(3)] } });
+  });
+  await visit({ view: "mods", show: "conflicts" });
+  const editors = page.getByRole("region", { name: "Editors" });
+  await expect(editors.getByRole("button", { name: /^tv-fix and tv-set/ })).toBeVisible();
+  expect(asked).toEqual([]);
+
+  await editors.getByRole("button", { name: "Harmless duplicates (3)" }).click();
+  const table = editors.getByRole("table", { name: "Harmless duplicates" });
+  await expect(table.getByRole("row")).toHaveCount(3);
+  await expect(editors).toContainText("2 of 3");
+  await expect(table.getByRole("button", { name: "Compare" })).toHaveCount(0);
+  await editors.getByRole("button", { name: "Load more" }).click();
+  await expect(table.getByRole("row")).toHaveCount(4);
+  await expect(editors.getByRole("button", { name: "Load more" })).toHaveCount(0);
+  expect(asked).toEqual(["0", "2"]);
+});
+
+test("the conflicts view and a mod's shared resources lead to the guide", async ({ page, visit }) => {
+  await visit({ view: "mods", show: "conflicts" });
+  const editors = page.getByRole("region", { name: "Editors" });
+  await editors.getByRole("button", { name: "About mod conflicts" }).click();
+  await expect(page).toHaveURL(/\/docs\?page=mod-conflicts$/);
+  await expect(editors.getByRole("heading", { name: "Mod conflicts", level: 1 })).toBeVisible();
+  await expect(editors.getByRole("heading", { name: "Load order", level: 2 })).toBeVisible();
+
+  await visit({ view: "mods", path: FIX });
+  await editors
+    .getByRole("region", { name: "Shared with other mods" })
+    .getByRole("button", { name: "About conflicts" })
+    .click();
+  await expect(page).toHaveURL(/\/docs\?page=mod-conflicts$/);
 });
 
 test("an object from a mod names its package, which opens in the Mods tab", async ({ page, visit }) => {

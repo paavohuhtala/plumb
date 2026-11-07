@@ -5,9 +5,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef, type PanelSize } from "react-resizable-panels";
 import { token, useEvents } from "../client";
 import { refetchSources } from "../lib/annotations";
-import { useDaemonEvents } from "../lib/events";
+import { useDaemonEvents, type DaemonEvent } from "../lib/events";
 import { useLayout, type Region } from "../lib/layout";
-import type { Event } from "../api/Event";
 import { ActivityBar } from "./ActivityBar";
 import { BottomPanel } from "./BottomPanel";
 import { EditorArea } from "./EditorArea";
@@ -61,7 +60,7 @@ function useShellEffects() {
 
   const hellos = useRef(0);
   const onEvent = useCallback(
-    (event: Event) => {
+    (event: DaemonEvent) => {
       useDaemonEvents.getState().add(event);
       // Every hello after the first follows a reconnect, and the daemon may have changed meanwhile.
       if (event.type === "hello" && hellos.current++ > 0) void client.invalidateQueries();

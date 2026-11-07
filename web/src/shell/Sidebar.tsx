@@ -48,6 +48,9 @@ function Docs() {
       <Section title="Language">
         <DocsTree prefix="sima-reference" />
       </Section>
+      <Section title="Guides">
+        <DocsTree prefix="mod-conflicts" />
+      </Section>
       <Section title="Formats">
         <DocsTree prefix="formats" />
       </Section>
