@@ -101,6 +101,24 @@
   overflow-wrap: anywhere;
 }
 
+/* Who is used and who is overridden, once for a group: a term and its mods per line. */
+.sets {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 14px;
+  margin: 0;
+  padding: 2px 22px 8px 44px;
+  font-size: var(--fs-md);
+}
+
+.sets dt {
+  color: var(--muted);
+}
+
+.sets dd {
+  margin: 0;
+}
+
 /* The overridden mods of a resource in full: a long list scrolls within its cell. */
 .allOverridden {
   max-height: 140px;
