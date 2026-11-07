@@ -1,6 +1,7 @@
 // The catalog's category tree: paths are slash-separated (`buy/electronics/tvs-and-computers`), and the empty path
 // stands for every object.
 import type { Category } from "../api/Category";
+import type { PatternKind } from "../api/PatternKind";
 import { navigate } from "../route";
 import type { Crumb } from "../ui/LocationBar";
 
@@ -45,4 +46,28 @@ export function catalogCrumbs(roots: Category[] | undefined, path: string): Crum
     name: c.name,
     onClick: () => navigate({ view: "catalog", path: c.path }),
   }));
+}
+
+/** The catalog paths of the floor and wall patterns, which Build mode lists beside its objects. */
+export const PATTERN_PATHS: Record<PatternKind, string> = { floor: "build/floors", wall: "build/walls" };
+
+/** The kind of pattern a catalog path lists, if it is the floors or the walls. */
+export function patternKindOf(path: string): PatternKind | undefined {
+  return (Object.keys(PATTERN_PATHS) as PatternKind[]).find((k) => PATTERN_PATHS[k] === path);
+}
+
+/** The tree with Floors and Walls, counting the patterns the catalog offers, under Build mode. */
+export function withPatterns(roots: Category[], counts: Record<PatternKind, number>): Category[] {
+  return roots.map((root) =>
+    root.path === "build"
+      ? {
+          ...root,
+          children: [
+            ...root.children,
+            { path: PATTERN_PATHS.floor, name: "Floors", count: counts.floor, children: [] },
+            { path: PATTERN_PATHS.wall, name: "Walls", count: counts.wall, children: [] },
+          ],
+        }
+      : root,
+  );
 }

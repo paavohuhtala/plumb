@@ -17,6 +17,7 @@ import type { LuaFunction } from "../api/LuaFunction";
 import type { LuaOwner } from "../api/LuaOwner";
 import type { Object as GameObject } from "../api/Object";
 import type { ObjectSummary } from "../api/ObjectSummary";
+import type { PatternSummary } from "../api/PatternSummary";
 
 export type { TabData };
 export type EditorTab = TabNode<TabData>;
@@ -40,6 +41,7 @@ export type Picked =
   | { kind: "entry"; entry: Entry }
   | { kind: "lua"; owner: LuaOwner; fn: LuaFunction }
   | { kind: "object"; object: ObjectSummary }
+  | { kind: "pattern"; pattern: PatternSummary }
   | { kind: "interaction"; object: GameObject; interaction: Interaction };
 
 /** What is picked in tab `tabId` while it shows `route`, if it is of `kind`. */

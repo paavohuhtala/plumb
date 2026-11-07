@@ -24,6 +24,7 @@ import type { ObjectSummary } from "../src/api/ObjectSummary";
 import type { OpenFile } from "../src/api/OpenFile";
 import type { OverrideStack } from "../src/api/OverrideStack";
 import type { Package } from "../src/api/Package";
+import type { PatternSummary } from "../src/api/PatternSummary";
 import type { Page as ApiPage } from "../src/api/Page";
 import type { References } from "../src/api/References";
 import type { ResourceText } from "../src/api/ResourceText";
@@ -558,6 +559,74 @@ function objectIn(lang: string | null): GameObject {
     it.menu === "Watch" ? { ...it, menu: GERMAN_MENU, menu_en: it.menu } : it,
   );
   return { ...localized(object, lang), interactions };
+}
+
+const patternOf = (
+  over: Partial<PatternSummary> & Pick<PatternSummary, "kind" | "name" | "subsort">,
+): PatternSummary => ({
+  uri: `plumb:pattern/${over.kind}/${over.name}`,
+  source: "xobj",
+  description: null,
+  pattern: null,
+  guid: null,
+  price: 10,
+  surface: "",
+  listed: true,
+  deprecated: false,
+  material: `${over.kind}_${over.name.toLowerCase().replaceAll(" ", "")}`,
+  material_key: `plumb:TXMT/1C0532FA/FF000000/${over.name.length}`,
+  texture_key: `plumb:TXTR/1C0532FA/FF000000/${over.name.length}`,
+  texture_name: `${over.kind}-${over.name.toLowerCase().replaceAll(" ", "")}_txtr`,
+  scale_u: 1,
+  scale_v: 1,
+  resource: `plumb:CCA8E925/4C8CC5C0/${over.name.length}`,
+  pack: "Base",
+  layer: "game",
+  rel: "Res/Catalog/Patterns/catpatterns.bundle.package",
+  provenance: null,
+  mod_name: null,
+  ...over,
+});
+
+/** Floors and walls: two carpets and a tile at a larger scale, a script's deprecated floor that has no texture, a
+ *  floor from a mod in the game folder, and walls in two subsorts. */
+export const patternList: PatternSummary[] = [
+  patternOf({ kind: "floor", name: "Harvest Carpet", subsort: "carpet", guid: 0x0cc1b64a, surface: "cpet" }),
+  patternOf({ kind: "floor", name: "Fern Carpet", subsort: "carpet", pack: "EP2" }),
+  patternOf({ kind: "floor", name: "Abstract Truth", subsort: "stone", scale_u: 2, scale_v: 2, price: 120 }),
+  patternOf({
+    kind: "floor",
+    name: "Cedar Planks",
+    subsort: "wood",
+    pack: "Base",
+    provenance: "added",
+    mod_name: "Color Enable Package",
+    rel: "Res/Catalog/CEP-EXTRA_Floors.package",
+  }),
+  patternOf({
+    kind: "floor",
+    name: "starburstRedBlack",
+    subsort: "carpet",
+    source: "script",
+    pattern: "starburstRedBlack",
+    listed: false,
+    deprecated: true,
+    resource: null,
+    material_key: null,
+    texture_key: null,
+    texture_name: null,
+    rel: "Res/Catalog/Scripts/floorPatterns.txt",
+  }),
+  patternOf({ kind: "wall", name: "Olive Drab Paint", subsort: "paint", description: "A dab of olive." }),
+  patternOf({ kind: "wall", name: "Striped Wallpaper", subsort: "wallpaper", pack: "EP2" }),
+];
+
+/** The page of patterns `url` asks for: a kind, the ones the catalog offers unless it says hidden, and a limit. */
+function patternsIn(url: URL): ApiPage<PatternSummary> {
+  const kind = url.searchParams.get("kind");
+  const hidden = url.searchParams.get("hidden") === "true";
+  const items = patternList.filter((p) => (!kind || p.kind === kind) && (hidden || p.listed));
+  return { total: items.length, offset: 0, items: items.slice(0, Number(url.searchParams.get("limit") ?? 100)) };
 }
 
 /** The page of objects under `category`, or of all of them for the empty path. */
@@ -1175,6 +1244,7 @@ export async function mockDaemon(page: Page) {
         ),
       },
       objects: objectsIn(url.searchParams.get("category") ?? "", lang),
+      patterns: patternsIn(url),
       search: search(url.searchParams.get("text") ?? ""),
       "search/page": { hits: [], offset: 0, has_more: false },
     };

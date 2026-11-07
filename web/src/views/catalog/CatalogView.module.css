@@ -36,6 +36,14 @@
   font-size: var(--fs-md);
 }
 
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: var(--fs-md);
+}
+
 .note {
   margin: 0;
   padding: 8px 18px;

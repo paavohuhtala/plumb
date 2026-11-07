@@ -10,6 +10,9 @@ import { Note } from "../ui/Note";
 const ObjectInspector = lazy(() =>
   import("../views/catalog/ObjectInspector").then((m) => ({ default: m.ObjectInspector })),
 );
+const PatternInspector = lazy(() =>
+  import("../views/catalog/PatternInspector").then((m) => ({ default: m.PatternInspector })),
+);
 const EntryInspector = lazy(() =>
   import("../views/package/EntryInspector").then((m) => ({ default: m.EntryInspector })),
 );
@@ -48,6 +51,7 @@ export function InspectorPanel() {
         }
       >
         {item?.kind === "object" && <ObjectInspector object={item.object} />}
+        {item?.kind === "pattern" && <PatternInspector pattern={item.pattern} />}
         {item?.kind === "interaction" && <InteractionInspector object={item.object} interaction={item.interaction} />}
         {item?.kind === "lua" && <LuaInspector owner={item.owner} fn={item.fn} />}
         {!item && object && (

@@ -1,0 +1,17 @@
+.swatch {
+  display: inline-block;
+  flex: none;
+  border-radius: var(--r-md);
+  background-repeat: repeat;
+  box-shadow: inset 0 0 0 1px var(--line-soft);
+}
+
+/* A wall is one segment: its texture once, not repeated. */
+.swatch[data-kind="wall"] {
+  background-repeat: no-repeat;
+}
+
+/* No texture, or not yet: a faint tile, as for an object without a thumbnail. */
+.swatch[data-empty] {
+  background: linear-gradient(135deg, var(--panel), var(--line-soft));
+}

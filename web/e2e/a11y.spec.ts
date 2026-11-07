@@ -9,6 +9,7 @@ import { FIX, object, tree } from "./mock";
 const VIEWS: [string, Route][] = [
   ["home", { view: "home" }],
   ["catalog", { view: "catalog", path: "buy" }],
+  ["floors", { view: "catalog", path: "build/floors" }],
   ["object", { view: "resource", key: object.uri }],
   ["tree code", { view: "resource", key: tree.key }],
   ["tree graph", { view: "resource", key: tree.key, part: "graph" }],

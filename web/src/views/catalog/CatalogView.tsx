@@ -1,9 +1,9 @@
 // The objects under a catalog category, as in mockup 03: breadcrumbs that widen the list, filters by text and pack,
 // and a table sorted by any column or a grid of pictures. A click shows an object in the inspector; a double click
-// or Enter opens it.
+// or Enter opens it. Build mode's floors and walls are patterns, listed by PatternCatalog.
 import { useMemo, useState } from "react";
 import type { ObjectSummary } from "../../api/ObjectSummary";
-import { ALL_OBJECTS, byPath, catalogCrumbs } from "../../lib/catalog";
+import { ALL_OBJECTS, byPath, catalogCrumbs, patternKindOf } from "../../lib/catalog";
 import { useEditors, usePicked } from "../../lib/editors";
 import { useCatalog, useObjects, usePacks } from "../../lib/queries";
 import { navigate, type Route } from "../../route";
@@ -18,6 +18,7 @@ import { Note, QueryState } from "../../ui/Note";
 import { Select } from "../../ui/Select";
 import { Segmented } from "../../ui/Segmented";
 import { ObjectGrid } from "./ObjectGrid";
+import { PatternCatalog } from "./PatternCatalog";
 
 const LAYOUTS = [
   ["table", "Table"],
@@ -125,7 +126,13 @@ function objectColumns({
   return columns;
 }
 
+/** A catalog path's list: Build mode's floors and walls are patterns, everything else objects. */
 export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
+  const kind = patternKindOf(path);
+  return kind ? <PatternCatalog tabId={tabId} path={path} kind={kind} /> : <ObjectCatalog tabId={tabId} path={path} />;
+}
+
+function ObjectCatalog({ tabId, path }: { tabId: string; path: string }) {
   const catalog = useCatalog();
   const objects = useObjects(path);
   const pick = useEditors((s) => s.pick);

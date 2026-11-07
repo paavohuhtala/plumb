@@ -9,6 +9,8 @@ import type { TypeSummary } from "../api/TypeSummary";
 import { ENGLISH, useLanguageChoice } from "./language";
 import type { Language } from "../api/Language";
 import { treeRef } from "./tree";
+import type { PatternKind } from "../api/PatternKind";
+import { withPatterns } from "./catalog";
 import { getJson, postJson } from "./endpoints";
 
 export const useStatus = () => useQuery({ queryKey: ["status"], queryFn: () => getJson("status") });
@@ -233,9 +235,27 @@ export function useSearch(text: string) {
   });
 }
 
-/** The catalog's category tree with counts. */
+/** The catalog's category tree with counts, and the floors and walls under Build mode. */
 export const useCatalog = (enabled = true) =>
-  useQuery({ queryKey: ["catalog"], queryFn: () => getJson("catalog"), enabled });
+  useQuery({
+    queryKey: ["catalog"],
+    queryFn: async () => {
+      const [roots, floors, walls] = await Promise.all([
+        getJson("catalog"),
+        getJson("patterns", { kind: "floor", limit: 1 }),
+        getJson("patterns", { kind: "wall", limit: 1 }),
+      ]);
+      return withPatterns(roots, { floor: floors.total, wall: walls.total });
+    },
+    enabled,
+  });
+
+/** Every floor or wall pattern, the hidden ones too: lists are sorted and filtered here. */
+export const usePatterns = (kind: PatternKind) =>
+  useQuery({
+    queryKey: ["patterns", kind],
+    queryFn: () => getJson("patterns", { kind, hidden: true, limit: 10000 }),
+  });
 
 /** Every object under a category, in one page: lists are sorted and filtered here. */
 export function useObjects(category: string) {

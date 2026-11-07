@@ -21,6 +21,7 @@ import type { ObjectSummary } from "../api/ObjectSummary";
 import type { OverrideStack } from "../api/OverrideStack";
 import type { Pack } from "../api/Pack";
 import type { Package } from "../api/Package";
+import type { PatternSummary } from "../api/PatternSummary";
 import type { Page } from "../api/Page";
 import type { References } from "../api/References";
 import type { ResourceText } from "../api/ResourceText";
@@ -43,6 +44,7 @@ export type Endpoints = {
   entries: Page<Entry>;
   catalog: Category[];
   objects: Page<ObjectSummary>;
+  patterns: Page<PatternSummary>;
   object: GameObject;
   library: LibraryEntity;
   tree: Tree;
