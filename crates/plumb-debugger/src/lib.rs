@@ -14,6 +14,7 @@ mod control;
 mod game;
 mod hooks;
 mod log;
+mod patches;
 mod profile;
 mod testing;
 mod timers;
@@ -55,6 +56,8 @@ fn run() {
         log::line(format_args!("not hooking: {problem}"));
         return;
     }
+    // First, so the allocator is swapped as early as possible.
+    patches::install();
     if let Err(problem) = testing::verify() {
         log::line(format_args!("tests unavailable: {problem}"));
     }
@@ -93,6 +96,9 @@ fn run() {
         was_down = down;
         if last_stats.elapsed() >= STATS_INTERVAL {
             hooks::log_stats(last_stats.elapsed());
+            if patches::any() {
+                log::line(format_args!("patches: {}", patches::report()));
+            }
             last_stats = std::time::Instant::now();
         }
     }
