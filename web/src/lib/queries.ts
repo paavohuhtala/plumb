@@ -3,13 +3,13 @@
 // it is shown in, and wait until that is known. Annotation edits are in annotations.ts.
 import type { Syntax } from "../api/Syntax";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { ApiFailure, getBytes, post } from "../client";
+import { ApiFailure, getBytes } from "../client";
 import type { OpenFile } from "../api/OpenFile";
 import type { TypeSummary } from "../api/TypeSummary";
 import { ENGLISH, useLanguageChoice } from "./language";
 import type { Language } from "../api/Language";
 import { treeRef } from "./tree";
-import { getJson } from "./endpoints";
+import { getJson, postJson } from "./endpoints";
 
 export const useStatus = () => useQuery({ queryKey: ["status"], queryFn: () => getJson("status") });
 
@@ -273,8 +273,7 @@ export const usePackages = () =>
   useQuery({ queryKey: ["packages"], queryFn: () => getJson("packages", { limit: 10000 }) });
 
 /** Opens a file in the user's editor, at `line` if given. */
-export const useOpenFile = () =>
-  useMutation({ mutationFn: (file: OpenFile) => post<void>("open", file satisfies OpenFile) });
+export const useOpenFile = () => useMutation({ mutationFn: (file: OpenFile) => postJson("open", file) });
 
 /** The languages the install has, and the game's own. */
 export const useLanguages = () =>

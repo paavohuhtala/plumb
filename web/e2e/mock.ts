@@ -1130,7 +1130,7 @@ export async function mockDaemon(page: Page) {
     }
     const key = url.searchParams.get("key") ?? "";
     const lang = url.searchParams.get("lang");
-    const answers: Partial<Endpoints> = {
+    const answers: Endpoints = {
       status,
       packs: [
         { code: "Base", layer: "game", live: 40, history: 0, locale: 12, template: 3, save: 0 },
@@ -1176,6 +1176,7 @@ export async function mockDaemon(page: Page) {
       },
       objects: objectsIn(url.searchParams.get("category") ?? "", lang),
       search: search(url.searchParams.get("text") ?? ""),
+      "search/page": { hits: [], offset: 0, has_more: false },
     };
     const name = url.pathname.replace(/^\/api\//, "") as keyof Endpoints;
     if (!(name in answers)) return route.fulfill({ status: 404, json: { message: `no mock for ${name}` } });
