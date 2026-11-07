@@ -56,7 +56,7 @@ Exe addresses and per-file citations are in the local notes (`docs/local/r5/`).
    - SimPE ignores `objectGUID` and the state fields.
 
    **How they group** (**Verified** over every install MMAT unless marked):
-   - **Swatch.** A `family` is one swatch of one subset: 8,932 of 8,943 families (per object GUID, model and subset) have a single subset. Applying a swatch replaces that subset's material; `tsDesignModeSlaveSubsets` carries it to slave subsets.
+   - **Swatch.** A `family` is one swatch of one subset: 8,919 of 8,930 (object GUID, family) pairs cover a single subset. Applying a swatch replaces that subset's material; `tsDesignModeSlaveSubsets` carries it to slave subsets.
    - **Default.** In 2,697 of 2,730 (GUID, model, subset) groups, exactly one family has an MMAT with `defaultMaterial` set. That family is the subset's default swatch.
    - **State variants.** A family usually holds one MMAT, with `objectStateIndex −1` and `materialStateFlags 0`. Where an object changes material at run time, the family holds one MMAT per state instead, each with its own `objectStateIndex`. `materialStateFlags` marks the state: bit 0 lit, bit 1 dirty.
      - Lamps: `lightingtablebohemian` base `brass_lit` (index 6, flags 1) and `brass_unlit` (7, 0).
