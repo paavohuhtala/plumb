@@ -29,7 +29,12 @@ fn package(files: &[(&str, &str)]) -> Package {
 
 /// The game's objects.package: a TV with a variant in its group.
 fn game() -> Package {
-    package(&[
+    package(&game_files())
+}
+
+/// The files of [`game`], for a game that differs in some.
+fn game_files() -> Vec<(&'static str, &'static str)> {
+    vec![
         ("o/group.toml", "group = 0x7F000001\nsemiglobal = \"TestGlobals\"\n"),
         (
             "o/objd/41A7.toml",
@@ -69,7 +74,21 @@ fn game() -> Package {
             "instance = 0x7D0\nen-us = [\"TV\", \"A TV\"]\nfr = [\"Tele\", \"Une tele\"]\n",
         ),
         ("o/ctss/7D1.toml", "instance = 0x7D1\nen-us = [\"TV variant\", \"\"]\n"),
-    ])
+    ]
+}
+
+/// The global group, of which an override forks a tree.
+const GLOBAL_GROUP: u32 = 0x7FD4_6CD0;
+
+/// [`game`] with a global group of one tree.
+fn game_with_globals() -> Package {
+    let mut files = game_files();
+    files.push(("g/group.toml", "group = 0x7FD46CD0\n"));
+    files.push((
+        "g/bhav/0100.sasm",
+        "bhav 0x0100 \"Helper\" { set_to_next(search: object_of_type, guid: 0x11110001) -> true else true }\n",
+    ));
+    package(&files)
 }
 
 fn mmat(instance: u32, guid: u32, default: bool, name: &str) -> String {
@@ -554,4 +573,198 @@ fn inherit_tables_read_back() {
     assert_eq!(parse_resource("STR#/0x85"), Some((TypeId::STR, 0x85)));
     let bad = read_group_file("group.toml", b"group = 1\n[inherit]\nobject = 1\nrecolors = \"some\"\n");
     assert!(bad.unwrap_err().message.contains("recolors"));
+}
+
+fn warnings(tree: &SourceTree, game: &PackageSymbols, colours: &ColourOptions) -> Vec<Diagnostic> {
+    build(
+        tree,
+        &BuildOptions {
+            base: Some(game),
+            sima: None,
+            colours: Some(colours),
+        },
+    )
+    .unwrap_or_else(|e| panic!("{e}"))
+    .report
+    .warnings
+}
+
+#[test]
+fn a_fork_warns_when_its_base_moves() {
+    let f = Fixture::new();
+    let game = PackageSymbols::new(&f.game);
+    let colours = f.colours();
+    let mut clone = clone_object(&game, Some(&colours), &spec(&[CLONE], false)).unwrap();
+    let folder = open_folder(&clone.tree, &clone.folder, &game, Some(&colours), None).unwrap();
+    let keys = folder.resolve("ttab/81").unwrap();
+    let forked = fork(
+        &clone.tree,
+        &folder.path,
+        &folder.inheritance,
+        &keys,
+        None,
+        None,
+        &folder.current,
+        &game,
+    )
+    .unwrap();
+    let path = forked.files.keys().find(|p| p.ends_with(".toml")).unwrap().clone();
+    clone.tree.files.extend(forked.files);
+
+    // The sidecar records the hash of the game's TTAB, and the build is quiet about the fork.
+    let base = &folder.inheritance.bases[&keys[0]];
+    assert_eq!(forked_from(&clone.tree, &path), Some(fork_base(&[base.hash])));
+    let drifted = |w: &Diagnostic| w.message.contains("base's copy has changed");
+    assert!(!warnings(&clone.tree, &game, &colours).iter().any(drifted));
+
+    // A game whose TTAB differs moves the base; only the fork of it warns.
+    let mut files = game_files();
+    let ttab = files.iter_mut().find(|(p, _)| *p == "o/ttab/81.toml").unwrap();
+    ttab.1 = "instance = 0x81\nformat = 0x54\n[[interaction]]\naction = 0x1001\n";
+    let moved = package(&files);
+    let moved_game = PackageSymbols::new(&moved);
+    let warnings = warnings(&clone.tree, &moved_game, &colours);
+    let drift: Vec<&Diagnostic> = warnings.iter().filter(|w| drifted(w)).collect();
+    assert_eq!(drift.len(), 1, "{warnings:?}");
+    assert_eq!(drift[0].file, path);
+
+    // Several resources in a file are one hash, whatever the order they were written in.
+    let (a, b) = ([1u8; 16], [2u8; 16]);
+    assert_eq!(fork_base(&[a, b]), fork_base(&[a, b]));
+    assert_ne!(fork_base(&[a, b]), fork_base(&[a]));
+    assert_eq!(fork_base(&[a]), plumb_core::hash::to_hex(&a));
+
+    // An unreadable sidecar is a warning too.
+    clone.tree.files.insert(format!("{path}.meta"), b"[fork\n".to_vec());
+    let broken = self::warnings(&clone.tree, &game, &colours);
+    assert!(broken.iter().any(|w| w.file == format!("{path}.meta")), "{broken:?}");
+}
+
+#[test]
+fn a_group_inherit_overrides_a_library_in_place() {
+    let package = game_with_globals();
+    let game = PackageSymbols::new(&package);
+    let colours = ColourOptions::default();
+
+    // An object's group names its lead; any other group names itself.
+    let (tv_folder, tv_toml) = override_folder(&game, TV_GROUP).unwrap();
+    assert!(tv_toml.contains("object = 0x11110001"), "{tv_toml}");
+    let unpacked = unpack(
+        &package,
+        &UnpackOptions {
+            groups: Some(&[TV_GROUP]),
+            ..UnpackOptions::default()
+        },
+    )
+    .unwrap();
+    assert!(unpacked.tree.files.contains_key(&format!("{tv_folder}{GROUP_FILE}")));
+    let (folder, group_toml) = override_folder(&game, GLOBAL_GROUP).unwrap();
+    assert!(group_toml.starts_with("group = 0x7FD46CD0\n"), "{group_toml}");
+    assert!(group_toml.contains("\n[inherit]\ngroup = 0x7FD46CD0"), "{group_toml}");
+    assert!(override_folder(&game, 0x1234).is_err());
+
+    let mut tree = SourceTree::default();
+    let manifest = Manifest {
+        index: IndexFormat::Long,
+        names: Names::Game,
+        omit_unchanged: true,
+    };
+    tree.files.insert(MANIFEST.to_owned(), manifest.to_toml().into_bytes());
+    tree.files
+        .insert(format!("{folder}{GROUP_FILE}"), group_toml.into_bytes());
+    let opened = open_folder(&tree, &folder, &game, Some(&colours), None).unwrap();
+    assert_eq!(opened.inherit.base, Base::Group(GLOBAL_GROUP));
+    assert!(opened.inheritance.is_override && opened.inheritance.tiles.is_empty());
+    let helper = ResourceKey::new(TypeId::BHAV, GLOBAL_GROUP, 0x100, 0);
+    assert_eq!(opened.unforked(), [helper]);
+    assert_eq!(opened.resolve("BHAV/7FD46CD0/100").unwrap(), [helper]);
+    assert_eq!(opened.resolve("Helper").unwrap(), [helper]);
+
+    // Nothing is built until a tree is forked, and only the edited tree is.
+    let packaged = |tree: &SourceTree| {
+        let built = build(
+            tree,
+            &BuildOptions {
+                base: Some(&game),
+                sima: None,
+                colours: None,
+            },
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        let (writer, _) = built.package(Some(&game)).unwrap();
+        let package = Package::parse(writer.write().unwrap()).unwrap();
+        let keys: Vec<ResourceKey> = package
+            .entries
+            .iter()
+            .map(|e| e.key)
+            .filter(|k| k.type_id != TypeId::DIR)
+            .collect();
+        keys
+    };
+    assert!(packaged(&tree).is_empty());
+    let forked = fork(
+        &tree,
+        &opened.path,
+        &opened.inheritance,
+        &[helper],
+        None,
+        None,
+        &opened.current,
+        &game,
+    )
+    .unwrap();
+    let path = forked.files.keys().find(|p| p.ends_with(".sasm")).unwrap().clone();
+    tree.files.extend(forked.files);
+    assert!(packaged(&tree).is_empty(), "an unchanged fork builds nothing");
+    let text = String::from_utf8(tree.files[&path].clone()).unwrap();
+    assert!(text.contains("true else true"), "{text}");
+    tree.files
+        .insert(path, text.replace("true else true", "false else true").into_bytes());
+    assert_eq!(packaged(&tree), [helper]);
+
+    // A group inherit is for overriding that group alone.
+    let build_error = |text: &str| {
+        let mut tree = SourceTree {
+            files: tree.files.clone(),
+        };
+        tree.files
+            .insert(format!("{folder}{GROUP_FILE}"), text.as_bytes().to_vec());
+        build(
+            &tree,
+            &BuildOptions {
+                base: Some(&game),
+                sima: None,
+                colours: None,
+            },
+        )
+        .err()
+        .unwrap()
+        .to_string()
+    };
+    assert!(build_error("group = 0x7FD46CD0\n\n[inherit]\ngroup = 0x7F000001\n").contains("group must be 0x7F000001"));
+    assert!(build_error("group = 0x7FD46CD1\n\n[inherit]\ngroup = 0x7FD46CD1\n").contains("nothing in group"));
+    assert!(
+        build_error("group = 0x7FD46CD0\n\n[inherit]\ngroup = 0x7FD46CD0\nrecolors = \"all\"\n").contains("recolors")
+    );
+    assert!(
+        build_error("group = 0x7FD46CD0\n\n[inherit]\ngroup = 0x7FD46CD0\nobject = 0x11110001\n").contains("not both")
+    );
+}
+
+#[test]
+fn keys_are_read_with_or_without_plumb() {
+    let key = ResourceKey::new(TypeId::BHAV, 0x7FD4_6CD0, 0x105, 0);
+    assert_eq!(parse_key("BHAV/7FD46CD0/105"), Some(key));
+    assert_eq!(parse_key("plumb:bhav/0x7FD46CD0/0x105"), Some(key));
+    assert_eq!(
+        parse_key("plumb:STR#/7F03B3AF/85"),
+        Some(ResourceKey::new(TypeId::STR, 0x7F03_B3AF, 0x85, 0))
+    );
+    assert_eq!(
+        parse_key("TXTR/1C0532FA/FF9696D7/D14C2A38"),
+        Some(ResourceKey::new(TypeId::TXTR, 0x1C05_32FA, 0xFF96_96D7, 0xD14C_2A38))
+    );
+    for bad in ["BHAV/105", "nonsense/1/2", "BHAV/zz/1", "BHAV/1/2/3/4", ""] {
+        assert_eq!(parse_key(bad), None, "{bad}");
+    }
 }
