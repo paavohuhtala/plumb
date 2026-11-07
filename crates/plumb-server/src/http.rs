@@ -75,6 +75,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/refresh", post(refresh))
         .route("/api/shutdown", post(shutdown))
         .merge(crate::saves::http::routes())
+        .merge(crate::cloning::http::routes())
         .route("/mcp", post(mcp_post).get(not_allowed).delete(mcp_delete))
         .route("/lsp", get(crate::lsp::lsp))
         .fallback(frontend)
@@ -1204,7 +1205,11 @@ mod tests {
                 "save_copy",
                 "save_edit",
                 "save_rebase",
-                "save_discard"
+                "save_discard",
+                "lineage",
+                "clone",
+                "fork",
+                "revert"
             ]
         );
         let call_tool = r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"overrides","arguments":{"key":"BHAV/7FD46CD0/2042"}}}"#;

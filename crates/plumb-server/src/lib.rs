@@ -8,6 +8,7 @@ pub mod budget;
 pub mod bytediff;
 pub mod cache;
 pub mod catalog;
+pub mod cloning;
 pub mod colours;
 pub mod conflicts;
 pub mod daemon;

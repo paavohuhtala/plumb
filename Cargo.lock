@@ -1081,6 +1081,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "dirs",
  "futures-util",
  "getrandom 0.3.4",
  "jpeg-decoder",
@@ -1100,6 +1101,7 @@ dependencies = [
  "sima",
  "sima-decompile",
  "sima-program",
+ "sima-source",
  "simantics-asm",
  "simantics-ir",
  "tokio",
