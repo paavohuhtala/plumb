@@ -13,6 +13,8 @@ Sources and tags:
 
 Survey coverage (UC): CRES 21,708 of 21,711 (the 3 failures are copies of one malformed CRES, `FFFB4CD4/CE62C04D` in group `0xFFFFFFFF`, in lot packages of the replaced neighbourhood templates); SHPE 24,051 of 24,051; GMND 28,575 of 28,711 (see [GMND](#gmnd-cgeometrynode)); GMDC 29,103 of 29,103.
 
+`plumb-resources` reads and writes all four ([`scenegraph::Rcol`](../../crates/plumb-resources/src/scenegraph.rs)); `plumb survey resources` checks that every copy in the install and Downloads writes back to the same bytes (0 mismatches). A block of a class it doesn't know, which only the 136 mesh-builder GMNDs have, is kept with everything after it as raw bytes.
+
 ## RCOL container
 
 | Field | Type | Notes |
@@ -28,7 +30,7 @@ A **link** is `group, instance, [resource], type`, each u32, in that order; `res
 
 A **block** is a class name (string), a u32 ID equal to its entry in `block types`, then the body. The class name selects the reader. The first block is the resource itself and embeds its cSGResource name. No Maxis mesh resource has bytes after its last block (UC).
 
-Composite blocks embed their base classes the same way, as name, ID and body.
+Composite blocks embed their base classes the same way, as name, ID and body. An embedded block's ID is 0, except that of an embedded cTransformNode, which is its class's own `0x65246462` (UC, all 140,000 or so).
 
 ### Common embedded blocks
 
@@ -193,7 +195,7 @@ A **part** is `string subset`, `string material`, `u8[9]`. The subset names a GM
 
 ## GMND (cGeometryNode)
 
-Type `0x7BA3838C`. Versions 11 (87) and 12 (28,488) parse (UC).
+Type `0x7BA3838C`. Versions 11 (87) and 12 (28,488) parse (UC); the 136 that embed mesh builders are version 5.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -207,7 +209,7 @@ Type `0x7BA3838C`. Versions 11 (87) and 12 (28,488) parse (UC).
 
 The GMDC is found through the container's single header link, not by name (UC: 4,342 of 4,342). The GMND's extensions (`tsDesignModeEnabled`, `tsMaterialsMeshName`, `tsNoShadow`) are usually top-level cDataListExtension blocks in the container.
 
-136 GMNDs (versions 11 and 12) embed mesh-builder blocks (`cIndexedMeshBuilder`, `cTSFaceGeometryBuilder` and others) whose layouts are not known. Treat those as opaque: their geometry is in the linked GMDC like everyone else's.
+136 GMNDs (version 5) embed mesh-builder blocks (`cIndexedMeshBuilder`, `cTSFaceGeometryBuilder` and others) whose layouts are not known. Treat those as opaque: their geometry is in the linked GMDC like everyone else's.
 
 ## GMDC (cGeometryDataContainer)
 

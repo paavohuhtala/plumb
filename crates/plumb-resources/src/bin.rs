@@ -38,6 +38,12 @@ impl<'a> Reader<'a> {
         self.pos
     }
 
+    /// Moves to the absolute offset `pos`, which must lie within the data.
+    pub fn seek(&mut self, pos: usize) {
+        assert!(pos <= self.data.len(), "seek past the end");
+        self.pos = pos;
+    }
+
     pub fn remaining(&self) -> usize {
         self.data.len() - self.pos
     }

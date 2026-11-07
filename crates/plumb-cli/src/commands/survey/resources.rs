@@ -8,6 +8,7 @@ use std::path::Path;
 use anyhow::Result;
 use plumb_core::{Package, ResourceKey, TypeId};
 use plumb_resources::glob::GlobName;
+use plumb_resources::scenegraph::Rcol;
 use plumb_resources::str::StrFormat;
 use plumb_resources::tprp::TprpBody;
 use plumb_resources::trcn::TrcnBody;
@@ -22,7 +23,11 @@ use crate::corpus::{self, PackageFile};
 
 /// The types surveyed, with the CPF property sets alongside: material overrides, property sets
 /// and version stamps.
-const TYPES: [TypeId; 15] = [
+const TYPES: [TypeId; 19] = [
+    TypeId::CRES,
+    TypeId::SHPE,
+    TypeId::GMND,
+    TypeId::GMDC,
     TypeId::MMAT,
     TypeId::GZPS,
     TypeId::VERS,
@@ -245,6 +250,11 @@ fn examine(key: &ResourceKey, data: &[u8]) -> bin::Result<(Vec<u8>, Vec<String>)
             txmt_tags(&m, &mut tags);
             m.to_bytes()
         }
+        TypeId::CRES | TypeId::SHPE | TypeId::GMND | TypeId::GMDC => {
+            let r = Rcol::parse(data)?;
+            scenegraph_tags(&r, &mut tags);
+            r.to_bytes()
+        }
         TypeId::LIGHTING_SCRIPT => {
             text_tags(data, &mut tags);
             data.to_vec()
@@ -252,6 +262,25 @@ fn examine(key: &ResourceKey, data: &[u8]) -> bin::Result<(Vec<u8>, Vec<String>)
         _ => unreachable!("only surveyed types are examined"),
     };
     Ok((bytes, tags))
+}
+
+fn scenegraph_tags(r: &Rcol, tags: &mut Vec<String>) {
+    use plumb_resources::scenegraph::Block;
+    tags.push(format!(
+        "{} links{}",
+        r.links.len(),
+        if r.extended { ", extended" } else { "" }
+    ));
+    if !r.tail.is_empty() {
+        tags.push("unknown block; the rest kept raw".into());
+    }
+    match r.blocks.first() {
+        Some(Block::ResourceNode(b)) => tags.push(format!("cResourceNode v{}", b.version)),
+        Some(Block::Shape(b)) => tags.push(format!("cShape v{}", b.version)),
+        Some(Block::GeometryNode(b)) => tags.push(format!("cGeometryNode v{}", b.version)),
+        Some(Block::Gmdc(b)) => tags.push(format!("cGeometryDataContainer v{}", b.version)),
+        _ => tags.push("unexpected first block".into()),
+    }
 }
 
 fn txmt_tags(m: &Material, tags: &mut Vec<String>) {

@@ -19,6 +19,7 @@ pub mod glob;
 pub mod objd;
 pub mod objf;
 pub mod rcol;
+pub mod scenegraph;
 pub mod slot;
 pub mod str;
 pub mod thumbnail;
