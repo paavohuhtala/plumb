@@ -717,11 +717,6 @@ export const mods: Mods = {
       conflicts: 1,
       wins: 0,
       identical: 0,
-      types: [
-        { type_name: "STR#", count: 2 },
-        { type_name: "BCON", count: 1 },
-      ],
-      with: [{ path: SET, keys: 1, wins: 0 }],
     },
     {
       path: SET,
@@ -733,8 +728,6 @@ export const mods: Mods = {
       conflicts: 1,
       wins: 1,
       identical: 0,
-      types: [{ type_name: "BCON", count: 2 }],
-      with: [{ path: FIX, keys: 1, wins: 1 }],
     },
   ],
 };
@@ -850,6 +843,8 @@ export function modDetail(path: string): ModDetail {
       conflicts: [modKey({ key: tuning, name: "Tuning", beneath: { package: FIX, layer: "user", hash: OLDER } })],
       more: { adds: 0, overrides_game: 0, conflicts: 0 },
       identical: { adds: 0, overrides_game: 0, conflicts: 0 },
+      types: [{ type_name: "BCON", count: 2 }],
+      with: [{ path: FIX, keys: 1, wins: 1 }],
     };
   return {
     path,
@@ -881,6 +876,11 @@ export function modDetail(path: string): ModDetail {
     ],
     more: { adds: 0, overrides_game: 0, conflicts: 0 },
     identical: { adds: 0, overrides_game: 0, conflicts: 1 },
+    types: [
+      { type_name: "STR#", count: 2 },
+      { type_name: "BCON", count: 1 },
+    ],
+    with: [{ path: SET, keys: 1, wins: 0 }],
   };
 }
 

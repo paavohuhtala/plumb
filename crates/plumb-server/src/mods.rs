@@ -1,7 +1,7 @@
 //! Installed mods as packages: what each adds and overrides, and where they collide.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use anyhow::{Result, bail};
 use plumb_api as api;
@@ -39,6 +39,8 @@ pub struct Copies {
     pub(crate) sizes: HashMap<String, u64>,
     /// The keys two or more packages carry in copies that differ.
     pub differing: u32,
+    /// The mods list, made on the first request of the generation.
+    list: OnceLock<api::Mods>,
 }
 
 impl Copies {
@@ -76,6 +78,7 @@ impl Copies {
             by_key,
             sizes,
             differing: 0,
+            list: OnceLock::new(),
         };
         c.differing = c.conflicting().filter(|(_, _, identical)| !identical).count() as u32;
         c
@@ -145,83 +148,56 @@ impl Copies {
     }
 }
 
-/// One row per user package, in load order.
+/// One row per user package, in load order. It is made once per index generation.
 pub fn mods(index: &Index, scan: &At<Copies>) -> Result<api::Mods> {
     let c = Copies::at(index, scan)?;
-    let mut order: Vec<String> = Vec::new();
-    let mut rows: HashMap<String, api::ModPackage> = HashMap::new();
-    let mut types: HashMap<String, BTreeMap<String, u32>> = HashMap::new();
-    let mut with: HashMap<String, BTreeMap<String, (u32, u32)>> = HashMap::new();
-    for (i, e) in c.entries.iter().enumerate() {
-        let row = rows.entry(e.package.clone()).or_insert_with(|| {
-            order.push(e.package.clone());
-            api::ModPackage {
-                path: e.package.clone(),
-                rel: e.rel.clone(),
-                position: e.position,
-                entries: 0,
-                adds: 0,
-                overrides_game: 0,
-                conflicts: 0,
-                wins: 0,
-                identical: 0,
-                types: Vec::new(),
-                with: Vec::new(),
+    Ok(c.list.get_or_init(|| c.mod_rows()).clone())
+}
+
+impl Copies {
+    fn mod_rows(&self) -> api::Mods {
+        let c = self;
+        let mut order: Vec<String> = Vec::new();
+        let mut rows: HashMap<String, api::ModPackage> = HashMap::new();
+        for (i, e) in c.entries.iter().enumerate() {
+            let row = rows.entry(e.package.clone()).or_insert_with(|| {
+                order.push(e.package.clone());
+                api::ModPackage {
+                    path: e.package.clone(),
+                    rel: e.rel.clone(),
+                    position: e.position,
+                    entries: 0,
+                    adds: 0,
+                    overrides_game: 0,
+                    conflicts: 0,
+                    wins: 0,
+                    identical: 0,
+                }
+            });
+            row.entries += 1;
+            let copies = c.live(e);
+            if e.game.is_some() {
+                row.overrides_game += 1;
             }
-        });
-        row.entries += 1;
-        *types
-            .entry(e.package.clone())
-            .or_default()
-            .entry(e.type_id.name())
-            .or_default() += 1;
-        let copies = c.live(e);
-        if e.game.is_some() {
-            row.overrides_game += 1;
+            if c.shared(e) {
+                row.conflicts += 1;
+                let wins = copies[0] == i;
+                if wins {
+                    row.wins += 1;
+                }
+                if copies.iter().all(|&j| c.entries[j].hash == e.hash) {
+                    row.identical += 1;
+                }
+            } else if e.game.is_none() {
+                row.adds += 1;
+            }
         }
-        if c.shared(e) {
-            row.conflicts += 1;
-            let wins = copies[0] == i;
-            if wins {
-                row.wins += 1;
-            }
-            if copies.iter().all(|&j| c.entries[j].hash == e.hash) {
-                row.identical += 1;
-            }
-            let others = with.entry(e.package.clone()).or_default();
-            for &j in copies.iter().filter(|&&j| j != i) {
-                let other = others.entry(c.entries[j].package.clone()).or_default();
-                other.0 += 1;
-                other.1 += u32::from(wins);
-            }
-        } else if e.game.is_none() {
-            row.adds += 1;
-        }
+        let packages = order
+            .into_iter()
+            .map(|path| rows.remove(&path).expect("a row per package"))
+            .collect();
+        api::Mods { packages }
     }
-    let packages = order
-        .into_iter()
-        .map(|path| {
-            let mut row = rows.remove(&path).expect("a row per package");
-            let mut t: Vec<api::TypeCount> = types
-                .remove(&path)
-                .unwrap_or_default()
-                .into_iter()
-                .map(|(type_name, count)| api::TypeCount { type_name, count })
-                .collect();
-            t.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.type_name.cmp(&b.type_name)));
-            row.types = t;
-            let mut w: Vec<api::ModOverlap> = with
-                .remove(&path)
-                .unwrap_or_default()
-                .into_iter()
-                .map(|(path, (keys, wins))| api::ModOverlap { path, keys, wins })
-                .collect();
-            w.sort_by(|a, b| b.keys.cmp(&a.keys).then_with(|| a.path.cmp(&b.path)));
-            row.with = w;
-            row
-        })
-        .collect();
-    Ok(api::Mods { packages })
 }
 
 /// What the package at `path` adds, overrides in the game and shares with other mods, at most
@@ -236,7 +212,11 @@ pub fn package(index: &Index, scan: &At<Copies>, path: &str, limit: usize) -> Re
         conflicts: Vec::new(),
         more: api::ModMore::default(),
         identical: api::ModMore::default(),
+        types: Vec::new(),
+        with: Vec::new(),
     };
+    let mut types: BTreeMap<String, u32> = BTreeMap::new();
+    let mut with: BTreeMap<String, (u32, u32)> = BTreeMap::new();
     // Adds, game overrides and shared keys, each as (entry, whether it's in use, copy beneath).
     let mut rows: [Vec<(usize, bool, Option<api::ModCopy>)>; 3] = Default::default();
     let mut found = false;
@@ -245,6 +225,15 @@ pub fn package(index: &Index, scan: &At<Copies>, path: &str, limit: usize) -> Re
             continue;
         }
         found = true;
+        *types.entry(e.type_id.name()).or_default() += 1;
+        if c.shared(e) {
+            let wins = c.winner(e) == Some(i);
+            for &j in c.live(e).iter().filter(|&&j| j != i) {
+                let other = with.entry(c.entries[j].package.clone()).or_default();
+                other.0 += 1;
+                other.1 += u32::from(wins);
+            }
+        }
         let copies = c.copies(e);
         let list = if c.shared(e) {
             2
@@ -318,5 +307,17 @@ pub fn package(index: &Index, scan: &At<Copies>, path: &str, limit: usize) -> Re
     if !found {
         bail!(NotFound(format!("no user package {path} is loaded")));
     }
+    out.types = types
+        .into_iter()
+        .map(|(type_name, count)| api::TypeCount { type_name, count })
+        .collect();
+    out.types
+        .sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.type_name.cmp(&b.type_name)));
+    out.with = with
+        .into_iter()
+        .map(|(path, (keys, wins))| api::ModOverlap { path, keys, wins })
+        .collect();
+    out.with
+        .sort_by(|a, b| b.keys.cmp(&a.keys).then_with(|| a.path.cmp(&b.path)));
     Ok(out)
 }

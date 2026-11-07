@@ -108,7 +108,8 @@ export function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: st
   const detail = useModDetail(mod.path);
   const d = detail.data;
   const [allWith, setAllWith] = useState(false);
-  const withShown = allWith ? mod.with : mod.with.slice(0, WITH_SHOWN);
+  const withMods = d?.with ?? [];
+  const withShown = allWith ? withMods : withMods.slice(0, WITH_SHOWN);
   return (
     <div className={styles.detail}>
       <header className={styles.hero}>
@@ -138,9 +139,9 @@ export function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: st
           </dd>
         </div>
       </dl>
-      {mod.types.length > 0 && (
+      {d && d.types.length > 0 && (
         <p className={styles.types}>
-          {mod.types.map((t, i) => (
+          {d.types.map((t, i) => (
             <span key={t.type_name}>
               {i > 0 && ", "}
               <TypeName name={t.type_name} /> {num(t.count)}
@@ -148,7 +149,7 @@ export function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: st
           ))}
         </p>
       )}
-      {mod.with.length > 0 && (
+      {withMods.length > 0 && (
         <section className={styles.sect} aria-label="Shares keys with">
           <Label as="h3">Shares keys with</Label>
           <ul className={styles.with}>
@@ -163,9 +164,9 @@ export function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: st
               </li>
             ))}
           </ul>
-          {withShown.length < mod.with.length && (
+          {withShown.length < withMods.length && (
             <button type="button" className={styles.more} onClick={() => setAllWith(true)}>
-              {num(mod.with.length - withShown.length)} more
+              {num(withMods.length - withShown.length)} more
             </button>
           )}
         </section>
