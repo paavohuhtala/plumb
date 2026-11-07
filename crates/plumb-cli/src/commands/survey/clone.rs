@@ -51,7 +51,7 @@ struct Stats {
     inherited: usize,
     /// Of those, re-keyed colour options.
     recolored: usize,
-    /// Files of the shallow and the deep clones.
+    /// Files of the shallow and the deep clones, with their sidecars.
     shallow_files: usize,
     deep_files: usize,
     /// Trees of the clones that name a base tile by GUID, and the sites.
@@ -204,6 +204,7 @@ fn check_object(
         return Err(format!("the deep clone without [inherit] builds {key} differently"));
     }
 
+    check_lineage(game, colours, &shallow, &deep)?;
     check_against_base(
         package,
         colours,
@@ -214,6 +215,41 @@ fn check_object(
         base_group,
     )?;
     check_references(package, base_group, &from_shallow)
+}
+
+/// A fresh deep clone has every part forked, a fresh shallow one no part added, and neither's
+/// forks have a base that moved.
+fn check_lineage(
+    game: &PackageSymbols,
+    colours: &ColourOptions,
+    shallow: &inherit::Cloned,
+    deep: &inherit::Cloned,
+) -> Result<(), String> {
+    let lineage = |cloned: &inherit::Cloned| -> Result<inherit::Lineage, String> {
+        let folder = inherit::open_folder(&cloned.tree, &cloned.folder, game, Some(colours), None)
+            .map_err(|e| format!("{e:#}"))?;
+        Ok(folder.lineage(&cloned.tree, game))
+    };
+    for (what, cloned, all_forked) in [("shallow", shallow, false), ("deep", deep, true)] {
+        let l = lineage(cloned).map_err(|e| format!("{what} lineage: {e}"))?;
+        if let Some(p) = l.drifted().next() {
+            return Err(format!("the {what} clone's {} has a base that moved", p.key));
+        }
+        if let Some(p) = l.with_status(inherit::PartStatus::Added).next() {
+            return Err(format!("the {what} clone's {} is added", p.key));
+        }
+        if let Some(p) = l
+            .with_status(inherit::PartStatus::Inherited)
+            .next()
+            .filter(|_| all_forked)
+        {
+            return Err(format!("the deep clone still inherits {}", p.key));
+        }
+        if l.with_status(inherit::PartStatus::Forked).next().is_none() {
+            return Err(format!("the {what} clone forks nothing"));
+        }
+    }
+    Ok(())
 }
 
 fn build(tree: &SourceTree, game: &PackageSymbols, colours: Option<&ColourOptions>) -> Result<Contents, String> {
