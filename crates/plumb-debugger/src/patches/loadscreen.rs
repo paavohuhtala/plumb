@@ -1,4 +1,4 @@
-//! `PLUMB_PATCH_LOADSCREEN=<factor>`: the loading screens' animation plays `<factor>` times as fast.
+//! `loadscreen = <factor>`: the loading screens' animation plays `<factor>` times as fast.
 //!
 //! The startup, neighbourhood and lot loading screens play a frame animation (the tiles and the
 //! progress bar) in a window class of their own (vtable `0x11D5D10`). Their controllers give it an
@@ -28,8 +28,8 @@ use serde_json::{Value, json};
 use crate::detour::guarded;
 use crate::log;
 
-const VARIABLE: &str = "PLUMB_PATCH_LOADSCREEN";
 /// `call sub_eb90ab` (the timer read, `fastcall(timer) -> elapsed`) in the animation's update.
+/// It lies within one aligned 8-byte block, so the patch replaces it in one atomic store.
 const CALL_SITE: usize = 0x0042_7588;
 const CALL_BYTES: [u8; 5] = [0xe8, 0x1e, 0x1b, 0xa9, 0x00];
 const TIMER_ELAPSED: usize = 0x00eb_90ab;
@@ -72,18 +72,10 @@ pub fn enabled() -> bool {
     FACTOR.load(Ordering::Relaxed) != 0
 }
 
-pub fn install() -> Result<Option<String>, String> {
-    let Some(value) = super::var(VARIABLE) else {
-        return Ok(None);
-    };
-    if value == "0" {
+pub fn install(factor: u32) -> Result<Option<String>, String> {
+    if factor == 0 {
         return Ok(None);
     }
-    let factor = value
-        .parse::<u32>()
-        .ok()
-        .filter(|f| (2..=1000).contains(f))
-        .ok_or_else(|| format!("{VARIABLE}={value}: expected 2 to 1000"))?;
     crate::game::expect_bytes("loading screen call", CALL_SITE, &CALL_BYTES)?;
     crate::game::expect_bytes("end frame setter", SET_END, &SET_END_BYTES)?;
     crate::game::expect_bytes("window destructor", DESTRUCTOR, &DESTRUCTOR_BYTES)?;
@@ -99,7 +91,7 @@ pub fn install() -> Result<Option<String>, String> {
     let rel = (elapsed as TimerFn as usize).wrapping_sub(CALL_SITE + 5) as u32;
     let mut call = [0xe8, 0, 0, 0, 0];
     call[1..].copy_from_slice(&rel.to_le_bytes());
-    unsafe { super::patch_code(CALL_SITE, &CALL_BYTES, &call)? };
+    unsafe { crate::code::patch(CALL_SITE, &CALL_BYTES, &call)? };
     Ok(Some(format!("loading screen animation {factor}x")))
 }
 

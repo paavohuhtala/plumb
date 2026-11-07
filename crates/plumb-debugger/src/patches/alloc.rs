@@ -1,4 +1,4 @@
-//! `PLUMB_PATCH_ALLOC`: the game allocator replaced by mimalloc. On unless set to `off` or `0`.
+//! `alloc`: the game allocator replaced by mimalloc. On unless set to `off`.
 //!
 //! The game allocates through one allocator object (`0x14786D0`) whose methods are thunks,
 //! `jmp [slot]`, into SecuROM-virtualized code: allocate `(size, flags)` at `0x41A02D`, free at
@@ -26,15 +26,15 @@ use serde_json::{Value, json};
 use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
-const VARIABLE: &str = "PLUMB_PATCH_ALLOC";
 /// The thunks, `jmp [slot]`, and their slots. SecuROM fills the slots at startup, so what they
 /// hold on disk isn't what they hold when the plugin runs.
 const ALLOC_THUNK: usize = 0x0041_a02d;
 const ALLOC_SLOT: usize = 0x01eb_d56c;
 const FREE_THUNK: usize = 0x0041_94d3;
 const FREE_SLOT: usize = 0x01eb_7ae4;
-/// mimalloc's `mi_option_arena_reserve`, in KiB.
-const OPTION_ARENA_RESERVE: i32 = 23;
+// `MI_OPTION_ARENA_RESERVE`: mimalloc's `mi_option_arena_reserve`, read from the header it is
+// built from by `build.rs`. The option is in KiB.
+include!(concat!(env!("OUT_DIR"), "/mimalloc_options.rs"));
 const ARENA_RESERVE_KIB: i32 = 64 * 1024;
 
 type AllocFn = unsafe extern "thiscall" fn(usize, usize, u32) -> *mut c_void;
@@ -56,11 +56,9 @@ pub fn enabled() -> bool {
     ENABLED.load(Ordering::Relaxed)
 }
 
-pub fn install() -> Result<Option<String>, String> {
-    match super::var(VARIABLE).as_deref() {
-        Some("off") | Some("0") => return Ok(None),
-        None | Some("mimalloc") | Some("on") | Some("1") => {}
-        Some(v) => return Err(format!("{VARIABLE}={v}: expected mimalloc or off")),
+pub fn install(on: bool) -> Result<Option<String>, String> {
+    if !on {
+        return Ok(None);
     }
     let mut thunk = [0xff, 0x25, 0, 0, 0, 0];
     thunk[2..].copy_from_slice(&(ALLOC_SLOT as u32).to_le_bytes());
@@ -74,11 +72,11 @@ pub fn install() -> Result<Option<String>, String> {
     ORIGINAL_ALLOC.store(alloc_target, Ordering::Relaxed);
     ORIGINAL_FREE.store(free_target, Ordering::Relaxed);
     unsafe {
-        mi::mi_option_set(OPTION_ARENA_RESERVE, ARENA_RESERVE_KIB as _);
+        mi::mi_option_set(MI_OPTION_ARENA_RESERVE, ARENA_RESERVE_KIB as _);
         // Initializes mimalloc before the first game allocation reaches it.
         mi::mi_free(mi::mi_malloc(16));
-        super::write_protected(FREE_SLOT, &(free as FreeFn as usize as u32).to_le_bytes())?;
-        super::write_protected(ALLOC_SLOT, &(alloc as AllocFn as usize as u32).to_le_bytes())?;
+        crate::code::write(FREE_SLOT, &(free as FreeFn as usize as u32).to_le_bytes())?;
+        crate::code::write(ALLOC_SLOT, &(alloc as AllocFn as usize as u32).to_le_bytes())?;
     }
     ENABLED.store(true, Ordering::Relaxed);
     Ok(Some(format!(

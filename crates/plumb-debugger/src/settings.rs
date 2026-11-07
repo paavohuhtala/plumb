@@ -1,59 +1,255 @@
-//! Parsing `plumb-debugger.toml`, the settings file next to the plugin ([`crate::patches::config`]
-//! reads it):
+//! The plugin's settings: `plumb-debugger.toml` next to the plugin, each setting overridden by an
+//! environment variable ([`crate::config`] reads both once).
 //!
 //! ```toml
-//! control = false   # no control channel; on by default
+//! [automation]
+//! control = false     # PLUMB_GAME_CONTROL: the control channel; on by default
+//! skip_intro = true   # PLUMB_GAME_SKIP_INTRO: the intro movies
+//! skip_notice = true  # PLUMB_GAME_SKIP_NOTICE: the notice about packs without a sub-neighbourhood
 //!
 //! [patches]
-//! alloc = "off"     # mimalloc is on by default
-//! refpack = 1
-//! memory_log = 1    # minutes between memory log lines, 0 for none
-//! skip_intro = true # the intro movies, as `plumb game run` skips them
+//! alloc = "off"       # PLUMB_PATCH_ALLOC: mimalloc, on by default
+//! refpack = "verify"  # PLUMB_PATCH_REFPACK: off, on or verify
+//! loadscreen = 32     # PLUMB_PATCH_LOADSCREEN: the loading screens' speed-up, 0 or 2 to 1000
+//! memory_log = 1      # PLUMB_PATCH_MEMORY_LOG: minutes between memory log lines, 0 for none
 //! ```
 //!
-//! Each `[patches]` key is a patch variable's name without `PLUMB_PATCH_`, in lower case.
+//! A setting's variable is `PLUMB_GAME_<KEY>` for `[automation]` and `PLUMB_PATCH_<KEY>` for
+//! `[patches]`. `[automation]` also has `profile` and `profile_functions`, which `plumb game run`
+//! sets for a load profile. A value that doesn't parse leaves the setting at its default.
 
-use std::collections::HashMap;
+use std::fmt;
 
-/// The file's settings.
-#[derive(Debug, Default, PartialEq)]
+pub const FILE: &str = "plumb-debugger.toml";
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
-    /// `[patches]`, keys in lower case, every value as text (`true`, `32`, `"off"` as `off`).
-    pub patches: HashMap<String, String>,
-    /// `control`: whether the plugin serves the control channel.
-    pub control: Option<bool>,
+    pub automation: Automation,
+    pub patches: Patches,
 }
 
-pub fn parse(text: &str) -> Result<Settings, String> {
-    let table = text.parse::<toml::Table>().map_err(|e| e.to_string())?;
-    let control = match table.get("control") {
-        None => None,
-        Some(toml::Value::Boolean(on)) => Some(*on),
-        Some(other) => return Err(format!("control = {other}: expected true or false")),
+#[derive(Debug, Clone, PartialEq)]
+pub struct Automation {
+    /// Whether the plugin serves the control channel.
+    pub control: bool,
+    pub skip_intro: bool,
+    pub skip_notice: bool,
+    /// The load profile.
+    pub profile: bool,
+    /// Functions to time, `<hex address>[=name],…`.
+    pub profile_functions: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Patches {
+    pub alloc: bool,
+    pub refpack: RefPack,
+    /// The loading screens' speed-up factor; 0 is off.
+    pub loadscreen: u32,
+    /// Minutes between memory log lines; 0 is off.
+    pub memory_log: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefPack {
+    Off,
+    On,
+    /// Both decoders on every stream, compared.
+    Verify,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            automation: Automation {
+                control: true,
+                skip_intro: false,
+                skip_notice: false,
+                profile: false,
+                profile_functions: String::new(),
+            },
+            patches: Patches {
+                alloc: true,
+                refpack: RefPack::Off,
+                loadscreen: 0,
+                memory_log: 0,
+            },
+        }
+    }
+}
+
+const AUTOMATION: &str = "automation";
+const PATCHES: &str = "patches";
+
+struct Setting {
+    table: &'static str,
+    key: &'static str,
+    apply: fn(&mut Settings, &str) -> Result<(), String>,
+}
+
+const SETTINGS: &[Setting] = &[
+    Setting {
+        table: AUTOMATION,
+        key: "control",
+        apply: |s, v| flag(v).map(|on| s.automation.control = on),
+    },
+    Setting {
+        table: AUTOMATION,
+        key: "skip_intro",
+        apply: |s, v| flag(v).map(|on| s.automation.skip_intro = on),
+    },
+    Setting {
+        table: AUTOMATION,
+        key: "skip_notice",
+        apply: |s, v| flag(v).map(|on| s.automation.skip_notice = on),
+    },
+    Setting {
+        table: AUTOMATION,
+        key: "profile",
+        apply: |s, v| flag(v).map(|on| s.automation.profile = on),
+    },
+    Setting {
+        table: AUTOMATION,
+        key: "profile_functions",
+        apply: |s, v| {
+            s.automation.profile_functions = v.to_owned();
+            Ok(())
+        },
+    },
+    Setting {
+        table: PATCHES,
+        key: "alloc",
+        apply: |s, v| {
+            s.patches.alloc = match v.to_ascii_lowercase().as_str() {
+                "mimalloc" => true,
+                other => flag(other).map_err(|_| "expected mimalloc or off".to_owned())?,
+            };
+            Ok(())
+        },
+    },
+    Setting {
+        table: PATCHES,
+        key: "refpack",
+        apply: |s, v| {
+            s.patches.refpack = match v.to_ascii_lowercase().as_str() {
+                "verify" => RefPack::Verify,
+                other => match flag(other) {
+                    Ok(true) => RefPack::On,
+                    Ok(false) => RefPack::Off,
+                    Err(_) => return Err("expected on, off or verify".into()),
+                },
+            };
+            Ok(())
+        },
+    },
+    Setting {
+        table: PATCHES,
+        key: "loadscreen",
+        apply: |s, v| {
+            s.patches.loadscreen = v
+                .parse::<u32>()
+                .ok()
+                .filter(|f| *f == 0 || (2..=1000).contains(f))
+                .ok_or("expected 0, or 2 to 1000")?;
+            Ok(())
+        },
+    },
+    Setting {
+        table: PATCHES,
+        key: "memory_log",
+        apply: |s, v| {
+            s.patches.memory_log = v.parse::<u32>().map_err(|_| "expected minutes")?;
+            Ok(())
+        },
+    },
+];
+
+/// A setting's environment variable.
+pub fn variable(table: &str, key: &str) -> String {
+    let prefix = if table == PATCHES {
+        "PLUMB_PATCH_"
+    } else {
+        "PLUMB_GAME_"
     };
-    let patches = match table.get("patches") {
-        None => HashMap::new(),
-        Some(toml::Value::Table(patches)) => patches
-            .iter()
-            .map(|(key, value)| {
-                let value = match value {
-                    toml::Value::String(s) => s.clone(),
-                    other => other.to_string(),
+    format!("{prefix}{}", key.to_ascii_uppercase())
+}
+
+/// A problem with the file or a value, for the log.
+#[derive(Debug, PartialEq)]
+pub struct Problem(pub String);
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// The settings from the file's text, if there is a file, and the environment.
+pub fn resolve(file: Option<&str>, env: impl Fn(&str) -> Option<String>) -> (Settings, Vec<Problem>) {
+    let mut problems = Vec::new();
+    let table = match file.map(str::parse::<toml::Table>) {
+        None => toml::Table::new(),
+        Some(Ok(table)) => table,
+        Some(Err(e)) => {
+            problems.push(Problem(format!("{FILE}: {}", e.message())));
+            toml::Table::new()
+        }
+    };
+    for (name, value) in &table {
+        let known = SETTINGS.iter().any(|s| s.table == name);
+        match value {
+            toml::Value::Table(keys) if known => {
+                for key in keys.keys() {
+                    if !SETTINGS.iter().any(|s| s.table == name && s.key == key) {
+                        problems.push(Problem(format!("{name}.{key}: not a setting")));
+                    }
+                }
+            }
+            _ if known => problems.push(Problem(format!("{name}: expected a table"))),
+            _ => problems.push(Problem(format!("{name}: not a setting"))),
+        }
+    }
+
+    let mut settings = Settings::default();
+    for setting in SETTINGS {
+        let variable = variable(setting.table, setting.key);
+        let from_env = env(&variable).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+        let (value, source) = match from_env {
+            Some(v) => (v, variable),
+            None => {
+                let Some(value) = table
+                    .get(setting.table)
+                    .and_then(toml::Value::as_table)
+                    .and_then(|t| t.get(setting.key))
+                else {
+                    continue;
                 };
-                (key.to_ascii_lowercase(), value)
-            })
-            .collect(),
-        Some(_) => return Err("patches: expected a table".into()),
-    };
-    Ok(Settings { patches, control })
+                let source = format!("{}.{}", setting.table, setting.key);
+                match value {
+                    toml::Value::String(s) => (s.trim().to_owned(), source),
+                    toml::Value::Boolean(_) | toml::Value::Integer(_) => (value.to_string(), source),
+                    other => {
+                        problems.push(Problem(format!(
+                            "{source} = {other}: expected text, a number or a boolean"
+                        )));
+                        continue;
+                    }
+                }
+            }
+        };
+        if let Err(e) = (setting.apply)(&mut settings, &value) {
+            problems.push(Problem(format!("{source} = {value}: {e}")));
+        }
+    }
+    (settings, problems)
 }
 
-/// A yes-or-no setting's value: `1`, `true`, `on` or `yes`, or `0`, `false`, `off` or `no`.
-pub fn flag(value: &str) -> Option<bool> {
+/// A yes-or-no value: `1`, `true`, `on` or `yes`, or `0`, `false`, `off` or `no`.
+fn flag(value: &str) -> Result<bool, String> {
     match value.trim().to_ascii_lowercase().as_str() {
-        "1" | "true" | "on" | "yes" => Some(true),
-        "0" | "false" | "off" | "no" => Some(false),
-        _ => None,
+        "1" | "true" | "on" | "yes" => Ok(true),
+        "0" | "false" | "off" | "no" => Ok(false),
+        _ => Err("expected true or false".into()),
     }
 }
 
@@ -61,46 +257,103 @@ pub fn flag(value: &str) -> Option<bool> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn reads_patches_as_text() {
-        let settings =
-            parse("[patches]\nalloc = \"mimalloc\"\nLoadScreen = 32\nskip_intro = true\nmemory_log = 0\n").unwrap();
-        assert_eq!(settings.patches["alloc"], "mimalloc");
-        assert_eq!(settings.patches["loadscreen"], "32");
-        assert_eq!(settings.patches["skip_intro"], "true");
-        assert_eq!(settings.patches["memory_log"], "0");
-        assert_eq!(settings.control, None);
+    fn file(text: &str) -> (Settings, Vec<Problem>) {
+        resolve(Some(text), |_| None)
     }
 
     #[test]
-    fn reads_control() {
-        assert_eq!(parse("control = false\n").unwrap().control, Some(false));
-        assert_eq!(parse("control = true\n[patches]\n").unwrap().control, Some(true));
-        assert!(parse("control = \"off\"\n").is_err());
+    fn defaults() {
+        let (settings, problems) = resolve(None, |_| None);
+        assert_eq!(settings, Settings::default());
+        assert!(problems.is_empty());
+        assert!(settings.automation.control);
+        assert!(settings.patches.alloc);
+        assert_eq!(settings.patches.refpack, RefPack::Off);
     }
 
     #[test]
-    fn empty_and_missing_tables() {
-        assert_eq!(parse("").unwrap(), Settings::default());
-        assert!(parse("[other]\nx = 1\n").unwrap().patches.is_empty());
-        assert!(parse("patches = 1\n").is_err());
+    fn reads_the_file() {
+        let (settings, problems) = file(
+            "[automation]\ncontrol = false\nskip_intro = true\n\
+             [patches]\nalloc = \"mimalloc\"\nloadscreen = 32\nmemory_log = 1\nrefpack = \"verify\"\n",
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        assert!(!settings.automation.control);
+        assert!(settings.automation.skip_intro);
+        assert!(!settings.automation.skip_notice);
+        assert!(settings.patches.alloc);
+        assert_eq!(settings.patches.loadscreen, 32);
+        assert_eq!(settings.patches.memory_log, 1);
+        assert_eq!(settings.patches.refpack, RefPack::Verify);
     }
 
     #[test]
-    fn rejects_bad_toml() {
-        assert!(parse("[patches\nalloc = 1").is_err());
-        assert!(parse("[patches]\nalloc = \n").is_err());
+    fn the_environment_overrides_the_file() {
+        let env = |name: &str| match name {
+            "PLUMB_GAME_CONTROL" => Some("1".to_owned()),
+            "PLUMB_PATCH_ALLOC" => Some("off".to_owned()),
+            "PLUMB_PATCH_LOADSCREEN" => Some("  ".to_owned()),
+            _ => None,
+        };
+        let (settings, problems) = resolve(Some("[automation]\ncontrol = false\n[patches]\nloadscreen = 8\n"), env);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert!(settings.automation.control);
+        assert!(!settings.patches.alloc);
+        // An empty variable counts as unset.
+        assert_eq!(settings.patches.loadscreen, 8);
+    }
+
+    #[test]
+    fn variables() {
+        assert_eq!(variable("automation", "skip_intro"), "PLUMB_GAME_SKIP_INTRO");
+        assert_eq!(variable("patches", "memory_log"), "PLUMB_PATCH_MEMORY_LOG");
+        for setting in SETTINGS {
+            assert!([AUTOMATION, PATCHES].contains(&setting.table));
+        }
+    }
+
+    #[test]
+    fn bad_values_keep_the_default() {
+        let (settings, problems) =
+            file("[automation]\ncontrol = \"maybe\"\n[patches]\nalloc = 2\nloadscreen = 1\nrefpack = [1]\n");
+        assert_eq!(settings, Settings::default());
+        assert_eq!(problems.len(), 4, "{problems:?}");
+        assert!(problems[0].0.starts_with("automation.control = maybe"));
+    }
+
+    #[test]
+    fn unknown_keys_and_tables() {
+        let (_, problems) = file("control = false\n[patches]\nskip_intro = true\n[other]\nx = 1\n");
+        let mut problems: Vec<_> = problems.into_iter().map(|p| p.0).collect();
+        problems.sort();
+        assert_eq!(
+            problems,
+            [
+                "control: not a setting",
+                "other: not a setting",
+                "patches.skip_intro: not a setting"
+            ]
+        );
+        let (_, problems) = file("patches = 1\n");
+        assert_eq!(problems, [Problem("patches: expected a table".into())]);
+    }
+
+    #[test]
+    fn bad_toml() {
+        let (settings, problems) = file("[patches\nalloc = 1");
+        assert_eq!(settings, Settings::default());
+        assert_eq!(problems.len(), 1);
     }
 
     #[test]
     fn flags() {
         for on in ["1", "true", "On", " yes "] {
-            assert_eq!(flag(on), Some(true), "{on}");
+            assert_eq!(flag(on), Ok(true), "{on}");
         }
         for off in ["0", "false", "OFF", "no"] {
-            assert_eq!(flag(off), Some(false), "{off}");
+            assert_eq!(flag(off), Ok(false), "{off}");
         }
-        assert_eq!(flag("maybe"), None);
-        assert_eq!(flag(""), None);
+        assert!(flag("maybe").is_err());
+        assert!(flag("").is_err());
     }
 }

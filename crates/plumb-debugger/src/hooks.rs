@@ -16,6 +16,7 @@ use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 
 use crate::game::{self, Frame};
 use crate::log;
+use crate::throttle::{Throttle, Verdict};
 
 type StepFn = unsafe extern "thiscall-unwind" fn(thread: usize, frame: usize, arg: i32) -> i32;
 
@@ -32,6 +33,8 @@ static OTHER_THREAD_ID: AtomicU32 = AtomicU32::new(0);
 /// The VM thread of the node running now, for the exception handler.
 static CURRENT_THREAD: AtomicUsize = AtomicUsize::new(0);
 static SAMPLES_LEFT: AtomicU32 = AtomicU32::new(0);
+/// VM error lines: a run of the same error is logged once, and at most 20 per statistics line.
+static VM_ERROR_LINES: Throttle = Throttle::new(20);
 
 const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
 
@@ -61,11 +64,22 @@ pub fn request_samples(count: u32) {
 pub fn log_stats(elapsed: Duration) {
     let nodes = NODES.load(Ordering::Relaxed);
     let delta = nodes.wrapping_sub(NODES_AT_LAST_STATS.swap(nodes, Ordering::Relaxed));
-    if delta == 0 && !DISABLED.load(Ordering::Relaxed) {
+    let unlogged = VM_ERROR_LINES.end_interval();
+    if delta == 0 && unlogged == Default::default() && !DISABLED.load(Ordering::Relaxed) {
         return;
     }
+    let mut errors = String::new();
+    if unlogged.repeats > 0 {
+        errors.push_str(&format!(
+            "; the last VM error logged repeated {} more times",
+            unlogged.repeats
+        ));
+    }
+    if unlogged.suppressed > 0 {
+        errors.push_str(&format!("; {} more VM errors not logged", unlogged.suppressed));
+    }
     log::line(format_args!(
-        "{delta} nodes in {:.1}s ({:.0}/s); VM errors {}; sim thread {}; nodes on other threads {} (last {}){}",
+        "{delta} nodes in {:.1}s ({:.0}/s); VM errors {}{errors}; sim thread {}; nodes on other threads {} (last {}){}",
         elapsed.as_secs_f32(),
         delta as f32 / elapsed.as_secs_f32(),
         VM_ERRORS.load(Ordering::Relaxed),
@@ -160,6 +174,16 @@ unsafe extern "system" fn vm_error_handler(info: *mut EXCEPTION_POINTERS) -> i32
         let depth = game::thread_depth(thread).unwrap_or(0);
         let top = game::thread_top_frame(thread).and_then(Frame::read);
         crate::testing::on_vm_error(thread, code, top.as_ref());
+        let (tree, node) = top.as_ref().map_or((0, 0), |f| (f.tree, f.node));
+        let key = (code as u64) << 48 | (tree as u64) << 32 | (node as u64) << 16 | (thread as u64 >> 2 & 0xffff);
+        let Verdict::Write { previous_repeats } = VM_ERROR_LINES.check(key) else {
+            return;
+        };
+        if previous_repeats > 0 {
+            log::try_line(format_args!(
+                "the VM error before repeated {previous_repeats} more times"
+            ));
+        }
         match top {
             Some(frame) => log::try_line(format_args!(
                 "VM error {code} on OS thread {}: thread {thread:#x} depth {depth} {frame}",

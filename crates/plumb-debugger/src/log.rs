@@ -1,20 +1,23 @@
-//! A line log next to the plugin file, `plumb-debugger.log`.
+//! A line log next to the plugin file, `plumb-debugger.log`, each line stamped with the local
+//! time. The previous session's log moves to `plumb-debugger.log.1` at launch.
 
 use std::fmt::Arguments;
 use std::fs::File;
 use std::io::Write;
 use std::os::windows::ffi::OsStringExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use windows_sys::Win32::System::LibraryLoader::GetModuleFileNameW;
-use windows_sys::Win32::System::SystemInformation::GetTickCount;
+use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+
+const FILE: &str = "plumb-debugger.log";
 
 static LOG: Mutex<Option<File>> = Mutex::new(None);
 static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 /// The folder the plugin was loaded from, once [`open`] has run.
-pub fn plugin_dir() -> Option<&'static std::path::Path> {
+pub fn plugin_dir() -> Option<&'static Path> {
     DIR.get().map(PathBuf::as_path)
 }
 
@@ -25,9 +28,19 @@ pub fn open(module: usize) {
     if let Some(dir) = module_path.parent() {
         let _ = DIR.set(dir.to_path_buf());
     }
-    let path = module_path.with_file_name("plumb-debugger.log");
+    let path = module_path.with_file_name(FILE);
+    rotate(&path, 1);
     if let Ok(file) = File::create(path) {
         *LOG.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
+    }
+}
+
+/// Moves `path` to `<path>.1`, replacing the file there, when it holds at least `min_bytes`.
+pub fn rotate(path: &Path, min_bytes: u64) {
+    if std::fs::metadata(path).is_ok_and(|m| m.len() >= min_bytes) {
+        let mut old = path.as_os_str().to_owned();
+        old.push(".1");
+        let _ = std::fs::rename(path, old);
     }
 }
 
@@ -45,8 +58,29 @@ pub fn try_line(args: Arguments) {
 
 fn write(mut guard: std::sync::MutexGuard<Option<File>>, args: Arguments) {
     if let Some(file) = guard.as_mut() {
-        let ms = unsafe { GetTickCount() };
-        let _ = writeln!(file, "[{:>4}.{:03}] {args}", ms / 1000 % 10_000, ms % 1000);
+        let t = local_time();
+        let _ = writeln!(
+            file,
+            "[{:02}:{:02}:{:02}.{:03}] {args}",
+            t.wHour, t.wMinute, t.wSecond, t.wMilliseconds
+        );
         let _ = file.flush();
     }
+}
+
+fn local_time() -> windows_sys::Win32::Foundation::SYSTEMTIME {
+    unsafe {
+        let mut t = std::mem::zeroed();
+        GetLocalTime(&mut t);
+        t
+    }
+}
+
+/// The local date and time, `YYYY-MM-DD HH:MM:SS`.
+pub fn now() -> String {
+    let t = local_time();
+    format!(
+        "{}-{:02}-{:02} {:02}:{:02}:{:02}",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
+    )
 }

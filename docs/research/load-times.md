@@ -169,21 +169,19 @@ Main-thread shares come from flat sampling at about 470 Hz with no instrumentati
 
 ## Load-time patches
 
-The plugin (`crates/plumb-debugger/src/patches/`) carries the patches worth keeping, since they speed up test runs too. They belong in a separate plugin later, possibly outside this repository. Each checks the bytes it changes first and stays off on a mismatch. `plumb game run` passes the variables through, `plumb game run --profile` reports each patch's counters under `patches`, and the plugin's log repeats them every 60 seconds.
+The plugin (`crates/plumb-debugger/src/patches/`) carries the patches worth keeping, since they speed up test runs too. They belong in a separate plugin later, possibly outside this repository. Each checks the bytes it changes first and stays off on a mismatch. They are the plugin's `[patches]` settings, in `plumb-debugger.toml` or as `PLUMB_PATCH_<KEY>` variables ([debugger.md](../debugger.md#settings)). `plumb game run --profile` reports each patch's counters under `patches`, and the plugin's log repeats them every 60 seconds.
 
-| Variable | Default | What it does |
+| Setting | Default | What it does |
 |---|---|---|
-| `PLUMB_PATCH_ALLOC=mimalloc\|off` | on | The allocate and free slots point at mimalloc. Allocations with flags 0 come from mimalloc, aligned as the game's are (8 bytes at least); flagged and aligned allocations stay with the game's allocator. A free goes to mimalloc when mimalloc owns the block (`mi_is_in_heap_region`) and to the game's free otherwise, so blocks from before the patch are freed where they came from. The slots' run-time values are kept as the originals |
-| `PLUMB_PATCH_LOADSCREEN=<factor>` | off | The loading screens' animation (`LoadScreenAnim_Update`) sees the time since its last update multiplied by `<factor>`, so it plays that much faster: the same frames in the same order, at most four per update. Nothing else reads that time. Only windows whose end frame a loading-screen controller set are scaled; the main menu's neighbourhood previews play at their own speed. Each window's scaled and unscaled updates go to the plugin log when it closes. The progress bar is part of the animation, so it no longer spans the wait. 32 is as fast as 1000, because of the four-frame cap |
-| `PLUMB_PATCH_REFPACK=1\|verify` | off | `RefPack_Decompress` replaced by a clone with word-sized copies (`decode.rs`) that behaves the same on every input; `verify` runs both and counts differences. Worth more on slower CPUs with less cache and with heavier custom content than measured here |
-| `PLUMB_PATCH_MEMORY_LOG=<minutes>` | off | Appends the process's private bytes, address space in use and mimalloc's commit to `plumb-memory.log` next to the plugin |
-
-A game started without the launcher reads the same settings from `plumb-debugger.toml` next to the plugin, keyed by the variable's name without `PLUMB_PATCH_`; a variable in the environment takes precedence:
+| `alloc = "mimalloc" \| "off"` | on | The allocate and free slots point at mimalloc. Allocations with flags 0 come from mimalloc, aligned as the game's are (8 bytes at least); flagged and aligned allocations stay with the game's allocator. A free goes to mimalloc when mimalloc owns the block (`mi_is_in_heap_region`) and to the game's free otherwise, so blocks from before the patch are freed where they came from. The slots' run-time values are kept as the originals |
+| `loadscreen = <factor>` | off | The loading screens' animation (`LoadScreenAnim_Update`) sees the time since its last update multiplied by `<factor>`, so it plays that much faster: the same frames in the same order, at most four per update. Nothing else reads that time. Only windows whose end frame a loading-screen controller set are scaled; the main menu's neighbourhood previews play at their own speed. Each window's scaled and unscaled updates go to the plugin log when it closes. The progress bar is part of the animation, so it no longer spans the wait. 32 is as fast as 1000, because of the four-frame cap |
+| `refpack = "on" \| "verify"` | off | `RefPack_Decompress` replaced by a clone with word-sized copies (`decode.rs`) that behaves the same on every input; `verify` runs both and counts differences. Worth more on slower CPUs with less cache and with heavier custom content than measured here |
+| `memory_log = <minutes>` | off | Appends the process's private bytes, address space in use and mimalloc's commit to `plumb-memory.log` next to the plugin. A log over 1 MB at the start of a session moves to `plumb-memory.log.1` |
 
 ```toml
 [patches]
 loadscreen = 32
-refpack = 1
+refpack = "on"
 memory_log = 1
 ```
 
@@ -305,7 +303,7 @@ Seconds since process creation, mean and range of three runs each, interleaved, 
 
 ## Instruments
 
-- `plumb game run … --profile <file>`: the launcher sets `PLUMB_GAME_PROFILE=1`, and the plugin (`crates/plumb-debugger/src/profile.rs`) records:
+- `plumb game run … --profile <file>`: the launcher turns on the plugin's `profile` setting, and the plugin (`crates/plumb-debugger/src/profile.rs`) records:
   - the state timeline with process, main-thread and system CPU times;
   - the file and sleep detours above;
   - calls to `timeBeginPeriod`/`timeEndPeriod`.

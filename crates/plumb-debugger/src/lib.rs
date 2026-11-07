@@ -5,18 +5,29 @@
 //! framework messages and reports the game state for clients of the control channel ([`control`]),
 //! which also takes screenshots ([`capture`]).
 //!
+//! The load-time patches ([`patches`]) use only the shared layer: settings ([`config`]), the log,
+//! code writes ([`code`]) and the main thread ([`main_thread`]), so they install whether or not
+//! the debugger's VM hooks do.
+//!
 //! The plugin builds only for `i686-pc-windows-msvc` (`cfg(plugin)`); on other targets the crate
-//! holds just the code that can be tested on the host: the RefPack decoder and settings parsing.
+//! holds just the code that can be tested on the host: the RefPack decoder, settings and the log
+//! throttle.
 
 #[cfg_attr(not(plugin), allow(dead_code))]
 mod decode;
 #[cfg_attr(not(plugin), allow(dead_code))]
 mod settings;
+#[cfg_attr(not(plugin), allow(dead_code))]
+mod throttle;
 
 #[cfg(plugin)]
 mod automation;
 #[cfg(plugin)]
 mod capture;
+#[cfg(plugin)]
+mod code;
+#[cfg(plugin)]
+mod config;
 #[cfg(plugin)]
 mod control;
 #[cfg(plugin)]
@@ -29,6 +40,8 @@ mod game;
 mod hooks;
 #[cfg(plugin)]
 mod log;
+#[cfg(plugin)]
+mod main_thread;
 #[cfg(plugin)]
 mod patches;
 #[cfg(plugin)]
