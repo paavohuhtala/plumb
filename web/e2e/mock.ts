@@ -767,7 +767,7 @@ const conflictGroups: ConflictGroups = {
   ],
 };
 
-/** The resources every mod carries identically. */
+/** The resources every mod has with the same contents. */
 const duplicates: Conflict[] = [77, 78, 79].map((n) =>
   grouped({
     key: `plumb:TXTR/1C0532FA/${n}`,

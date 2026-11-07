@@ -1,6 +1,6 @@
 # Mod conflicts
 
-Two mods conflict when both carry the same resource, so the game can use only one of them. The Mods view lists the resources they collide on, grouped by the mods involved. A mod that overrides another on purpose is a patch, not a conflict. The [reference](#reference) below says how the daemon finds them.
+Two mods conflict when both contain a resource with the same key, so the game can use only one of them. The Mods view lists the resources they collide on, grouped by the mods involved. A mod that overrides another on purpose is a patch, not a conflict. The [reference](#reference) below says how the daemon finds them.
 
 ## Load order
 
@@ -10,7 +10,7 @@ The Mods view shows the copy the game loads as **Used** and the others as **Over
 
 ## Conflicts and duplicates
 
-- A **conflict** is a group of mods that carry resources with differing copies, so which copy is used changes what the game does. The view counts groups: "15 conflicts" is 15 groups of mods, and each row shows how many resources it holds.
+- A **conflict** is a group of mods that contain resources with the same keys but differing contents, so which copy is used changes what the game does. The view counts groups: "15 conflicts" is 15 groups of mods, and each row shows how many resources it holds.
 - A **duplicate** is a resource whose copies are identical in every mod. Which one is used makes no difference, so duplicates are counted and listed apart.
 
 Each resource has a category, from its kind, that says what is likely to change when the other copy is used:
@@ -45,11 +45,11 @@ The daemon computes everything here from the user index at request time (`plumb-
 
 Resources are compared by key as the index stores them, with local-group (`0xFFFFFFFF` and `0xFFFFFFFE`) resources keyed by file stem for every package, bonus bundles included. So same-named packages collide on all their local resources, and differently named ones never do ([r3-resource-loading.md](research/r3-resource-loading.md#local-group-0xffffffff-and-groupscache)).
 
-`counts_as_conflict` decides whether a shared key is a conflict at all. Every key carried by two or more packages is, except the ones the game reads per package and never by key: NmaP name maps and the `0xCDB467B8` package record in group 3 ([r3-resource-loading.md](research/r3-resource-loading.md#types-that-dont-override-by-key)). Lighting scripts (`0xADEE8D84`), GZPS and 3IDR resolve by key, last loaded wins, and count like any other.
+`counts_as_conflict` decides whether a shared key is a conflict at all. Every key found in two or more packages is, except the ones the game reads per package and never by key: NmaP name maps and the `0xCDB467B8` package record in group 3 ([r3-resource-loading.md](research/r3-resource-loading.md#types-that-dont-override-by-key)). Lighting scripts (`0xADEE8D84`), GZPS and 3IDR resolve by key, last loaded wins, and count like any other.
 
 ### Groups
 
-Conflicts are grouped by the set of packages carrying the key. A group lists its packages in load order (the last one is used), their common folder under Downloads, the categories of its resources and every resource. Groups without an applying patch come first, then by their most severe category, then by size.
+Conflicts are grouped by the set of packages that contain the key. A group lists its packages in load order (the last one is used), their common folder under Downloads, the categories of its resources and every resource. Groups without an applying patch come first, then by their most severe category, then by size.
 
 Each resource has a category, most severe first:
 
