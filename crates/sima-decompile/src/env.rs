@@ -233,30 +233,82 @@ impl<'a> OwnerEnv<'a> {
     /// can, and `None` if that turns on a tree not known: a missing callee, or the tree a
     /// dynamic push finds.
     pub fn tree_yields(&self, tree: u16) -> Option<bool> {
-        self.tree_yields_with(tree, &|t| self.tree_yields(t))
+        self.tree_yields_with(tree, &|_| None)
     }
 
-    /// [`Self::tree_yields`], with `nested` answering for the trees it calls.
-    pub fn tree_yields_with(&self, tree: u16, nested: &dyn Fn(u16) -> Option<bool>) -> Option<bool> {
+    /// [`Self::tree_yields`], with `answer` giving the answer for a callee it knows, which is
+    /// then taken as it is; the env reads the others itself. The answers for every tree the
+    /// query reaches are found together, as the least fixpoint from "doesn't yield" up through
+    /// "unknown" to "yields", so trees calling each other get the same answer whichever is asked
+    /// first. An env answers with one `answer` throughout.
+    pub fn tree_yields_with(&self, tree: u16, answer: &dyn Fn(u16) -> Option<Option<bool>>) -> Option<bool> {
         if let Some(&known) = self.yields.borrow().get(&tree) {
             return known;
         }
-        // Recursion adds nothing a tree doesn't do itself.
-        self.yields.borrow_mut().insert(tree, Some(false));
-        let result = self.callee(tree).and_then(|bhav| {
-            let t = Tree::from_bhav(&bhav);
-            let mut known = Some(false);
-            for n in reachable(&t).filter_map(|i| t.nodes.get(i)) {
-                let e = effects(n, None);
-                match e.push.yields(e.yields, nested) {
-                    Some(true) => return Some(true),
-                    Some(false) => {}
-                    None => known = None,
+        // The trees the query reaches that the env reads itself, with the pushes of their
+        // reachable nodes; `None` for a tree that's missing.
+        let mut trees: HashMap<u16, Option<Vec<(Push, bool)>>> = HashMap::new();
+        let mut todo = vec![tree];
+        while let Some(t) = todo.pop() {
+            if trees.contains_key(&t) || self.yields.borrow().contains_key(&t) {
+                continue;
+            }
+            let pushes = self.callee(t).map(|bhav| {
+                let tree = Tree::from_bhav(&bhav);
+                reachable(&tree)
+                    .filter_map(|i| tree.nodes.get(i))
+                    .map(|n| {
+                        let e = effects(n, None);
+                        (e.push, e.yields)
+                    })
+                    .collect::<Vec<_>>()
+            });
+            for (push, _) in pushes.iter().flatten() {
+                if let Push::Tree(c) = *push
+                    && answer(c).is_none()
+                {
+                    todo.push(c);
                 }
             }
-            known
-        });
-        self.yields.borrow_mut().insert(tree, result);
+            trees.insert(t, pushes);
+        }
+        // Ordered false < unknown < true; each tree only goes up, so the iteration settles.
+        let rank = |y: Option<bool>| match y {
+            Some(false) => 0,
+            None => 1,
+            Some(true) => 2,
+        };
+        let mut found: HashMap<u16, Option<bool>> = trees
+            .iter()
+            .map(|(&t, p)| (t, if p.is_some() { Some(false) } else { None }))
+            .collect();
+        loop {
+            let mut changed = false;
+            for (&t, pushes) in &trees {
+                let Some(pushes) = pushes else { continue };
+                let callee = |c: u16| match answer(c) {
+                    Some(a) => a,
+                    None => found
+                        .get(&c)
+                        .copied()
+                        .unwrap_or_else(|| self.yields.borrow().get(&c).copied().flatten()),
+                };
+                let y = pushes
+                    .iter()
+                    .map(|&(push, own)| push.yields(own, callee))
+                    .max_by_key(|&y| rank(y))
+                    .unwrap_or(Some(false));
+                if rank(y) > rank(found[&t]) {
+                    found.insert(t, y);
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        let result = found.get(&tree).copied().flatten();
+        self.yields.borrow_mut().extend(found);
         result
     }
 
@@ -464,5 +516,58 @@ impl Results {
     /// The results mask of tree `tree` in `group`.
     pub fn get(&self, group: u32, tree: u16) -> u8 {
         self.0.get(&(group, tree)).copied().unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::borrow::Cow;
+    use std::collections::BTreeMap;
+
+    use plumb_source::sima::Map;
+
+    use super::*;
+
+    /// Global trees 0x0100 and 0x0101 call each other, and 0x0101 then sleeps.
+    fn cycle() -> BTreeMap<ResourceKey, Cow<'static, [u8]>> {
+        let src = r#"
+bhav 0x0100 "A" {
+    format 0x8009
+    args 0
+    locals 0
+    tree_version 0x00000000
+
+    call global 0x0101 (0)                       -> true else false
+}
+
+bhav 0x0101 "B" {
+    format 0x8009
+    args 1
+    locals 0
+    tree_version 0x00000000
+
+    call global 0x0100 ()                        -> n1 else n1
+n1:
+    sleep(ticks: param[0])                        -> true
+}
+"#;
+        simantics_asm::assemble(src)
+            .unwrap()
+            .into_iter()
+            .map(|a| (bhav_key(GLOBAL_GROUP, a.instance as u16), Cow::Owned(a.bhav.to_bytes())))
+            .collect()
+    }
+
+    /// Trees that call each other get the same answer whichever is asked first.
+    #[test]
+    fn yields_in_a_cycle_dont_depend_on_the_order() {
+        let resources = cycle();
+        let map = Map(&resources);
+        for order in [[0x0100, 0x0101], [0x0101, 0x0100]] {
+            let env = OwnerEnv::new(&map, Symbols::new(), None, None);
+            for tree in order {
+                assert_eq!(env.tree_yields(tree), Some(true), "{tree:#X} asked after {order:X?}");
+            }
+        }
     }
 }

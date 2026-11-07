@@ -129,8 +129,8 @@ pub struct Summary {
     /// Reaches a frame whose tree isn't known statically (Run Functional Tree, Run Tree by
     /// Name, Lua, …).
     pub dynamic: bool,
-    /// Reaches a dynamic frame that may yield: a pushed functional, named or chosen action
-    /// tree.
+    /// Reaches a dynamic frame that may yield: a tree found at run time (a functional, named,
+    /// chosen action, interaction or routing failure tree) that doesn't run to completion at once.
     pub dynamic_yield: bool,
     /// Reaches a static call that doesn't resolve.
     pub unresolved: bool,
@@ -336,7 +336,15 @@ fn summarize_unit<'s>(unit: &Unit, summary: impl Fn(usize) -> Option<&'s Summary
                 _ => {}
             }
         }
-        s.yields |= e.yields;
+        // A pushed frame yields as its push says: a run mode of Run Tree by Name and a Lua
+        // script finish at once, other dynamic pushes are unknown unless the node itself yields.
+        match e.push {
+            Push::Tree(_) => s.yields |= e.yields,
+            push => match push.yields(e.yields, |_| None) {
+                Some(y) => s.yields |= y,
+                None => s.dynamic_yield = true,
+            },
+        }
         match e.world {
             World::Engine(k) => s.engine.insert(k),
             World::Data => s.data = true,
@@ -344,7 +352,6 @@ fn summarize_unit<'s>(unit: &Unit, summary: impl Fn(usize) -> Option<&'s Summary
         }
         s.data |= !e.world_reads.is_empty() || !e.world_writes.is_empty();
         s.dynamic |= e.push.is_dynamic();
-        s.dynamic_yield |= matches!(e.push, Push::Function | Push::Named | Push::FoundAction);
         if let Push::Tree(_) = e.push {
             match callee(i) {
                 Some(c) => {

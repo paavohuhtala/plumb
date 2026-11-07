@@ -375,7 +375,7 @@ pub fn yielding_guards(resources: &dyn Resources, symbols: &PackageSymbols) -> V
 
 /// Whether `tree` reaches a node that yields through trees `env` holds.
 fn seen_to_yield(env: &OwnerEnv, tree: u16) -> bool {
-    env.tree_yields_with(tree, &|t| Some(seen_to_yield(env, t))) == Some(true)
+    env.tree_yields(tree) == Some(true)
 }
 
 /// What [`convert`] did.

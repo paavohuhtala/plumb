@@ -1050,7 +1050,8 @@ impl SourceEnv<'_> {
                 Agreement::Agreed { yields, .. } | Agreement::Divergent { yields, .. } => yields,
             };
         }
-        self.owner.tree_yields_with(tree, &|t| self.tree_yields(t))
+        self.owner
+            .tree_yields_with(tree, &|t| self.for_users(t).then(|| self.tree_yields(t)))
     }
 }
 
