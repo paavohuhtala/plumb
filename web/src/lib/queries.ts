@@ -55,6 +55,15 @@ export const useRead = (key: string, copy: string | null = null, enabled = true)
     enabled,
   });
 
+/** Two copies of a resource compared as bytes, for those without a text form: where and how much they differ. A side
+ *  is a key and the content hash of the copy, none for the copy in use. */
+export const useBytesDiff = (a: [string, string | null], b: [string, string | null], enabled = true) =>
+  useQuery({
+    queryKey: ["compare-bytes", a, b],
+    queryFn: () => getJson("compare/bytes", { a: a[0], a_copy: a[1] ?? undefined, b: b[0], b_copy: b[1] ?? undefined }),
+    enabled,
+  });
+
 /** A resource's decompressed bytes, of the copy in use or of the copy with content hash `copy`. */
 export const useBytes = (key: string, copy: string | null = null, enabled = true) =>
   useQuery({

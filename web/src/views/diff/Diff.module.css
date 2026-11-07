@@ -156,3 +156,54 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* A hex dump of the bytes that differ: offset, then each side's bytes and their text. */
+.dump {
+  display: table;
+  width: max-content;
+  max-width: 100%;
+  border-collapse: collapse;
+  overflow-x: auto;
+}
+
+.dump th,
+.dump td {
+  padding: 0 10px;
+  white-space: pre;
+}
+
+.dump thead th {
+  color: var(--muted);
+  font-weight: 500;
+  text-align: left;
+}
+
+.dump .offset {
+  color: var(--muted);
+  font-weight: 400;
+  text-align: right;
+}
+
+.hex span {
+  margin-right: 0.6ch;
+}
+
+.hex span[data-changed],
+.ascii span[data-changed] {
+  border-radius: var(--r-sm);
+}
+
+.dump td:nth-child(2) span[data-changed],
+.dump td:nth-child(3) span[data-changed] {
+  background: color-mix(in srgb, var(--err) 18%, transparent);
+}
+
+.dump td:nth-child(4) span[data-changed],
+.dump td:nth-child(5) span[data-changed] {
+  background: color-mix(in srgb, var(--ok) 20%, transparent);
+}
+
+.ascii {
+  color: var(--muted);
+  border-right: 1px solid var(--line-soft);
+}

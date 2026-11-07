@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { entityKind } from "../../lib/keys";
 import type { Syntax } from "../../api/Syntax";
 import { Segmented } from "../../ui/Segmented";
+import { BinaryDiff } from "./BinaryDiff";
 import { DiffTable } from "./DiffTable";
 import { useSideText } from "./side";
 import { defaultPair, versionsOf, type Version } from "./versions";
@@ -57,6 +58,10 @@ export function VersionDiff({ resourceKey, owner = null }: { resourceKey: string
   const a = useSideText(left ? { key: resourceKey, copy: left } : null, syntax, owner);
   const b = useSideText(right ? { key: resourceKey, copy: right } : null, syntax, owner);
 
+  // The two versions differ in content by definition: where their text doesn't show it, or there is none, the bytes do.
+  const bytes =
+    !!a.data && !!b.data && (a.data.raw || b.data.raw || (!tree && a.data.text.join("\n") === b.data.text.join("\n")));
+
   const failed = stack.error ?? history.error;
   if (failed)
     return (
@@ -88,7 +93,10 @@ export function VersionDiff({ resourceKey, owner = null }: { resourceKey: string
           {(a.error ?? b.error)!.message}
         </Note>
       )}
-      {a.data && b.data && (
+      {bytes && left && right && (
+        <BinaryDiff left={{ key: resourceKey, copy: left }} right={{ key: resourceKey, copy: right }} />
+      )}
+      {!bytes && a.data && b.data && (
         <DiffTable
           left={a.data}
           right={b.data}

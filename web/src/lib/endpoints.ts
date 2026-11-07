@@ -1,6 +1,7 @@
 // What each of the daemon's JSON endpoints answers, by its path under /api/. The query hooks fetch through it and
 // the end-to-end tests' mock daemon is checked against it, so the two can't drift apart.
 import type { CallTree } from "../api/CallTree";
+import type { BytesDiff } from "../api/BytesDiff";
 import type { Category } from "../api/Category";
 import type { ColourOptions } from "../api/ColourOptions";
 import type { ConflictGroups } from "../api/ConflictGroups";
@@ -54,6 +55,7 @@ export type Endpoints = {
   colours: ColourOptions;
   mods: Mods;
   "mods/package": ModDetail;
+  "compare/bytes": BytesDiff;
   "conflicts/groups": ConflictGroups;
   "conflicts/duplicates": ConflictPage;
   "game-mods": GameMods;
