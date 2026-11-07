@@ -32,6 +32,15 @@ pub enum DbpfError {
     },
     #[error("resource {key}: {source}")]
     Decompress { key: ResourceKey, source: RefPackError },
+    #[error(
+        "its resources expand to {declared} bytes, past the {budget}-byte budget for a {file_len}-byte package; \
+         its entries share stored bytes or overstate their size"
+    )]
+    OverBudget {
+        declared: u64,
+        budget: u64,
+        file_len: usize,
+    },
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -45,6 +54,16 @@ pub enum WriteError {
     #[error("the package would exceed 4 GiB")]
     TooLarge,
 }
+
+/// The most bytes reading every resource of a package may give, as a multiple of the file's size.
+/// RefPack expands at most about 257 times (a 4-byte command copies 1028 bytes), and the most
+/// any package of the UC install, the sampled Downloads or their saves expands is 177 times, so
+/// only entries that share stored bytes or headers that overstate their size reach this.
+pub const EXPANSION_RATIO: u64 = 512;
+
+/// The most bytes reading every resource of a package may give, whatever its size. The largest
+/// package of the installed game expands to 629 MB.
+pub const EXPANSION_CEILING: u64 = 4 << 30;
 
 /// The key Maxis and SimPE give the compression directory.
 pub const DIR_KEY: ResourceKey = ResourceKey::new(TypeId::DIR, 0xE86B_1EEF, 0x286B_1F03, 0);
@@ -171,6 +190,10 @@ pub enum Anomaly {
     DirSizeMismatch { key: ResourceKey, dir: u32, header: u32 },
     /// The same key occurs more than once in the index.
     DuplicateKey(ResourceKey),
+    /// An entry points at the same stored bytes as an earlier one.
+    AliasedEntry { key: ResourceKey, first: ResourceKey },
+    /// An entry's stored bytes overlap another entry's.
+    OverlappingEntry { key: ResourceKey, other: ResourceKey },
 }
 
 /// A DBPF package held in memory.
@@ -182,6 +205,8 @@ pub struct Package {
     data: Bytes,
     /// Each key's first entry.
     by_key: HashMap<ResourceKey, usize>,
+    /// What reading every resource gives, as the entries declare it.
+    declared_len: u64,
 }
 
 /// A package file's bytes: read into memory, or mapped.
@@ -255,6 +280,7 @@ impl Package {
         for entry in &entries {
             slice(&data, "resource", entry.offset, entry.size.into())?;
         }
+        report_shared_bytes(&entries, &mut anomalies);
 
         let hole_len = u64::from(header.hole_count) * 8;
         let holes = slice(&data, "hole index", header.hole_offset, hole_len)?
@@ -282,6 +308,14 @@ impl Package {
         }
 
         apply_compression_directory(&data, format, &mut entries, &mut anomalies);
+        let declared_len = entries
+            .iter()
+            .filter(|e| e.key.type_id != TypeId::DIR)
+            .map(|e| match (e.dir_size, refpack::Header::parse(&data[stored_range(e)])) {
+                (Some(_), Ok(h)) => u64::from(h.uncompressed_len),
+                _ => u64::from(e.size),
+            })
+            .sum();
 
         Ok(Self {
             header,
@@ -290,6 +324,34 @@ impl Package {
             anomalies,
             data,
             by_key,
+            declared_len,
+        })
+    }
+
+    /// The bytes reading every resource but the compression directory gives, as declared: the
+    /// RefPack header's size for a compressed resource, the stored size for any other.
+    pub fn declared_len(&self) -> u64 {
+        self.declared_len
+    }
+
+    /// The most [`Package::declared_len`] may be for this package: [`EXPANSION_RATIO`] times
+    /// the file's size, at most [`EXPANSION_CEILING`].
+    pub fn budget(&self) -> u64 {
+        (self.file_len() as u64)
+            .saturating_mul(EXPANSION_RATIO)
+            .min(EXPANSION_CEILING)
+    }
+
+    /// Fails if reading every resource would give more than [`Package::budget`]. Whatever reads
+    /// a whole package checks this first; one resource is bounded by RefPack's 16 MB limit.
+    pub fn check_budget(&self) -> Result<(), DbpfError> {
+        if self.declared_len <= self.budget() {
+            return Ok(());
+        }
+        Err(DbpfError::OverBudget {
+            declared: self.declared_len,
+            budget: self.budget(),
+            file_len: self.file_len(),
         })
     }
 
@@ -515,6 +577,39 @@ fn slice<'a>(data: &'a [u8], what: &'static str, offset: u32, len: u64) -> Resul
     }
 }
 
+/// Reports entries that share stored bytes: each entry with the same range as an earlier one,
+/// and each that overlaps the earlier entry reaching furthest. Empty entries share nothing.
+fn report_shared_bytes(entries: &[Entry], anomalies: &mut Vec<Anomaly>) {
+    let end = |e: &Entry| u64::from(e.offset) + u64::from(e.size);
+    let mut order: Vec<&Entry> = entries.iter().filter(|e| e.size > 0).collect();
+    order.sort_by_key(|e| (e.offset, e.size));
+    let mut run: Option<&Entry> = None;
+    let mut furthest: Option<&Entry> = None;
+    for entry in order {
+        if let Some(first) = run
+            && (first.offset, first.size) == (entry.offset, entry.size)
+        {
+            anomalies.push(Anomaly::AliasedEntry {
+                key: entry.key,
+                first: first.key,
+            });
+            continue;
+        }
+        run = Some(entry);
+        if let Some(other) = furthest
+            && u64::from(entry.offset) < end(other)
+        {
+            anomalies.push(Anomaly::OverlappingEntry {
+                key: entry.key,
+                other: other.key,
+            });
+        }
+        if furthest.is_none_or(|f| end(entry) > end(f)) {
+            furthest = Some(entry);
+        }
+    }
+}
+
 /// Parses the compression directory records in the given format.
 fn parse_dir(dir: &[u8], format: IndexFormat) -> Vec<(ResourceKey, u32)> {
     dir.chunks_exact(format.dir_entry_len())
@@ -627,6 +722,7 @@ mod tests {
 
             let package = Package::parse(bytes.clone()).unwrap();
             assert_eq!(package.anomalies, []);
+            package.check_budget().unwrap();
             assert_eq!(package.header.index_format(), format);
             let read = |k| package.read(package.find(&k).unwrap()).unwrap().into_owned();
             assert_eq!(read(key(1, resource)), b"plain");
@@ -702,6 +798,112 @@ mod tests {
             package.read(package.find(&key(1, 0)).unwrap()).unwrap().as_ref(),
             b"first"
         );
+    }
+
+    #[test]
+    fn reports_entries_sharing_bytes() {
+        let mut writer = PackageWriter::new(IndexFormat::Long);
+        writer.add(key(1, 0), b"first", Compression::None).unwrap();
+        writer.add(key(2, 0), b"second", Compression::None).unwrap();
+        writer.add(key(3, 0), b"third", Compression::None).unwrap();
+        let mut bytes = writer.write().unwrap();
+        let index = u32::from_le_bytes(bytes[40..44].try_into().unwrap()) as usize;
+        let word = |bytes: &[u8], at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let first_offset = word(&bytes, index + 16);
+        // The second entry starts inside the first; the third is the first again.
+        bytes[index + 24 + 16..index + 24 + 20].copy_from_slice(&(first_offset + 2).to_le_bytes());
+        bytes[index + 48 + 16..index + 48 + 20].copy_from_slice(&first_offset.to_le_bytes());
+        let package = Package::parse(bytes).unwrap();
+        assert_eq!(
+            package.anomalies,
+            [
+                Anomaly::AliasedEntry {
+                    key: key(3, 0),
+                    first: key(1, 0)
+                },
+                Anomaly::OverlappingEntry {
+                    key: key(2, 0),
+                    other: key(1, 0)
+                },
+            ]
+        );
+        assert_eq!(
+            package.read(package.find(&key(3, 0)).unwrap()).unwrap().as_ref(),
+            b"first"
+        );
+    }
+
+    /// A package of `copies` entries that all point at one RefPack blob of 1 MiB of zeros, with
+    /// a compression directory listing each.
+    fn aliased_package(copies: u32) -> Vec<u8> {
+        let len = 1 << 20;
+        let blob = refpack::compress(&vec![0; len]).unwrap();
+        let mut out = vec![0; HEADER_LEN];
+        let mut index = Vec::new();
+        let mut dir = Vec::new();
+        for i in 0..copies {
+            push_key(&mut dir, &key(i, 0), IndexFormat::Long);
+            dir.extend_from_slice(&(len as u32).to_le_bytes());
+            push_key(&mut index, &key(i, 0), IndexFormat::Long);
+            index.extend_from_slice(&(HEADER_LEN as u32).to_le_bytes());
+            index.extend_from_slice(&(blob.len() as u32).to_le_bytes());
+        }
+        out.extend_from_slice(&blob);
+        push_key(&mut index, &DIR_KEY, IndexFormat::Long);
+        index.extend_from_slice(&(out.len() as u32).to_le_bytes());
+        index.extend_from_slice(&(dir.len() as u32).to_le_bytes());
+        out.extend_from_slice(&dir);
+        let index_offset = out.len() as u32;
+        out.extend_from_slice(&index);
+        let mut put = |offset: usize, value: u32| out[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        put(4, 1);
+        put(8, 1);
+        put(32, 7);
+        put(36, copies + 1);
+        put(40, index_offset);
+        put(44, index.len() as u32);
+        put(60, 2);
+        out[0..4].copy_from_slice(MAGIC);
+        out
+    }
+
+    #[test]
+    fn aliased_entries_exceed_the_budget() {
+        let package = Package::parse(aliased_package(2000)).unwrap();
+        assert!(package.file_len() < 100_000, "{}", package.file_len());
+        let aliased = package
+            .anomalies
+            .iter()
+            .filter(|a| matches!(a, Anomaly::AliasedEntry { first, .. } if *first == key(0, 0)))
+            .count();
+        assert_eq!(aliased, 1999);
+        assert_eq!(package.declared_len(), 2000 << 20);
+        match package.check_budget() {
+            Err(DbpfError::OverBudget {
+                declared,
+                budget,
+                file_len,
+            }) => {
+                assert_eq!(declared, 2000 << 20);
+                assert_eq!(file_len, package.file_len());
+                assert_eq!(budget, file_len as u64 * EXPANSION_RATIO);
+            }
+            other => panic!("expected an over-budget package, got {other:?}"),
+        }
+        // Any one entry still reads.
+        assert_eq!(package.read(&package.entries[1999]).unwrap().len(), 1 << 20);
+    }
+
+    #[test]
+    fn ordinary_packages_are_within_the_budget() {
+        let mut writer = PackageWriter::new(IndexFormat::Long);
+        writer.add(key(1, 0), b"plain", Compression::None).unwrap();
+        // As compressible as RefPack allows.
+        writer.add(key(2, 0), &vec![0; 1 << 20], Compression::RefPack).unwrap();
+        let package = Package::parse(writer.write().unwrap()).unwrap();
+        assert_eq!(package.anomalies, []);
+        assert_eq!(package.declared_len(), 5 + (1 << 20));
+        package.check_budget().unwrap();
     }
 
     #[test]

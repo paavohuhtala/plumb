@@ -60,6 +60,7 @@ pub fn unpack_with(
     if let Some(Anomaly::DuplicateKey(key)) = package.anomalies.iter().find(|a| matches!(a, Anomaly::DuplicateKey(_))) {
         bail!("{key} occurs twice; a source tree holds one resource per key");
     }
+    package.check_budget()?;
     let symbols = PackageSymbols::layered(package, base);
     let layout = Layout::new(package, &symbols, only);
 
@@ -626,6 +627,28 @@ mod tests {
         assert_eq!(path(TypeId::TRCN), path(TypeId::BCON));
         assert!(unpacked.tree.files.contains_key(&path(TypeId::BCON)));
         assert_eq!(unpacked.toml, 2, "the OBJD and the BCON with its TRCN");
+    }
+
+    #[test]
+    fn packages_over_the_budget_are_refused() {
+        // A RefPack header claiming 16 MB over an empty command stream.
+        let mut raw = vec![10, 0, 0, 0, 0x10, 0xFB, 0xFF, 0xFF, 0xFF, 0xFC];
+        raw[0] = raw.len() as u8;
+        let mut writer = plumb_core::dbpf::PackageWriter::new(plumb_core::dbpf::IndexFormat::Long);
+        let key = ResourceKey::new(TypeId::BHAV, 0x7F00_0001, 0x1000, 0);
+        writer.add_stored(key, &raw, Some(0xFF_FFFF)).unwrap();
+        let package = Package::parse(writer.write().unwrap()).unwrap();
+        let err = unpack(&package, None).unwrap_err();
+        assert!(
+            matches!(
+                err.downcast_ref(),
+                Some(plumb_core::dbpf::DbpfError::OverBudget {
+                    declared: 0xFF_FFFF,
+                    ..
+                })
+            ),
+            "{err}"
+        );
     }
 
     #[test]

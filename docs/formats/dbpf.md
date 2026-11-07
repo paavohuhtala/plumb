@@ -41,6 +41,14 @@ Long form (24 bytes): `type, group, instance, resource, offset, size`.
 
 Duplicate keys occur: in neighborhood packages (type `0xEBFEE33F`, a few dozen per neighborhood) and rarely in mods. The game uses the first index entry ([r3-resource-loading.md](../research/r3-resource-loading.md#which-copy-wins), tested in game).
 
+No package in the UC install or the sampled Downloads has entries that share stored bytes, at the same range or overlapping. The reader reports them as anomalies.
+
+## Decompression budget
+
+Entries that share one compressed blob let a small file declare gigabytes of resources: 2,000 entries over one blob make 153 KB expand to 32 GB. `Package::check_budget` therefore caps what reading every resource gives, counting a compressed resource at its RefPack header's size and any other at its stored size, at 512 times the file's size and at most 4 GiB. `plumb unpack` refuses a package over it, and indexing records the package as an error without reading its resources.
+
+RefPack expands at most about 257 times. Over the UC install, the sampled Downloads and their saves the largest ratio is 177 (a 1.8 KB Sims3D package) and the largest total 629 MB (`Sims13.package` of the base game).
+
 ## Hole index
 
 `hole count` records of `(offset, size)` marking free space left by editors. 537 packages in the UC install and 62 in the sampled Downloads have holes, mostly neighbourhood and other in-game-saved packages. Readers can ignore holes; writers should not emit them.

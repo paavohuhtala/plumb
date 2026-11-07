@@ -334,7 +334,8 @@ impl Index {
 }
 
 /// A package file's hash and header, and its entries, every one decompressed and hashed. The
-/// compression directory is left out: it describes the package, not a resource.
+/// compression directory is left out: it describes the package, not a resource. A package whose
+/// entries expand past its budget is an error, so none of it is decompressed.
 fn read_package(path: &Path) -> ReadFile {
     let data = match std::fs::read(path) {
         Ok(data) => data,
@@ -351,7 +352,10 @@ fn read_package(path: &Path) -> ReadFile {
         Ok(package) => ReadFile {
             hash,
             created: Some(package.header.created),
-            rows: Ok(entry_rows(&package)),
+            rows: package
+                .check_budget()
+                .map(|()| entry_rows(&package))
+                .map_err(|e| e.to_string()),
         },
         Err(e) => ReadFile {
             hash,
