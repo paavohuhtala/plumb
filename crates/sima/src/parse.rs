@@ -54,9 +54,11 @@ struct P<'a> {
 pub const MAX_NESTING: usize = 256;
 
 /// Text nested deeper than this, by a count that doesn't recurse, is parsed on a thread of its
-/// own with [`DEEP_STACK`]: a level of blocks takes tens of kilobytes of stack in a debug build,
-/// more than a 1 MB main thread or the language server's 2 MB one holds at the limit.
-const INLINE_NESTING: usize = 8;
+/// own with [`DEEP_STACK`]: a level of blocks takes tens of kilobytes of stack in a debug build
+/// and about 8 KB in a release build, so the limit is more than a 1 MB main thread or the
+/// language server's 2 MB one holds. Shallower text parses in place, since spawning a thread
+/// per parse is slow when many threads parse at once.
+const INLINE_NESTING: usize = if cfg!(debug_assertions) { 8 } else { 32 };
 const DEEP_STACK: usize = 256 << 20;
 
 /// How deep `src` might nest, from its brackets and runs of `!`, without recursing. It may count

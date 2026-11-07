@@ -132,6 +132,8 @@ pub struct Stats {
     pub method_typed: usize,
     /// The trees with the most gotos.
     pub most_gotos: Vec<(usize, String)>,
+    /// The trees that took longest to decompile and check, in milliseconds, with their nodes.
+    pub slowest: Vec<(f64, usize, String)>,
     /// Gotos into irreducible regions, out of loops, and forward.
     pub goto_kinds: [usize; 3],
     /// Gotos by the nodes their target dominates: 1, 2–3, 4–7, 8–15, more.
@@ -195,6 +197,8 @@ impl Stats {
         self.most_gotos.extend(o.most_gotos);
         self.most_gotos.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
         self.most_gotos.truncate(MAX_EXAMPLES);
+        self.slowest.extend(o.slowest);
+        keep_slowest(&mut self.slowest);
         for k in 0..3 {
             self.goto_kinds[k] += o.goto_kinds[k];
         }
@@ -325,6 +329,7 @@ fn survey_package(
         let at = || format!("{} {} {}", file.source, file.relative_path(), entry.key);
         stats.trees += 1;
         stats.nodes += bhav.nodes.len();
+        let tree_started = Instant::now();
         let result = catch_unwind(AssertUnwindSafe(|| {
             let mut with = sima::With {
                 results: Some(results.clone()),
@@ -339,6 +344,12 @@ fn survey_package(
             }
             sima::decompile_checked(&package, &symbols, entry.key, &bhav, true, &with)
         }));
+        stats
+            .slowest
+            .push((tree_started.elapsed().as_secs_f64() * 1000.0, bhav.nodes.len(), at()));
+        if stats.slowest.len() > 4 * MAX_EXAMPLES {
+            keep_slowest(&mut stats.slowest);
+        }
         let Ok((text, d, checks)) = result else {
             stats.panics += 1;
             stats.examples.push(format!("panic: {}", at()));
@@ -504,7 +515,13 @@ fn survey_package(
     }
     stats.most_gotos.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
     stats.most_gotos.truncate(MAX_EXAMPLES);
+    keep_slowest(&mut stats.slowest);
     stats
+}
+
+fn keep_slowest(slowest: &mut Vec<(f64, usize, String)>) {
+    slowest.sort_by(|a, b| b.0.total_cmp(&a.0));
+    slowest.truncate(MAX_EXAMPLES);
 }
 
 /// The object type the synthetic library gives a tree's objects: its object's for a private
@@ -1143,6 +1160,12 @@ fn report(install: &Stats, downloads: &Stats, seconds: f64) -> String {
             trees.sort_by(|a, b| b.0.iter().sum::<usize>().cmp(&a.0.iter().sum()).then(a.1.cmp(&b.1)));
             for (k, at) in trees.into_iter().take(MAX_EXAMPLES) {
                 writeln!(w, "- {} ({}, {}, {}): {at}", k.iter().sum::<usize>(), k[0], k[1], k[2]).unwrap();
+            }
+        }
+        if !s.slowest.is_empty() {
+            writeln!(w, "\nSlowest trees to decompile and check:\n").unwrap();
+            for (ms, nodes, at) in &s.slowest {
+                writeln!(w, "- {ms:.0} ms, {nodes} nodes: {at}").unwrap();
             }
         }
         if !s.examples.is_empty() {
