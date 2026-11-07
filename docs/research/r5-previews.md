@@ -390,4 +390,3 @@ Each with what would settle it:
 1. Whether the thumbnail rig, which has no ambient light, uses plain `colour × intensity` (the lot formula with ambient 0), and whether objects receive the `Sims`-group eyefill. Settle by logging the constants while a buy-mode thumbnail renders.
 2. MMAT run time: how an object's state picks the `objectStateIndex` variant, and the order of swatches in design mode. Settle with RE of the material-state code behind primitive `0x6D` and the swatch panel.
 3. The wall UV generator and diagonal walls. Settle with RE of the wall mesh builder or a capture of a wall's vertex buffer.
-4. The resource word hashed into custom floor and wall thumbnail keys. Settle with a breakpoint on the hash call.
