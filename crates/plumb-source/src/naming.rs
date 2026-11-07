@@ -147,7 +147,8 @@ pub(crate) fn parse_raw_name(file: &str, group: u32) -> Option<ResourceKey> {
         .then_some(ResourceKey::new(type_id, group, instance, resource))
 }
 
-/// Lowercase ASCII letters and digits, other runs replaced by `-`, at most [`SLUG_LEN`] long.
+/// Lowercase ASCII letters and digits, other runs replaced by `-`, at most [`SLUG_LEN`] long,
+/// with `_` after a name Windows reserves ([`is_device_name`]).
 pub fn slug(name: &str) -> String {
     let mut s = String::new();
     for c in name.chars() {
@@ -158,7 +159,24 @@ pub fn slug(name: &str) -> String {
         }
     }
     s.truncate(SLUG_LEN);
-    s.trim_end_matches('-').to_owned()
+    let mut s = s.trim_end_matches('-').to_owned();
+    // `_` can't occur in a slug otherwise, so the suffixed name is free.
+    if is_device_name(&s) {
+        s.push('_');
+    }
+    s
+}
+
+/// True if Windows reserves `name` for a device (`con`, `prn`, `aux`, `nul`, `com0`–`com9`,
+/// `lpt0`–`lpt9`), in any case, with or without an extension.
+pub fn is_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default().trim_end_matches(' ');
+    let stem = stem.to_ascii_lowercase();
+    match stem.as_bytes() {
+        b"con" | b"prn" | b"aux" | b"nul" => true,
+        [a, b, c, d] => matches!(&[*a, *b, *c], b"com" | b"lpt") && d.is_ascii_digit(),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -201,5 +219,38 @@ mod tests {
         );
         assert_eq!(slug("  --  "), "");
         assert!(slug(&"word ".repeat(20)).len() <= SLUG_LEN);
+    }
+
+    #[test]
+    fn device_names_get_a_suffix() {
+        for name in [
+            "CON", "prn", "Aux", "nul", "COM1", "com9", "LPT1", "lpt9", "NUL.", " con ",
+        ] {
+            let s = slug(name);
+            assert!(!is_device_name(&s), "{name} → {s}");
+            assert!(s.ends_with('_'), "{name} → {s}");
+        }
+        assert_eq!(slug("Nul"), "nul_");
+        assert_eq!(slug("com1"), "com1_");
+        for name in ["nul", "NUL", "nul.txt", "Con.tar.gz", "com1.toml", "LPT9", "aux "] {
+            assert!(is_device_name(name), "{name}");
+        }
+        for name in [
+            "null",
+            "console",
+            "com",
+            "com10",
+            "lpt",
+            "nul-lamp",
+            "0001 nul.toml",
+            "comx",
+        ] {
+            assert!(!is_device_name(name), "{name}");
+            assert_eq!(slug(name), slug(name).trim_end_matches('_'), "{name}");
+        }
+        assert_eq!(
+            text_file("objects/x", "bhav", 1, "aux", "sasm"),
+            "objects/x/bhav/0001 aux_.sasm"
+        );
     }
 }
