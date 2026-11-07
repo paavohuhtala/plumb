@@ -157,7 +157,7 @@ impl IntoResponse for Failure {
             StatusCode::BAD_REQUEST
         } else if self.0.downcast_ref::<crate::workspace::NotFound>().is_some() {
             StatusCode::NOT_FOUND
-        } else if self.0.downcast_ref::<crate::budget::OverBudget>().is_some() {
+        } else if crate::budget::over_budget(&self.0) {
             StatusCode::UNPROCESSABLE_ENTITY
         } else {
             StatusCode::INTERNAL_SERVER_ERROR
@@ -1301,7 +1301,10 @@ mod tests {
     }
 
     #[tokio::test]
-    #[allow(clippy::await_holding_lock, reason = "the held lock stands for a refresh in progress")]
+    #[allow(
+        clippy::await_holding_lock,
+        reason = "the held lock stands for a refresh in progress"
+    )]
     async fn refreshes_on_request_one_at_a_time() {
         objects_package("refresh", Some(100));
         let state = state("refresh", 4000);
@@ -1347,7 +1350,10 @@ mod tests {
 
     /// What `plumb index update` does while a daemon runs.
     #[tokio::test]
-    #[allow(clippy::await_holding_lock, reason = "the held lock stands for a refresh in progress")]
+    #[allow(
+        clippy::await_holding_lock,
+        reason = "the held lock stands for a refresh in progress"
+    )]
     async fn the_daemon_file_refreshes_through_the_daemon() {
         objects_package("refresh-client", Some(100));
         let state = serve("refresh-client").await;
@@ -1399,11 +1405,11 @@ mod tests {
 
         objects_package("budget", None);
         for uri in [format!("/api/bytes?key={OBJD}"), format!("/api/read?key={OBJD}")] {
-            let (status, body) = call(&app, read(uri)).await;
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+            let (status, body) = call(&app, read(uri.clone())).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}: {body}");
             let message = body["message"].as_str().unwrap();
             assert!(
-                message.contains("objects.package isn't read") && message.contains("budget"),
+                message.contains("objects.package") && message.contains("budget"),
                 "{message}"
             );
         }

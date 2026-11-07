@@ -106,7 +106,7 @@ pub fn object(index: &Index, game_dir: &Path, seeds: &At<Seeds>, key: &str) -> R
     let mut found = seed_of(index, &seeds, &query)?;
     if found.is_none()
         && let Some(winner) = index.winner_of(&query)?
-        && let Ok(objd) = Objd::parse(&crate::budget::contents(index, &winner)?)
+        && let Ok(objd) = Objd::parse(&index.contents(&winner)?)
     {
         for other in index.objects_with_guid(objd.guid())? {
             if other != query
@@ -141,7 +141,7 @@ fn seed_of(index: &Index, seeds: &Seeds, query: &KeyQuery) -> Result<Option<(Pat
     let Some(winner) = index.winner_of(&names)? else {
         return Ok(None);
     };
-    let Ok(table) = StrTable::parse(&crate::budget::contents(index, &winner)?) else {
+    let Ok(table) = StrTable::parse(&index.contents(&winner)?) else {
         return Ok(None);
     };
     let english: Vec<_> = table.language(1).collect();

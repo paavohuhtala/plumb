@@ -923,11 +923,14 @@ pub fn search_kind(
     let wanted = offset + limit + 1;
     let mut hits = match kind {
         K::Key | K::Guid => exact_hits(index, text, Some(kind))?,
-        K::Tree | K::Object | K::Constants | K::Semiglobal | K::String => index
-            .search_kind(text, Some(kind.as_str()), wanted, lang)?
-            .into_iter()
-            .filter_map(db_hit)
-            .collect(),
+        K::Tree | K::Object | K::Constants | K::Semiglobal | K::String => {
+            let (hits, has_more) = index.search_page(text, kind.as_str(), offset, limit, lang)?;
+            return Ok(api::SearchPage {
+                hits: hits.into_iter().filter_map(db_hit).collect(),
+                offset: offset as u32,
+                has_more,
+            });
+        }
         // Catalog names are the first string of a catalog table; most matching strings aren't.
         K::Catalog => catalog_hits(
             index,
@@ -1045,7 +1048,7 @@ fn is_tile(index: &Index, key: &KeyQuery) -> Result<bool> {
     let Some(winner) = index.winner_of(key)? else {
         return Ok(false);
     };
-    let Ok(objd) = plumb_resources::Objd::parse(&crate::budget::contents(index, &winner)?) else {
+    let Ok(objd) = plumb_resources::Objd::parse(&index.contents(&winner)?) else {
         return Ok(false);
     };
     Ok(plumb_resources::objd::is_secondary_tile(&objd.fields))
@@ -1062,7 +1065,7 @@ pub fn copy_contents(index: &Index, query: &KeyQuery, hash: &str) -> Result<(Str
     let Some(found) = found else {
         bail!(BadRequest(format!("{query} has no copy {hash}")));
     };
-    let package = crate::budget::indexed(index, &found.path)?;
+    let package = index.package(&found.path)?;
     let Some(entry) = package.entries.get(found.idx as usize) else {
         bail!("{} has no entry {}", found.path, found.idx);
     };
@@ -1083,7 +1086,7 @@ pub fn bytes(index: &Index, key: &str, copy: Option<&str>) -> Result<Vec<u8>> {
     let Some(winner) = index.winner_of(&query)? else {
         bail!(NotFound(format!("{query} is not loaded")));
     };
-    crate::budget::contents(index, &winner)
+    index.contents(&winner)
 }
 
 /// A group view with one resource's contents replaced, to read a copy other than the winner.
@@ -1119,7 +1122,8 @@ pub fn read_copy(index: &Index, groups: &Groups, key: &str, copy: Option<&str>) 
     let Some(winner) = index.winner_of(&query)? else {
         bail!(NotFound(format!("{query} is not loaded")));
     };
-    crate::budget::indexed(index, &winner.path)?;
+    // The view below skips what it can't read; its own package says why.
+    index.package(&winner.path)?;
     let scope = query.scope();
     let mut scopes = vec![scope];
     scopes.extend(groups.semiglobal_of(scope));

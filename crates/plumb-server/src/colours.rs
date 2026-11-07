@@ -76,7 +76,7 @@ pub fn colours(index: &Index, mmats: &At<ByObject>, key: &str) -> Result<api::Co
     let Some(winner) = index.winner_of(&query)? else {
         bail!(NotFound(format!("{query} is not loaded")));
     };
-    let guid = Objd::parse(&crate::budget::contents(index, &winner)?)?.guid();
+    let guid = Objd::parse(&index.contents(&winner)?)?.guid();
     let all = mmats.get(|| scan(index))?;
     let mut families: BTreeMap<String, Vec<&Mmat>> = BTreeMap::new();
     for o in all.get(&guid).into_iter().flatten() {
