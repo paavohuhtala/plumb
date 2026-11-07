@@ -1,0 +1,86 @@
+.record {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.pattern {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.facts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.title {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+
+.dim {
+  color: var(--muted);
+  font-size: var(--fs-md);
+}
+
+.props {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 5px 12px;
+  margin: 6px 0 0;
+}
+
+.props dt {
+  color: var(--muted);
+  font-size: var(--fs-md);
+}
+
+.props dd {
+  margin: 0;
+  font-size: var(--fs-md);
+  overflow-wrap: anywhere;
+}
+
+.sect {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sect > h2 {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--fs-md);
+}
+
+.table td {
+  padding: 4px 16px 4px 0;
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: top;
+}
+
+.prop {
+  color: var(--muted);
+  font-family: var(--code);
+  font-size: var(--fs-sm);
+}
+
+.value {
+  font-family: var(--code);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.kind {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}

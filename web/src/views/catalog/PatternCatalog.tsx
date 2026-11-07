@@ -4,7 +4,7 @@
 import { useMemo, useState } from "react";
 import type { PatternKind } from "../../api/PatternKind";
 import type { PatternSummary } from "../../api/PatternSummary";
-import { catalogCrumbs, categoryName } from "../../lib/catalog";
+import { PATTERN_PATHS, catalogCrumbs, categoryName, subsortName, subsortOf } from "../../lib/catalog";
 import { useEditors, usePicked } from "../../lib/editors";
 import { num } from "../../lib/format";
 import { useCatalog, usePacks, usePatterns } from "../../lib/queries";
@@ -15,7 +15,7 @@ import { SearchField } from "../../ui/SearchField";
 import { Select } from "../../ui/Select";
 import { CardGrid } from "./CardGrid";
 import { PatternSwatch } from "./PatternSwatch";
-import { SORTS, filterPatterns, packOf, sortPatterns, subsortName, subsortsOf, type PatternSort } from "./patterns";
+import { SORTS, filterPatterns, groupOf, packOf, sortPatterns, type PatternSort } from "./patterns";
 import styles from "./CatalogView.module.css";
 
 /** Which pattern a card is: two packages can define one GUID. */
@@ -30,22 +30,39 @@ const open = (p: PatternSummary) => {
 function PatternCard({ item: p }: { item: PatternSummary }) {
   return (
     <>
-      <PatternSwatch pattern={p} size={72} />
+      <PatternSwatch pattern={p} size={72} game />
       <span className={styles.cardName}>{p.name}</span>
-      <span className={styles.dim}>{subsortName(p.subsort)}</span>
+      <span className={styles.dim}>{packOf(p)}</span>
     </>
   );
 }
 
 const noun = (kind: PatternKind) => (kind === "floor" ? "floor" : "wall");
 
-export function PatternCatalog({ tabId, path, kind }: { tabId: string; path: string; kind: PatternKind }) {
+/** The subsorts of `list` with how many patterns each has, by name. */
+function subsortsOf(list: PatternSummary[]): [string, number][] {
+  const counts = new Map<string, number>();
+  for (const p of list) counts.set(subsortOf(p), (counts.get(subsortOf(p)) ?? 0) + 1);
+  return [...counts].toSorted((a, b) => a[0].localeCompare(b[0]));
+}
+
+/** The floors or walls, or one `subsort` of them, as the catalog path says. */
+export function PatternCatalog({
+  tabId,
+  path,
+  kind,
+  subsort = "",
+}: {
+  tabId: string;
+  path: string;
+  kind: PatternKind;
+  subsort?: string;
+}) {
   const catalog = useCatalog();
   const patterns = usePatterns(kind);
   const pick = useEditors((s) => s.pick);
   const packList = usePacks().data;
   const [filter, setFilter] = useState("");
-  const [subsort, setSubsort] = useState("");
   const [pack, setPack] = useState("");
   const [hidden, setHidden] = useState(false);
   const [sort, setSort] = useState<PatternSort>("name");
@@ -88,7 +105,16 @@ export function PatternCatalog({ tabId, path, kind }: { tabId: string; path: str
           value={filter}
           onChange={setFilter}
         />
-        <Select aria-label="Subsort" value={subsort} onChange={(e) => setSubsort(e.target.value)}>
+        <Select
+          aria-label="Subsort"
+          value={subsort}
+          onChange={(e) =>
+            navigate({
+              view: "catalog",
+              path: e.target.value ? `${PATTERN_PATHS[kind]}/${e.target.value}` : PATTERN_PATHS[kind],
+            })
+          }
+        >
           <option value="">All subsorts</option>
           {subsorts.map(([s, n]) => (
             <option key={s} value={s}>
@@ -133,6 +159,7 @@ export function PatternCatalog({ tabId, path, kind }: { tabId: string; path: str
           itemKey={patternId}
           cardTitle={(p) => p.name}
           Card={PatternCard}
+          group={subsort ? undefined : groupOf}
           at={at}
           select={(index) => pick(tabId, route, { kind: "pattern", pattern: rows[index] })}
           open={open}

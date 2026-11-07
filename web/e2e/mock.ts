@@ -5,6 +5,7 @@ import type { Page } from "@playwright/test";
 import type { CallTree } from "../src/api/CallTree";
 import type { Annotate } from "../src/api/Annotate";
 import type { BytesDiff } from "../src/api/BytesDiff";
+import type { CatalogRecord } from "../src/api/CatalogRecord";
 import type { Category } from "../src/api/Category";
 import type { ColourOptions } from "../src/api/ColourOptions";
 import type { Entry } from "../src/api/Entry";
@@ -578,6 +579,7 @@ const patternOf = (
   material_key: `plumb:TXMT/1C0532FA/FF000000/${over.name.length}`,
   texture_key: `plumb:TXTR/1C0532FA/FF000000/${over.name.length}`,
   texture_name: `${over.kind}-${over.name.toLowerCase().replaceAll(" ", "")}_txtr`,
+  thumbnail: false,
   scale_u: 1,
   scale_v: 1,
   resource: `plumb:CCA8E925/4C8CC5C0/${over.name.length}`,
@@ -593,7 +595,7 @@ const patternOf = (
  *  floor from a mod in the game folder, and walls in two subsorts. */
 export const patternList: PatternSummary[] = [
   patternOf({ kind: "floor", name: "Harvest Carpet", subsort: "carpet", guid: 0x0cc1b64a, surface: "cpet" }),
-  patternOf({ kind: "floor", name: "Fern Carpet", subsort: "carpet", pack: "EP2" }),
+  patternOf({ kind: "floor", name: "Fern Carpet", subsort: "carpet", pack: "EP2", thumbnail: true }),
   patternOf({ kind: "floor", name: "Abstract Truth", subsort: "stone", scale_u: 2, scale_v: 2, price: 120 }),
   patternOf({
     kind: "floor",
@@ -621,6 +623,26 @@ export const patternList: PatternSummary[] = [
   patternOf({ kind: "wall", name: "Olive Drab Paint", subsort: "paint", description: "A dab of olive." }),
   patternOf({ kind: "wall", name: "Striped Wallpaper", subsort: "wallpaper", pack: "EP2" }),
 ];
+
+const textProperty = (name: string, value: string) => ({ name, kind: "string", value });
+
+/** The XOBJ at `key` as a table of its properties, with its pattern. */
+function recordOf(key: string): CatalogRecord {
+  const pattern = patternList.find((p) => p.resource === key) ?? null;
+  return {
+    key,
+    pattern,
+    properties: pattern
+      ? [
+          textProperty("name", pattern.name),
+          textProperty("material", pattern.material),
+          textProperty("subsort", pattern.subsort),
+          { name: "guid", kind: "uint32", value: String(pattern.guid ?? 0) },
+          textProperty("type", pattern.kind),
+        ]
+      : [textProperty("name", "Unknown")],
+  };
+}
 
 /** The page of patterns `url` asks for: a kind, the ones the catalog offers unless it says hidden, and a limit. */
 function patternsIn(url: URL): ApiPage<PatternSummary> {
@@ -1186,6 +1208,11 @@ export async function mockDaemon(page: Page) {
           })
         : route.fulfill({ body: PNG, contentType: "image/png" });
     }
+    // Only the Fern Carpet has a thumbnail in the seed caches.
+    if (url.pathname === "/api/pattern/thumbnail")
+      return url.searchParams.get("uri") === "plumb:pattern/floor/Fern Carpet"
+        ? route.fulfill({ body: PNG, contentType: "image/png" })
+        : route.fulfill({ status: 404, json: { message: "no thumbnail" } });
     // Only the television has a thumbnail in the seed caches.
     if (url.pathname === "/api/thumbnail")
       return url.searchParams.get("key") === object.key
@@ -1257,6 +1284,7 @@ export async function mockDaemon(page: Page) {
       },
       objects: objectsIn(url.searchParams.get("category") ?? "", lang),
       patterns: patternsIn(url),
+      record: recordOf(url.searchParams.get("key") ?? ""),
       search: search(url.searchParams.get("text") ?? ""),
       "search/page": { hits: [], offset: 0, has_more: false },
     };

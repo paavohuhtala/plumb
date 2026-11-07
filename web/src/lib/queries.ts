@@ -2,7 +2,7 @@
 // its key URI, so the same request from two components is fetched once. Requests with game text carry the language
 // it is shown in, and wait until that is known. Annotation edits are in annotations.ts.
 import type { Syntax } from "../api/Syntax";
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiFailure, getBytes } from "../client";
 import type { OpenFile } from "../api/OpenFile";
 import type { TypeSummary } from "../api/TypeSummary";
@@ -247,26 +247,47 @@ export function useSearch(text: string) {
   });
 }
 
-/** The catalog's category tree with counts, and the floors and walls under Build mode. */
-export const useCatalog = (enabled = true) =>
-  useQuery({
+/** Every floor or wall pattern, the hidden ones too: lists are sorted and filtered here. */
+const patternsQuery = (kind: PatternKind) => ({
+  queryKey: ["patterns", kind],
+  queryFn: () => getJson("patterns", { kind, hidden: true, limit: 10000 }),
+});
+
+/** The catalog's category tree with counts, and the floors and walls, by subsort, under Build mode. */
+export function useCatalog(enabled = true) {
+  const client = useQueryClient();
+  return useQuery({
     queryKey: ["catalog"],
     queryFn: async () => {
       const [roots, floors, walls] = await Promise.all([
         getJson("catalog"),
-        getJson("patterns", { kind: "floor", limit: 1 }),
-        getJson("patterns", { kind: "wall", limit: 1 }),
+        client.ensureQueryData(patternsQuery("floor")),
+        client.ensureQueryData(patternsQuery("wall")),
       ]);
-      return withPatterns(roots, { floor: floors.total, wall: walls.total });
+      return withPatterns(roots, { floor: floors.items, wall: walls.items });
     },
     enabled,
   });
+}
 
-/** Every floor or wall pattern, the hidden ones too: lists are sorted and filtered here. */
-export const usePatterns = (kind: PatternKind) =>
+export const usePatterns = (kind: PatternKind) => useQuery(patternsQuery(kind));
+
+/** The game's seed thumbnail of a pattern (`plumb:pattern/...`) as PNG or JPEG bytes. */
+export const usePatternThumbnail = (uri: string, enabled = true) =>
   useQuery({
-    queryKey: ["patterns", kind],
-    queryFn: () => getJson("patterns", { kind, hidden: true, limit: 10000 }),
+    queryKey: ["pattern-thumbnail", uri],
+    enabled,
+    queryFn: () => getBytes("pattern/thumbnail", { uri }),
+    staleTime: Infinity,
+    gcTime: 10 * 60 * 1000,
+    retry: false,
+  });
+
+/** An XOBJ catalog record as a table, with the floor or wall pattern it defines. */
+export const useRecord = (key: string, copy: string | null = null) =>
+  useQuery({
+    queryKey: ["record", key, copy],
+    queryFn: () => getJson("record", { key, copy: copy ?? undefined }),
   });
 
 /** Every object under a category, in one page: lists are sorted and filtered here. */

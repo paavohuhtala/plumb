@@ -10,6 +10,7 @@ const VIEWS: [string, Route][] = [
   ["home", { view: "home" }],
   ["catalog", { view: "catalog", path: "buy" }],
   ["floors", { view: "catalog", path: "build/floors" }],
+  ["floor record", { view: "resource", key: "plumb:CCA8E925/4C8CC5C0/14" }],
   ["object", { view: "resource", key: object.uri }],
   ["3D", { view: "viewer", key: object.key }],
   ["tree code", { view: "resource", key: tree.key }],

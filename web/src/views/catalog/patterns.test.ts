@@ -1,19 +1,12 @@
 import { expect, test } from "vitest";
+import type { Category } from "../../api/Category";
 import type { PatternSummary } from "../../api/PatternSummary";
-import { PATTERN_PATHS, patternKindOf, withPatterns } from "../../lib/catalog";
-import {
-  filterPatterns,
-  guidText,
-  packOf,
-  scaleText,
-  sortPatterns,
-  subsortName,
-  subsortsOf,
-  swatchStyle,
-} from "./patterns";
+import { patternPathOf, subsortName, subsortOf, withPatterns } from "../../lib/catalog";
+import { filterPatterns, guidText, packOf, scaleText, sortPatterns, groupOf, swatchStyle } from "./patterns";
 
 const pattern = (name: string, extra: Partial<PatternSummary> = {}): PatternSummary => ({
   uri: `plumb:pattern/floor/${name}`,
+  thumbnail: false,
   kind: "floor",
   source: "xobj",
   name,
@@ -42,7 +35,8 @@ const pattern = (name: string, extra: Partial<PatternSummary> = {}): PatternSumm
 
 test("values read as the catalog writes them", () => {
   expect(subsortName("lino")).toBe("Lino");
-  expect(subsortName("")).toBe("Other");
+  expect(subsortName(subsortOf(pattern("a", { subsort: "" })))).toBe("Other");
+  expect(groupOf(pattern("a", { subsort: "wallpaper" }))).toBe("Wallpaper");
   expect(guidText(pattern("a", { guid: 0xcc1b64a }))).toBe("0x0CC1B64A");
   expect(guidText(pattern("a"))).toBeNull();
   expect(scaleText(pattern("a", { scale_u: 2, scale_v: 2 }))).toBe("2");
@@ -66,22 +60,20 @@ test("a list shows what the catalog offers, and narrows by subsort, pack and tex
   expect(names({ text: "0x0CC1B64A" })).toEqual(["Harvest"]);
   expect(names({ text: "HARVEST_OLD" })).toEqual(["Harvest"]);
   expect(names({ text: "slate", hidden: true })).toEqual(["Slate", "Old Slate"]);
-  expect(subsortsOf(list)).toEqual([
-    ["carpet", 1],
-    ["tile", 2],
-  ]);
+  expect(names({ subsort: "carpet" })).toEqual(["Harvest"]);
 });
 
-test("a list sorts by name, subsort or pack, ties by name", () => {
+test("a list is grouped by subsort, each group sorted by name or pack, ties by name", () => {
   const list = [
     pattern("b", { subsort: "tile", pack: "EP10" }),
     pattern("a", { subsort: "tile", pack: "EP2" }),
     pattern("c", { subsort: "carpet" }),
+    pattern("d", { subsort: "" }),
   ];
   const sorted = (sort: Parameters<typeof sortPatterns>[1]) => sortPatterns(list, sort).map((p) => p.name);
-  expect(sorted("name")).toEqual(["a", "b", "c"]);
-  expect(sorted("subsort")).toEqual(["c", "a", "b"]);
-  expect(sorted("pack")).toEqual(["c", "a", "b"]);
+  expect(sorted("name")).toEqual(["c", "d", "a", "b"]);
+  expect(sorted("pack")).toEqual(["c", "d", "a", "b"]);
+  expect(sortPatterns(list.slice(0, 2), "pack").map((p) => p.name)).toEqual(["a", "b"]);
 });
 
 test("a floor swatch repeats its texture every scale tiles across a patch two tiles wide; a wall is one segment", () => {
@@ -95,8 +87,8 @@ test("a floor swatch repeats its texture every scale tiles across a patch two ti
   });
 });
 
-test("Floors and Walls join Build mode in the category tree, counted as the catalog offers them", () => {
-  const roots = [
+test("Floors and Walls join Build mode in the category tree, with their subsorts, counted as the catalog offers them", () => {
+  const roots: Category[] = [
     { path: "buy", name: "Buy mode", count: 1, children: [] },
     {
       path: "build",
@@ -105,15 +97,26 @@ test("Floors and Walls join Build mode in the category tree, counted as the cata
       children: [{ path: "build/garden", name: "Garden", count: 2, children: [] }],
     },
   ];
-  const tree = withPatterns(roots, { floor: 670, wall: 1547 });
+  const floors = [
+    pattern("a", { subsort: "tile" }),
+    pattern("b", { subsort: "carpet" }),
+    pattern("c", { subsort: "tile" }),
+    pattern("d", { subsort: "tile", listed: false }),
+  ];
+  const walls = [pattern("w", { kind: "wall", subsort: "" })];
+  const tree = withPatterns(roots, { floor: floors, wall: walls });
   expect(tree[0]).toBe(roots[0]);
   expect(tree[1].count).toBe(2);
-  expect(tree[1].children.map((c) => [c.path, c.name, c.count])).toEqual([
+  const outline = (cs: Category[]): unknown[] => cs.flatMap((c) => [[c.path, c.name, c.count], ...outline(c.children)]);
+  expect(outline(tree[1].children)).toEqual([
     ["build/garden", "Garden", 2],
-    ["build/floors", "Floors", 670],
-    ["build/walls", "Walls", 1547],
+    ["build/floors", "Floors", 3],
+    ["build/floors/carpet", "Carpet", 1],
+    ["build/floors/tile", "Tile", 2],
+    ["build/walls", "Walls", 1],
+    ["build/walls/other", "Other", 1],
   ]);
-  expect(patternKindOf(PATTERN_PATHS.floor)).toBe("floor");
-  expect(patternKindOf("build/walls")).toBe("wall");
-  expect(patternKindOf("build/garden")).toBeUndefined();
+  expect(patternPathOf("build/floors")).toEqual({ kind: "floor", subsort: undefined });
+  expect(patternPathOf("build/walls/paint")).toEqual({ kind: "wall", subsort: "paint" });
+  expect(patternPathOf("build/garden")).toBeUndefined();
 });

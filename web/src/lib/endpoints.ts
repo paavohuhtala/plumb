@@ -2,6 +2,7 @@
 // the end-to-end tests' mock daemon is checked against it, so the two can't drift apart.
 import type { CallTree } from "../api/CallTree";
 import type { BytesDiff } from "../api/BytesDiff";
+import type { CatalogRecord } from "../api/CatalogRecord";
 import type { Category } from "../api/Category";
 import type { ColourOptions } from "../api/ColourOptions";
 import type { ConflictGroups } from "../api/ConflictGroups";
@@ -45,6 +46,7 @@ export type Endpoints = {
   catalog: Category[];
   objects: Page<ObjectSummary>;
   patterns: Page<PatternSummary>;
+  record: CatalogRecord;
   object: GameObject;
   library: LibraryEntity;
   tree: Tree;

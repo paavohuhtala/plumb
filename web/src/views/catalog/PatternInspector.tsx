@@ -8,7 +8,8 @@ import { navigate } from "../../route";
 import { LinkButton } from "../../ui/LinkButton";
 import styles from "../../ui/Inspector.module.css";
 import { PatternSwatch } from "./PatternSwatch";
-import { guidText, packOf, scaleText, subsortName } from "./patterns";
+import { subsortName, subsortOf } from "../../lib/catalog";
+import { guidText, packOf, scaleText } from "./patterns";
 import { money } from "./objects";
 
 const PROVENANCE: Record<Provenance, string> = {
@@ -32,7 +33,7 @@ export function PatternInspector({ pattern: p }: { pattern: PatternSummary }) {
       </div>
       <dl className={styles.props}>
         <dt>Subsort</dt>
-        <dd>{subsortName(p.subsort)}</dd>
+        <dd>{subsortName(subsortOf(p))}</dd>
         {p.surface && (
           <>
             <dt>Surface</dt>

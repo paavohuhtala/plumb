@@ -6,6 +6,20 @@
   box-shadow: inset 0 0 0 1px var(--line-soft);
 }
 
+/* The game's own thumbnail. */
+.thumb {
+  display: inline-block;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--r-md);
+  box-shadow: inset 0 0 0 1px var(--line-soft);
+}
+
+.thumb img {
+  display: block;
+  object-fit: cover;
+}
+
 /* A wall is one segment: its texture once, not repeated. */
 .swatch[data-kind="wall"] {
   background-repeat: no-repeat;

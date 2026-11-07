@@ -3,7 +3,7 @@
 // or Enter opens it. Build mode's floors and walls are patterns, listed by PatternCatalog.
 import { useMemo, useState } from "react";
 import type { ObjectSummary } from "../../api/ObjectSummary";
-import { ALL_OBJECTS, byPath, catalogCrumbs, patternKindOf } from "../../lib/catalog";
+import { ALL_OBJECTS, byPath, catalogCrumbs, patternPathOf } from "../../lib/catalog";
 import { useEditors, usePicked } from "../../lib/editors";
 import { useCatalog, useObjects, usePacks } from "../../lib/queries";
 import { navigate, type Route } from "../../route";
@@ -128,8 +128,12 @@ function objectColumns({
 
 /** A catalog path's list: Build mode's floors and walls are patterns, everything else objects. */
 export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
-  const kind = patternKindOf(path);
-  return kind ? <PatternCatalog tabId={tabId} path={path} kind={kind} /> : <ObjectCatalog tabId={tabId} path={path} />;
+  const patterns = patternPathOf(path);
+  return patterns ? (
+    <PatternCatalog tabId={tabId} path={path} kind={patterns.kind} subsort={patterns.subsort} />
+  ) : (
+    <ObjectCatalog tabId={tabId} path={path} />
+  );
 }
 
 function ObjectCatalog({ tabId, path }: { tabId: string; path: string }) {

@@ -2,6 +2,7 @@
 // stands for every object.
 import type { Category } from "../api/Category";
 import type { PatternKind } from "../api/PatternKind";
+import type { PatternSummary } from "../api/PatternSummary";
 import { navigate } from "../route";
 import type { Crumb } from "../ui/LocationBar";
 
@@ -51,23 +52,46 @@ export function catalogCrumbs(roots: Category[] | undefined, path: string): Crum
 /** The catalog paths of the floor and wall patterns, which Build mode lists beside its objects. */
 export const PATTERN_PATHS: Record<PatternKind, string> = { floor: "build/floors", wall: "build/walls" };
 
-/** The kind of pattern a catalog path lists, if it is the floors or the walls. */
-export function patternKindOf(path: string): PatternKind | undefined {
-  return (Object.keys(PATTERN_PATHS) as PatternKind[]).find((k) => PATTERN_PATHS[k] === path);
+/** The subsort of a pattern: the game's own word for it (`carpet`, `wallpaper`), `other` where it has none. */
+export const subsortOf = (p: PatternSummary) => p.subsort || "other";
+
+/** A subsort as a heading: the game has no name table for them, so the word with a capital. */
+export const subsortName = (subsort: string) => subsort[0].toUpperCase() + subsort.slice(1);
+
+/** The floors or the walls, or one subsort of them (`build/floors/carpet`), that a catalog path lists. */
+export function patternPathOf(path: string): { kind: PatternKind; subsort: string | undefined } | undefined {
+  for (const kind of Object.keys(PATTERN_PATHS) as PatternKind[]) {
+    const base = PATTERN_PATHS[kind];
+    if (path === base) return { kind, subsort: undefined };
+    if (path.startsWith(`${base}/`)) return { kind, subsort: path.slice(base.length + 1) };
+  }
+  return undefined;
 }
 
-/** The tree with Floors and Walls, counting the patterns the catalog offers, under Build mode. */
-export function withPatterns(roots: Category[], counts: Record<PatternKind, number>): Category[] {
+/** The tree with Floors and Walls, each with its subsorts, counting the patterns the catalog offers, under Build
+ *  mode. */
+export function withPatterns(roots: Category[], patterns: Record<PatternKind, PatternSummary[]>): Category[] {
+  const node = (kind: PatternKind, name: string): Category => {
+    const offered = patterns[kind].filter((p) => p.listed);
+    const counts = new Map<string, number>();
+    for (const p of offered) counts.set(subsortOf(p), (counts.get(subsortOf(p)) ?? 0) + 1);
+    return {
+      path: PATTERN_PATHS[kind],
+      name,
+      count: offered.length,
+      children: [...counts]
+        .toSorted((a, b) => a[0].localeCompare(b[0]))
+        .map(([subsort, count]) => ({
+          path: `${PATTERN_PATHS[kind]}/${subsort}`,
+          name: subsortName(subsort),
+          count,
+          children: [],
+        })),
+    };
+  };
   return roots.map((root) =>
     root.path === "build"
-      ? {
-          ...root,
-          children: [
-            ...root.children,
-            { path: PATTERN_PATHS.floor, name: "Floors", count: counts.floor, children: [] },
-            { path: PATTERN_PATHS.wall, name: "Walls", count: counts.wall, children: [] },
-          ],
-        }
+      ? { ...root, children: [...root.children, node("floor", "Floors"), node("wall", "Walls")] }
       : root,
   );
 }

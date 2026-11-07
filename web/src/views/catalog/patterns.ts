@@ -1,6 +1,7 @@
 // Shared by the pattern list, its swatches and the inspector: how a floor or wall pattern reads, how a list filters
 // and sorts, and how a swatch is laid out.
 import type { PatternSummary } from "../../api/PatternSummary";
+import { subsortName, subsortOf } from "../../lib/catalog";
 import { hex, num } from "../../lib/format";
 
 /** How many tiles across a floor swatch shows: a small patch of floor, as a lot shows it. */
@@ -9,8 +10,8 @@ export const PATCH_TILES = 2;
 /** The pack, or Downloads for user content. */
 export const packOf = (p: PatternSummary) => (p.layer === "user" ? "Downloads" : p.pack);
 
-/** A subsort as a heading: `lino` stays what the game calls it, with a capital. */
-export const subsortName = (subsort: string) => (subsort ? subsort[0].toUpperCase() + subsort.slice(1) : "Other");
+/** The heading of the group a pattern is listed under: its subsort. */
+export const groupOf = (p: PatternSummary) => subsortName(subsortOf(p));
 
 /** The scale as a pair of tile counts: `2 × 2`, or `1.5` where both are the same. */
 export const scaleText = (p: PatternSummary) =>
@@ -19,19 +20,11 @@ export const scaleText = (p: PatternSummary) =>
 /** The GUID as 0x hex, if the pattern has one. */
 export const guidText = (p: PatternSummary) => (p.guid === null ? null : hex(p.guid, 8));
 
-export type PatternSort = "name" | "subsort" | "pack";
+export type PatternSort = "name" | "pack";
 export const SORTS = [
   ["name", "Name"],
-  ["subsort", "Subsort"],
   ["pack", "Pack"],
 ] as const;
-
-/** The subsorts of `list` with how many patterns each has, by name. */
-export function subsortsOf(list: PatternSummary[]): [string, number][] {
-  const counts = new Map<string, number>();
-  for (const p of list) counts.set(p.subsort, (counts.get(p.subsort) ?? 0) + 1);
-  return [...counts].toSorted((a, b) => subsortName(a[0]).localeCompare(subsortName(b[0])));
-}
 
 export type PatternFilter = { text: string; subsort: string; pack: string; hidden: boolean };
 
@@ -42,20 +35,21 @@ export function filterPatterns(list: PatternSummary[], f: PatternFilter) {
   return list.filter(
     (p) =>
       (f.hidden || p.listed) &&
-      (!f.subsort || p.subsort === f.subsort) &&
+      (!f.subsort || subsortOf(p) === f.subsort) &&
       (!f.pack || packOf(p) === f.pack) &&
       (!needle ||
         [p.name, p.pattern ?? "", p.material, guidText(p) ?? ""].some((s) => s.toLowerCase().includes(needle))),
   );
 }
 
-/** The list in the order asked for, ties by name; numeric collation puts EP2 before EP10. */
+const collate = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+
+/** The list grouped by subsort, each group in the order asked for, ties by name; numeric collation puts EP2 before
+ *  EP10. */
 export function sortPatterns(list: PatternSummary[], sort: PatternSort) {
-  const value = (p: PatternSummary) => (sort === "subsort" ? subsortName(p.subsort) : sort === "pack" ? packOf(p) : "");
+  const value = (p: PatternSummary) => (sort === "pack" ? packOf(p) : "");
   return list.toSorted(
-    (a, b) =>
-      value(a).localeCompare(value(b), undefined, { numeric: true }) ||
-      a.name.localeCompare(b.name, undefined, { numeric: true }),
+    (a, b) => collate(groupOf(a), groupOf(b)) || collate(value(a), value(b)) || collate(a.name, b.name),
   );
 }
 

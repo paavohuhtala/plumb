@@ -101,8 +101,28 @@
   position: absolute;
   top: 0;
   left: 0;
+  right: 0;
   display: grid;
   padding: 0 18px;
+}
+
+/* A group's heading in the grid: its name and how many it holds. */
+.groupHead {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 40px;
+  margin: 0 4px;
+  padding-bottom: 6px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+
+.groupHead .dim {
+  font-size: var(--fs-md);
+  font-weight: 400;
 }
 
 .card {
