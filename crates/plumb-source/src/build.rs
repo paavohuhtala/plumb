@@ -429,7 +429,7 @@ fn gather<'t>(
     problems: &mut Problems,
 ) -> (Gathered<'t>, Vec<(&'t str, u32, Inherit)>, bool) {
     // Group folders by path, without their group if their group.toml has problems.
-    let mut groups: BTreeMap<&str, Option<u32>> = BTreeMap::new();
+    let mut groups: HashMap<&str, Option<u32>> = HashMap::new();
     let mut names_complete = true;
     let mut g = Gathered::default();
     let mut inherits = Vec::new();
@@ -452,11 +452,9 @@ fn gather<'t>(
         if path == MANIFEST || path.ends_with(meta::SUFFIX) || group_folder(path).is_some() {
             continue;
         }
-        let Some((folder, group)) = groups
-            .iter()
-            .filter(|(f, _)| path.starts_with(*f))
-            .max_by_key(|(f, _)| f.len())
-        else {
+        // The deepest folder above the file with a group.toml.
+        let mut folders = path.rmatch_indices('/').map(|(i, _)| &path[..=i]).chain([""]);
+        let Some((folder, group)) = folders.find_map(|f| Some((f, groups.get(f)?))) else {
             problems.0.push(Diagnostic::file(
                 path,
                 format!("not in a group folder (one with a {GROUP_FILE})"),
@@ -960,6 +958,11 @@ fn allocate<'t>(
         .filter(|(k, _)| k.type_id == TypeId::GLOB)
         .filter_map(|(_, d)| plumb_resources::Glob::parse(d).ok()?.semiglobal_group())
         .collect();
+    // Each group's tree instances so far; allocating in one group adds none to another.
+    let mut trees: HashMap<u32, BTreeSet<u32>> = HashMap::new();
+    for key in g.origin.keys().filter(|k| k.type_id == TypeId::BHAV) {
+        trees.entry(key.group).or_default().insert(key.instance);
+    }
     let mut used: HashMap<u32, BTreeSet<u32>> = HashMap::new();
     'files: for (f, kept) in g.sasm.iter_mut().zip(kept) {
         let Some((sidecar_path, old, instances)) = kept else {
@@ -974,12 +977,15 @@ fn allocate<'t>(
         for (name, instance) in f.unnumbered.iter().zip(instances) {
             let used = used.entry(f.group).or_insert_with(|| {
                 let game = base.map(|b| b.group_keys(f.group)).unwrap_or_default();
-                g.origin
-                    .keys()
-                    .copied()
+                let game = game
+                    .into_iter()
+                    .filter(|k| k.type_id == TypeId::BHAV)
+                    .map(|k| k.instance);
+                trees
+                    .remove(&f.group)
+                    .unwrap_or_default()
+                    .into_iter()
                     .chain(game)
-                    .filter(|k| k.type_id == TypeId::BHAV && k.group == f.group)
-                    .map(|k| k.instance)
                     .collect()
             });
             let instance = match instance {
@@ -1170,6 +1176,29 @@ mod tests {
     fn built_origin(t: &SourceTree) -> Vec<(&str, TypeId)> {
         let built = build_resources(t, None).unwrap();
         built.origin.iter().map(|(k, p)| (*p, k.type_id)).collect()
+    }
+
+    #[test]
+    fn files_belong_to_the_deepest_group_folder() {
+        let mut t = tree(&[("inner/group.toml", "group = 0x7F000002\n")]);
+        t.files.insert("o/inner/raw/BINX-00000001.bin".into(), Vec::new());
+        t.files.insert("o/raw/BINX-00000001.bin".into(), Vec::new());
+        let (origin, _) = file_resources(&t, None).unwrap();
+        let groups: Vec<_> = origin
+            .iter()
+            .filter(|(k, _)| k.type_id == TypeId::fourcc(b"BINX"))
+            .map(|(k, p)| (k.group, *p))
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                (0x7F00_0002, "o/inner/raw/BINX-00000001.bin"),
+                (LOCAL_GROUP, "o/raw/BINX-00000001.bin")
+            ]
+        );
+        t.files.insert("loose.txt".into(), Vec::new());
+        let err = file_resources(&t, None).err().unwrap().to_string();
+        assert!(err.contains("not in a group folder"), "{err}");
     }
 
     #[test]
