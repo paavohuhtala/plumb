@@ -263,13 +263,9 @@ impl Index {
                  SELECT DISTINCT e.package, e.type, e.scope, e.instance, e.resource, e.hash
                  FROM main.entry e JOIN main.package p ON p.id = e.package WHERE p.role = 'live'),
              g AS (
-                 SELECT e.type, e.scope, e.instance, e.resource, e.hash,
-                        ROW_NUMBER() OVER (PARTITION BY e.type, e.scope, e.instance, e.resource
-                                           ORDER BY p.position DESC, e.idx) AS n
-                 FROM game.entry e JOIN game.package p ON p.id = e.package
-                 WHERE p.role = 'live' AND (e.type, e.scope, e.instance, e.resource) IN
-                       (SELECT type, scope, instance, resource FROM u))
-             SELECT COUNT(*), SUM(u.hash = g.hash) FROM u JOIN g ON g.n = 1 AND g.type = u.type
+                 SELECT e.type, e.scope, e.instance, e.resource, w.hash
+                 FROM game.entry e JOIN game.live_winner w ON w.package = e.package AND w.idx = e.idx)
+             SELECT COUNT(*), SUM(u.hash = g.hash) FROM u JOIN g ON g.type = u.type
                  AND g.scope = u.scope AND g.instance = u.instance AND g.resource = u.resource",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),

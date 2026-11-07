@@ -1,7 +1,7 @@
 //! Package → source tree, and any one resource → its file in one.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::{Result, anyhow, bail};
 use plumb_core::dbpf::Anomaly;
@@ -60,6 +60,7 @@ pub fn unpack_with(
     if let Some(Anomaly::DuplicateKey(key)) = package.anomalies.iter().find(|a| matches!(a, Anomaly::DuplicateKey(_))) {
         bail!("{key} occurs twice; a source tree holds one resource per key");
     }
+    package.check_budget()?;
     let symbols = PackageSymbols::layered(package, base);
     let layout = Layout::new(package, &symbols, only);
 
@@ -73,9 +74,12 @@ pub fn unpack_with(
         .files
         .insert(MANIFEST.to_owned(), manifest.to_toml().into_bytes());
     let mut written = HashSet::new();
+    let mut paths = HashMap::new();
     let mut trees = Vec::new();
     for group in layout.groups() {
-        let mut files = vec![layout.group_file(package, group)];
+        let group_file = layout.group_file(package, group);
+        written.extend(group_file.holds.iter().copied());
+        let mut files = vec![group_file];
         for &key in layout.keys(group) {
             if written.contains(&key) {
                 continue;
@@ -93,6 +97,11 @@ pub fn unpack_with(
             files.push(file);
         }
         for file in files {
+            let holds = match file.holds.first() {
+                Some(key) => key.to_string(),
+                None => format!("the group.toml of group 0x{group:08X}"),
+            };
+            claim_path(&mut paths, &file.path, holds)?;
             out.english_only += usize::from(file.english_only);
             match file.form {
                 Form::Sasm => {
@@ -110,6 +119,19 @@ pub fn unpack_with(
         prefer_sima(package, &symbols, base, compiler, trees, &mut out)?;
     }
     Ok(out)
+}
+
+/// Records that `path` holds `holds`, failing if an earlier file has the same path in any case.
+fn claim_path(paths: &mut HashMap<String, String>, path: &str, holds: String) -> Result<()> {
+    match paths.entry(path.to_lowercase()) {
+        std::collections::hash_map::Entry::Occupied(earlier) => {
+            bail!("{} and {holds} would both be written to {path}", earlier.get())
+        }
+        std::collections::hash_map::Entry::Vacant(slot) => {
+            slot.insert(holds);
+            Ok(())
+        }
+    }
 }
 
 /// [`to_sima`] over a package being unpacked.
@@ -285,14 +307,17 @@ impl Layout {
             .into_iter()
             .map(|(group, mut keys)| {
                 keys.sort();
-                let (folder, name) = group_folder(resources, symbols, group, &keys);
-                let folder = if folders.insert(folder.clone()) {
-                    folder
-                } else {
-                    let unique = format!("{folder}-{group:08x}");
-                    folders.insert(unique.clone());
-                    unique
-                };
+                let (named, name) = group_folder(resources, symbols, group, &keys);
+                // A taken name gets the group, then a count, until it is free.
+                let mut folder = named.clone();
+                let mut tries = 1;
+                while !folders.insert(folder.clone()) {
+                    tries += 1;
+                    folder = match tries {
+                        2 => format!("{named}-{group:08x}"),
+                        n => format!("{named}-{group:08x}-{}", n - 1),
+                    };
+                }
                 (group, Group { folder, name, keys })
             })
             .collect();
@@ -626,6 +651,79 @@ mod tests {
         assert_eq!(path(TypeId::TRCN), path(TypeId::BCON));
         assert!(unpacked.tree.files.contains_key(&path(TypeId::BCON)));
         assert_eq!(unpacked.toml, 2, "the OBJD and the BCON with its TRCN");
+    }
+
+    #[test]
+    fn group_folders_stay_unique() {
+        let objd =
+            |name: &str| format!("instance = 0x41A7\nname = \"{name}\"\nversion = 0x8C\ntype = \"normal\"\nguid = 1\n");
+        let mut tree = SourceTree::default();
+        tree.files
+            .insert(MANIFEST.to_owned(), b"index = \"long\"\nnames = \"package\"\n".to_vec());
+        // The first group is named like the third would be renamed to.
+        for (folder, group, name) in [
+            ("a", 0x7F00_0001u32, "Lamp 7f000003"),
+            ("b", 0x7F00_0002, "Lamp"),
+            ("c", 0x7F00_0003, "Lamp"),
+        ] {
+            tree.files.insert(
+                format!("{folder}/group.toml"),
+                format!("group = 0x{group:08X}\n").into_bytes(),
+            );
+            tree.files
+                .insert(format!("{folder}/objd/1.toml"), objd(name).into_bytes());
+        }
+        let (writer, _) = build(&tree, None).unwrap();
+        let bytes = writer.write().unwrap();
+        let package = Package::parse(bytes.clone()).unwrap();
+        let unpacked = unpack(&package, None).unwrap();
+        let mut groups: Vec<_> = unpacked
+            .tree
+            .files
+            .keys()
+            .filter_map(|p| p.strip_suffix(&format!("/{GROUP_FILE}")))
+            .collect();
+        groups.sort();
+        assert_eq!(
+            groups,
+            ["objects/lamp", "objects/lamp-7f000003", "objects/lamp-7f000003-2"]
+        );
+        let (rebuilt, _) = build(&unpacked.tree, None).unwrap();
+        assert_eq!(rebuilt.write().unwrap(), bytes);
+    }
+
+    #[test]
+    fn duplicate_paths_are_refused() {
+        let mut paths = HashMap::new();
+        claim_path(&mut paths, "objects/lamp/objd/41A7.toml", "first".to_owned()).unwrap();
+        claim_path(&mut paths, "objects/lamp/objd/41A8.toml", "second".to_owned()).unwrap();
+        let err = claim_path(&mut paths, "Objects/Lamp/objd/41a7.toml", "third".to_owned()).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "first and third would both be written to Objects/Lamp/objd/41a7.toml"
+        );
+    }
+
+    #[test]
+    fn packages_over_the_budget_are_refused() {
+        // A RefPack header claiming 16 MB over an empty command stream.
+        let mut raw = vec![10, 0, 0, 0, 0x10, 0xFB, 0xFF, 0xFF, 0xFF, 0xFC];
+        raw[0] = raw.len() as u8;
+        let mut writer = plumb_core::dbpf::PackageWriter::new(plumb_core::dbpf::IndexFormat::Long);
+        let key = ResourceKey::new(TypeId::BHAV, 0x7F00_0001, 0x1000, 0);
+        writer.add_stored(key, &raw, Some(0xFF_FFFF)).unwrap();
+        let package = Package::parse(writer.write().unwrap()).unwrap();
+        let err = unpack(&package, None).unwrap_err();
+        assert!(
+            matches!(
+                err.downcast_ref(),
+                Some(plumb_core::dbpf::DbpfError::OverBudget {
+                    declared: 0xFF_FFFF,
+                    ..
+                })
+            ),
+            "{err}"
+        );
     }
 
     #[test]

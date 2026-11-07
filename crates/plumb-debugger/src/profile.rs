@@ -20,6 +20,7 @@ use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentThread, GetCurrentThreadId, GetProcessTimes, GetSystemTimes, GetThreadTimes,
 };
 
+use crate::detour::guarded;
 use crate::log;
 
 const VARIABLE: &str = "PLUMB_GAME_PROFILE";
@@ -139,6 +140,14 @@ pub fn own_thread() {
         {
             return;
         }
+    }
+}
+
+/// Forgets the calling thread as the plugin's own, before it ends.
+pub fn release_thread() {
+    let id = unsafe { GetCurrentThreadId() };
+    for slot in &OWN_THREADS {
+        let _ = slot.compare_exchange(id, 0, Ordering::Relaxed, Ordering::Relaxed);
     }
 }
 
@@ -425,12 +434,14 @@ unsafe extern "system" fn create_file_a(
 ) -> HANDLE {
     let start = Instant::now();
     let handle = unsafe { original::<CreateFileAFn>(0)(name, access, share, security, disposition, flags, template) };
-    if let Some(class) = class()
-        && !name.is_null()
-    {
-        let path = unsafe { CStr::from_ptr(name.cast()) }.to_string_lossy().into_owned();
-        opened(class, path, handle, elapsed_ns(start));
-    }
+    guarded("CreateFileA hook", (), || {
+        if let Some(class) = class()
+            && !name.is_null()
+        {
+            let path = unsafe { CStr::from_ptr(name.cast()) }.to_string_lossy().into_owned();
+            opened(class, path, handle, elapsed_ns(start));
+        }
+    });
     handle
 }
 
@@ -445,13 +456,15 @@ unsafe extern "system" fn create_file_w(
 ) -> HANDLE {
     let start = Instant::now();
     let handle = unsafe { original::<CreateFileWFn>(1)(name, access, share, security, disposition, flags, template) };
-    if let Some(class) = class()
-        && !name.is_null()
-    {
-        let length = (0..).take_while(|&i| unsafe { *name.add(i) } != 0).count();
-        let path = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(name, length) });
-        opened(class, path, handle, elapsed_ns(start));
-    }
+    guarded("CreateFileW hook", (), || {
+        if let Some(class) = class()
+            && !name.is_null()
+        {
+            let length = (0..).take_while(|&i| unsafe { *name.add(i) } != 0).count();
+            let path = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(name, length) });
+            opened(class, path, handle, elapsed_ns(start));
+        }
+    });
     handle
 }
 
@@ -464,85 +477,99 @@ unsafe extern "system" fn read_file(
 ) -> i32 {
     let start = Instant::now();
     let ok = unsafe { original::<ReadFileFn>(2)(handle, buffer, length, read, overlapped) };
-    if let Some(class) = class() {
-        let ns = elapsed_ns(start);
-        let bytes = if read.is_null() { length } else { unsafe { *read } } as u64;
-        let t = now_us();
-        if with_file(handle, |s| {
-            s.reads += 1;
-            s.bytes += bytes;
-            s.read_ns += ns;
-            s.last_us = t;
-            if class == 0 {
-                s.main_ns += ns;
+    guarded("ReadFile hook", (), || {
+        if let Some(class) = class() {
+            let ns = elapsed_ns(start);
+            let bytes = if read.is_null() { length } else { unsafe { *read } } as u64;
+            let t = now_us();
+            if with_file(handle, |s| {
+                s.reads += 1;
+                s.bytes += bytes;
+                s.read_ns += ns;
+                s.last_us = t;
+                if class == 0 {
+                    s.main_ns += ns;
+                }
+            }) {
+                add(class, C::Reads, 1);
+                add(class, C::ReadBytes, bytes);
+                add(class, C::ReadNs, ns);
             }
-        }) {
-            add(class, C::Reads, 1);
-            add(class, C::ReadBytes, bytes);
-            add(class, C::ReadNs, ns);
         }
-    }
+    });
     ok
 }
 
 unsafe extern "system" fn set_file_pointer(handle: HANDLE, low: i32, high: *mut i32, method: u32) -> u32 {
     let start = Instant::now();
     let result = unsafe { original::<SetFilePointerFn>(3)(handle, low, high, method) };
-    if let Some(class) = class() {
-        let ns = elapsed_ns(start);
-        if with_file(handle, |s| s.seeks += 1) {
-            add(class, C::Seeks, 1);
-            add(class, C::SeekNs, ns);
+    guarded("SetFilePointer hook", (), || {
+        if let Some(class) = class() {
+            let ns = elapsed_ns(start);
+            if with_file(handle, |s| s.seeks += 1) {
+                add(class, C::Seeks, 1);
+                add(class, C::SeekNs, ns);
+            }
         }
-    }
+    });
     result
 }
 
 unsafe extern "system" fn find_first(pattern: *const u8, data: *mut c_void) -> HANDLE {
     let start = Instant::now();
     let result = unsafe { original::<FindFirstFn>(4)(pattern, data) };
-    if let Some(class) = class() {
-        add(class, C::Finds, 1);
-        add(class, C::FindNs, elapsed_ns(start));
-    }
+    guarded("FindFirstFile hook", (), || {
+        if let Some(class) = class() {
+            add(class, C::Finds, 1);
+            add(class, C::FindNs, elapsed_ns(start));
+        }
+    });
     result
 }
 
 unsafe extern "system" fn find_next(handle: HANDLE, data: *mut c_void) -> i32 {
     let start = Instant::now();
     let result = unsafe { original::<FindNextFn>(5)(handle, data) };
-    if let Some(class) = class() {
-        add(class, C::Finds, 1);
-        add(class, C::FindNs, elapsed_ns(start));
-    }
+    guarded("FindNextFile hook", (), || {
+        if let Some(class) = class() {
+            add(class, C::Finds, 1);
+            add(class, C::FindNs, elapsed_ns(start));
+        }
+    });
     result
 }
 
 unsafe extern "system" fn attributes(path: *const u8) -> u32 {
     let start = Instant::now();
     let result = unsafe { original::<AttributesFn>(6)(path) };
-    if let Some(class) = class() {
-        add(class, C::Attributes, 1);
-        add(class, C::AttributeNs, elapsed_ns(start));
-    }
+    guarded("GetFileAttributes hook", (), || {
+        if let Some(class) = class() {
+            add(class, C::Attributes, 1);
+            add(class, C::AttributeNs, elapsed_ns(start));
+        }
+    });
     result
 }
 
 unsafe extern "system" fn file_size(handle: HANDLE, high: *mut u32) -> u32 {
     let result = unsafe { original::<SizeFn>(7)(handle, high) };
-    if let Some(class) = class() {
-        add(class, C::Sizes, 1);
-    }
+    guarded("GetFileSize hook", (), || {
+        if let Some(class) = class() {
+            add(class, C::Sizes, 1);
+        }
+    });
     result
 }
 
 unsafe extern "system" fn map_view(mapping: HANDLE, access: u32, high: u32, low: u32, size: usize) -> *mut c_void {
     let start = Instant::now();
     let result = unsafe { original::<MapViewFn>(8)(mapping, access, high, low, size) };
-    if let Some(class) = class() {
-        add(class, C::Maps, 1);
-        add(class, C::MapNs, elapsed_ns(start));
-    }
+    guarded("MapViewOfFile hook", (), || {
+        if let Some(class) = class() {
+            add(class, C::Maps, 1);
+            add(class, C::MapNs, elapsed_ns(start));
+        }
+    });
     result
 }
 
@@ -560,28 +587,32 @@ fn slept(ms: u32, start: Instant) {
 unsafe extern "system" fn sleep(ms: u32) {
     let start = Instant::now();
     unsafe { original::<SleepFn>(9)(ms) };
-    slept(ms, start);
+    guarded("Sleep hook", (), || slept(ms, start));
 }
 
 unsafe extern "system" fn sleep_ex(ms: u32, alertable: i32) -> u32 {
     let start = Instant::now();
     let result = unsafe { original::<SleepExFn>(10)(ms, alertable) };
-    slept(ms, start);
+    guarded("SleepEx hook", (), || slept(ms, start));
     result
 }
 
 unsafe extern "system" fn begin_period(ms: u32) -> u32 {
     let result = unsafe { original::<PeriodFn>(11)(ms) };
-    if class().is_some() {
-        record(&format!("timeBeginPeriod {ms}"), None);
-    }
+    guarded("timeBeginPeriod hook", (), || {
+        if class().is_some() {
+            record(&format!("timeBeginPeriod {ms}"), None);
+        }
+    });
     result
 }
 
 unsafe extern "system" fn end_period(ms: u32) -> u32 {
     let result = unsafe { original::<PeriodFn>(12)(ms) };
-    if class().is_some() {
-        record(&format!("timeEndPeriod {ms}"), None);
-    }
+    guarded("timeEndPeriod hook", (), || {
+        if class().is_some() {
+            record(&format!("timeEndPeriod {ms}"), None);
+        }
+    });
     result
 }

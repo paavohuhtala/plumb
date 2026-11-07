@@ -11,6 +11,11 @@ export type ModDetail = { path: string, adds: Array<ModKey>, overrides_game: Arr
  */
 conflicts: Array<ModKey>, 
 /**
- * Keys left out of each list by the limit.
+ * Keys left out of each list by the limit. Keys that differ from the copy beneath come first, so a
+ * list that shows an identical key has shown every one that differs.
  */
-more: ModMore, };
+more: ModMore, 
+/**
+ * Keys of each list, shown or left out, byte-identical to the copy beneath.
+ */
+identical: ModMore, };

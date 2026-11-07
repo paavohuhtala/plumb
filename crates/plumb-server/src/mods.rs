@@ -203,7 +203,8 @@ pub fn mods(index: &Index, scan: &At<Copies>) -> Result<api::Mods> {
 }
 
 /// What the package at `path` adds, overrides in the game and shares with other mods, at most
-/// `limit` keys of each.
+/// `limit` keys of each. Keys that differ from the copy beneath come first, so what the limit cuts
+/// off is identical to it unless every key shown differs; the whole list's identical keys are counted.
 pub fn package(index: &Index, scan: &At<Copies>, path: &str, limit: usize) -> Result<api::ModDetail> {
     let c = Copies::at(index, scan)?;
     let mut out = api::ModDetail {
@@ -212,7 +213,10 @@ pub fn package(index: &Index, scan: &At<Copies>, path: &str, limit: usize) -> Re
         overrides_game: Vec::new(),
         conflicts: Vec::new(),
         more: api::ModMore::default(),
+        identical: api::ModMore::default(),
     };
+    // Adds, game overrides and shared keys, each as (entry, rank among its copies, copy beneath).
+    let mut rows: [Vec<(usize, usize, Option<api::ModCopy>)>; 3] = Default::default();
     let mut found = false;
     for (i, e) in c.entries.iter().enumerate() {
         if e.package != path {
@@ -220,17 +224,13 @@ pub fn package(index: &Index, scan: &At<Copies>, path: &str, limit: usize) -> Re
         }
         found = true;
         let copies = c.copies(e);
-        let (list, more) = if c.shared(e) {
-            (&mut out.conflicts, &mut out.more.conflicts)
+        let list = if c.shared(e) {
+            2
         } else if e.game.is_some() {
-            (&mut out.overrides_game, &mut out.more.overrides_game)
+            1
         } else {
-            (&mut out.adds, &mut out.more.adds)
+            0
         };
-        if list.len() >= limit {
-            *more += 1;
-            continue;
-        }
         let rank = copies.iter().position(|&j| j == i).unwrap_or(0);
         let beneath = match copies.get(rank + 1) {
             Some(&j) => Some(api::ModCopy {
@@ -244,18 +244,52 @@ pub fn package(index: &Index, scan: &At<Copies>, path: &str, limit: usize) -> Re
                 hash: hex(hash),
             }),
         };
-        let query = index.key_of(e.type_id, e.scope, e.instance, e.resource)?;
+        rows[list].push((i, rank, beneath));
+    }
+    let same = |e: &UserEntry, beneath: &Option<api::ModCopy>| {
         let hash = hex(&e.hash);
-        list.push(api::ModKey {
-            key: query.to_string(),
-            name: index.name_of(&query)?,
-            type_name: e.type_id.name(),
-            wins: rank == 0,
-            winner: (rank != 0).then(|| c.entries[copies[0]].package.clone()),
-            same_as_beneath: beneath.as_ref().is_some_and(|b| b.hash.is_some() && b.hash == hash),
-            beneath,
-            hash,
-        });
+        beneath.as_ref().is_some_and(|b| b.hash.is_some() && b.hash == hash)
+    };
+    let [adds, game, shared] = rows;
+    let lists = [
+        (adds, &mut out.adds, &mut out.more.adds, &mut out.identical.adds),
+        (
+            game,
+            &mut out.overrides_game,
+            &mut out.more.overrides_game,
+            &mut out.identical.overrides_game,
+        ),
+        (
+            shared,
+            &mut out.conflicts,
+            &mut out.more.conflicts,
+            &mut out.identical.conflicts,
+        ),
+    ];
+    for (mut rows, list, more, identical) in lists {
+        // Stable, so each half keeps the load order.
+        rows.sort_by_key(|(i, _, beneath)| same(&c.entries[*i], beneath));
+        *identical = rows
+            .iter()
+            .filter(|(i, _, beneath)| same(&c.entries[*i], beneath))
+            .count() as u32;
+        *more = rows.len().saturating_sub(limit) as u32;
+        for (i, rank, beneath) in rows.into_iter().take(limit) {
+            let e = &c.entries[i];
+            let copies = c.copies(e);
+            let query = index.key_of(e.type_id, e.scope, e.instance, e.resource)?;
+            let hash = hex(&e.hash);
+            list.push(api::ModKey {
+                key: query.to_string(),
+                name: index.name_of(&query)?,
+                type_name: e.type_id.name(),
+                wins: rank == 0,
+                winner: (rank != 0).then(|| c.entries[copies[0]].package.clone()),
+                same_as_beneath: same(e, &beneath),
+                beneath,
+                hash,
+            });
+        }
     }
     if !found {
         bail!(NotFound(format!("no user package {path} is loaded")));

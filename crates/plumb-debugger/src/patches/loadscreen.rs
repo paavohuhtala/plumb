@@ -25,6 +25,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use minhook::MinHook;
 use serde_json::{Value, json};
 
+use crate::detour::guarded;
 use crate::log;
 
 const VARIABLE: &str = "PLUMB_PATCH_LOADSCREEN";
@@ -132,6 +133,10 @@ unsafe extern "C" fn set_end_stub() {
 }
 
 extern "C" fn set_end(animation: usize, ret: usize) {
+    guarded("loadscreen end frame", (), || mark(animation, ret));
+}
+
+fn mark(animation: usize, ret: usize) {
     if !LOADING_SCREEN_CALLERS.contains(&ret) {
         return;
     }
@@ -160,6 +165,12 @@ extern "C" fn set_end(animation: usize, ret: usize) {
 }
 
 unsafe extern "thiscall" fn destructor_hook(window: usize) -> usize {
+    guarded("loadscreen destructor", (), || forget(window));
+    let original: DestructorFn = unsafe { std::mem::transmute(ORIGINAL_DESTRUCTOR.load(Ordering::Relaxed)) };
+    unsafe { original(window) }
+}
+
+fn forget(window: usize) {
     let closed = {
         let mut windows = windows();
         windows
@@ -178,13 +189,16 @@ unsafe extern "thiscall" fn destructor_hook(window: usize) -> usize {
             w.scaled, w.unscaled
         ));
     }
-    let original: DestructorFn = unsafe { std::mem::transmute(ORIGINAL_DESTRUCTOR.load(Ordering::Relaxed)) };
-    unsafe { original(window) }
 }
 
 unsafe extern "fastcall" fn elapsed(timer: usize) -> u32 {
     let read: TimerFn = unsafe { std::mem::transmute(TIMER_ELAPSED) };
     let time = unsafe { read(timer) };
+    guarded("loadscreen timer", time, || scaled(timer, time))
+}
+
+/// The time a window's update reads: scaled for a loading screen.
+fn scaled(timer: usize, time: u32) -> u32 {
     let address = timer - TIMER;
     let scale = {
         let mut windows = windows();

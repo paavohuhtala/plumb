@@ -1,5 +1,12 @@
 import { expect, test } from "vitest";
-import { count, hex, hexDigits, num } from "./format";
+import { count, hex, hexDigits, listCount, num } from "./format";
+
+test("a list cut short by the daemon says how much it shows of how many", () => {
+  expect(listCount(12, 12, 12, "resource")).toBe("12 resources");
+  expect(listCount(3, 12, 12, "resource")).toBe("3 of 12");
+  expect(listCount(10000, 10000, 12345, "resource")).toBe("First 10,000 of 12,345 resources");
+  expect(listCount(40, 10000, 12345, "resource")).toBe("40 of the first 10,000, 12,345 in all");
+});
 
 test("numbers group the English way, and counts take the plural", () => {
   expect(num(1234567)).toBe("1,234,567");

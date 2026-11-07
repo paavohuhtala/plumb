@@ -1,20 +1,32 @@
 //! Building and updating an index: one SQLite database holding every package of a set, its
 //! entries and the hash of every entry's decompressed contents.
+//!
+//! An index is opened either to read ([`Index::open`]) or to write ([`Index::open_writer`]).
+//! Readers never write: an index that is missing or of another version is an
+//! [`IndexNeedsRebuild`] error for them. A writer brings the schema up to date and makes each
+//! [`Index::write`] one transaction, the live tables included, so a reader sees an index as it was
+//! before a refresh or after it. A writer builds an index that is missing or of another version
+//! beside it, at `<name>.new`, and moves it into place when its first write commits.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
-use std::time::{Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use plumb_core::{Package, TypeId};
 use rayon::prelude::*;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 
 use crate::scan::Found;
 
 /// Bump when the schema or what is stored changes; an index of another version is rebuilt.
-const SCHEMA_VERSION: i64 = 6;
+pub(crate) const SCHEMA_VERSION: i64 = 7;
+
+/// How long a reader waits for a lock: in WAL mode only a checkpoint or recovery holds one.
+const READ_BUSY: Duration = Duration::from_secs(5);
+/// How long a writer waits for another writer's refresh to commit.
+const WRITE_BUSY: Duration = Duration::from_secs(30);
 
 const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -61,6 +73,7 @@ CREATE TABLE entry (
 ) WITHOUT ROWID;
 CREATE INDEX entry_key ON entry (type, scope, instance, resource);
 CREATE INDEX entry_hash ON entry (hash);
+CREATE INDEX entry_scope ON entry (scope);
 -- Pairs of contents of one type whose fields were compared: changes is the number that differ,
 -- NULL if either has no fields. The values are read from the contents when shown.
 CREATE TABLE diffed (
@@ -80,9 +93,29 @@ CREATE TABLE field_change (
 CREATE INDEX field_change_field ON field_change (field);
 ";
 
-/// Indexes added since the schema's version: created on open where missing.
-const LATER_INDEXES: &str = "CREATE INDEX IF NOT EXISTS entry_scope ON entry (scope);
-DROP INDEX IF EXISTS entry_hash_scope;";
+/// An index a reader can't use: it isn't built yet, or another version of Plumb built it.
+/// `plumb index update` (or the daemon's refresh) builds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexNeedsRebuild {
+    pub path: PathBuf,
+    /// The schema version found; `None` if there is no index at the path or it can't be read.
+    pub found: Option<i64>,
+}
+
+impl std::fmt::Display for IndexNeedsRebuild {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let path = self.path.display();
+        match self.found {
+            None => write!(f, "{path} isn't built yet; run plumb index update"),
+            Some(_) => write!(
+                f,
+                "{path} was built by another version of Plumb; run plumb index update to rebuild it"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for IndexNeedsRebuild {}
 
 pub struct Index {
     pub(crate) conn: Connection,
@@ -90,6 +123,19 @@ pub struct Index {
     pub(crate) game: bool,
     /// Packages opened by [`Index::contents`], kept until [`Index::close_packages`].
     pub(crate) open: crate::xref::OpenPackages,
+    /// What a writer needs besides its connection; `None` for a reader.
+    writer: Option<Writer>,
+}
+
+struct Writer {
+    /// The index file.
+    path: PathBuf,
+    /// Whether the connection is on `<path>.new`, an index being built to replace `path`.
+    fresh: bool,
+    /// The game index attached, attached again when a fresh index moves into place.
+    game: Option<PathBuf>,
+    /// Whether a [`Index::write`] transaction is open.
+    writing: bool,
 }
 
 /// What [`Index::update`] did.
@@ -131,64 +177,294 @@ struct ReadFile {
     rows: Result<Vec<Row>, String>,
 }
 
+/// The schema version of the index in `schema`, `None` if it has none.
+fn schema_version(conn: &Connection, schema: &str) -> Option<i64> {
+    let value: Option<String> = conn
+        .query_row(
+            &format!("SELECT value FROM {schema}.meta WHERE key = 'schema'"),
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    value.and_then(|v| v.parse().ok())
+}
+
+/// Whether the index in `schema` is one this version reads: its schema and derived tables.
+fn check_version(conn: &Connection, schema: &str, path: &Path) -> Result<()> {
+    let found = schema_version(conn, schema);
+    if found == Some(SCHEMA_VERSION) && crate::derive::current(conn, schema) {
+        return Ok(());
+    }
+    Err(IndexNeedsRebuild {
+        path: path.to_owned(),
+        found: Some(found.unwrap_or(0)),
+    }
+    .into())
+}
+
+/// A `file:` URI naming `path`, for opening it with URI parameters.
+fn file_uri(path: &Path) -> Result<String> {
+    let path = std::path::absolute(path)?;
+    let path = path.to_string_lossy().replace('\\', "/");
+    let mut uri = String::from("file://");
+    if !path.starts_with('/') {
+        uri.push('/');
+    }
+    for c in path.chars() {
+        match c {
+            '%' => uri.push_str("%25"),
+            '?' => uri.push_str("%3F"),
+            '#' => uri.push_str("%23"),
+            c => uri.push(c),
+        }
+    }
+    Ok(uri)
+}
+
+/// `<path>.new`, where a writer builds an index to replace the one at `path`.
+fn new_path(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".new");
+    PathBuf::from(name)
+}
+
+/// The file with `suffix` (`-wal`, `-shm`) appended to `path`.
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// A read-write connection to the index at `path`, which must exist.
+fn open_write_connection(path: &Path, synchronous: &str) -> Result<Connection> {
+    let conn = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE
+            | OpenFlags::SQLITE_OPEN_CREATE
+            | OpenFlags::SQLITE_OPEN_URI
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .with_context(|| format!("opening {}", path.display()))?;
+    conn.busy_timeout(WRITE_BUSY)?;
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+    conn.pragma_update(None, "synchronous", synchronous)?;
+    conn.pragma_update(None, "foreign_keys", true)?;
+    Ok(conn)
+}
+
 impl Index {
-    /// Opens the index at `path`, creating it, or recreating it if it has another schema.
+    /// Opens the index at `path` to read. The connection is read-only; an index that is missing
+    /// or of another version is an [`IndexNeedsRebuild`] error.
     pub fn open(path: &Path) -> Result<Self> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let conn = Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
-        conn.pragma_update(None, "journal_mode", "WAL")?;
-        conn.pragma_update(None, "foreign_keys", true)?;
-        let version: Option<String> = conn
-            .query_row("SELECT value FROM meta WHERE key = 'schema'", [], |r| r.get(0))
-            .optional()
-            .unwrap_or(None);
-        if version.and_then(|v| v.parse().ok()) != Some(SCHEMA_VERSION) {
-            drop(conn);
-            for suffix in ["", "-wal", "-shm"] {
-                let file = PathBuf::from(format!("{}{suffix}", path.display()));
-                if file.exists() {
-                    std::fs::remove_file(&file)?;
-                }
+        if !path.is_file() {
+            return Err(IndexNeedsRebuild {
+                path: path.to_owned(),
+                found: None,
             }
-            let conn = Connection::open(path)?;
-            conn.pragma_update(None, "journal_mode", "WAL")?;
-            conn.pragma_update(None, "foreign_keys", true)?;
-            conn.execute_batch(SCHEMA)?;
-            conn.execute(
-                "INSERT INTO meta (key, value) VALUES ('schema', ?1)",
-                [SCHEMA_VERSION.to_string()],
-            )?;
-            conn.execute_batch(LATER_INDEXES)?;
-            crate::derive::ensure_schema(&conn)?;
-            crate::live::ensure(&conn, "main")?;
-            return Ok(Self {
-                conn,
-                game: false,
-                open: Default::default(),
-            });
+            .into());
         }
-        conn.execute_batch(LATER_INDEXES)?;
-        crate::derive::ensure_schema(&conn)?;
-        crate::live::ensure(&conn, "main")?;
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .with_context(|| format!("opening {}", path.display()))?;
+        conn.busy_timeout(READ_BUSY)?;
+        check_version(&conn, "main", path)?;
         Ok(Self {
             conn,
             game: false,
             open: Default::default(),
+            writer: None,
         })
+    }
+
+    /// Opens the index at `path` to write. One that is missing or of another version is built
+    /// at `<path>.new` and replaces it when the first [`write`](Self::write) commits; until then
+    /// readers keep seeing what is at `path`.
+    pub fn open_writer(path: &Path) -> Result<Self> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        if path.is_file() {
+            let conn = open_write_connection(path, "NORMAL")?;
+            if schema_version(&conn, "main") == Some(SCHEMA_VERSION) {
+                return Ok(Self {
+                    conn,
+                    game: false,
+                    open: Default::default(),
+                    writer: Some(Writer {
+                        path: path.to_owned(),
+                        fresh: false,
+                        game: None,
+                        writing: false,
+                    }),
+                });
+            }
+        }
+        let new = new_path(path);
+        for file in [with_suffix(&new, "-wal"), with_suffix(&new, "-shm"), new.clone()] {
+            if file.exists() {
+                std::fs::remove_file(&file)
+                    .with_context(|| format!("removing {}, left by an index build", file.display()))?;
+            }
+        }
+        // Nothing reads an index being built, and a build that doesn't finish is thrown away.
+        let conn = open_write_connection(&new, "OFF")?;
+        conn.execute_batch(SCHEMA)?;
+        conn.execute(
+            "INSERT INTO meta (key, value) VALUES ('schema', ?1)",
+            [SCHEMA_VERSION.to_string()],
+        )?;
+        crate::derive::ensure_schema(&conn)?;
+        crate::live::create(&conn, "main")?;
+        Ok(Self {
+            conn,
+            game: false,
+            open: Default::default(),
+            writer: Some(Writer {
+                path: path.to_owned(),
+                fresh: true,
+                game: None,
+                writing: false,
+            }),
+        })
+    }
+
+    /// Creates an empty index at `path` if there is none. One of another version is left for
+    /// the next update to rebuild.
+    pub fn create_if_missing(path: &Path) -> Result<()> {
+        if path.is_file() {
+            return Ok(());
+        }
+        Self::open_writer(path)?.write(|_| Ok(()))
     }
 
     /// Attaches the game index at `path` beneath this one, a user-content index: copies and
     /// contents are then looked up in both, and [`diff_overrides`](Self::diff_overrides) compares
-    /// this index's overrides with the game's copies.
+    /// this index's overrides with the game's copies. The game index is attached read-only and
+    /// must be of this version.
     pub fn attach_game(&mut self, path: &Path) -> Result<()> {
-        let path = path.to_string_lossy();
-        self.conn.execute("ATTACH DATABASE ?1 AS game", [path.as_ref()])?;
+        if !path.is_file() {
+            return Err(IndexNeedsRebuild {
+                path: path.to_owned(),
+                found: None,
+            }
+            .into());
+        }
+        let uri = format!("{}?mode=ro", file_uri(path)?);
         self.conn
-            .execute_batch(&LATER_INDEXES.replace("EXISTS entry_", "EXISTS game.entry_"))?;
-        crate::live::ensure(&self.conn, "game")?;
+            .execute("ATTACH DATABASE ?1 AS game", [&uri])
+            .with_context(|| format!("attaching {}", path.display()))?;
+        if let Err(e) = check_version(&self.conn, "game", path) {
+            self.conn.execute_batch("DETACH DATABASE game")?;
+            return Err(e);
+        }
         self.game = true;
+        if let Some(writer) = &mut self.writer {
+            writer.game = Some(path.to_owned());
+        }
+        Ok(())
+    }
+
+    /// Runs `f` on a snapshot of the index: every query it makes sees the indexes as one
+    /// committed state, though a refresh commits meanwhile.
+    pub fn read<T>(&self, f: impl FnOnce(&Self) -> Result<T>) -> Result<T> {
+        if !self.conn.is_autocommit() {
+            return f(self);
+        }
+        self.conn.execute_batch("BEGIN")?;
+        let out = f(self);
+        // Ending a read transaction can't lose anything.
+        let _ = self.conn.execute_batch("COMMIT");
+        out
+    }
+
+    /// Runs `f` as one transaction of this writer, and brings the live tables up to date in
+    /// it. A write within a write joins it. When a fresh index's first write commits, the index
+    /// replaces the one at the writer's path.
+    pub fn write<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        let nested = match &mut self.writer {
+            Some(writer) => std::mem::replace(&mut writer.writing, true),
+            None => bail!("the index is open to read"),
+        };
+        if nested {
+            return f(self);
+        }
+        let out = self.write_transaction(f);
+        if let Some(writer) = &mut self.writer {
+            writer.writing = false;
+        }
+        let out = out?;
+        if self.writer.as_ref().is_some_and(|w| w.fresh) {
+            self.move_into_place()?;
+        }
+        Ok(out)
+    }
+
+    fn write_transaction<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        self.conn
+            .execute_batch("BEGIN IMMEDIATE")
+            .context("waiting for another index update to finish")?;
+        let out = (|| {
+            crate::derive::ensure_schema(&self.conn)?;
+            let out = f(self)?;
+            crate::live::ensure(&self.conn, "main")?;
+            self.conn.execute_batch("COMMIT")?;
+            Ok(out)
+        })();
+        if out.is_err() && !self.conn.is_autocommit() {
+            let _ = self.conn.execute_batch("ROLLBACK");
+        }
+        out
+    }
+
+    /// Moves a fresh index from `<path>.new` to the writer's path, and reopens it there.
+    fn move_into_place(&mut self) -> Result<()> {
+        let Some(writer) = &self.writer else { return Ok(()) };
+        let (path, game) = (writer.path.clone(), writer.game.clone());
+        let new = new_path(&path);
+        // Everything in the WAL goes into the file, synced, before it moves.
+        self.conn.pragma_update(None, "synchronous", "NORMAL")?;
+        let busy: i64 = self
+            .conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+        if busy != 0 {
+            bail!("{} is in use", new.display());
+        }
+        let conn = std::mem::replace(&mut self.conn, Connection::open_in_memory()?);
+        conn.close().map_err(|(_, e)| e)?;
+        self.game = false;
+        let wal = with_suffix(&new, "-wal");
+        if wal.metadata().is_ok_and(|m| m.len() > 0) {
+            bail!("{} wasn't checkpointed", new.display());
+        }
+        let in_use = || {
+            format!(
+                "replacing {}: it is in use; stop the daemon (plumb daemon stop) and update again",
+                path.display()
+            )
+        };
+        // The journal files beside the old index are the old index's.
+        for file in [
+            wal,
+            with_suffix(&new, "-shm"),
+            with_suffix(&path, "-wal"),
+            with_suffix(&path, "-shm"),
+        ] {
+            if file.exists() {
+                std::fs::remove_file(&file).with_context(in_use)?;
+            }
+        }
+        std::fs::rename(&new, &path).with_context(in_use)?;
+        self.conn = open_write_connection(&path, "NORMAL")?;
+        if let Some(writer) = &mut self.writer {
+            writer.fresh = false;
+        }
+        if let Some(game) = game {
+            self.attach_game(&game)?;
+        }
         Ok(())
     }
 
@@ -196,10 +472,15 @@ impl Index {
     /// modification time), drops removed ones, refreshes every package's role and position, and
     /// judges where each game package comes from.
     pub fn update(&mut self, found: &[Found]) -> Result<Updated> {
+        self.write(|index| index.update_packages(found))
+    }
+
+    fn update_packages(&mut self, found: &[Found]) -> Result<Updated> {
         let start = Instant::now();
         let mut out = Updated::default();
+        let tx = &self.conn;
         let known: HashMap<String, (i64, u64, i64)> = {
-            let mut stmt = self.conn.prepare("SELECT path, id, size, mtime FROM package")?;
+            let mut stmt = tx.prepare("SELECT path, id, size, mtime FROM package")?;
             let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?;
             rows.collect::<rusqlite::Result<_>>()?
         };
@@ -209,9 +490,6 @@ impl Index {
             Some((meta.len(), mtime))
         };
 
-        // A crash mid-update loses at most the update: the index is rebuilt from the packages.
-        self.conn.pragma_update(None, "synchronous", "OFF")?;
-        let tx = self.conn.transaction()?;
         let wanted: HashMap<String, usize> = found.iter().enumerate().map(|(i, f)| (path_key(&f.path), i)).collect();
         for (path, (id, _, _)) in &known {
             if !wanted.contains_key(path) {
@@ -238,6 +516,7 @@ impl Index {
                 (None, _) => to_read.push(i),
             }
         }
+        let mut locals = LocalGroups::read(tx, self.game)?;
 
         // Packages are read in parallel and written here, one at a time.
         let (send, receive) = mpsc::sync_channel::<ReadPackage>(32);
@@ -263,7 +542,7 @@ impl Index {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             )?;
             let mut add_content = tx.prepare("INSERT OR IGNORE INTO content (hash, type, size) VALUES (?1, ?2, ?3)")?;
-            let mut add_local = tx.prepare("INSERT OR IGNORE INTO local_group (scope, stem) VALUES (?1, ?2)")?;
+            let mut add_local = tx.prepare("INSERT INTO local_group (scope, stem) VALUES (?1, ?2)")?;
             for read in receive {
                 let f = &found[read.found];
                 let error = read.file.rows.as_ref().err();
@@ -292,7 +571,7 @@ impl Index {
                 // Every package, bundles and objects.package included, has a local group.
                 let stem = local_stem(&f.path);
                 let local = local_scope(&stem);
-                if rows.iter().any(|row| is_local(row.group)) {
+                if rows.iter().any(|row| is_local(row.group)) && locals.add(local, &stem)? {
                     add_local.execute(params![local, stem])?;
                 }
                 for row in rows {
@@ -326,15 +605,46 @@ impl Index {
             }
             Ok(())
         })?;
-        tx.commit()?;
         self.classify_provenance()?;
         out.seconds = start.elapsed().as_secs_f64();
         Ok(out)
     }
 }
 
+/// The local groups an index and the game index beneath it know, scope → stem.
+struct LocalGroups {
+    main: HashMap<i64, String>,
+    game: HashMap<i64, String>,
+}
+
+impl LocalGroups {
+    fn read(conn: &Connection, game: bool) -> Result<Self> {
+        let read = |schema: &str| -> Result<HashMap<i64, String>> {
+            let mut stmt = conn.prepare(&format!("SELECT scope, stem FROM {schema}.local_group"))?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        };
+        Ok(Self {
+            main: read("main")?,
+            game: if game { read("game")? } else { HashMap::new() },
+        })
+    }
+
+    /// Records that `stem` has local group `scope`: whether it is new to this index. Two stems
+    /// with one scope are an error, since their packages' local resources would merge.
+    fn add(&mut self, scope: i64, stem: &str) -> Result<bool> {
+        for known in [self.main.get(&scope), self.game.get(&scope)].into_iter().flatten() {
+            if known != stem {
+                bail!("the local groups of {known} and {stem} have the same scope {scope:#x}");
+            }
+        }
+        Ok(self.main.insert(scope, stem.to_owned()).is_none())
+    }
+}
+
 /// A package file's hash and header, and its entries, every one decompressed and hashed. The
-/// compression directory is left out: it describes the package, not a resource.
+/// compression directory is left out: it describes the package, not a resource. A package whose
+/// entries expand past its budget is an error, so none of it is decompressed.
 fn read_package(path: &Path) -> ReadFile {
     let data = match std::fs::read(path) {
         Ok(data) => data,
@@ -351,7 +661,10 @@ fn read_package(path: &Path) -> ReadFile {
         Ok(package) => ReadFile {
             hash,
             created: Some(package.header.created),
-            rows: Ok(entry_rows(&package)),
+            rows: package
+                .check_budget()
+                .map(|()| entry_rows(&package))
+                .map_err(|e| e.to_string()),
         },
         Err(e) => ReadFile {
             hash,
@@ -390,10 +703,10 @@ pub fn is_local(group: u32) -> bool {
     group >= 0xFFFF_FFFE
 }
 
-/// The scope of the local group of packages with file stem `stem`: 2^32 plus a hash of the stem,
-/// so it is the same in every index.
+/// The scope of the local group of packages with file stem `stem`: 62 bits of a hash of the
+/// stem above bit 62, so it is the same in every index, positive, and above every group.
 pub fn local_scope(stem: &str) -> i64 {
-    (1 << 32) + i64::from(xxhash_rust::xxh3::xxh3_64(stem.as_bytes()) as u32)
+    (1 << 62) | (xxhash_rust::xxh3::xxh3_64(stem.as_bytes()) >> 2) as i64
 }
 
 /// The lower-cased file name without `.package` (`foo.bundle` for `foo.bundle.package`):
@@ -461,7 +774,7 @@ mod tests {
             found(b, "EP1", 1, Role::History, None),
             found(c.clone(), "EP2", 2, Role::Live, Some(0)),
         ];
-        let mut index = Index::open(&dir.join("game.db")).unwrap();
+        let mut index = Index::open_writer(&dir.join("game.db")).unwrap();
         let first = index.update(&set).unwrap();
         assert_eq!((first.read, first.entries), (3, 4));
 
@@ -530,9 +843,8 @@ mod tests {
                 position: Some(position),
             });
         }
-        let mut index = Index::open(&dir.join("user.db")).unwrap();
+        let mut index = Index::open_writer(&dir.join("user.db")).unwrap();
         index.update(&set).unwrap();
-        crate::live::ensure(&index.conn, "main").unwrap();
 
         let copies = |key: &str| index.copies(&key.parse().unwrap()).unwrap();
         assert_eq!(copies("OBJD/local:lamp.bundle/41A7").len(), 1);
@@ -573,6 +885,208 @@ mod tests {
         );
         let entries = index.entries(&path_key(&set[0].path), 0, 10).unwrap().unwrap().1;
         assert_eq!(entries[0].key().to_string(), "plumb:OBJD/local:lamp.bundle/41A7");
+        drop(index);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// An empty folder for one test.
+    fn scratch(test: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("plumb-db-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A live user package at `dir/name` holding OBJDs with instances `0..count`.
+    fn objects(dir: &Path, name: &str, count: u32, position: usize) -> Found {
+        let path = dir.join(name);
+        let resources: Vec<(ResourceKey, Vec<u8>)> = (0..count)
+            .map(|i| {
+                (
+                    ResourceKey::new(TypeId::OBJD, 0x7F00_0001, i, 0),
+                    format!("{name} {i}").into_bytes(),
+                )
+            })
+            .collect();
+        let resources: Vec<(ResourceKey, &[u8])> = resources.iter().map(|(k, d)| (*k, d.as_slice())).collect();
+        package(&path, &resources);
+        Found {
+            path,
+            pack: crate::scan::USER_PACK,
+            pack_order: 1000,
+            rel: format!("Downloads/{name}"),
+            role: Role::Live,
+            position: Some(position),
+        }
+    }
+
+    /// A reader sees the index as it was before a refresh or after it, never in between: the
+    /// packages, their entries and the live winners always agree.
+    #[test]
+    fn readers_see_whole_refreshes() {
+        let dir = scratch("snapshot");
+        let db = dir.join("user.db");
+        let old = [objects(&dir, "old.package", 3, 0)];
+        let new = [objects(&dir, "new.package", 5, 0)];
+        let mut writer = Index::open_writer(&db).unwrap();
+        writer.update(&old).unwrap();
+
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let seen = std::thread::scope(|scope| {
+            let reader = scope.spawn(|| {
+                let index = Index::open(&db).unwrap();
+                let mut seen = std::collections::HashSet::new();
+                while !stop.load(std::sync::atomic::Ordering::Acquire) {
+                    let state = index
+                        .read(|index| {
+                            let count = |table: &str| -> Result<i64> {
+                                Ok(index
+                                    .conn
+                                    .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))?)
+                            };
+                            Ok((count("package")?, count("entry")?, count("live_winner")?))
+                        })
+                        .unwrap();
+                    assert!([(1, 3, 3), (1, 5, 5)].contains(&state), "a reader saw {state:?}");
+                    seen.insert(state);
+                }
+                seen
+            });
+            for round in 0..12 {
+                let set = if round % 2 == 0 { &new } else { &old };
+                writer
+                    .write(|index| {
+                        index.update(set)?;
+                        index.derive(&[])?;
+                        Ok(())
+                    })
+                    .unwrap();
+            }
+            stop.store(true, std::sync::atomic::Ordering::Release);
+            reader.join().unwrap()
+        });
+        assert!(!seen.is_empty());
+        drop(writer);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Two stems with one local scope would merge their packages' local resources: the update
+    /// fails and changes nothing.
+    #[test]
+    fn local_scope_collisions_fail() {
+        let dir = scratch("collision");
+        let path = dir.join("Lamp.package");
+        package(&path, &[(ResourceKey::new(TypeId::OBJD, u32::MAX, 0x41A7, 0), b"lamp")]);
+        let set = [Found {
+            path,
+            pack: crate::scan::USER_PACK,
+            pack_order: 1000,
+            rel: "Downloads/Lamp.package".to_owned(),
+            role: Role::Live,
+            position: Some(0),
+        }];
+        let mut index = Index::open_writer(&dir.join("user.db")).unwrap();
+        index.write(|_| Ok(())).unwrap();
+        // Another stem that hashes to lamp's scope.
+        index
+            .conn
+            .execute(
+                "INSERT INTO local_group (scope, stem) VALUES (?1, 'chair')",
+                [local_scope("lamp")],
+            )
+            .unwrap();
+        let e = index.update(&set).unwrap_err().to_string();
+        assert!(e.contains("chair and lamp have the same scope"), "{e}");
+        let packages: i64 = index
+            .conn
+            .query_row("SELECT count(*) FROM package", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(packages, 0, "rolled back");
+        drop(index);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Readers get a typed error for an index of another version, and a writer leaves it in place
+    /// until the rebuild beside it commits.
+    #[test]
+    fn other_versions_need_a_rebuild() {
+        let dir = scratch("version");
+        let db = dir.join("game.db");
+        let needs = |e: anyhow::Error| e.downcast::<IndexNeedsRebuild>().unwrap().found;
+        assert_eq!(needs(Index::open(&db).err().unwrap()), None, "missing");
+
+        let set = [objects(&dir, "a.package", 2, 0)];
+        let mut writer = Index::open_writer(&db).unwrap();
+        writer.update(&set).unwrap();
+        writer
+            .conn
+            .execute("UPDATE meta SET value = '6' WHERE key = 'schema'", [])
+            .unwrap();
+        drop(writer);
+        assert_eq!(needs(Index::open(&db).err().unwrap()), Some(6));
+        let mut user = Index::open_writer(&dir.join("user.db")).unwrap();
+        assert_eq!(needs(user.attach_game(&db).unwrap_err()), Some(6));
+        drop(user);
+
+        // The rebuild happens beside the old index, which readers keep seeing until it commits.
+        let mut writer = Index::open_writer(&db).unwrap();
+        assert!(new_path(&db).is_file());
+        assert_eq!(needs(Index::open(&db).err().unwrap()), Some(6));
+        writer.update(&set).unwrap();
+        assert!(!new_path(&db).exists());
+        let synchronous: i64 = writer.conn.query_row("PRAGMA synchronous", [], |r| r.get(0)).unwrap();
+        assert_eq!(synchronous, 1, "NORMAL after the build");
+        let reader = Index::open(&db).unwrap();
+        assert_eq!(reader.totals().unwrap().entries, 2);
+        drop((writer, reader));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// An entry whose contents can't be read never wins, though it loads last.
+    #[test]
+    fn unreadable_entries_never_win() {
+        let dir = scratch("unreadable");
+        let key = ResourceKey::new(TypeId::OBJD, 0x7F00_0001, 0x41A7, 0);
+        let good = vec![b'g'; 200];
+        let (first, last) = (dir.join("first.package"), dir.join("last.package"));
+        package(&first, &[(key, &good)]);
+        package(&last, &[(key, &[b'b'; 200])]);
+        // Make the last copy's RefPack header promise more than its stream holds.
+        let mut data = std::fs::read(&last).unwrap();
+        let parsed = Package::parse(data.clone()).unwrap();
+        let entry = parsed.entries.iter().find(|e| e.key == key).unwrap();
+        assert!(parsed.read(entry).is_ok());
+        let size = entry.offset as usize + 6;
+        data[size..size + 3].copy_from_slice(&[0x0F, 0xFF, 0xFF]);
+        std::fs::write(&last, &data).unwrap();
+        assert!(Package::parse(data).unwrap().read(entry).is_err());
+
+        let set: Vec<Found> = [first.clone(), last]
+            .into_iter()
+            .enumerate()
+            .map(|(position, path)| Found {
+                rel: format!("Downloads/{}", path.file_name().unwrap().to_string_lossy()),
+                path,
+                pack: crate::scan::USER_PACK,
+                pack_order: 1000,
+                role: Role::Live,
+                position: Some(position),
+            })
+            .collect();
+        let mut index = Index::open_writer(&dir.join("user.db")).unwrap();
+        let updated = index.update(&set).unwrap();
+        assert_eq!(updated.errors.len(), 1, "{:?}", updated.errors);
+
+        let winner = index.winner(TypeId::OBJD, 0x7F00_0001, 0x41A7, 0).unwrap().unwrap();
+        assert_eq!(winner.path, path_key(&first));
+        let live = index.live_of_type(TypeId::OBJD).unwrap();
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0].path, path_key(&first));
+        use plumb_source::Resources as _;
+        let view = index.type_view(TypeId::OBJD).unwrap();
+        assert_eq!(view.get(&key).as_deref(), Some(good.as_slice()));
+        let view = index.group_view(&[0x7F00_0001]).unwrap();
+        assert_eq!(view.get(&key).as_deref(), Some(good.as_slice()));
         drop(index);
         std::fs::remove_dir_all(&dir).unwrap();
     }

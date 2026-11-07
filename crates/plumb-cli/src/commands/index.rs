@@ -89,7 +89,11 @@ fn status(cx: &Context) -> Result<()> {
             path.display(),
             meta.len() as f64 / 1e6
         );
-        println!("  {}", totals(&Index::open(path)?.totals()?));
+        match Index::open(path) {
+            Ok(index) => println!("  {}", totals(&index.totals()?)),
+            Err(e) if e.is::<plumb_db::IndexNeedsRebuild>() => println!("  {e}"),
+            Err(e) => return Err(e),
+        }
     }
     Ok(())
 }

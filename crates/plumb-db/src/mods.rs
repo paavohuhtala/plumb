@@ -55,11 +55,11 @@ impl Index {
         }
         let mut stmt = self.conn.prepare(
             "SELECT p.path, p.rel, p.position, e.idx, e.type, e.scope, e.instance, e.resource, e.hash,
-                    (SELECT gp.path || char(31) || COALESCE(hex(g.hash), '')
-                     FROM game.entry g JOIN game.package gp ON gp.id = g.package
-                     WHERE gp.role = 'live' AND g.type = e.type AND g.scope = e.scope
-                       AND g.instance = e.instance AND g.resource = e.resource
-                     ORDER BY gp.position DESC, g.idx LIMIT 1)
+                    (SELECT gp.path || char(31) || hex(w.hash)
+                     FROM game.entry g JOIN game.live_winner w ON w.package = g.package AND w.idx = g.idx
+                     JOIN game.package gp ON gp.id = w.package
+                     WHERE g.type = e.type AND g.scope = e.scope
+                       AND g.instance = e.instance AND g.resource = e.resource)
              FROM main.entry e JOIN main.package p ON p.id = e.package
              WHERE p.role = 'live' AND e.type != ?1
              ORDER BY p.position, e.idx",

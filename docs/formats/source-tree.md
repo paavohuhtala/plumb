@@ -63,7 +63,7 @@ The folder name is derived from the group's role:
 | `global/` | `0x7FD46CD0`, the global trees |
 | `other/<group>/` | anything else, named by the group in hex (`local` for `0xFFFFFFFF`) |
 
-Names become lowercase ASCII with other characters replaced by `-`, at most 48 characters. A second group with the same folder name gets `-<group>` appended. `plumb build` reads the group from `group.toml` only, so folders can be renamed and moved freely.
+Names become lowercase ASCII with other characters replaced by `-`, at most 48 characters, and a name Windows reserves for a device (`con`, `nul`, `com1` and so on) gets `_` appended. A second group with the same folder name gets `-<group>` appended, and `-<group>-2`, `-<group>-3` and so on while that is taken too. Unpacking fails rather than write two files to one path. `plumb build` reads the group from `group.toml` only, so folders can be renamed and moved freely.
 
 Inside a group folder:
 

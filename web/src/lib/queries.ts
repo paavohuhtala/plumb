@@ -218,12 +218,15 @@ export function useLibrary(group: string, enabled = true) {
   });
 }
 
+/** How many hits the palette asks for; a search that fills it may have more. */
+export const SEARCH_LIMIT = 40;
+
 /** Names and strings matching `text`; the previous results stay while the next ones load. */
 export function useSearch(text: string) {
   const lang = useLang();
   return useQuery({
     queryKey: ["search", text, lang],
-    queryFn: () => getJson("search", { text, limit: 40, lang }),
+    queryFn: () => getJson("search", { text, limit: SEARCH_LIMIT, lang }),
     enabled: text !== "" && !!lang,
     placeholderData: keepPreviousData,
   });

@@ -4,9 +4,12 @@
 //! detour on it hooks `IDirect3D9::CreateDevice`, which in turn hooks the device's `Present`. A
 //! screenshot request sets a flag; the next `Present` copies the back buffer into system memory
 //! before presenting it, and the requesting thread encodes and writes the PNG.
+//!
+//! Screenshots go only into `plumb-captures` in the temporary folder, under a name made safe; a
+//! client copies the file to where it wants it.
 
 use std::ffi::c_void;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
@@ -15,6 +18,7 @@ use std::time::Duration;
 use minhook::MinHook;
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
 
+use crate::detour::guarded;
 use crate::log;
 
 /// How long a request waits for the next frame. An unfocused game presents only a frame or two a
@@ -96,8 +100,39 @@ pub fn install() -> Result<(), String> {
     Ok(())
 }
 
-/// Captures the next frame and writes it to `path` as a PNG. Returns the frame's size.
-pub fn screenshot(path: &Path) -> Result<(u32, u32), String> {
+/// The longest file name a client can give, without `.png`.
+const MAX_NAME: usize = 64;
+
+/// The folder screenshots go to.
+fn capture_dir() -> PathBuf {
+    std::env::temp_dir().join("plumb-captures")
+}
+
+/// A file name from a client's: letters, digits, `-` and `_`, with `.png` added.
+fn file_name(name: Option<&str>) -> String {
+    let name = name.unwrap_or_default();
+    let name = name.strip_suffix(".png").unwrap_or(name);
+    let safe: String = name
+        .chars()
+        .take(MAX_NAME)
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+        .collect();
+    if safe.is_empty() {
+        let ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        format!("screenshot-{}-{ms}.png", std::process::id())
+    } else {
+        format!("{safe}.png")
+    }
+}
+
+/// Captures the next frame and writes it into the capture folder as a PNG, named after `name`.
+/// Returns the frame's size and the file's path.
+pub fn screenshot(name: Option<&str>) -> Result<(u32, u32, PathBuf), String> {
+    let dir = capture_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let path = dir.join(file_name(name));
     if !PRESENT_HOOKED.load(Ordering::Relaxed) {
         return Err("the game hasn't created its Direct3D device yet".into());
     }
@@ -107,8 +142,8 @@ pub fn screenshot(path: &Path) -> Result<(u32, u32), String> {
     let frame = receiver
         .recv_timeout(FRAME_TIMEOUT)
         .map_err(|_| "the game didn't present a frame in time".to_string())??;
-    write_png(path, &frame)?;
-    Ok((frame.width, frame.height))
+    write_png(&path, &frame)?;
+    Ok((frame.width, frame.height, path))
 }
 
 fn write_png(path: &Path, frame: &Frame) -> Result<(), String> {
@@ -137,6 +172,13 @@ unsafe extern "system" fn create9_hook(version: u32) -> usize {
     let original: Create9Fn = unsafe { std::mem::transmute(ORIGINAL_CREATE9.load(Ordering::Relaxed)) };
     let d3d = unsafe { original(version) };
     if d3d != 0 && !DEVICE_HOOKED.swap(true, Ordering::AcqRel) {
+        guarded("Direct3DCreate9 hook", (), || unsafe { hook_create_device(d3d) });
+    }
+    d3d
+}
+
+unsafe fn hook_create_device(d3d: usize) {
+    {
         unsafe {
             let target = vtable_fn(d3d, D3D_CREATE_DEVICE) as *mut c_void;
             match MinHook::create_hook(target, create_device_hook as CreateDeviceFn as *mut c_void) {
@@ -150,7 +192,6 @@ unsafe extern "system" fn create9_hook(version: u32) -> usize {
             }
         }
     }
-    d3d
 }
 
 unsafe extern "system" fn create_device_hook(
@@ -165,8 +206,15 @@ unsafe extern "system" fn create_device_hook(
     let original: CreateDeviceFn = unsafe { std::mem::transmute(ORIGINAL_CREATE_DEVICE.load(Ordering::Relaxed)) };
     let result = unsafe { original(d3d, adapter, kind, window, flags, parameters, device) };
     if result >= 0 && !device.is_null() && !PRESENT_HOOKED.load(Ordering::Relaxed) {
+        guarded("CreateDevice hook", (), || unsafe { hook_present(*device) });
+    }
+    result
+}
+
+unsafe fn hook_present(device: usize) {
+    {
         unsafe {
-            let target = vtable_fn(*device, DEVICE_PRESENT) as *mut c_void;
+            let target = vtable_fn(device, DEVICE_PRESENT) as *mut c_void;
             match MinHook::create_hook(target, present_hook as PresentFn as *mut c_void) {
                 Ok(original) => {
                     ORIGINAL_PRESENT.store(original as usize, Ordering::Relaxed);
@@ -182,16 +230,18 @@ unsafe extern "system" fn create_device_hook(
             }
         }
     }
-    result
 }
 
 unsafe extern "system" fn present_hook(device: usize, source: usize, dest: usize, window: usize, dirty: usize) -> i32 {
     if PENDING.swap(false, Ordering::AcqRel) {
-        let frame = std::panic::catch_unwind(|| unsafe { capture(device) })
-            .unwrap_or_else(|_| Err("the capture panicked".into()));
-        if let Some(sender) = WAITING.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            let _ = sender.send(frame);
-        }
+        guarded("Present hook", (), || {
+            let frame = guarded("the capture", Err("the capture panicked".into()), || unsafe {
+                capture(device)
+            });
+            if let Some(sender) = WAITING.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                let _ = sender.send(frame);
+            }
+        });
     }
     let original: PresentFn = unsafe { std::mem::transmute(ORIGINAL_PRESENT.load(Ordering::Relaxed)) };
     unsafe { original(device, source, dest, window, dirty) }

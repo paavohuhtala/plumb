@@ -106,6 +106,8 @@ A test with `minutes` runs with the clock instead of to completion between frame
 | `{"cmd":"push_test","tree":N,"me":N,"guid":N,"args":[…]}` | `me` | Starts a timed test; one at a time |
 | `{"cmd":"timed_status","abort":false}` | `result` (`running`, then `true`, `false`, `error` or `aborted`), `me`, `reports`, `error` | Cleans up once the test is over; `abort` ends it now |
 
+These requests work only on a lot. The plugin forgets the lot's objects whenever the game state changes; a timed test running then is dropped without touching its thread, and the next `timed_status` says so (**unverified** in the game: leaving a lot opens the save prompt, which automation can't answer). Before restoring an object's thread after a test, the plugin checks that the object with that ID is still the same one, with the same definition GUID; if not, the request fails and nothing is written.
+
 ## Safety
 
 - Packages go only into the scratch user data's `Downloads/`, are always named `ts2test-…`, and are deleted with the scratch folder.

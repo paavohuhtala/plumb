@@ -75,10 +75,11 @@ impl Index {
         for (schema, _) in self.schemas() {
             let mut stmt = self.conn.prepare(&format!(
                 "SELECT e.type, CASE WHEN e.scope >= 4294967296 THEN 4294967295 ELSE e.grp END, e.instance, e.resource, p.path, e.idx,
-                        (SELECT n.name FROM {schema}.name n WHERE n.hash = e.hash AND n.kind = 'tree')
-                 FROM {schema}.entry e JOIN {schema}.package p ON p.id = e.package
-                 WHERE {filter} AND p.role = 'live'
-                 ORDER BY p.position DESC, e.idx"
+                        (SELECT n.name FROM {schema}.name n WHERE n.hash = w.hash AND n.kind = 'tree')
+                 FROM {schema}.entry e
+                 JOIN {schema}.live_winner w ON w.package = e.package AND w.idx = e.idx
+                 JOIN {schema}.package p ON p.id = e.package
+                 WHERE {filter}"
             ))?;
             let rows = stmt.query_map([], |r| {
                 Ok((
@@ -95,7 +96,7 @@ impl Index {
             })?;
             for row in rows {
                 let (key, path, idx, name) = row?;
-                // The topmost layer is read first, and within it the last registered package.
+                // The topmost layer is read first: its winner covers the layers beneath.
                 if let std::collections::hash_map::Entry::Vacant(e) = sources.entry(key) {
                     e.insert((path, idx));
                     if let Some(name) = name {

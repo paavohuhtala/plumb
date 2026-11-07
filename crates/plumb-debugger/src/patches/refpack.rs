@@ -1,5 +1,5 @@
 //! `PLUMB_PATCH_REFPACK=1`: the game's RefPack decoder (`0xEC7728`, byte-by-byte copies) replaced by
-//! [`decode`](super::decode). Its one caller, the DBPF resource read, guards it with SEH.
+//! [`decode`](crate::decode). Its one caller, the DBPF resource read, guards it with SEH.
 //!
 //! `PLUMB_PATCH_REFPACK=verify` runs both on every stream instead: the game's into a scratch
 //! buffer, the clone into the game's buffer, and counts the streams whose result, consumed count
@@ -11,7 +11,8 @@ use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use minhook::MinHook;
 use serde_json::{Value, json};
 
-use super::decode::decode;
+use crate::decode::decode;
+use crate::detour::guarded;
 use crate::log;
 
 const VARIABLE: &str = "PLUMB_PATCH_REFPACK";
@@ -55,11 +56,17 @@ pub fn install() -> Result<Option<String>, String> {
 unsafe extern "C" fn hook(src: *const u8, consumed: *mut u32, dst: *mut u8, capacity: i32) -> i32 {
     STREAMS.fetch_add(1, Ordering::Relaxed);
     let start = super::ticks();
-    let result = if MODE.load(Ordering::Relaxed) == 2 {
-        unsafe { verify(src, consumed, dst, capacity) }
-    } else {
-        unsafe { decode(src, consumed, dst, capacity) }
-    };
+    let result = guarded("refpack", None, || {
+        Some(if MODE.load(Ordering::Relaxed) == 2 {
+            unsafe { verify(src, consumed, dst, capacity) }
+        } else {
+            unsafe { decode(src, consumed, dst, capacity) }
+        })
+    })
+    .unwrap_or_else(|| {
+        let original: DecodeFn = unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Relaxed)) };
+        unsafe { original(src, consumed, dst, capacity) }
+    });
     TICKS.fetch_add(super::ticks() - start, Ordering::Relaxed);
     if result < 0 {
         FAILURES.fetch_add(1, Ordering::Relaxed);

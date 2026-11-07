@@ -17,6 +17,7 @@ import {
 import { categoryName } from "../lib/catalog";
 import { useCatalog, useObject, useTree } from "../lib/queries";
 import { href, isObjectPart, isResourcePart, isTreePart, type Route } from "../route";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { Icon, type IconName } from "../ui/Icon";
 import { PackagePage } from "../views/package/PackagePage";
 import { ResourcePage } from "../views/resource/ResourcePage";
@@ -105,11 +106,21 @@ function DragPreview({ tab }: { tab: EditorTab }) {
 }
 
 function TabContent({ tab }: { tab: EditorTab }) {
+  return (
+    <div className={styles.content}>
+      <ErrorBoundary name="This tab" resetKey={href(tab.data.route)}>
+        <TabView tab={tab} />
+      </ErrorBoundary>
+    </div>
+  );
+}
+
+function TabView({ tab }: { tab: EditorTab }) {
   const route = tab.data.route;
   const kind = route.view === "resource" ? entityKind(route.key) : undefined;
   const page = kind === "object" || kind === "tree";
   return (
-    <div className={styles.content}>
+    <>
       {route.view === "catalog" && (
         // Unkeyed, so the filter and sort stay when a breadcrumb widens the list.
         <CatalogView tabId={tab.id} path={route.path} />
@@ -144,7 +155,7 @@ function TabContent({ tab }: { tab: EditorTab }) {
         />
       )}
       {route.view === "package" && <PackagePage key={route.path} tabId={tab.id} path={route.path} />}
-    </div>
+    </>
   );
 }
 

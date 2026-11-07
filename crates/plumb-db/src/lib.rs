@@ -18,7 +18,7 @@ mod xref;
 pub use catalog::ObjectRow;
 pub use derive::{Derivation, Derived, Ref, derive};
 pub use diff::Diffed;
-pub use index::{Index, Updated, is_local};
+pub use index::{Index, IndexNeedsRebuild, Updated, is_local};
 pub use mods::{LiveCopy, UserEntry, read_per_package};
 pub use paths::IndexPaths;
 pub use provenance::{Confidence, KNOWN_MODS, KnownMod, Provenance, is_neighbourhood, known_mod_of};

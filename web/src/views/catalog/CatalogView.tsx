@@ -13,7 +13,7 @@ import { SearchField } from "../../ui/SearchField";
 import { Thumbnail } from "../../ui/Thumbnail";
 import { NEEDS, firstDesc, matches, money, packOf, rating, sortObjects, type Sort, type SortKey } from "./objects";
 import styles from "./CatalogView.module.css";
-import { num } from "../../lib/format";
+import { listCount, num } from "../../lib/format";
 import { useGridSelection } from "../../lib/grid";
 import { Note, QueryState } from "../../ui/Note";
 import { Select } from "../../ui/Select";
@@ -126,7 +126,13 @@ export function CatalogView({ tabId, path }: { tabId: string; path: string }) {
   const title = path ? (categories.get(path)?.name ?? path.split("/").pop()) : ALL_OBJECTS;
   const total = all.length;
   const noun = total === 1 ? "object" : "objects";
-  const count = rows.length === total ? `${num(total)} ${noun}` : `${num(rows.length)} of ${num(total)} ${noun}`;
+  const daemonTotal = objects.data?.total ?? total;
+  const count =
+    daemonTotal > total
+      ? listCount(rows.length, total, daemonTotal, "object")
+      : rows.length === total
+        ? `${num(total)} ${noun}`
+        : `${num(rows.length)} of ${num(total)} ${noun}`;
 
   return (
     <div className={styles.view}>

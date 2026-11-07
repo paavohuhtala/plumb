@@ -10,9 +10,14 @@
 //! interpreter step, until it returns. Below it the plugin pushes the host tree, whose next node
 //! tells the test's exit. Its steps run through a C++ catch, so a VM error stops the test without
 //! reaching the game.
+//!
+//! The object table and a timed test's thread belong to the lot, so they are forgotten when the
+//! game state changes, and the requests work only on a lot. Before the plugin writes to an
+//! object's thread after a test, it checks that the object with that ID is still the same one,
+//! with the same definition GUID.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use serde::Serialize;
 
@@ -25,6 +30,8 @@ pub const HOST_TREE: u16 = 0x0ffd;
 /// Run before a timed test is pushed: a Sleep of 0 ticks, which resets the object's sleep counter.
 /// The pushed tree's first Sleep would otherwise read the interrupted sleep's counter and end at once.
 pub const RESET_SLEEP_TREE: u16 = 0x0ffb;
+/// The game state of a loaded lot.
+const STATE_LOT: u32 = 0x0bea_28c2;
 /// The largest object ID searched when no object is named.
 const MAX_OBJECT_ID: usize = 4096;
 
@@ -67,8 +74,12 @@ const FRAME_STACK_COUNT: usize = 0x28;
 const LOCK_GET: usize = 0x58;
 const LOCK_SET: usize = 0x5c;
 
-/// The lot's object table, as last seen by the step hook.
+/// The lot's object table, as last seen by the step hook since the game state last changed.
 static TABLE: AtomicUsize = AtomicUsize::new(0);
+/// The game state as of the last pump.
+static STATE: AtomicU32 = AtomicU32::new(0);
+/// Set when a change of game state dropped a timed test, until `timed_status` reports it.
+static DROPPED: AtomicBool = AtomicBool::new(false);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static REPORTS: Mutex<Vec<Report>> = Mutex::new(Vec::new());
 /// The first VM error raised during the test, as `valid << 48 | code << 32 | tree << 16 | node`.
@@ -150,6 +161,34 @@ unsafe fn read<T: Copy>(address: usize) -> T {
 
 unsafe fn write<T: Copy>(address: usize, value: T) {
     unsafe { (address as *mut T).write_unaligned(value) }
+}
+
+/// Called by the message pump on the main thread, before any request runs. A change of game state
+/// forgets the object table and drops a timed test without touching its thread, which may be gone.
+pub fn on_pump(state: u32) {
+    if STATE.swap(state, Ordering::Relaxed) == state {
+        return;
+    }
+    TABLE.store(0, Ordering::Relaxed);
+    if TIMED.lock().unwrap_or_else(|e| e.into_inner()).take().is_some() {
+        TIMED_THREAD.store(0, Ordering::Relaxed);
+        DROPPED.store(true, Ordering::Relaxed);
+        crate::log::line(format_args!(
+            "timed test dropped: the game state changed to {state:#010x}"
+        ));
+    }
+}
+
+fn on_lot() -> Result<(), String> {
+    if STATE.load(Ordering::Relaxed) != STATE_LOT {
+        return Err("the game isn't on a lot".into());
+    }
+    Ok(())
+}
+
+/// Whether the object with ID `me` is still `object`, with definition GUID `guid`. Main thread.
+fn still(object: usize, me: u16, guid_was: u32) -> bool {
+    on_lot().is_ok() && unsafe { self::object(me) } == Some(object) && unsafe { guid(object) } == guid_was
 }
 
 /// Called by the step hook for every node: remembers the object table and collects reports.
@@ -247,6 +286,7 @@ fn find(me: Option<u16>, guid_filter: Option<u32>) -> Result<usize, String> {
 
 /// The lot's objects. Main thread.
 pub fn objects() -> Result<Vec<Object>, String> {
+    on_lot()?;
     if TABLE.load(Ordering::Relaxed) == 0 {
         return Err("no lot objects seen yet; load a lot and let it run a moment".into());
     }
@@ -265,9 +305,11 @@ pub fn objects() -> Result<Vec<Object>, String> {
 /// Runs a tree to completion on an object (the first one with `guid` when given, else the first
 /// object), with `args` as its parameters. Main thread.
 pub fn run(tree: u16, me: Option<u16>, guid_filter: Option<u32>, args: [u16; 8]) -> Result<Outcome, String> {
+    on_lot()?;
     let object = find(me, guid_filter)?;
     unsafe {
         let me = read::<u16>(object + OBJECT_ID);
+        let guid_was = guid(object);
         let thread = object + 4;
         if !is_thread(thread) {
             return Err(format!("object {me} has no VM thread"));
@@ -316,6 +358,12 @@ pub fn run(tree: u16, me: Option<u16>, guid_filter: Option<u32>, args: [u16; 8])
             };
             VmError { code, tree, node }
         });
+        // The tree may have deleted its object.
+        if !still(object, me, guid_was) {
+            return Err(format!(
+                "object {me} is gone after the test; its thread wasn't restored"
+            ));
+        }
         if error.is_some() {
             saved.restore(thread);
         }
@@ -386,8 +434,10 @@ impl Saved {
 
 /// A timed test in progress.
 struct Timed {
+    object: usize,
     thread: usize,
     me: u16,
+    guid: u32,
     temps_at: usize,
     temps: [u16; 8],
     saved: Saved,
@@ -443,6 +493,7 @@ pub fn on_timed_error(code: i32) {
 
 /// Pushes the host tree and then `tree` onto an object's thread, to run with the clock. Main thread.
 pub fn push(tree: u16, kind: u32, me: Option<u16>, guid_filter: Option<u32>, args: [u16; 8]) -> Result<u16, String> {
+    on_lot()?;
     if TIMED_THREAD.load(Ordering::Relaxed) != 0 {
         return Err("a timed test is already running".into());
     }
@@ -460,8 +511,10 @@ pub fn push(tree: u16, kind: u32, me: Option<u16>, guid_filter: Option<u32>, arg
         let table = call0(object, OBJECT_TREE_TABLE);
         let temps_at = read::<usize>(thread + THREAD_TEMPS);
         let timed = Timed {
+            object,
             thread,
             me,
+            guid: guid(object),
             temps_at,
             temps: read(temps_at),
             saved: Saved::take(thread),
@@ -505,8 +558,12 @@ pub fn push(tree: u16, kind: u32, me: Option<u16>, guid_filter: Option<u32>, arg
 
 /// The timed test's progress. A test that is over, or aborted, is cleaned up: after an error or an
 /// abort the frames it left are popped and the thread's bookkeeping put back, and its temps are
-/// restored either way. Main thread.
+/// restored either way, if its object is still there. Main thread.
 pub fn timed_status(abort: bool) -> Result<TimedStatus, String> {
+    if DROPPED.swap(false, Ordering::Relaxed) {
+        return Err("the game left the lot, so the timed test was dropped".into());
+    }
+    on_lot()?;
     let mut slot = TIMED.lock().unwrap_or_else(|e| e.into_inner());
     let Some(timed) = slot.as_ref() else {
         return Err("no timed test is running".into());
@@ -524,6 +581,9 @@ pub fn timed_status(abort: bool) -> Result<TimedStatus, String> {
     };
     drop(slot);
     TIMED_THREAD.store(0, Ordering::Relaxed);
+    if !still(timed.object, timed.me, timed.guid) {
+        return Err(format!("object {} is gone; its thread wasn't restored", timed.me));
+    }
     unsafe {
         // After a normal exit the host tree has returned to what the thread was running.
         if timed.exit.is_none() || timed.error.is_some() {

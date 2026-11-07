@@ -1,6 +1,7 @@
 // Talking to the daemon: the session token, JSON requests and the event websocket.
 import { useEffect, useState } from "react";
 import type { DaemonEvent } from "./lib/events";
+import { reconnectDelay, useSession } from "./lib/session";
 
 const TOKEN_KEY = "plumb-token";
 
@@ -34,6 +35,9 @@ export class ApiFailure extends Error {
   }
 }
 
+/** What a 401 means to the person: the daemon is running, with another token than this page has. */
+export const SESSION_ENDED = "The daemon no longer accepts this page. Open it again with plumb ide.";
+
 type Params = Record<string, string | number | boolean | undefined>;
 
 /** A request to the daemon, failing with an ApiFailure that carries the daemon's message when it isn't answered. */
@@ -48,6 +52,10 @@ async function request(
     ...init,
     headers: { Authorization: `Bearer ${token}`, ...init.headers },
   });
+  if (response.status === 401) {
+    useSession.getState().lose();
+    throw new ApiFailure(SESSION_ENDED, 401);
+  }
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { message?: string } | null;
     throw new ApiFailure(body?.message ?? response.statusText, response.status);
@@ -84,16 +92,27 @@ export function useEvents(onEvent: (event: DaemonEvent) => void): boolean {
     let socket: WebSocket | undefined;
     let retry: number | undefined;
     let stopped = false;
+    let failures = 0;
     const connect = () => {
       const scheme = location.protocol === "https:" ? "wss" : "ws";
-      socket = new WebSocket(`${scheme}://${location.host}/api/events?token=${token}`);
-      socket.addEventListener("open", () => setConnected(true));
+      socket = new WebSocket(`${scheme}://${location.host}/api/events?token=${encodeURIComponent(token ?? "")}`);
+      let opened = false;
+      socket.addEventListener("open", () => {
+        opened = true;
+        failures = 0;
+        setConnected(true);
+      });
       socket.addEventListener("message", (m) => onEvent(JSON.parse(m.data as string) as DaemonEvent));
       socket.addEventListener("close", () => {
         // A socket closed by the cleanup below says nothing about the connection that replaced it.
         if (stopped) return;
         setConnected(false);
-        retry = window.setTimeout(connect, 2000);
+        // A socket that never opened may have been refused for its token, which the browser doesn't say; a
+        // request does, and a page that has lost its session stops trying.
+        if (!opened) void get("status").catch(() => undefined);
+        retry = window.setTimeout(() => {
+          if (!useSession.getState().lost) connect();
+        }, reconnectDelay(failures++));
       });
     };
     connect();

@@ -90,19 +90,25 @@ const TYPES: [TypeId; 9] = [
     TypeId::TTAS,
 ];
 
+/// Whether the derived tables of the index in `schema` are of this version.
+pub(crate) fn current(conn: &Connection, schema: &str) -> bool {
+    conn.query_row(
+        &format!("SELECT value FROM {schema}.meta WHERE key = 'derived'"),
+        [],
+        |r| r.get::<_, String>(0),
+    )
+    .ok()
+    .and_then(|v| v.parse().ok())
+        == Some(DERIVED_VERSION)
+}
+
 /// Creates the derived tables, or recreates them empty if they are of another version.
 pub(crate) fn ensure_schema(conn: &Connection) -> Result<()> {
-    let version: Option<i64> = conn
-        .query_row("SELECT value FROM meta WHERE key = 'derived'", [], |r| {
-            r.get::<_, String>(0)
-        })
-        .ok()
-        .and_then(|v| v.parse().ok());
-    if version == Some(DERIVED_VERSION) {
+    if current(conn, "main") {
         return Ok(());
     }
     for table in TABLES {
-        conn.execute_batch(&format!("DROP TABLE IF EXISTS {table}"))?;
+        conn.execute_batch(&format!("DROP TABLE IF EXISTS main.{table}"))?;
     }
     conn.execute_batch(SCHEMA)?;
     conn.execute(
@@ -322,9 +328,12 @@ impl Index {
     /// Strings are searchable in US English and the other `languages`; a different set than
     /// the last derivation's derives everything again.
     pub fn derive(&mut self, languages: &[u8]) -> Result<Derivation> {
+        self.write(|index| index.derive_contents(languages))
+    }
+
+    fn derive_contents(&mut self, languages: &[u8]) -> Result<Derivation> {
         let start = Instant::now();
         let mut out = Derivation::default();
-        ensure_schema(&self.conn)?;
         let mut languages: Vec<u8> = languages.iter().copied().filter(|&l| l != DEFAULT_LANGUAGE).collect();
         languages.sort();
         languages.dedup();
@@ -335,7 +344,7 @@ impl Index {
             .ok();
         if indexed.as_deref() != Some(set.as_str()) {
             for table in TABLES {
-                self.conn.execute_batch(&format!("DELETE FROM {table}"))?;
+                self.conn.execute_batch(&format!("DELETE FROM main.{table}"))?;
             }
             self.conn.execute(
                 "INSERT OR REPLACE INTO meta (key, value) VALUES ('languages', ?1)",
@@ -372,7 +381,7 @@ impl Index {
             }
         }
         let (send, receive) = mpsc::sync_channel::<([u8; 16], Derived)>(4096);
-        let tx = self.conn.transaction()?;
+        let tx = &self.conn;
         std::thread::scope(|scope| -> Result<()> {
             let packages: Vec<_> = by_package.into_iter().collect();
             scope.spawn(move || {
@@ -433,8 +442,6 @@ impl Index {
             }
             Ok(())
         })?;
-        tx.commit()?;
-        crate::live::ensure(&self.conn, "main")?;
         out.seconds = start.elapsed().as_secs_f64();
         Ok(out)
     }

@@ -73,12 +73,12 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    /// Opens both indexes once, which creates them or rebuilds one of an older schema before
-    /// anything else reads them.
+    /// Creates empty indexes where there are none. One of another version stays until the
+    /// refresh rebuilds it, and reads of it fail meanwhile.
     pub fn new(setup: Setup) -> Result<Self> {
-        Index::open(&setup.paths.game)?;
+        Index::create_if_missing(&setup.paths.game)?;
         if let Some(user) = &setup.paths.user {
-            Index::open(user)?;
+            Index::create_if_missing(user)?;
         }
         let annotations = crate::annotations::Store::new(setup.annotations.clone());
         let library = crate::library::Store::new(setup.library.clone());
@@ -148,8 +148,9 @@ impl Workspace {
         self.generation.load(Ordering::Acquire)
     }
 
-    /// Runs `f` on an index connection from the pool. A connection opened before an index
-    /// update (which may predate the user-content index) isn't returned to it.
+    /// Runs `f` on a snapshot of the indexes, on a read-only connection from the pool. A
+    /// connection opened before an index update (which may predate the user-content index)
+    /// isn't returned to it.
     pub fn with_index<T>(&self, f: impl FnOnce(&Index) -> Result<T>) -> Result<T> {
         let generation = self.generation();
         let pooled = lock(&self.pool).pop().filter(|(g, _)| *g == generation);
@@ -157,7 +158,7 @@ impl Workspace {
             Some((_, index)) => index,
             None => self.setup.paths.open()?,
         };
-        let out = f(&index);
+        let out = index.read(f);
         index.close_packages();
         if self.generation() == generation {
             lock(&self.pool).push((generation, index));
@@ -243,7 +244,12 @@ impl Workspace {
 
     fn refresh_info(&self) -> Result<()> {
         let info = |path: &std::path::Path| -> Result<api::IndexInfo> {
-            let totals = Index::open(path)?.totals()?;
+            let totals = match Index::open(path) {
+                Ok(index) => index.totals()?,
+                // Until the refresh rebuilds it, it holds nothing this version reads.
+                Err(e) if e.is::<plumb_db::IndexNeedsRebuild>() => Totals::default(),
+                Err(e) => return Err(e),
+            };
             Ok(index_info(path, &totals))
         };
         let game = info(&self.setup.paths.game)?;
@@ -393,14 +399,16 @@ pub struct UserRefreshed {
     pub derived: Derivation,
 }
 
-/// Updates the game index from the install and compares the fields of its pack history.
+/// Updates the game index from the install and compares the fields of its pack history, in
+/// one transaction.
 pub fn refresh_game(setup: &Setup) -> Result<GameRefreshed> {
     let found = scan_install(&setup.game_dir);
-    let mut index = Index::open(&setup.paths.game)?;
-    let updated = index.update(&found)?;
+    let mut index = Index::open_writer(&setup.paths.game)?;
+    let (updated, history, derived) = index.write(|index| {
+        let updated = index.update(&found)?;
+        Ok((updated, index.diff_history()?, index.derive(&setup.languages)?))
+    })?;
     let totals = index.totals()?;
-    let history = index.diff_history()?;
-    let derived = index.derive(&setup.languages)?;
     Ok(GameRefreshed {
         updated,
         totals,
@@ -410,17 +418,19 @@ pub fn refresh_game(setup: &Setup) -> Result<GameRefreshed> {
 }
 
 /// Updates the user-content index from the user folder and compares its overrides with the
-/// game's copies; `None` without a user folder.
+/// game's copies, in one transaction; `None` without a user folder.
 pub fn refresh_user(setup: &Setup) -> Result<Option<UserRefreshed>> {
     let (Some(user_dir), Some(user_db)) = (&setup.user_dir, &setup.paths.user) else {
         return Ok(None);
     };
     let found = scan_user(user_dir);
-    let mut index = Index::open(user_db)?;
-    let updated = index.update(&found)?;
-    let derived = index.derive(&setup.languages)?;
+    let mut index = Index::open_writer(user_db)?;
     index.attach_game(&setup.paths.game)?;
-    let overrides = index.diff_overrides()?;
+    let (updated, derived, overrides) = index.write(|index| {
+        let updated = index.update(&found)?;
+        let derived = index.derive(&setup.languages)?;
+        Ok((updated, derived, index.diff_overrides()?))
+    })?;
     let summary = index.override_summary()?;
     Ok(Some(UserRefreshed {
         updated,

@@ -22,18 +22,25 @@ function Keys({
   title,
   keys,
   more,
+  identical,
   nameOf,
 }: {
   title: string;
   keys: ModKey[];
+  /** Keys the daemon left out of `keys`, the ones that differ from the copy beneath coming first. */
   more: number;
+  /** Keys of the whole list, shown or not, identical to the copy beneath. */
+  identical: number;
   nameOf: (p: string) => string;
 }) {
   // Keys identical to the copy beneath change nothing; they show on request where there are any.
-  const identical = keys.filter((k) => k.same_as_beneath).length;
   const [differsOnly, setDiffersOnly] = useState(true);
   const shown = differsOnly ? keys.filter((k) => !k.same_as_beneath) : keys;
   if (!keys.length) return null;
+  // What the whole list holds, which the keys received may be only the start of.
+  const total = keys.length + more;
+  const wanted = differsOnly ? total - identical : total;
+  const cutOff = wanted > shown.length;
   return (
     <section className={styles.sect} aria-label={title}>
       <div className={styles.sectHead}>
@@ -50,7 +57,7 @@ function Keys({
           </label>
         )}
       </div>
-      {shown.length === 0 && <p className={styles.dim}>Every copy is identical to the one beneath.</p>}
+      {wanted === 0 && <p className={styles.dim}>Every copy is identical to the one beneath.</p>}
       <table className={styles.table}>
         <tbody>
           {shown.map((k) => {
@@ -85,7 +92,11 @@ function Keys({
           })}
         </tbody>
       </table>
-      {more > 0 && <p className={styles.dim}>And {num(more)} more</p>}
+      {cutOff && (
+        <p className={styles.dim}>
+          First {num(shown.length)} of {num(wanted)}
+        </p>
+      )}
     </section>
   );
 }
@@ -166,9 +177,21 @@ export function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: st
       )}
       {d && (
         <>
-          <Keys title="Shared with other mods" keys={d.conflicts} more={d.more.conflicts} nameOf={nameOf} />
-          <Keys title="Over the game" keys={d.overrides_game} more={d.more.overrides_game} nameOf={nameOf} />
-          <Keys title="Adds" keys={d.adds} more={d.more.adds} nameOf={nameOf} />
+          <Keys
+            title="Shared with other mods"
+            keys={d.conflicts}
+            more={d.more.conflicts}
+            identical={d.identical.conflicts}
+            nameOf={nameOf}
+          />
+          <Keys
+            title="Over the game"
+            keys={d.overrides_game}
+            more={d.more.overrides_game}
+            identical={d.identical.overrides_game}
+            nameOf={nameOf}
+          />
+          <Keys title="Adds" keys={d.adds} more={d.more.adds} identical={d.identical.adds} nameOf={nameOf} />
         </>
       )}
     </div>
