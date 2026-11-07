@@ -352,7 +352,7 @@ The chain from an object definition to its meshes (UC: newest `objects.package`,
 
 Material overrides (MMAT) and recolours change step 6; they are covered with the object preview design in [r5-previews.md](../research/r5-previews.md).
 
-For a static preview: take the `lod` 0 SHPE items, as the game does at default settings, compose each shape-ref node's transform chain, draw every group whose material is not a shadow, and ignore joints, morphs and hulls.
+For a static preview: take the `lod` 0 SHPE items, as the game does at default settings, compose each shape-ref node's transform chain, draw every group whose material is not a shadow, and ignore joints, morphs and hulls. The daemon serves this chain as binary glTF: [model-api.md](../model-api.md).
 
 ## Open questions
 
