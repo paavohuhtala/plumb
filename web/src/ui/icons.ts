@@ -35,6 +35,7 @@ import {
   Pin,
   Plug,
   Plus,
+  Rotate3d,
   Search,
   Settings,
   SlidersVertical,
@@ -94,6 +95,7 @@ export const icons = {
   undo: Undo2,
   info: Info,
   lang: Languages,
+  view3d: Rotate3d,
   book: BookOpen,
 } as const satisfies Record<string, LucideIcon>;
 

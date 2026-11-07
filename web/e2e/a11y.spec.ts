@@ -11,6 +11,7 @@ const VIEWS: [string, Route][] = [
   ["catalog", { view: "catalog", path: "buy" }],
   ["floors", { view: "catalog", path: "build/floors" }],
   ["object", { view: "resource", key: object.uri }],
+  ["3D", { view: "viewer", key: object.key }],
   ["tree code", { view: "resource", key: tree.key }],
   ["tree graph", { view: "resource", key: tree.key, part: "graph" }],
   ["package", { view: "package", path: FIX }],

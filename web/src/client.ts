@@ -72,6 +72,13 @@ export async function getBytes(path: string, params: Params = {}): Promise<Array
   return (await request(path, params)).arrayBuffer();
 }
 
+/** A binary answer from a URL the daemon gave (an `/api/…` path with its query), with its content type. */
+export async function getBinaryAt(url: string): Promise<{ bytes: ArrayBuffer; type: string }> {
+  const u = new URL(url, location.origin);
+  const response = await request(u.pathname.replace(/^\/api\//, ""), Object.fromEntries(u.searchParams));
+  return { bytes: await response.arrayBuffer(), type: response.headers.get("Content-Type") ?? "" };
+}
+
 /** Sends `body` as JSON to an operation of the daemon's. */
 export async function post<T>(path: string, body: unknown): Promise<T> {
   const response = await request(

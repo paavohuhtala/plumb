@@ -17,6 +17,7 @@ const EVERY: Route[] = [
   { view: "mods", show: "conflicts" },
   { view: "mods", show: "conflicts", group: "plumb:BCON/7F2785FB/1001" },
   { view: "diff", a: "plumb:BHAV/7FD46CD0/118@aa", b: "plumb:BHAV/7FD46CD0/118@bb" },
+  { view: "viewer", key: "plumb:OBJD/7F2785FB/41A9" },
   { view: "resource", key: "plumb:STR#/7F2785FB/12D" },
   { view: "resource", key: "plumb:object/3738A2E9", part: "interactions" },
   { view: "resource", key: "plumb:tree/7F92832C/200A?owner=7F2785FB", part: "graph" },

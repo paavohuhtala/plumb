@@ -61,7 +61,11 @@ export function Overview({ o, show }: { o: GameObject; show: (view: ObjectPart) 
   return (
     <div className={styles.page}>
       <header className={styles.hero}>
-        <Thumbnail objectKey={o.key} size={96} hideEmpty />
+        <Thumbnail
+          objectKey={o.key}
+          size={96}
+          onOpen={() => navigate({ view: "viewer", key: o.key }, { newTab: true })}
+        />
         <div className={styles.heroText}>
           <h2>{o.name ?? o.definition}</h2>
           {o.name_en && (

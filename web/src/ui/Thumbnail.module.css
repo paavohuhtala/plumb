@@ -15,3 +15,32 @@
 .thumb[data-empty] {
   background: linear-gradient(135deg, var(--panel), var(--line-soft));
 }
+
+/* The thumbnail as the way into the 3D view: the cube shows on hover and focus. */
+.open {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  cursor: pointer;
+}
+
+.open svg {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  padding: 2px;
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--muted);
+  box-shadow: var(--raised);
+  opacity: 0;
+}
+
+.open:hover svg,
+.open:focus-visible svg {
+  opacity: 1;
+}

@@ -106,6 +106,18 @@ export const useThumbnail = (key: string, enabled = true) =>
 export const useColours = (key: string) =>
   useQuery({ queryKey: ["colours", key], queryFn: () => getJson("colours", { key }), staleTime: Infinity });
 
+/** An object's model as binary glTF, in game space with the game's material state in each material's extras; `colour`
+ *  is a swatch's family from the object's colour options. Kept only while a viewer is open. */
+export const useModel = (key: string, colour: string | undefined, enabled = true) =>
+  useQuery({
+    queryKey: ["model", key, colour ?? null],
+    queryFn: () => getBytes("model", { key, colour }),
+    enabled,
+    staleTime: Infinity,
+    gcTime: 60 * 1000,
+    retry: false,
+  });
+
 /** A material definition (TXMT): its shader family, properties and the textures it samples. */
 export const useMaterial = (key: string, copy: string | null = null) =>
   useQuery({

@@ -1,0 +1,346 @@
+// The 3D scene of an object: the daemon's glb in game space under one -90 degree turn about X, the game's material
+// on every group, a light rig, the tile grid and orbit controls. WebGL through three's WebGLRenderer, with colour
+// management and tone mapping off; it renders on demand rather than every frame. This is the viewer's own chunk:
+// the app shell never imports it.
+import {
+  Box3,
+  BufferGeometry,
+  CompressedTexture,
+  CubeTexture,
+  Float32BufferAttribute,
+  Group,
+  LineBasicMaterial,
+  LineSegments,
+  LinearMipmapLinearFilter,
+  LinearSRGBColorSpace,
+  Mesh,
+  MirroredRepeatWrapping,
+  NoColorSpace,
+  NoToneMapping,
+  PerspectiveCamera,
+  RepeatWrapping,
+  ClampToEdgeWrapping,
+  Scene,
+  ShaderMaterial,
+  Texture,
+  Vector3,
+  WebGLRenderer,
+  LoadingManager,
+  type Material,
+  type Wrapping,
+  type Object3D,
+} from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { KTXLoader } from "three/addons/loaders/KTXLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { emptyBounds, fitCamera, gridLines, type Bounds } from "./fit";
+import { createGameMaterial, setLights, type MaterialTextures } from "./gameMaterial";
+import {
+  DAYLIGHT_RIG,
+  gameToScene,
+  sceneToGame,
+  shaderLights,
+  thumbnailRig,
+  THUMBNAIL_VIEW,
+  type Rig,
+  type ShaderLights,
+  type Vec3,
+} from "./lighting";
+import { parseMaterial, type Addressing, type MaterialSpec } from "./materialSpec";
+import {
+  readModelMaterial,
+  standardTextures,
+  textureFor,
+  type ModelMaterial,
+  type TextureRef,
+  type TextureSlot,
+} from "./modelExtras";
+
+export type RigId = Rig["id"];
+
+/** Fetches a texture the model names, with its content type. */
+export type FetchTexture = (url: string) => Promise<{ bytes: ArrayBuffer; type: string }>;
+
+/** A transparent pixel: the glTF loader fetches the images named in standard slots itself, without the session
+ *  token, so they are answered with this and the real textures are fetched here instead. */
+const PLACEHOLDER =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+const WRAP: Record<Addressing, Wrapping> = {
+  tile: RepeatWrapping,
+  mirror: MirroredRepeatWrapping,
+  clamp: ClampToEdgeWrapping,
+};
+
+type Slot = { mesh: Mesh; info: ModelMaterial; spec: MaterialSpec };
+
+export class ObjectViewer {
+  readonly renderer: WebGLRenderer;
+  private readonly scene = new Scene();
+  private readonly camera = new PerspectiveCamera(THUMBNAIL_VIEW.fov, 1, 0.01, 1000);
+  private readonly controls: OrbitControls;
+  private readonly root = new Group();
+  private readonly grid = new LineSegments(new BufferGeometry(), new LineBasicMaterial());
+  private readonly materials = new Set<ShaderMaterial>();
+  private readonly textures = new Map<string, Promise<Texture | undefined>>();
+  private slots: Slot[] = [];
+  private bounds: Bounds | undefined;
+  private rig: ShaderLights = shaderLights(thumbnailRig());
+  private shadows = false;
+  private frame = 0;
+  private disposed = false;
+
+  constructor(
+    readonly canvas: HTMLCanvasElement,
+    private readonly fetchTexture: FetchTexture,
+  ) {
+    this.renderer = new WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: true,
+      premultipliedAlpha: false,
+      preserveDrawingBuffer: true,
+    });
+    // The game lights textures as stored: no gamma, no tone curve.
+    this.renderer.outputColorSpace = LinearSRGBColorSpace;
+    this.renderer.toneMapping = NoToneMapping;
+    this.renderer.setClearColor(0x000000, 0);
+    this.root.rotation.x = -Math.PI / 2;
+    this.root.add(this.grid);
+    this.scene.add(this.root);
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.enableDamping = false;
+    this.controls.addEventListener("change", () => this.render());
+    this.restyle();
+  }
+
+  /** Reads the grid's colour from the page's tokens, which change with the theme. */
+  restyle() {
+    const line = getComputedStyle(this.canvas).getPropertyValue("--line").trim();
+    this.grid.material.color.set(line || "#999999");
+    this.render();
+  }
+
+  resize(width: number, height: number, pixelRatio = 1) {
+    if (this.disposed || width < 1 || height < 1) return;
+    this.renderer.setPixelRatio(pixelRatio);
+    this.renderer.setSize(width, height, false);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.render();
+  }
+
+  /** Replaces the model with the glb in `glb`. */
+  async show(glb: ArrayBuffer): Promise<void> {
+    const manager = new LoadingManager();
+    manager.setURLModifier((url) => (url.includes("/api/") ? PLACEHOLDER : url));
+    const loader = new GLTFLoader(manager);
+    const gltf = await loader.parseAsync(glb, "");
+    if (this.disposed) return;
+    this.clear();
+    const json = gltf.parser.json as Record<string, unknown>;
+    const content = gltf.scene;
+    this.root.add(content);
+    this.root.updateMatrixWorld(true);
+
+    // One game material per glTF material, shared by the groups that use it.
+    const built = new Map<Material, Promise<ShaderMaterial | undefined>>();
+    const pending: Promise<void>[] = [];
+    const meshes: Mesh[] = [];
+    content.traverse((o: Object3D) => {
+      if ((o as Mesh).isMesh) meshes.push(o as Mesh);
+    });
+    for (const mesh of meshes) {
+      const source = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+      const index = gltf.parser.associations.get(source)?.materials;
+      const info = readModelMaterial(source.userData);
+      if (index !== undefined) info.textures = { ...standardTextures(json, index), ...info.textures };
+      const spec = parseMaterial(info.type, info.properties);
+      if (info.hidden || spec.family === "null") {
+        mesh.visible = false;
+        continue;
+      }
+      const normals = !!mesh.geometry.getAttribute("normal");
+      let made = built.get(source);
+      if (!made) {
+        made = this.materialFor(info, spec, normals);
+        built.set(source, made);
+      }
+      pending.push(
+        made.then((m) => {
+          if (m) mesh.material = m;
+          else mesh.visible = false;
+        }),
+      );
+      mesh.renderOrder = spec.order * 1000 + info.order;
+      this.slots.push({ mesh, info, spec });
+    }
+    await Promise.all(pending);
+    if (this.disposed) return;
+
+    this.applyShadows();
+    this.root.updateMatrixWorld(true);
+    this.bounds = this.measure();
+    if (this.bounds) this.grid.geometry = lineGeometry(gridLines(this.bounds));
+    this.resetCamera();
+  }
+
+  /** Shows or hides the drop-shadow groups. */
+  setShadows(on: boolean) {
+    this.shadows = on;
+    this.applyShadows();
+    this.render();
+  }
+
+  setRig(id: RigId) {
+    this.rig = shaderLights(id === "thumbnail" ? thumbnailRig() : DAYLIGHT_RIG);
+    for (const m of this.materials) setLights(m, this.rig);
+    this.render();
+  }
+
+  /** Back to the default view: three-quarter front-left and above, fitted to the object. */
+  resetCamera() {
+    const bounds = this.bounds ?? { min: [-0.5, -0.5, 0] as Vec3, max: [0.5, 0.5, 1] as Vec3 };
+    const fit = fitCamera(bounds, THUMBNAIL_VIEW, this.camera.aspect);
+    this.camera.fov = THUMBNAIL_VIEW.fov;
+    this.camera.near = fit.near;
+    this.camera.far = fit.far;
+    this.camera.position.set(...gameToScene(fit.position));
+    this.camera.updateProjectionMatrix();
+    const target = new Vector3(...gameToScene(fit.target));
+    this.controls.target.copy(target);
+    this.controls.minDistance = fit.distance * 0.1;
+    this.controls.maxDistance = fit.distance * 8;
+    this.controls.update();
+    this.render();
+  }
+
+  /** Draws the scene at the next animation frame; several requests make one. */
+  render() {
+    if (this.disposed || this.frame) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      if (!this.disposed) this.renderer.render(this.scene, this.camera);
+    });
+  }
+
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.frame);
+    this.controls.dispose();
+    this.clear();
+    this.grid.geometry.dispose();
+    this.grid.material.dispose();
+    this.renderer.dispose();
+  }
+
+  private applyShadows() {
+    for (const { mesh, info } of this.slots) if (info.shadow) mesh.visible = this.shadows;
+  }
+
+  /** The visible groups' bounds in game axes. */
+  private measure(): Bounds | undefined {
+    const box = new Box3();
+    for (const { mesh, info } of this.slots) {
+      if (info.shadow || !mesh.visible) continue;
+      box.union(new Box3().setFromObject(mesh));
+    }
+    const lo = sceneToGame([box.min.x, box.min.y, box.max.z]);
+    const hi = sceneToGame([box.max.x, box.max.y, box.min.z]);
+    const bounds: Bounds = { min: lo, max: hi };
+    return emptyBounds(bounds) ? undefined : bounds;
+  }
+
+  private clear() {
+    for (const child of this.root.children.slice()) {
+      if (child === this.grid) continue;
+      this.root.remove(child);
+      child.traverse((o) => (o as Mesh).geometry?.dispose());
+    }
+    for (const m of this.materials) m.dispose();
+    this.materials.clear();
+    for (const t of this.textures.values()) void t.then((x) => x?.dispose());
+    this.textures.clear();
+    this.slots = [];
+    this.bounds = undefined;
+  }
+
+  private async materialFor(info: ModelMaterial, spec: MaterialSpec, normals: boolean) {
+    const textures: MaterialTextures = {};
+    const slots: TextureSlot[] = ["base", "normalMap", "specMask", "cutout", "env"];
+    await Promise.all(
+      slots.map(async (slot) => {
+        const ref = textureFor(info, slot);
+        if (!ref) return;
+        const t = await this.texture(ref, slot === "base" ? spec : undefined);
+        if (t) (textures as Record<string, Texture>)[slot] = t;
+      }),
+    );
+    if (this.disposed) return undefined;
+    const material = createGameMaterial(spec, textures, this.rig, normals);
+    this.materials.add(material);
+    return material;
+  }
+
+  /** A texture by its ref, fetched once; a failed fetch is no texture, so the group draws untextured. */
+  private texture(ref: TextureRef, spec?: MaterialSpec): Promise<Texture | undefined> {
+    const id = ("url" in ref ? ref.url : ref.faces.join("|")) + (spec ? `#${spec.addressingU}${spec.addressingV}` : "");
+    let t = this.textures.get(id);
+    if (!t) {
+      t = ("url" in ref ? this.flat(ref.url, spec) : this.cube(ref.faces)).catch((e: unknown) => {
+        console.warn("texture failed", id, e);
+        return undefined;
+      });
+      this.textures.set(id, t);
+    }
+    return t;
+  }
+
+  private async flat(url: string, spec?: MaterialSpec): Promise<Texture> {
+    const { bytes, type } = await this.fetchTexture(url);
+    let texture: Texture;
+    if (/ktx/i.test(type)) {
+      const parsed = new KTXLoader().parse(bytes, true);
+      texture = new CompressedTexture(parsed.mipmaps, parsed.width, parsed.height, parsed.format as never);
+      texture.minFilter = LinearMipmapLinearFilter;
+    } else {
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: type || "image/png" }), {
+        premultiplyAlpha: "none",
+        colorSpaceConversion: "none",
+      });
+      texture = new Texture(bitmap);
+      texture.generateMipmaps = true;
+      texture.minFilter = LinearMipmapLinearFilter;
+    }
+    texture.flipY = false;
+    texture.colorSpace = NoColorSpace;
+    texture.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    texture.wrapS = WRAP[spec?.addressingU ?? "tile"];
+    texture.wrapT = WRAP[spec?.addressingV ?? "tile"];
+    texture.needsUpdate = true;
+    return texture;
+  }
+
+  private async cube(urls: string[]): Promise<CubeTexture> {
+    const images = await Promise.all(
+      urls.map(async (url) => {
+        const { bytes, type } = await this.fetchTexture(url);
+        return createImageBitmap(new Blob([bytes], { type: type || "image/png" }), {
+          premultiplyAlpha: "none",
+          colorSpaceConversion: "none",
+        });
+      }),
+    );
+    const texture = new CubeTexture(images);
+    texture.flipY = false;
+    texture.colorSpace = NoColorSpace;
+    texture.needsUpdate = true;
+    return texture;
+  }
+}
+
+function lineGeometry(positions: Float32Array): BufferGeometry {
+  const g = new BufferGeometry();
+  g.setAttribute("position", new Float32BufferAttribute(positions, 3));
+  return g;
+}

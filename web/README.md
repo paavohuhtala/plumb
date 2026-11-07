@@ -22,6 +22,7 @@ Node 24 or later and pnpm (the version in `packageManager`). pnpm installs only 
 - Base UI for popovers, menus, dialogs, tabs and tooltips; cmdk for go to anything; react-resizable-panels for the shell's splitters and the editor area's tabsets (its Workspace). Trees, lists, tables and code views are our own, long ones on TanStack Virtual.
 - Icons: Lucide, through `ui/Icon` and the named set in `ui/icons.ts`.
 - Graphs: ELK in a worker (`elk-worker.min.js`, the bundled build where there are no workers), drawn as SVG.
+- 3D: three.js with the game's material as a GLSL `ShaderMaterial` (`views/viewer`), in a chunk of its own that loads when an object is first opened in 3D; the light rigs and camera constants are in `viewer/lighting.ts`.
 - Documentation: the Sima reference and `docs/formats/*.md` bundled with `import.meta.glob` and rendered with marked, in a chunk that loads on first use; links between them become docs routes.
 - Styles: CSS Modules over the Pearl tokens in plain CSS custom properties. Fonts are self-hosted: the UI runs offline.
 - oxlint (type-aware) and oxfmt; Vitest; Playwright.

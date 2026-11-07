@@ -13,7 +13,11 @@ export function ObjectInspector({ object: o }: { object: ObjectSummary }) {
   const catalog = useCatalog();
   return (
     <div className={styles.inspector}>
-      <Thumbnail objectKey={o.key} size={128} hideEmpty />
+      <Thumbnail
+        objectKey={o.key}
+        size={128}
+        onOpen={() => navigate({ view: "viewer", key: o.key }, { newTab: true })}
+      />
       <div>
         <h3>{o.name}</h3>
         {o.name_en && (

@@ -1,5 +1,6 @@
 // A mocked daemon: every /api route answers from fixtures, and the event websocket says hello.
 import type { Endpoints } from "../src/lib/endpoints";
+import { testGlb } from "./glb";
 import type { Page } from "@playwright/test";
 import type { CallTree } from "../src/api/CallTree";
 import type { Annotate } from "../src/api/Annotate";
@@ -1174,6 +1175,17 @@ export async function mockDaemon(page: Page) {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/bytes") return route.fulfill({ body: BYTES, contentType: "application/octet-stream" });
     if (url.pathname === "/api/image") return route.fulfill({ body: PNG, contentType: "image/png" });
+    // The 3D viewer's model and its textures; like the daemon, only requests with the token are answered.
+    if (url.pathname === "/api/model" || (url.pathname === "/api/texture" && url.searchParams.has("format"))) {
+      if (!route.request().headers().authorization)
+        return route.fulfill({ status: 401, json: { message: "no token" } });
+      return url.pathname === "/api/model"
+        ? route.fulfill({
+            body: testGlb(url.searchParams.get("colour") ?? undefined),
+            contentType: "model/gltf-binary",
+          })
+        : route.fulfill({ body: PNG, contentType: "image/png" });
+    }
     // Only the television has a thumbnail in the seed caches.
     if (url.pathname === "/api/thumbnail")
       return url.searchParams.get("key") === object.key

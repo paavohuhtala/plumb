@@ -357,7 +357,7 @@ For previews:
     - material extras: the TXMT type, its properties merged over the MATSHAD defaults, and texture URLs
   - A texture endpoint serves a TXTR: DXT as-is (KTX container) or decoded to RGBA PNG, with a mip selection. Bump maps are converted to normal maps.
   - Both endpoints are keyed by content hash, so the browser caches them.
-- **Client:** a three.js viewer component on `WebGPURenderer`, with the game shader written in TSL. TSL compiles to WGSL on WebGPU and to GLSL on WebGL2, so one shader covers both backends.
+- **Client:** a three.js viewer component on `WebGLRenderer` (`web/src/views/viewer`), with the game shader as a GLSL `ShaderMaterial` whose lighting maths mirrors a unit-tested TypeScript module. It loads in its own chunk, fetches textures itself because image URLs can't carry the session token, and renders on demand.
   - The game-shader material, the default lot daylight rig, orbit controls, and a tile grid under the object.
   - Toggles for shadow groups and mesh groups, and a colour-option picker.
   - The same component renders thumbnails offscreen with the thumbnail rig and posts them back to the daemon's thumbnail cache.

@@ -33,6 +33,7 @@ const DiffPage = lazy(() => import("../views/diff/DiffPage").then((m) => ({ defa
 const DocsPage = lazy(() => import("../views/docs/DocsPage").then((m) => ({ default: m.DocsPage })));
 const LuaPage = lazy(() => import("../views/lua/LuaPage").then((m) => ({ default: m.LuaPage })));
 const ModsPage = lazy(() => import("../views/mods/ModsPage").then((m) => ({ default: m.ModsPage })));
+const ViewerPage = lazy(() => import("../views/viewer/ViewerPage").then((m) => ({ default: m.ViewerPage })));
 const ObjectPage = lazy(() => import("../views/object/ObjectPage").then((m) => ({ default: m.ObjectPage })));
 
 const defaultModel = savedModel() ?? initialModel();
@@ -41,6 +42,7 @@ function useTitle(route: Route): { title: string; icon: IconName } {
   const kind = route.view === "resource" ? entityKind(route.key) : undefined;
   const key = route.view === "resource" ? route.key : "";
   const object = useObject(key, kind === "object");
+  const viewed = useObject(route.view === "viewer" ? route.key : "", route.view === "viewer");
   const tree = useTree(key, kind === "tree");
   const catalog = useCatalog(route.view === "catalog");
   const docs = useDocs(route.view === "docs" && !!route.page);
@@ -59,6 +61,8 @@ function useTitle(route: Route): { title: string; icon: IconName } {
       return { title: "Compare", icon: "diff" };
     case "mods":
       return { title: "Mods", icon: "box" };
+    case "viewer":
+      return { title: `${viewed.data?.name ?? viewed.data?.definition ?? keyTitle(route.key)} in 3D`, icon: "view3d" };
     case "resource":
       if (kind === "object")
         return { title: object.data?.name ?? object.data?.definition ?? keyTitle(key), icon: "obj" };
@@ -152,6 +156,7 @@ function TabView({ tab }: { tab: EditorTab }) {
       {route.view === "diff" && <DiffPage key={href(route)} a={route.a} b={route.b} />}
       {route.view === "mods" && <ModsPage path={route.path} show={route.show} group={route.group} />}
       {route.view === "home" && <HomePage />}
+      {route.view === "viewer" && <ViewerPage key={route.key} uri={route.key} />}
       {route.view === "resource" && !page && (
         <ResourcePage
           key={route.key}

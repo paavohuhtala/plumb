@@ -1,5 +1,5 @@
 // Routes: what an editor tab shows. The URL names the focused tab's route: `/`, `/catalog?path=…`,
-// `/package?path=…`, `/lua?at=…` or `/resource?key=plumb:…`, with `&part=…` for a view of an object or tree other
+// `/package?path=…`, `/lua?at=…`, `/viewer?key=plumb:…` or `/resource?key=plumb:…`, with `&part=…` for a view of an object or tree other
 // than its first. Tabs and back and forward live in the editor store (lib/editors.ts).
 
 export type Route =
@@ -17,6 +17,8 @@ export type Route =
   | { view: "mods"; path?: string; show?: "conflicts"; group?: string }
   /** Two resources compared side by side, each `key` or `key@hash` for one copy of it. */
   | { view: "diff"; a: string; b: string }
+  /** An object in 3D: `key` is the object's key URI, as for its page. */
+  | { view: "viewer"; key: string }
   /** `part` picks a view of an object or tree page; without it, the first. A tree's key can carry the object it
    *  runs for, `?owner=<group>`. `copy` shows a tree's copy with that content hash rather than the one in use. */
   | { view: "resource"; key: string; part?: Part; copy?: string };
@@ -57,6 +59,7 @@ export function isRoute(value: unknown): value is Route {
       (r.path === undefined || typeof r.path === "string") &&
       (r.group === undefined || typeof r.group === "string") &&
       (r.show ?? "conflicts") === "conflicts") ||
+    (r.view === "viewer" && typeof r.key === "string") ||
     (r.view === "resource" &&
       typeof r.key === "string" &&
       (r.part === undefined || isPart(r.part)) &&
@@ -84,6 +87,7 @@ export function parse(pathname: string, search: string): Route {
       : { view: "mods", show: "conflicts" };
   }
   if (pathname === "/lua") return q.get("at") ? { view: "lua", at: q.get("at")! } : { view: "lua" };
+  if (pathname === "/viewer" && key) return { view: "viewer", key };
   if (pathname === "/resource" && key) {
     const part = q.get("part");
     const copy = q.get("copy");
@@ -111,6 +115,8 @@ export function href(route: Route): string {
       return route.show ? `/mods?show=${route.show}` : "/mods";
     case "lua":
       return route.at ? `/lua?${new URLSearchParams({ at: route.at })}` : "/lua";
+    case "viewer":
+      return `/viewer?${new URLSearchParams({ key: route.key })}`;
     case "resource":
       return `/resource?${new URLSearchParams({
         key: route.key,
