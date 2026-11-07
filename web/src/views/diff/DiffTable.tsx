@@ -2,7 +2,8 @@
 // marked. Unchanged runs fold; a click on a line of a tree marks every line of its nodes on that side.
 import { useMemo, useState } from "react";
 import { KIND } from "../tree/CodeView";
-import { diffLines, hunks, type DiffRow } from "./lineDiff";
+import { num } from "../../lib/format";
+import { diffLines, hunks, MAX_EDITS, type DiffRow } from "./lineDiff";
 import { changedSpan, markRange, type SideText } from "./side";
 import styles from "./Diff.module.css";
 import { Note } from "../../ui/Note";
@@ -44,8 +45,13 @@ export function DiffTable({
   same?: string;
 }) {
   const rows = useMemo(() => diffLines(left.text, right.text), [left.text, right.text]);
+  const folded = useMemo(() => (rows ? hunks(rows) : []), [rows]);
   const [open, setOpen] = useState(new Set<string>());
   const [mark, setMark] = useState<{ side: Side; nodes: number[] } | null>(null);
+  if (!rows)
+    return (
+      <Note className={styles.note}>Too large to compare: the texts differ in more than {num(MAX_EDITS)} lines.</Note>
+    );
   if (!rows.some((r) => r.kind !== "same")) return <Note className={styles.note}>{same}</Note>;
 
   const sideOf = (side: Side) => (side === "left" ? left : right);
@@ -90,7 +96,7 @@ export function DiffTable({
   );
   return (
     <section className={styles.table} aria-label="Differences">
-      {hunks(rows).map((h, at) => {
+      {folded.map((h, at) => {
         if ("rows" in h) return h.rows.map(row);
         if (open.has(`${tag}:${at}`)) return h.folded.map(row);
         return (

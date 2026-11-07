@@ -88,3 +88,24 @@ test("text that reads the same but whose copies differ is compared as bytes, not
   await expect(editors.getByRole("region", { name: "Differences" })).toContainText("Binary resource");
   await expect(editors).not.toContainText("No differences");
 });
+
+test("texts that differ throughout are too large to compare, and say so", async ({ page, visit }) => {
+  const lines = (prefix: string) => Array.from({ length: 3000 }, (_, i) => `${prefix} ${i}`).join("\n");
+  await page.route("**/api/read?*", (route) => {
+    const url = new URL(route.request().url());
+    return route.fulfill({
+      json: {
+        key: url.searchParams.get("key"),
+        path: "x.toml",
+        form: "toml",
+        text: lines(url.searchParams.get("copy")?.startsWith("a") ? "left" : "right"),
+        note: null,
+        size: 1,
+        layer: "user",
+        package: "x.package",
+      },
+    });
+  });
+  await visit(sides("plumb:BCON/7F2785FB/1001"));
+  await expect(page.getByRole("region", { name: "Editors" })).toContainText("Too large to compare");
+});
