@@ -1,6 +1,6 @@
 # Load times (Ultimate Collection executable)
 
-Where the time goes between starting the game and reaching Live mode on a lot, which functions it goes to, and what makes it shorter. The plugin carries experimental patches for the main hotspots, each off unless its environment variable is set ([Experimental patches](#experimental-patches)).
+Where the time goes between starting the game and reaching Live mode on a lot, which functions it goes to, and what makes it shorter. The plugin replaces the game's allocator with mimalloc by default and carries a faster RefPack decoder as an option ([Load-time patches](#load-time-patches)).
 
 Tags:
 - **Measured**: timed in the game with the instruments below.
@@ -93,7 +93,7 @@ Main-thread shares come from flat sampling at about 470 Hz with no instrumentati
 - **Measured:**
   - With the full set: 1.2 million requests, 3.3 s of main-thread time in the list walk, 3.9–4.6 s in the pump over 1,100 frames; 145 of them run the full 10 ms. With empty Downloads the pump takes 0.3 s: the queue is filled from custom content.
   - 57,000 of the load's 525,000 segment lookups (section 2) come from inside the pump, as many with the spin cut short as without: they come from the first request of each key, not from the re-requests.
-- A faster request-list index wouldn't save time: the spin runs until 10 ms are gone either way, only with more passes. Patch 1 cuts the spin instead, and gains nothing ([Experimental patches](#experimental-patches)).
+- A faster request-list index wouldn't save time: the spin runs until 10 ms are gone either way, only with more passes. Cutting the spin instead (patch 1) gains nothing ([Tested patches](#tested-patches)).
 
 ### 2. Segment lookup: every package asked, under a lock
 
@@ -126,7 +126,7 @@ Main-thread shares come from flat sampling at about 470 Hz with no instrumentati
 
 - **Measured (ETW):** in phase B the main thread waits 2.6–2.8 s in `IDirect3DDevice9::Present` (returning to `0x6A6E2A` in `sub_6a6d20`), about 900 times, each time woken by `dwm.exe`. That is display pacing: the game presents a frame on every pass of its loading loop, and each `Present` waits for the compositor.
 - The sampler placed the same waits inside `DrawIndexedPrimitive`, because its heuristic stacks miss the `Present` frame. They aren't shader compiles.
-- **Measured:** skipping `Present` while loading (patch 4) removes those waits but doesn't shorten the load: the loading loop then waits elsewhere ([below](#experimental-patches)).
+- **Measured:** skipping `Present` while loading (patch 4) removes those waits but doesn't shorten the load: the loading loop then waits elsewhere ([below](#tested-patches)).
 
 ### 5. RefPack decoder
 
@@ -149,26 +149,33 @@ Main-thread shares come from flat sampling at about 470 Hz with no instrumentati
   - Worker threads sleep about 50 s in all, while waiting for work.
 - **Bulk I/O when cached.**
 
-## Experimental patches
+## Load-time patches
 
-The plugin (`crates/plumb-debugger/src/patches/`) carries one patch per hotspot. Each is off unless its environment variable is set when the game starts, and checks the bytes it changes first. `plumb game run` passes the variables through. `plumb game run --profile` reports each patch's counters under `patches`, and the plugin's log repeats them every 10 seconds.
+The plugin (`crates/plumb-debugger/src/patches/`) carries the patches worth keeping, since they speed up test runs too. They belong in a separate plugin later, possibly outside this repository. Each checks the bytes it changes first and stays off on a mismatch. `plumb game run` passes the variables through, `plumb game run --profile` reports each patch's counters under `patches`, and the plugin's log repeats them every 60 seconds.
 
-| # | Variable | What it does |
+| Variable | Default | What it does |
 |---|---|---|
-| 1 | `PLUMB_PATCH_PREFETCH=onepass` | The prefetch pump ends its frame once a re-request pass leaves the head unchanged, instead of spinning to 10 ms (`budget:<ms>` sets the budget instead, `count` only counts) |
-| 2 | `PLUMB_PATCH_ALLOC=mimalloc` | The allocate and free slots point at mimalloc. Allocations with flags 0 come from mimalloc, aligned as the game's are (8 bytes at least); flagged and aligned allocations stay with the game's allocator. A free goes to mimalloc when mimalloc owns the block (`mi_is_in_heap_region`) and to the game's free otherwise, so blocks from before the patch are freed where they came from. The slots' run-time values are kept as the originals |
-| 3 | `PLUMB_PATCH_SEGMENTS=memo` | While loading (outside the neighbourhood view and lots), `TSPersist_FindDBSegmentForKey` remembers which position in the group's list answered for each key, or that none did. A remembered position is used only while the list has the same storage and length and the same segment there, and that segment is asked again. Any state change forgets everything (`count` only counts) |
-| 4 | `PLUMB_PATCH_PRESENT_THROTTLE=<ms>` | While loading, presents at most one frame per `<ms>` and returns `D3D_OK` for the rest. `nowait` presents through the swap chain with `D3DPRESENT_DONOTWAIT` instead |
-| 5 | `PLUMB_PATCH_REFPACK=1` | `RefPack_Decompress` replaced by a clone with word-sized copies (`decode.rs`) that behaves the same on every input; `verify` runs both and counts differences |
-| | `PLUMB_PATCH_MEMORY_LOG=<minutes>` | Appends the process's private bytes, address space in use and mimalloc's commit to `plumb-memory.log` next to the plugin; every minute by default when patch 2 is on, `0` for never |
+| `PLUMB_PATCH_ALLOC=mimalloc\|off` | on | The allocate and free slots point at mimalloc. Allocations with flags 0 come from mimalloc, aligned as the game's are (8 bytes at least); flagged and aligned allocations stay with the game's allocator. A free goes to mimalloc when mimalloc owns the block (`mi_is_in_heap_region`) and to the game's free otherwise, so blocks from before the patch are freed where they came from. The slots' run-time values are kept as the originals |
+| `PLUMB_PATCH_REFPACK=1\|verify` | off | `RefPack_Decompress` replaced by a clone with word-sized copies (`decode.rs`) that behaves the same on every input; `verify` runs both and counts differences. Worth more on slower CPUs with less cache and with heavier custom content than measured here |
+| `PLUMB_PATCH_MEMORY_LOG=<minutes>` | off | Appends the process's private bytes, address space in use and mimalloc's commit to `plumb-memory.log` next to the plugin |
 
 A game started without the launcher reads the same settings from `plumb-debugger.toml` next to the plugin, keyed by the variable's name without `PLUMB_PATCH_`; a variable in the environment takes precedence:
 
 ```toml
 [patches]
-alloc = "mimalloc"
+refpack = 1
 memory_log = 1
 ```
+
+### Tested patches
+
+The A/B runs below number the patches tested. Patches 2 and 5 are the ones above; the others gained nothing and aren't kept:
+
+1. **Prefetch one pass:** the prefetch pump ends its frame once a re-request pass leaves the head unchanged, instead of spinning to 10 ms.
+2. **mimalloc.**
+3. **Segment memo:** while loading, `TSPersist_FindDBSegmentForKey` remembers which position in the group's list answered for each key, or that none did, and asks that segment again first while the list is unchanged.
+4. **Present throttle:** while loading, presents at most one frame per interval and returns `D3D_OK` for the rest. Presenting with `D3DPRESENT_DONOTWAIT` instead was tried too.
+5. **RefPack decoder.**
 
 ### Checks
 
@@ -219,14 +226,11 @@ The same load with the display on and the game window in the foreground (a helpe
 - mimalloc's process held 546–561 MB at Live against 504–510 MB unpatched (+45 MB).
 - The warm-up run, the first load of the morning, took 48.6 s, 20 s more than the warm runs, all of it before the neighbourhood: a partly cold cache.
 
-### Recommendation
+### Outcome
 
-- **2, mimalloc: keep, and make it the default** once a longer session is checked.
-  - The check: a normal play session with `plumb-debugger.toml` and the memory log, watching private bytes and address space against the 4 GB that `Sims2EP9RPC.exe` gets (it has the large-address flag; `Sims2EP9.exe` doesn't, and would get 2 GB). mimalloc's purge delay is the knob if memory keeps growing.
-  - It is the one patch that saves seconds by day and by night, and it touches no game logic.
-- **4, Present throttle: drop.** It gains nothing with the display on, the case that matters.
-- **5, RefPack decoder: keep as an option.** It is verified equivalent and faster, but saves only 0.2 s per load; it matters more for streaming in Live and in Create-a-Sim.
-- **1, prefetch one pass, and 3, segment memo: drop.** Neither shortens the load, and the memo needs a correctness argument (first segment wins) for nothing.
+- **2, mimalloc: on by default.** It is the one patch that saves seconds by day and by night, and it touches no game logic. Memory is watched against the 4 GB that `Sims2EP9RPC.exe` gets (it has the large-address flag; `Sims2EP9.exe` doesn't, and would get 2 GB); mimalloc's purge delay is the knob if memory keeps growing.
+- **5, RefPack decoder: an option.** It is verified equivalent and 1.7 times as fast, but saves only 0.2 s per load here.
+- **1, 3 and 4: removed.** None shortens the load with the display on, and the memo would need a correctness argument (first segment wins) for nothing.
 - What remains: the segment lock held by the background loader ([Other fixes](#other-fixes)) and the CPU-bound lot load.
 
 ## Other fixes
@@ -249,7 +253,7 @@ The same load with the display on and the game window in the foreground (a helpe
 
 ## Still to measure
 
-- **A long mimalloc session:** the user's own play with `plumb-memory.log` (above).
+- **A long mimalloc session:** a play session with `plumb-memory.log`.
 - **The main menu.** These runs skip it with `-load`.
 - **What the prefetch queue holds.** Which resource types it requests, and which object owns `ResPrefetch_PumpFrame`.
 - **The lot load's main-thread work.** It is CPU-bound; after the allocator, its largest parts are still to be broken down.
