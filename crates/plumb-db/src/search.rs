@@ -114,15 +114,15 @@ impl Index {
             };
             // A game copy loses to a user copy of its key.
             let upper = if schema == "game" {
-                format!(" AND {}", crate::live::not_overridden("e"))
+                format!(" AND {}", crate::live::not_overridden("w"))
             } else {
                 String::new()
             };
             let mut stmt = self.conn.prepare_cached(&format!(
-                "SELECT e.type, e.scope, e.instance, e.resource, p.pack, p.rel, {found}
+                "SELECT w.type, w.scope, w.instance, w.resource, p.pack, p.rel, {found}, l.stem
                  FROM {from}
-                 JOIN {schema}.entry e ON e.package = w.package AND e.idx = w.idx
                  JOIN {schema}.package p ON p.id = w.package
+                 LEFT JOIN {schema}.local_group l ON l.scope = w.scope
                  WHERE {filter}{upper}
                  ORDER BY {order}"
             ))?;
@@ -137,7 +137,7 @@ impl Index {
                     continue;
                 }
                 out.push(Hit {
-                    key: self.key_of(TypeId(type_id), scope, instance, resource)?,
+                    key: crate::xref::key_from(TypeId(type_id), scope, instance, resource, r.get(10)?),
                     kind: r.get(6)?,
                     text: r.get(7)?,
                     index,

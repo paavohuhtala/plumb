@@ -132,9 +132,8 @@ impl Index {
             let mut stmt = tx.prepare(
                 "SELECT u.type, w.hash, u.hash, gp.path, w.idx, up.path, MIN(u.idx)
                  FROM main.entry u JOIN main.package up ON up.id = u.package
-                 JOIN game.entry g ON g.type = u.type AND g.scope = u.scope AND g.instance = u.instance
-                                  AND g.resource = u.resource
-                 JOIN game.live_winner w ON w.package = g.package AND w.idx = g.idx
+                 JOIN game.live_winner w ON w.type = u.type AND w.scope = u.scope AND w.instance = u.instance
+                                        AND w.resource = u.resource
                  JOIN game.package gp ON gp.id = w.package
                  WHERE up.role = 'live' AND u.hash != w.hash
                    AND NOT EXISTS (SELECT 1 FROM main.diffed d WHERE d.old = w.hash AND d.new = u.hash)
@@ -193,16 +192,13 @@ impl Index {
     pub fn changed_fields(&self, old: &[u8; 16], new: &[u8; 16]) -> Result<Option<Vec<String>>> {
         let pair: Option<(i64, Option<i64>)> = self
             .conn
-            .query_row(
-                "SELECT id, changes FROM diffed WHERE old = ?1 AND new = ?2",
-                params![old, new],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
+            .prepare_cached("SELECT id, changes FROM diffed WHERE old = ?1 AND new = ?2")?
+            .query_row(params![old, new], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
         let Some((pair, Some(_))) = pair else {
             return Ok(None);
         };
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare_cached(
             "SELECT f.path FROM field_change c JOIN field f ON f.id = c.field WHERE c.pair = ?1 ORDER BY f.id",
         )?;
         let rows = stmt.query_map([pair], |r| r.get(0))?;
@@ -210,24 +206,26 @@ impl Index {
     }
 
     /// The decompressed contents with hash `hash`, read from a package in this index or the
-    /// attached game index that holds them.
+    /// attached game index that holds them. The package stays open like one
+    /// [`contents`](Self::contents) reads.
     pub fn read_content(&self, hash: &[u8; 16]) -> Result<Vec<u8>> {
         let schemas: &[&str] = if self.game { &["main", "game"] } else { &["main"] };
         for schema in schemas {
             let found: Option<(String, usize)> = self
                 .conn
-                .query_row(
-                    &format!(
-                        "SELECT p.path, e.idx FROM {schema}.entry e JOIN {schema}.package p ON p.id = e.package
-                         WHERE e.hash = ?1 LIMIT 1"
-                    ),
-                    [hash],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
+                .prepare_cached(&format!(
+                    "SELECT p.path, e.idx FROM {schema}.entry e JOIN {schema}.package p ON p.id = e.package
+                     WHERE e.hash = ?1 LIMIT 1"
+                ))?
+                .query_row([hash], |r| Ok((r.get(0)?, r.get(1)?)))
                 .optional()?;
             if let Some((path, idx)) = found {
-                let package = open_package(&path, false)?;
-                return Ok(package.read(&package.entries[idx])?.into_owned());
+                let package = self.package(&path)?;
+                let entry = package
+                    .entries
+                    .get(idx)
+                    .ok_or_else(|| anyhow!("{path} has no entry {idx}"))?;
+                return Ok(package.read(entry)?.into_owned());
             }
         }
         Err(anyhow!("no package holds these contents"))

@@ -92,6 +92,20 @@ pub struct Incoming {
     pub name: Option<String>,
 }
 
+/// The key with these parts, a local group named by `stem`, the file stem its scope stands for.
+pub(crate) fn key_from(type_id: TypeId, scope: i64, instance: u32, resource: u32, stem: Option<String>) -> KeyQuery {
+    let group = match u32::try_from(scope) {
+        Ok(g) => GroupQuery::Group(g),
+        Err(_) => GroupQuery::Local(stem.unwrap_or_default()),
+    };
+    KeyQuery {
+        type_id,
+        group,
+        instance,
+        resource: (resource != 0).then_some(resource),
+    }
+}
+
 fn group_scope(group: &GroupQuery) -> i64 {
     match group {
         GroupQuery::Group(g) => i64::from(*g),
@@ -115,10 +129,10 @@ impl Index {
         let mut groups = Groups::default();
         // Lower layers first, so an upper layer's GLOB replaces one beneath it.
         for (schema, _) in self.schemas().iter().rev() {
-            let mut stmt = self.conn.prepare(&format!(
-                "SELECT e.scope, s.grp FROM {schema}.entry e JOIN {schema}.package p ON p.id = e.package
-                 JOIN {schema}.semiglobal s ON s.hash = e.hash
-                 WHERE e.type = ?1 AND p.role = 'live' ORDER BY p.position, e.idx DESC"
+            let mut stmt = self.conn.prepare_cached(&format!(
+                "SELECT w.scope, s.grp FROM {schema}.live_winner w JOIN {schema}.package p ON p.id = w.package
+                 JOIN {schema}.semiglobal s ON s.hash = w.hash
+                 WHERE w.type = ?1 ORDER BY p.position, w.idx DESC"
             ))?;
             let rows = stmt.query_map([TypeId::GLOB.0], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
             for row in rows {
@@ -137,16 +151,14 @@ impl Index {
         for &(schema, layer) in self.schemas() {
             let found = self
                 .conn
-                .query_row(
-                    &format!(
-                        "SELECT p.path, p.pack, p.rel, e.idx, w.hash FROM {schema}.entry e
-                         JOIN {schema}.live_winner w ON w.package = e.package AND w.idx = e.idx
-                         JOIN {schema}.package p ON p.id = e.package
-                         WHERE e.type = ?1 AND e.scope = ?2 AND e.instance = ?3 AND e.resource = ?4"
-                    ),
-                    params![type_id.0, scope, instance, resource],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-                )
+                .prepare_cached(&format!(
+                    "SELECT p.path, p.pack, p.rel, w.idx, w.hash FROM {schema}.live_winner w
+                     JOIN {schema}.package p ON p.id = w.package
+                     WHERE w.type = ?1 AND w.scope = ?2 AND w.instance = ?3 AND w.resource = ?4"
+                ))?
+                .query_row(params![type_id.0, scope, instance, resource], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                })
                 .optional()?;
             if let Some((path, pack, rel, idx, hash)) = found {
                 return Ok(Some(Winner {
@@ -210,7 +222,7 @@ impl Index {
     pub fn semiglobal_names(&self) -> Result<HashMap<i64, String>> {
         let mut out = HashMap::new();
         for (schema, _) in self.schemas() {
-            let mut stmt = self.conn.prepare(&format!(
+            let mut stmt = self.conn.prepare_cached(&format!(
                 "SELECT s.grp, n.name FROM {schema}.semiglobal s JOIN {schema}.name n ON n.hash = s.hash
                  WHERE n.kind = 'semiglobal'"
             ))?;
@@ -227,14 +239,11 @@ impl Index {
         for (schema, _) in self.schemas() {
             let name = self
                 .conn
-                .query_row(
-                    &format!(
-                        "SELECT n.name FROM {schema}.semiglobal s JOIN {schema}.name n ON n.hash = s.hash
-                         WHERE s.grp = ?1 AND n.kind = 'semiglobal' LIMIT 1"
-                    ),
-                    [group],
-                    |r| r.get(0),
-                )
+                .prepare_cached(&format!(
+                    "SELECT n.name FROM {schema}.semiglobal s JOIN {schema}.name n ON n.hash = s.hash
+                     WHERE s.grp = ?1 AND n.kind = 'semiglobal' LIMIT 1"
+                ))?
+                .query_row([group], |r| r.get(0))
                 .optional()?;
             if name.is_some() {
                 return Ok(name);
@@ -245,7 +254,7 @@ impl Index {
 
     /// The names stored for content `hash` in `schema`, by kind.
     pub fn names_of(&self, schema: &str, hash: &[u8; 16]) -> Result<Vec<(String, String)>> {
-        let mut stmt = self.conn.prepare(&format!(
+        let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT kind, name FROM {schema}.name WHERE hash = ?1 ORDER BY id"
         ))?;
         let rows = stmt.query_map([hash], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -268,71 +277,55 @@ impl Index {
         Ok(self.names_of(w.schema, &w.hash)?.into_iter().next().map(|(_, n)| n))
     }
 
-    /// The key of an entry, with its local group named by file stem.
     /// The group with `scope` as key URIs write it: `7FD46CD0`, or `local:<file stem>`.
     pub fn group_text(&self, scope: i64) -> Result<String> {
         Ok(self.key_of(TypeId::BHAV, scope, 0, 0)?.group.to_string())
     }
 
+    /// The key of an entry, with its local group named by file stem.
     pub fn key_of(&self, type_id: TypeId, scope: i64, instance: u32, resource: u32) -> Result<KeyQuery> {
-        let group = match u32::try_from(scope) {
-            Ok(g) => GroupQuery::Group(g),
-            Err(_) => {
-                let mut stem = None;
-                for (schema, _) in self.schemas() {
-                    stem = self
-                        .conn
-                        .query_row(
-                            &format!("SELECT stem FROM {schema}.local_group WHERE scope = ?1"),
-                            [scope],
-                            |r| r.get(0),
-                        )
-                        .optional()?;
-                    if stem.is_some() {
-                        break;
-                    }
+        let mut stem = None;
+        if u32::try_from(scope).is_err() {
+            for (schema, _) in self.schemas() {
+                stem = self
+                    .conn
+                    .prepare_cached(&format!("SELECT stem FROM {schema}.local_group WHERE scope = ?1"))?
+                    .query_row([scope], |r| r.get(0))
+                    .optional()?;
+                if stem.is_some() {
+                    break;
                 }
-                GroupQuery::Local(stem.unwrap_or_default())
             }
-        };
-        Ok(KeyQuery {
-            type_id,
-            group,
-            instance,
-            resource: (resource != 0).then_some(resource),
-        })
+        }
+        Ok(key_from(type_id, scope, instance, resource, stem))
     }
 
     /// The loaded OBJDs defining `guid`, the winning copy of each key, in load order from the
     /// last, with the final pack's overrides first: the game uses the first.
     pub fn objects_with_guid(&self, guid: u32) -> Result<Vec<KeyQuery>> {
         let mut out = Vec::new();
-        let mut seen = HashSet::new();
         for (schema, _) in self.schemas() {
-            let mut stmt = self.conn.prepare(&format!(
-                "SELECT DISTINCT e.type, e.scope, e.instance, e.resource, e.hash,
+            // A game copy loses to a user copy of its key.
+            let upper = if *schema == "game" {
+                format!(" AND {}", crate::live::not_overridden("w"))
+            } else {
+                String::new()
+            };
+            let mut stmt = self.conn.prepare_cached(&format!(
+                "SELECT w.type, w.scope, w.instance, w.resource, l.stem,
                         lower(replace(p.path, char(92), '/')) LIKE '%/res/overrides/%'
-                 FROM {schema}.guid g JOIN {schema}.entry e ON e.hash = g.hash
-                 JOIN {schema}.package p ON p.id = e.package
-                 WHERE g.guid = ?1 AND p.role = 'live'
-                 ORDER BY p.position DESC, e.idx"
+                 FROM {schema}.guid g JOIN {schema}.live_winner w ON w.hash = g.hash
+                 JOIN {schema}.package p ON p.id = w.package
+                 LEFT JOIN {schema}.local_group l ON l.scope = w.scope
+                 WHERE g.guid = ?1{upper}
+                 ORDER BY p.position DESC, w.idx"
             ))?;
-            let rows: Vec<(u32, i64, u32, u32, [u8; 16], bool)> = stmt
-                .query_map([guid], |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))
-                })?
-                .collect::<rusqlite::Result<_>>()?;
-            for (type_id, scope, instance, resource, hash, overrides) in rows {
-                let type_id = TypeId(type_id);
-                if !seen.insert((scope, instance, resource)) {
-                    continue;
-                }
-                if self
-                    .winner(type_id, scope, instance, resource)?
-                    .is_some_and(|w| w.hash == hash)
-                {
-                    out.push((overrides, self.key_of(type_id, scope, instance, resource)?));
-                }
+            let rows = stmt.query_map([guid], |r| {
+                let key = key_from(TypeId(r.get(0)?), r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
+                Ok((r.get::<_, bool>(5)?, key))
+            })?;
+            for row in rows {
+                out.push(row?);
             }
         }
         // The final pack's overrides load after every other definition, user content included.
@@ -352,7 +345,7 @@ impl Index {
         };
         let own = group_scope(&key.group);
         let shared = own == GLOBAL_SCOPE || groups.is_semiglobal(own);
-        let mut stmt = self.conn.prepare(&format!(
+        let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT site, via, type, scope, instance, sub FROM {}.ref WHERE hash = ?1 ORDER BY rowid",
             w.schema
         ))?;
@@ -414,11 +407,8 @@ impl Index {
             };
             let guid: Option<u32> = self
                 .conn
-                .query_row(
-                    &format!("SELECT guid FROM {}.guid WHERE hash = ?1", w.schema),
-                    [w.hash],
-                    |r| r.get(0),
-                )
+                .prepare_cached(&format!("SELECT guid FROM {}.guid WHERE hash = ?1", w.schema))?
+                .query_row([w.hash], |r| r.get(0))
                 .optional()?;
             if let Some(guid) = guid {
                 wanted.push((BY_GUID, guid, None));
@@ -450,64 +440,37 @@ impl Index {
                 };
                 // `live_ref` holds the winners of this layer; a copy in an upper layer shadows one.
                 let upper = match (schema, self.game) {
-                    ("game", true) => format!(" AND {}", crate::live::not_overridden("e")),
+                    ("game", true) => format!(" AND {}", crate::live::not_overridden("w")),
                     _ => String::new(),
                 };
+                // Not cached: the referring groups differ from key to key.
                 let mut stmt = self.conn.prepare(&format!(
-                    "SELECT e.type, e.scope, e.instance, e.resource, e.hash, l.site, l.via, l.sub, p.path, p.pack, p.rel,
-                            (SELECT n.name FROM {schema}.name n WHERE n.hash = e.hash ORDER BY n.id LIMIT 1)
-                     FROM {schema}.live_ref l JOIN {schema}.entry e ON e.package = l.package AND e.idx = l.idx
+                    "SELECT w.type, w.scope, w.instance, w.resource, ls.stem, l.site, l.via, l.sub, p.path, p.pack, p.rel,
+                            (SELECT n.name FROM {schema}.name n WHERE n.hash = w.hash ORDER BY n.id LIMIT 1)
+                     FROM {schema}.live_ref l JOIN {schema}.live_winner w ON w.package = l.package AND w.idx = l.idx
                      JOIN {schema}.package p ON p.id = l.package
+                     LEFT JOIN {schema}.local_group ls ON ls.scope = w.scope
                      WHERE l.type = ?1 AND l.instance = ?2 AND l.scope = ?3{groups}{upper}
-                     ORDER BY e.scope, e.instance, l.site"
+                     ORDER BY w.scope, w.instance, l.site"
                 ))?;
-                type Row = (
-                    u32,
-                    i64,
-                    u32,
-                    u32,
-                    [u8; 16],
-                    u32,
-                    String,
-                    Option<u32>,
-                    String,
-                    String,
-                    String,
-                    Option<String>,
-                );
-                let rows: Vec<Row> = stmt
-                    .query_map(params![key.type_id.0, instance, scope], |r| {
-                        Ok((
-                            r.get(0)?,
-                            r.get(1)?,
-                            r.get(2)?,
-                            r.get(3)?,
-                            r.get(4)?,
-                            r.get(5)?,
-                            r.get(6)?,
-                            r.get(7)?,
-                            r.get(8)?,
-                            r.get(9)?,
-                            r.get(10)?,
-                            r.get(11)?,
-                        ))
-                    })?
-                    .collect::<rusqlite::Result<_>>()?;
-                for (type_id, scope, instance, resource, _hash, site, via, sub, path, pack, rel, name) in rows {
-                    let k = (type_id, scope, instance, resource);
-                    if !seen.insert((k, site, via.clone())) {
+                let mut rows = stmt.query(params![key.type_id.0, instance, scope])?;
+                while let Some(r) = rows.next()? {
+                    let (type_id, scope, instance, resource): (u32, i64, u32, u32) =
+                        (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
+                    let (site, via): (u32, String) = (r.get(5)?, r.get(6)?);
+                    if !seen.insert(((type_id, scope, instance, resource), site, via.clone())) {
                         continue;
                     }
                     out.push(Incoming {
-                        key: self.key_of(TypeId(type_id), scope, instance, resource)?,
+                        key: key_from(TypeId(type_id), scope, instance, resource, r.get(4)?),
                         layer,
-                        package: path,
-                        pack,
-                        rel,
+                        package: r.get(8)?,
+                        pack: r.get(9)?,
+                        rel: r.get(10)?,
                         site,
                         via,
-                        sub,
-                        name,
+                        sub: r.get(7)?,
+                        name: r.get(11)?,
                     });
                 }
             }

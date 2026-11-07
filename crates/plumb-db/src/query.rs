@@ -232,7 +232,7 @@ impl Index {
             GroupQuery::Group(g) => i64::from(*g),
             GroupQuery::Local(stem) => local_scope(stem),
         };
-        let mut stmt = self.conn.prepare(&format!(
+        let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT p.path, p.pack, p.pack_order, p.rel, p.role, p.position, e.resource, e.idx, e.hash
              FROM {schema}.entry e JOIN {schema}.package p ON p.id = e.package
              WHERE e.type = ?1 AND e.scope = ?2 AND e.instance = ?3 AND (?4 IS NULL OR e.resource = ?4)"
@@ -263,11 +263,8 @@ impl Index {
         let (overrides, identical): (usize, Option<usize>) = self.conn.query_row(
             "WITH u AS (
                  SELECT DISTINCT e.package, e.type, e.scope, e.instance, e.resource, e.hash
-                 FROM main.entry e JOIN main.package p ON p.id = e.package WHERE p.role = 'live'),
-             g AS (
-                 SELECT e.type, e.scope, e.instance, e.resource, w.hash
-                 FROM game.entry e JOIN game.live_winner w ON w.package = e.package AND w.idx = e.idx)
-             SELECT COUNT(*), SUM(u.hash = g.hash) FROM u JOIN g ON g.type = u.type
+                 FROM main.package p CROSS JOIN main.entry e ON e.package = p.id WHERE p.role = 'live')
+             SELECT COUNT(*), SUM(u.hash = g.hash) FROM u JOIN game.live_winner g ON g.type = u.type
                  AND g.scope = u.scope AND g.instance = u.instance AND g.resource = u.resource",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),
@@ -302,12 +299,10 @@ impl Index {
             &[("main", Layer::Game)]
         };
         for &(schema, layer) in schemas {
-            let mut stmt = self.conn.prepare(&format!(
-                "SELECT p.path, p.pack, p.pack_order, p.rel, p.role, p.position, p.size, p.error, COALESCE(n.entries, 0),
+            let mut stmt = self.conn.prepare_cached(&format!(
+                "SELECT p.path, p.pack, p.pack_order, p.rel, p.role, p.position, p.size, p.error, p.entries,
                         p.mtime_ns / 1000000000, p.created, p.provenance, p.confidence, p.evidence
                  FROM {schema}.package p
-                 LEFT JOIN (SELECT package, COUNT(*) AS entries FROM {schema}.entry GROUP BY package) n
-                     ON n.package = p.id
                  ORDER BY p.pack_order, p.rel"
             ))?;
             let rows = stmt.query_map([], |r| {
@@ -344,24 +339,15 @@ impl Index {
     pub fn entries(&self, path: &str, offset: usize, limit: usize) -> Result<Option<(usize, Vec<EntryRow>)>> {
         let schemas: &[&str] = if self.game { &["main", "game"] } else { &["main"] };
         for schema in schemas {
-            let package: Option<i64> = self
+            let package: Option<(i64, usize)> = self
                 .conn
-                .query_row(
-                    &format!("SELECT id FROM {schema}.package WHERE path = ?1"),
-                    [path],
-                    |r| r.get(0),
-                )
+                .prepare_cached(&format!("SELECT id, entries FROM {schema}.package WHERE path = ?1"))?
+                .query_row([path], |r| Ok((r.get(0)?, r.get(1)?)))
                 .optional()?;
-            let Some(package) = package else { continue };
-            let total: usize = self.conn.query_row(
-                &format!("SELECT COUNT(*) FROM {schema}.entry WHERE package = ?1"),
-                [package],
-                |r| r.get(0),
-            )?;
-            let mut stmt = self.conn.prepare(&format!(
-                "SELECT e.idx, e.type, e.grp, e.instance, e.resource, l.stem, e.stored, c.size, e.hash
-                 FROM {schema}.entry e LEFT JOIN {schema}.content c ON c.hash = e.hash
-                 LEFT JOIN {schema}.local_group l ON l.scope = e.scope
+            let Some((package, total)) = package else { continue };
+            let mut stmt = self.conn.prepare_cached(&format!(
+                "SELECT e.idx, e.type, e.grp, e.instance, e.resource, l.stem, e.stored, e.size, e.hash
+                 FROM {schema}.entry e LEFT JOIN {schema}.local_group l ON l.scope = e.scope
                  WHERE e.package = ?1 ORDER BY e.idx LIMIT ?2 OFFSET ?3"
             ))?;
             let rows = stmt.query_map(params![package, limit, offset], |r| {
@@ -386,7 +372,7 @@ impl Index {
     /// index, in pack order.
     pub fn packs_with(&self, rel: &str) -> Result<Vec<String>> {
         let schema = if self.game { "game" } else { "main" };
-        let mut stmt = self.conn.prepare(&format!(
+        let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT pack FROM {schema}.package WHERE rel = ?1 ORDER BY pack_order"
         ))?;
         let rows = stmt.query_map([rel], |r| r.get(0))?;
@@ -414,7 +400,7 @@ impl Index {
             .prepare("SELECT role, COUNT(*) FROM package GROUP BY role ORDER BY role")?;
         let roles = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(Totals {
-            entries: count("SELECT COUNT(*) FROM entry")?,
+            entries: count("SELECT COALESCE(SUM(entries), 0) FROM main.package")?,
             contents: count("SELECT COUNT(*) FROM content")?,
             packages: roles.collect::<rusqlite::Result<_>>()?,
         })

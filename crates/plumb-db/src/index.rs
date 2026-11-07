@@ -21,20 +21,25 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use crate::scan::Found;
 
 /// Bump when the schema or what is stored changes; an index of another version is rebuilt.
-pub(crate) const SCHEMA_VERSION: i64 = 8;
+pub(crate) const SCHEMA_VERSION: i64 = 9;
 
 /// How long a reader waits for a lock: in WAL mode only a checkpoint or recovery holds one.
 const READ_BUSY: Duration = Duration::from_secs(5);
 /// How long a writer waits for another writer's refresh to commit.
 const WRITE_BUSY: Duration = Duration::from_secs(30);
+/// The page cache of each index a connection reads, in KiB: the daemon keeps its connections,
+/// and the queries for a type or a group visit pages all over the tables.
+const READ_CACHE_KIB: i64 = 32 * 1024;
+/// Statements a connection keeps prepared: one per query and schema.
+const STATEMENT_CACHE: usize = 128;
 
 const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 -- Every package of the set. position: the place in registration order among live packages,
 -- the last registered winning. mtime_ns: the modification time, in nanoseconds since the Unix
 -- epoch. created: the DBPF header's created-date field, NULL if the header can't be read.
--- file_hash: the whole file's xxh3-128. error: why the package couldn't be read, its entries
--- then left out; the next update reads it again.
+-- file_hash: the whole file's xxh3-128. entries: how many entries it has. error: why the
+-- package couldn't be read, its entries then left out; the next update reads it again.
 -- provenance, confidence, evidence (signal names, space-separated): where a game package comes
 -- from (provenance.rs); NULL for user content.
 CREATE TABLE package (
@@ -49,6 +54,7 @@ CREATE TABLE package (
     mtime_ns INTEGER NOT NULL,
     created INTEGER,
     file_hash BLOB,
+    entries INTEGER NOT NULL,
     provenance TEXT,
     confidence TEXT,
     evidence TEXT,
@@ -59,7 +65,8 @@ CREATE TABLE local_group (scope INTEGER PRIMARY KEY, stem TEXT NOT NULL UNIQUE);
 CREATE TABLE content (hash BLOB PRIMARY KEY, type INTEGER NOT NULL, size INTEGER NOT NULL) WITHOUT ROWID;
 -- idx: the entry's place in its package's index; of two entries with one key the first wins.
 -- scope: the group, or for a local-group resource, which the game moves to its file's group,
--- its local_group.scope, the same in every index. hash: NULL if the contents can't be read.
+-- its local_group.scope, the same in every index. stored: the size in the package; size: the
+-- decompressed size. hash and size: NULL if the contents can't be read.
 CREATE TABLE entry (
     package INTEGER NOT NULL REFERENCES package(id) ON DELETE CASCADE,
     idx INTEGER NOT NULL,
@@ -70,12 +77,12 @@ CREATE TABLE entry (
     scope INTEGER NOT NULL,
     offset INTEGER NOT NULL,
     stored INTEGER NOT NULL,
+    size INTEGER,
     hash BLOB,
     PRIMARY KEY (package, idx)
 ) WITHOUT ROWID;
 CREATE INDEX entry_key ON entry (type, scope, instance, resource);
 CREATE INDEX entry_hash ON entry (hash);
-CREATE INDEX entry_scope ON entry (scope);
 -- Pairs of contents of one type whose fields were compared: changes is the number that differ,
 -- NULL if either has no fields. The values are read from the contents when shown.
 CREATE TABLE diffed (
@@ -284,6 +291,7 @@ fn open_write_connection(path: &Path, synchronous: &str) -> Result<Connection> {
     )
     .with_context(|| format!("opening {}", path.display()))?;
     conn.busy_timeout(WRITE_BUSY)?;
+    conn.set_prepared_statement_cache_capacity(STATEMENT_CACHE);
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", synchronous)?;
     conn.pragma_update(None, "foreign_keys", true)?;
@@ -307,6 +315,8 @@ impl Index {
         )
         .with_context(|| format!("opening {}", path.display()))?;
         conn.busy_timeout(READ_BUSY)?;
+        conn.set_prepared_statement_cache_capacity(STATEMENT_CACHE);
+        conn.pragma_update(Some("main"), "cache_size", -READ_CACHE_KIB)?;
         check_version(&conn, "main", path)?;
         Ok(Self {
             conn,
@@ -397,6 +407,7 @@ impl Index {
             self.conn.execute_batch("DETACH DATABASE game")?;
             return Err(e);
         }
+        self.conn.pragma_update(Some("game"), "cache_size", -READ_CACHE_KIB)?;
         self.game = true;
         if let Some(writer) = &mut self.writer {
             writer.game = Some(path.to_owned());
@@ -481,12 +492,13 @@ impl Index {
         if !self.game {
             return Ok(true);
         }
-        let matches: bool = self.conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM main.meta u JOIN game.meta g ON g.key = 'live' AND g.value = u.value
-                            WHERE u.key = 'game')",
-            [],
-            |r| r.get(0),
-        )?;
+        let matches: bool = self
+            .conn
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM main.meta u JOIN game.meta g ON g.key = 'live' AND g.value = u.value
+                                WHERE u.key = 'game')",
+            )?
+            .query_row([], |r| r.get(0))?;
         Ok(matches)
     }
 
@@ -597,12 +609,12 @@ impl Index {
                 });
             });
             let mut add_package = tx.prepare(
-                "INSERT INTO package (path, pack, pack_order, rel, role, position, size, mtime_ns, created, file_hash, error)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                "INSERT INTO package (path, pack, pack_order, rel, role, position, size, mtime_ns, created, file_hash, entries, error)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             )?;
             let mut add_entry = tx.prepare(
-                "INSERT INTO entry (package, idx, type, grp, instance, resource, scope, offset, stored, hash)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                "INSERT INTO entry (package, idx, type, grp, instance, resource, scope, offset, stored, size, hash)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             )?;
             let mut add_content = tx.prepare("INSERT OR IGNORE INTO content (hash, type, size) VALUES (?1, ?2, ?3)")?;
             let mut add_local = tx.prepare("INSERT INTO local_group (scope, stem) VALUES (?1, ?2)")?;
@@ -620,6 +632,7 @@ impl Index {
                     read.stamp.1,
                     read.file.created,
                     read.file.hash,
+                    read.file.rows.as_ref().map_or(0, Vec::len),
                     error
                 ])?;
                 let package = tx.last_insert_rowid();
@@ -643,14 +656,13 @@ impl Index {
                     } else {
                         i64::from(row.group)
                     };
-                    let hash = row
-                        .content
-                        .map(|(hash, size)| add_content.execute(params![hash, row.type_id, size]).map(|_| hash));
-                    let hash = hash.transpose()?;
-                    if hash.is_none() {
+                    if let Some((hash, size)) = row.content {
+                        add_content.execute(params![hash, row.type_id, size])?;
+                    } else {
                         out.errors
                             .push(format!("{}: entry {} can't be read", f.path.display(), row.idx));
                     }
+                    let (hash, size) = row.content.unzip();
                     add_entry.execute(params![
                         package,
                         row.idx,
@@ -661,6 +673,7 @@ impl Index {
                         scope,
                         row.offset,
                         row.stored,
+                        size,
                         hash
                     ])?;
                     out.entries += 1;

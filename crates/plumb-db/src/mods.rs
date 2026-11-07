@@ -53,14 +53,12 @@ impl Index {
         if !self.game {
             return Ok(Vec::new());
         }
-        let mut stmt = self.conn.prepare(
-            "SELECT p.path, p.rel, p.position, e.idx, e.type, e.scope, e.instance, e.resource, e.hash,
-                    (SELECT gp.path || char(31) || hex(w.hash)
-                     FROM game.entry g JOIN game.live_winner w ON w.package = g.package AND w.idx = g.idx
-                     JOIN game.package gp ON gp.id = w.package
-                     WHERE g.type = e.type AND g.scope = e.scope
-                       AND g.instance = e.instance AND g.resource = e.resource)
-             FROM main.entry e JOIN main.package p ON p.id = e.package
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT p.path, p.rel, p.position, e.idx, e.type, e.scope, e.instance, e.resource, e.hash, gp.path, w.hash
+             FROM main.package p CROSS JOIN main.entry e ON e.package = p.id
+             LEFT JOIN game.live_winner w ON w.type = e.type AND w.scope = e.scope
+                                          AND w.instance = e.instance AND w.resource = e.resource
+             LEFT JOIN game.package gp ON gp.id = w.package
              WHERE p.role = 'live' AND e.type != ?1
              ORDER BY p.position, e.idx",
         )?;
@@ -76,10 +74,9 @@ impl Index {
                 instance: r.get(6)?,
                 resource: r.get(7)?,
                 hash: r.get(8)?,
-                game: game.map(|g| {
-                    let (path, hash) = g.split_once('\u{1f}').unwrap_or((&g, ""));
-                    (path.to_owned(), plumb_core::hash::parse_hex(hash))
-                }),
+                game: game
+                    .map(|path| Ok::<_, rusqlite::Error>((path, r.get(10)?)))
+                    .transpose()?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -101,24 +98,27 @@ pub struct LiveCopy {
 }
 
 impl Index {
-    /// The winning live copy of every key of `type_id`, user content's over the game's.
+    /// The winning live copy of every key of `type_id`, user content's over the game's, each
+    /// layer's in key order.
     pub fn live_of_type(&self, type_id: TypeId) -> Result<Vec<LiveCopy>> {
         let mut out: Vec<LiveCopy> = Vec::new();
-        let mut seen = std::collections::HashSet::new();
         for &(schema, layer) in self.schemas() {
-            let mut stmt = self.conn.prepare(&format!(
-                "SELECT p.path, w.idx, w.scope, e.instance, e.resource, w.hash, c.size
-                 FROM {schema}.live_winner w
-                 JOIN {schema}.entry e ON e.package = w.package AND e.idx = w.idx
-                 JOIN {schema}.package p ON p.id = w.package
-                 LEFT JOIN {schema}.content c ON c.hash = w.hash
-                 WHERE w.type = ?1"
+            // A game copy loses to a user copy of its key.
+            let upper = if schema == "game" {
+                format!(" AND {}", crate::live::not_overridden("w"))
+            } else {
+                String::new()
+            };
+            let mut stmt = self.conn.prepare_cached(&format!(
+                "SELECT p.path, w.idx, w.scope, w.instance, w.resource, w.hash, w.size
+                 FROM {schema}.live_winner w JOIN {schema}.package p ON p.id = w.package
+                 WHERE w.type = ?1{upper}"
             ))?;
             let rows = stmt.query_map([type_id.0], |r| {
                 Ok(LiveCopy {
                     layer,
                     path: r.get(0)?,
-                    idx: r.get::<_, i64>(1)? as usize,
+                    idx: r.get(1)?,
                     scope: r.get(2)?,
                     instance: r.get(3)?,
                     resource: r.get(4)?,
@@ -127,10 +127,7 @@ impl Index {
                 })
             })?;
             for c in rows {
-                let c = c?;
-                if seen.insert((c.scope, c.instance, c.resource)) {
-                    out.push(c);
-                }
+                out.push(c?);
             }
         }
         Ok(out)
@@ -142,26 +139,32 @@ impl Index {
     /// together, by type.
     pub fn live_type_counts(&self) -> Result<Vec<(TypeId, usize)>> {
         let mut counts: std::collections::BTreeMap<u32, usize> = std::collections::BTreeMap::new();
-        let mut add = |sql: &str| -> Result<()> {
-            let mut stmt = self.conn.prepare(sql)?;
+        let mut add = |sql: &str, sign: i64| -> Result<()> {
+            let mut stmt = self.conn.prepare_cached(sql)?;
             let rows = stmt.query_map([], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, i64>(1)?)))?;
             for row in rows {
                 let (type_id, n) = row?;
-                *counts.entry(type_id).or_default() += n as usize;
+                let count = counts.entry(type_id).or_default();
+                *count = count.saturating_add_signed((sign * n) as isize);
             }
             Ok(())
         };
-        add("SELECT type, count(*) FROM main.live_winner GROUP BY type")?;
+        add("SELECT type, keys FROM main.live_type", 1)?;
         if self.game {
-            // The game's winners whose key user content doesn't override.
-            add(&format!(
-                "SELECT w.type, count(*) FROM game.live_winner w
-                 JOIN game.entry e ON e.package = w.package AND e.idx = w.idx
-                 WHERE {}
+            // The game's winners, but those whose key user content overrides.
+            add("SELECT type, keys FROM game.live_type", 1)?;
+            add(
+                "SELECT w.type, count(*) FROM main.live_winner u
+                 JOIN game.live_winner w ON w.type = u.type AND w.scope = u.scope
+                                        AND w.instance = u.instance AND w.resource = u.resource
                  GROUP BY w.type",
-                crate::live::not_overridden("e")
-            ))?;
+                -1,
+            )?;
         }
-        Ok(counts.into_iter().map(|(t, n)| (TypeId(t), n)).collect())
+        Ok(counts
+            .into_iter()
+            .filter(|&(_, n)| n > 0)
+            .map(|(t, n)| (TypeId(t), n))
+            .collect())
     }
 }

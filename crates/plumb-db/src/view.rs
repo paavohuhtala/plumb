@@ -60,27 +60,36 @@ impl Index {
     /// 0xFFFFFFFE).
     pub fn group_view(&self, scopes: &[i64]) -> Result<GroupView> {
         let list = scopes.iter().map(i64::to_string).collect::<Vec<_>>().join(", ");
-        self.view_where(&format!("e.scope IN ({list})"))
+        self.view_where(&format!("w.scope IN ({list})"), false)
     }
 
     /// The winning live copies of every key of `type_id` in the shared groups, local groups
     /// left out, since their keys share group 0xFFFFFFFF.
     pub fn type_view(&self, type_id: TypeId) -> Result<GroupView> {
-        self.view_where(&format!("w.type = {} AND w.scope < 4294967296", type_id.0))
+        self.view_where(&format!("w.type = {} AND w.scope < 4294967296", type_id.0), true)
     }
 
-    fn view_where(&self, filter: &str) -> Result<GroupView> {
+    /// The view of the winners matching `filter`; its statement is kept prepared if `cached`.
+    fn view_where(&self, filter: &str, cached: bool) -> Result<GroupView> {
         let mut sources: HashMap<ResourceKey, (String, usize)> = HashMap::new();
         let mut tree_names = HashMap::new();
         for (schema, _) in self.schemas() {
-            let mut stmt = self.conn.prepare(&format!(
-                "SELECT e.type, CASE WHEN e.scope >= 4294967296 THEN 4294967295 ELSE e.grp END, e.instance, e.resource, p.path, e.idx,
+            // A local group's keys have group 0xFFFFFFFF; every other scope is its group.
+            let sql = format!(
+                "SELECT w.type, min(w.scope, 4294967295), w.instance, w.resource, p.path, w.idx,
                         (SELECT n.name FROM {schema}.name n WHERE n.hash = w.hash AND n.kind = 'tree')
-                 FROM {schema}.entry e
-                 JOIN {schema}.live_winner w ON w.package = e.package AND w.idx = e.idx
-                 JOIN {schema}.package p ON p.id = e.package
+                 FROM {schema}.live_winner w
+                 JOIN {schema}.package p ON p.id = w.package
                  WHERE {filter}"
-            ))?;
+            );
+            let (mut kept, mut fresh);
+            let stmt: &mut rusqlite::Statement = if cached {
+                kept = self.conn.prepare_cached(&sql)?;
+                &mut kept
+            } else {
+                fresh = self.conn.prepare(&sql)?;
+                &mut fresh
+            };
             let rows = stmt.query_map([], |r| {
                 Ok((
                     ResourceKey {

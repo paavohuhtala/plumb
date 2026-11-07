@@ -13,17 +13,24 @@ use rusqlite::{Connection, OptionalExtension, params};
 const TABLES: &str = "
 -- The winning live copy of each key in this index, by load order: the highest position, then
 -- the first entry with the key. An entry whose contents can't be read never wins. Queries for a
--- key's winner read this table.
+-- key's winner, and for the winners of a type or a group, read this table alone: it holds the
+-- key, the entry (package, idx) and its hash and decompressed size.
 CREATE TABLE {schema}.live_winner (
-    package INTEGER NOT NULL,
-    idx INTEGER NOT NULL,
     type INTEGER NOT NULL,
     scope INTEGER NOT NULL,
+    instance INTEGER NOT NULL,
+    resource INTEGER NOT NULL,
+    package INTEGER NOT NULL,
+    idx INTEGER NOT NULL,
     hash BLOB NOT NULL,
-    PRIMARY KEY (package, idx)
+    size INTEGER NOT NULL,
+    PRIMARY KEY (type, scope, instance, resource)
 ) WITHOUT ROWID;
+CREATE INDEX {schema}.live_winner_entry ON live_winner (package, idx);
 CREATE INDEX {schema}.live_winner_hash ON live_winner (hash);
-CREATE INDEX {schema}.live_winner_type ON live_winner (type, scope);
+CREATE INDEX {schema}.live_winner_scope ON live_winner (scope);
+-- The number of keys of each type in `live_winner`.
+CREATE TABLE {schema}.live_type (type INTEGER PRIMARY KEY, keys INTEGER NOT NULL);
 -- A reference a winning copy makes: `ref` joined with `live_winner`, with the referring entry's
 -- group as `from_scope`.
 CREATE TABLE {schema}.live_ref (
@@ -63,14 +70,13 @@ fn fingerprint(conn: &Connection, schema: &str) -> Result<String> {
     Ok(format!("{:032x}:{derived}", xxhash_rust::xxh3::xxh3_128(&rows)))
 }
 
-/// The SQL condition that the key of the game index's entry `entry` has no winning copy in the
-/// user index above it, which would hide the game's.
-pub(crate) fn not_overridden(entry: &str) -> String {
+/// The SQL condition that the key of `row` in the game index (a `live_winner` or `entry` row)
+/// has no winning copy in the user index above it, which would hide the game's.
+pub(crate) fn not_overridden(row: &str) -> String {
     format!(
-        "NOT EXISTS (SELECT 1 FROM main.entry u
-                     JOIN main.live_winner uw ON uw.package = u.package AND uw.idx = u.idx
-                     WHERE u.type = {entry}.type AND u.scope = {entry}.scope
-                       AND u.instance = {entry}.instance AND u.resource = {entry}.resource)"
+        "NOT EXISTS (SELECT 1 FROM main.live_winner u
+                     WHERE u.type = {row}.type AND u.scope = {row}.scope
+                       AND u.instance = {row}.instance AND u.resource = {row}.resource)"
     )
 }
 
@@ -81,7 +87,9 @@ pub(crate) fn create(conn: &Connection, schema: &str) -> Result<()> {
 }
 
 /// Rebuilds the tables if the index changed since they were built, in the caller's
-/// transaction.
+/// transaction, and then the statistics the query planner reads: without them it can't tell
+/// the user index's tables from the game index's, many times larger, and joins them the wrong
+/// way round.
 pub(crate) fn ensure(conn: &Connection, schema: &str) -> Result<()> {
     let built: Option<String> = conn
         .query_row(
@@ -97,22 +105,28 @@ pub(crate) fn ensure(conn: &Connection, schema: &str) -> Result<()> {
             &format!("INSERT OR REPLACE INTO {schema}.meta (key, value) VALUES ('live', ?1)"),
             [now],
         )?;
+        // Sampled: exact counts don't change a plan.
+        conn.execute_batch(&format!("PRAGMA analysis_limit = 1000; ANALYZE {schema};"))?;
     }
     Ok(())
 }
 
 fn rebuild(conn: &Connection, schema: &str) -> Result<()> {
     let tx = conn;
-    // Live packages first, so only their entries are read.
+    // Live packages first, so only their entries are read. The bare columns come from the row
+    // with the highest place; the groups come out in key order, the table's.
     tx.execute_batch(&format!(
         "DELETE FROM {schema}.live_winner;
-         INSERT INTO {schema}.live_winner
-         SELECT package, idx, type, scope, hash FROM (
-             SELECT e.package, e.idx, e.type, e.scope, e.hash, MAX(p.position * 1048576 - e.idx)
+         INSERT INTO {schema}.live_winner (type, scope, instance, resource, package, idx, hash, size)
+         SELECT type, scope, instance, resource, package, idx, hash, size FROM (
+             SELECT e.type, e.scope, e.instance, e.resource, e.package, e.idx, e.hash, e.size,
+                    MAX(p.position * 1048576 - e.idx)
              FROM {schema}.package p CROSS JOIN {schema}.entry e ON e.package = p.id
              WHERE p.role = 'live' AND e.hash IS NOT NULL
              GROUP BY e.type, e.scope, e.instance, e.resource
-         ) ORDER BY package, idx;
+         );
+         DELETE FROM {schema}.live_type;
+         INSERT INTO {schema}.live_type SELECT type, count(*) FROM {schema}.live_winner GROUP BY type;
          DELETE FROM {schema}.live_ref;"
     ))?;
     // Joined in memory: looking up each winner's references by hash is far slower.

@@ -48,21 +48,20 @@ impl ObjectRow {
 impl Index {
     /// The winning live copy of every OBJD key with resource word 0.
     pub fn objects(&self) -> Result<Vec<ObjectRow>> {
-        // (scope, instance) → row, the topmost layer and the last registered package first.
+        // (scope, instance) → row, the topmost layer's.
         let mut objects: HashMap<(i64, u32), ObjectRow> = HashMap::new();
-        // (scope, instance) → the winning copy's entry and its strings by language.
+        // (scope, instance) → the winning copy's strings by language, the topmost layer's.
         type Strings = Vec<(u8, Option<String>, Option<String>)>;
-        type Copy = (usize, i64, i64);
-        let mut catalogs: HashMap<(i64, u32), (Copy, Strings)> = HashMap::new();
+        let mut catalogs: HashMap<(i64, u32), (usize, Strings)> = HashMap::new();
         let mut origins: HashMap<(i64, u32), String> = HashMap::new();
         for (layer_rank, &(schema, layer)) in self.schemas().iter().enumerate() {
-            let mut stmt = self.conn.prepare(&format!(
-                "SELECT e.scope, e.instance, p.pack, p.path, p.position, e.idx, o.fields,
-                        (SELECT n.name FROM {schema}.name n WHERE n.hash = e.hash AND n.kind = 'object')
-                 FROM {schema}.entry e JOIN {schema}.package p ON p.id = e.package
-                 JOIN {schema}.objd o ON o.hash = e.hash
-                 WHERE e.type = ?1 AND e.resource = 0 AND p.role = 'live'
-                 ORDER BY p.position DESC, e.idx"
+            let mut stmt = self.conn.prepare_cached(&format!(
+                "SELECT w.scope, w.instance, p.pack, p.path, p.position, w.idx, o.fields,
+                        (SELECT n.name FROM {schema}.name n WHERE n.hash = w.hash AND n.kind = 'object'), l.stem
+                 FROM {schema}.live_winner w JOIN {schema}.package p ON p.id = w.package
+                 JOIN {schema}.objd o ON o.hash = w.hash
+                 LEFT JOIN {schema}.local_group l ON l.scope = w.scope
+                 WHERE w.type = ?1 AND w.resource = 0"
             ))?;
             let rows = stmt.query_map([TypeId::OBJD.0], |r| {
                 Ok((
@@ -74,13 +73,14 @@ impl Index {
                     r.get::<_, i64>(5)?,
                     r.get::<_, Vec<u8>>(6)?,
                     r.get::<_, Option<String>>(7)?,
+                    r.get::<_, Option<String>>(8)?,
                 ))
             })?;
             for row in rows {
-                let (scope, instance, pack, path, position, idx, fields, name) = row?;
+                let (scope, instance, pack, path, position, idx, fields, name, stem) = row?;
                 if let Entry::Vacant(slot) = objects.entry((scope, instance)) {
                     slot.insert(ObjectRow {
-                        key: self.key_of(TypeId::OBJD, scope, instance, 0)?,
+                        key: crate::xref::key_from(TypeId::OBJD, scope, instance, 0, stem),
                         scope,
                         layer,
                         pack,
@@ -102,36 +102,31 @@ impl Index {
                 }
             }
 
-            let mut stmt = self.conn.prepare(&format!(
-                "SELECT e.scope, e.instance, p.id, e.idx, c.lang, c.name, c.description
-                 FROM {schema}.entry e JOIN {schema}.package p ON p.id = e.package
-                 JOIN {schema}.catalog c ON c.hash = e.hash
-                 WHERE e.type = ?1 AND e.resource = 0 AND p.role = 'live'
-                 ORDER BY p.position DESC, e.idx"
+            let mut stmt = self.conn.prepare_cached(&format!(
+                "SELECT w.scope, w.instance, c.lang, c.name, c.description
+                 FROM {schema}.live_winner w JOIN {schema}.catalog c ON c.hash = w.hash
+                 WHERE w.type = ?1 AND w.resource = 0"
             ))?;
             let rows = stmt.query_map([TypeId::CTSS.0], |r| {
                 Ok((
                     r.get::<_, i64>(0)?,
                     r.get::<_, u32>(1)?,
-                    r.get::<_, i64>(2)?,
-                    r.get::<_, i64>(3)?,
-                    r.get::<_, u8>(4)?,
-                    r.get::<_, Option<String>>(5)?,
-                    r.get::<_, Option<String>>(6)?,
+                    r.get::<_, u8>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
                 ))
             })?;
             for row in rows {
-                let (scope, instance, package, idx, lang, name, description) = row?;
-                let copy = (layer_rank, package, idx);
-                let (winner, strings) = catalogs.entry((scope, instance)).or_insert((copy, Vec::new()));
-                if *winner == copy {
+                let (scope, instance, lang, name, description) = row?;
+                let (layer, strings) = catalogs.entry((scope, instance)).or_insert((layer_rank, Vec::new()));
+                if *layer == layer_rank {
                     strings.push((lang, name, description));
                 }
             }
 
             if layer == Layer::Game {
                 // SQLite takes the bare column from the row with the smallest pack order.
-                let mut stmt = self.conn.prepare(&format!(
+                let mut stmt = self.conn.prepare_cached(&format!(
                     "SELECT e.scope, e.instance, p.pack, MIN(p.pack_order)
                      FROM {schema}.entry e JOIN {schema}.package p ON p.id = e.package
                      WHERE e.type = ?1 AND p.role IN ('live', 'history')
