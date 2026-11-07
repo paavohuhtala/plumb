@@ -105,6 +105,7 @@ crates/plumb-cli/src/
   main.rs             Cli, the top-level Command enum, dispatch
   context.rs          Context: global options, Config and index Setup loaded on first use, check_output
   paths.rs            path checks: plain names, resolving, containment
+  process.rs          child processes that outlive the command: standard handles kept private
   commands/
     project.rs        unpack, build, check, convert, set
     workshop.rs       extract
@@ -115,6 +116,8 @@ crates/plumb-cli/src/
     index.rs          index *
     daemon.rs         daemon *, ide, mcp, start_daemon
     survey/           survey * and inventory
+    game/             game *: a module per subcommand (run, test, state, control, screenshot, stop),
+                      the control channel client, the session that tears a test run down
 ```
 
 - Each module owns its clap types (`#[derive(Args)]` or `#[derive(Subcommand)]`) and a `run(self, cx: &Context)`. `main.rs` holds one variant per top-level command, such as `Resource(resource::Command)`, so a new subcommand touches only its own module and parallel work on different groups doesn't conflict.

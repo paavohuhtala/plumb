@@ -3,6 +3,7 @@ mod config;
 mod context;
 mod corpus;
 mod paths;
+mod process;
 
 use std::path::PathBuf;
 
