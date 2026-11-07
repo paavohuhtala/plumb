@@ -11,11 +11,21 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleFileNameW;
 use windows_sys::Win32::System::SystemInformation::GetTickCount;
 
 static LOG: Mutex<Option<File>> = Mutex::new(None);
+static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// The folder the plugin was loaded from, once [`open`] has run.
+pub fn plugin_dir() -> Option<&'static std::path::Path> {
+    DIR.get().map(PathBuf::as_path)
+}
 
 pub fn open(module: usize) {
     let mut buffer = [0u16; 1024];
     let length = unsafe { GetModuleFileNameW(module as _, buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
-    let path = PathBuf::from(std::ffi::OsString::from_wide(&buffer[..length])).with_file_name("plumb-debugger.log");
+    let module_path = PathBuf::from(std::ffi::OsString::from_wide(&buffer[..length]));
+    if let Some(dir) = module_path.parent() {
+        let _ = DIR.set(dir.to_path_buf());
+    }
+    let path = module_path.with_file_name("plumb-debugger.log");
     if let Ok(file) = File::create(path) {
         *LOG.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
     }

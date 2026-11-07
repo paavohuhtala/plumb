@@ -1,5 +1,5 @@
 //! Experimental load-time patches ([docs/research/load-times.md]). Each one is off unless its
-//! environment variable is set when the game starts; with none set, nothing here touches the game.
+//! setting is given when the game starts; with none given, nothing here touches the game.
 //!
 //! | Variable | Patch |
 //! |---|---|
@@ -8,11 +8,16 @@
 //! | `PLUMB_PATCH_SEGMENTS=memo\|count` | [`segments`]: per-key memo for the segment lookup |
 //! | `PLUMB_PATCH_PRESENT_THROTTLE=<ms>\|nowait` | [`present`]: fewer presents while loading |
 //! | `PLUMB_PATCH_REFPACK=1\|verify` | [`refpack`]: a faster RefPack decoder |
+//! | `PLUMB_PATCH_MEMORY_LOG=<minutes>` | [`memory`]: memory figures to `plumb-memory.log` |
 //!
-//! Each patch checks the bytes it changes or hooks first and stays off on a mismatch.
+//! A game started without the launcher reads the same settings from `plumb-debugger.toml` next to
+//! the plugin ([`config`]); the environment takes precedence. Each patch checks the bytes it
+//! changes or hooks first and stays off on a mismatch.
 
 pub mod alloc;
+pub mod config;
 pub mod decode;
+pub mod memory;
 pub mod prefetch;
 pub mod present;
 pub mod refpack;
@@ -35,10 +40,12 @@ pub const STATE_LOT: u32 = 0x0bea_28c2;
 /// The game state as of the last main-thread pump; 0 before the state machine exists.
 static STATE: AtomicU32 = AtomicU32::new(0);
 
-/// The value of a patch variable, if set and not empty.
+/// The value of a patch variable, if set and not empty: from the environment, else from
+/// `plumb-debugger.toml`.
 pub(crate) fn var(name: &str) -> Option<String> {
     std::env::var(name)
         .ok()
+        .or_else(|| config::get(name))
         .map(|v| v.trim().to_ascii_lowercase())
         .filter(|v| !v.is_empty())
 }
@@ -51,6 +58,8 @@ pub fn install() {
         ("segments", segments::install()),
         ("present", present::install()),
         ("refpack", refpack::install()),
+        // After the allocator, whose state decides its default.
+        ("memory log", memory::install()),
     ];
     for (name, result) in results {
         match result {
@@ -63,7 +72,12 @@ pub fn install() {
 
 /// Whether any patch is on.
 pub fn any() -> bool {
-    alloc::enabled() || prefetch::enabled() || segments::enabled() || present::enabled() || refpack::enabled()
+    alloc::enabled()
+        || prefetch::enabled()
+        || segments::enabled()
+        || present::enabled()
+        || refpack::enabled()
+        || memory::enabled()
 }
 
 /// Called on the main thread between frames.

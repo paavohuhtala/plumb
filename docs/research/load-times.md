@@ -156,10 +156,19 @@ The plugin (`crates/plumb-debugger/src/patches/`) carries one patch per hotspot.
 | # | Variable | What it does |
 |---|---|---|
 | 1 | `PLUMB_PATCH_PREFETCH=onepass` | The prefetch pump ends its frame once a re-request pass leaves the head unchanged, instead of spinning to 10 ms (`budget:<ms>` sets the budget instead, `count` only counts) |
-| 2 | `PLUMB_PATCH_ALLOC=mimalloc` | The allocate and free slots point at mimalloc. Allocations with flags 0 come from mimalloc, 16-byte aligned; flagged and aligned allocations stay with the game's allocator. A free goes to mimalloc when mimalloc owns the block (`mi_is_in_heap_region`) and to the game's free otherwise, so blocks from before the patch are freed where they came from. The slots' run-time values are kept as the originals |
+| 2 | `PLUMB_PATCH_ALLOC=mimalloc` | The allocate and free slots point at mimalloc. Allocations with flags 0 come from mimalloc, aligned as the game's are (8 bytes at least); flagged and aligned allocations stay with the game's allocator. A free goes to mimalloc when mimalloc owns the block (`mi_is_in_heap_region`) and to the game's free otherwise, so blocks from before the patch are freed where they came from. The slots' run-time values are kept as the originals |
 | 3 | `PLUMB_PATCH_SEGMENTS=memo` | While loading (outside the neighbourhood view and lots), `TSPersist_FindDBSegmentForKey` remembers which position in the group's list answered for each key, or that none did. A remembered position is used only while the list has the same storage and length and the same segment there, and that segment is asked again. Any state change forgets everything (`count` only counts) |
 | 4 | `PLUMB_PATCH_PRESENT_THROTTLE=<ms>` | While loading, presents at most one frame per `<ms>` and returns `D3D_OK` for the rest. `nowait` presents through the swap chain with `D3DPRESENT_DONOTWAIT` instead |
 | 5 | `PLUMB_PATCH_REFPACK=1` | `RefPack_Decompress` replaced by a clone with word-sized copies (`decode.rs`) that behaves the same on every input; `verify` runs both and counts differences |
+| | `PLUMB_PATCH_MEMORY_LOG=<minutes>` | Appends the process's private bytes, address space in use and mimalloc's commit to `plumb-memory.log` next to the plugin; every minute by default when patch 2 is on, `0` for never |
+
+A game started without the launcher reads the same settings from `plumb-debugger.toml` next to the plugin, keyed by the variable's name without `PLUMB_PATCH_`; a variable in the environment takes precedence:
+
+```toml
+[patches]
+alloc = "mimalloc"
+memory_log = 1
+```
 
 ### Checks
 
@@ -188,22 +197,34 @@ Seconds since process creation, mean and range of three runs each, warm cache, T
 | Off, no Downloads | 20.3 (20.3–20.4) | 8.0 (8.0–8.0) | 31.2 (31.2–31.3) | |
 | All five, no Downloads | 16.8 (16.7–16.9) | 6.1 (6.0–6.3) | 25.3 (25.2–25.4) | −6.0 s |
 
-- **Day and night differ.**
-  - Daytime runs, with the display on and the machine in use, reached Live in 28.5–29.9 s unpatched.
-  - In those runs the Present throttle gained nothing (29.1 and 29.4 s), and mimalloc reached Live in 27.1 s.
-  - **Inferred:** with the display asleep, each `Present` waits longer. That slows the unpatched night runs and gives the throttle its gain.
-  - The throttle's gain needs measuring with the display on; mimalloc's holds in both.
+- **Day and night differ:** see the daytime results below. With the display asleep each `Present` waits longer (**inferred**), which slows the unpatched night runs and gives the throttle its night-time gain.
 - **Prefetch one pass:** the pump does end early (870–1,650 frames cut per load), but the segment lookups made inside the pump stay at 57,000, as unpatched. So the spin isn't what takes the segment locks; the pump's first requests are. Nor does it change the main thread's work enough to show.
 - **Segment memo:** 207,000–239,000 of 482,000–525,000 lookups are answered from the memo, at 1.6–2.2 s spent in the patch's own path. Its own cost (the hash map and the extra lock) takes most of what it saves, and the lookups that remain are each key's first.
 - **RefPack decoder:** 0.26 s for 171,000 streams against 0.45 s for the game's decoder (function timer, same load). That is 1.7 times as fast and 0.2 s of main-thread time, too little to show in wall time.
-- **Memory:** with mimalloc the process holds about 560 MB at Live against 500 MB, and 650–670 MB after two minutes of Live against about 480 MB, peaking at 690 MB against 530 MB. mimalloc keeps freed memory for reuse and allocates 16-byte aligned blocks where the game's were 8, so the game's address space use grows by about a third.
+- **Memory:** with mimalloc the process holds about 560 MB at Live against 500 MB, and 650–670 MB after two minutes of Live against about 480 MB, peaking at 690 MB against 530 MB. mimalloc keeps freed memory for reuse, and these runs allocated 16-byte aligned blocks where the game's are 8, so the game's address space use grew by about a third. The patch now aligns as the game does.
+
+### Daytime results
+
+The same load with the display on and the game window in the foreground (a helper brings it to the front), stopping at Live, after one discarded warm-up run, interleaved, three runs each (**measured**). The mimalloc build here aligns as the game does:
+
+| Configuration | To neighbourhood | Lot load | To Live | Gain |
+|---|---|---|---|---|
+| Off | 18.8 (18.8–18.9) | 7.0 (6.8–7.3) | 28.3 (28.1–28.7) | |
+| 2 mimalloc | 16.2 (16.2–16.2) | 6.3 (6.1–6.4) | **24.5 (24.4–24.6)** | **−3.8 s (13%)** |
+| 4 Present throttle, 100 ms | 18.7 (18.6–18.7) | 7.2 (7.0–7.3) | 28.3 (28.1–28.4) | none |
+| 4 Present throttle, 33 ms | 18.7 (18.6–18.9) | 7.0 (6.8–7.2) | 28.2 (28.1–28.2) | none |
+| 2 + 4 (100 ms) | 16.1 (16.1–16.2) | 6.1 (5.6–6.3) | 24.2 (23.7–24.5) | −4.1 s, as 2 alone within noise |
+
+- The throttle skipped 2,300–2,500 presents per load and gained nothing: with the display on, `Present` doesn't hold the load back.
+- mimalloc's process held 546–561 MB at Live against 504–510 MB unpatched (+45 MB).
+- The warm-up run, the first load of the morning, took 48.6 s, 20 s more than the warm runs, all of it before the neighbourhood: a partly cold cache.
 
 ### Recommendation
 
 - **2, mimalloc: keep, and make it the default** once a longer session is checked.
-  - The check: an hour of Live and several lot changes, watching private bytes against the game's 32-bit address space (4 GB with the large-address flag). mimalloc's purge delay is the knob if memory keeps growing.
+  - The check: a normal play session with `plumb-debugger.toml` and the memory log, watching private bytes and address space against the 4 GB that `Sims2EP9RPC.exe` gets (it has the large-address flag; `Sims2EP9.exe` doesn't, and would get 2 GB). mimalloc's purge delay is the knob if memory keeps growing.
   - It is the one patch that saves seconds by day and by night, and it touches no game logic.
-- **4, Present throttle: keep as an option, not the default,** until a daytime A/B shows a gain with the display on. It is cheap, and the loading screen still repaints.
+- **4, Present throttle: drop.** It gains nothing with the display on, the case that matters.
 - **5, RefPack decoder: keep as an option.** It is verified equivalent and faster, but saves only 0.2 s per load; it matters more for streaming in Live and in Create-a-Sim.
 - **1, prefetch one pass, and 3, segment memo: drop.** Neither shortens the load, and the memo needs a correctness argument (first segment wins) for nothing.
 - What remains: the segment lock held by the background loader ([Other fixes](#other-fixes)) and the CPU-bound lot load.
@@ -213,7 +234,7 @@ Seconds since process creation, mean and range of three runs each, warm cache, T
 | Fix | Kind | Gain | Risk |
 |---|---|---|---|
 | Don't hold the segment lock across `TSPersist_LoadResourceFolders`, or let the main thread work on something else meanwhile | `.asi` | up to 1.75 s warm and 3.1 s cold of main-thread waiting | high: threading |
-| DXVK (Vulkan, with its own presentation and pipeline cache) | non-DLL | **inferred**: removes the `Present` pacing the throttle works around | low to test; changes rendering |
+| DXVK (Vulkan, with its own presentation and pipeline cache) | non-DLL | untested; `Present` doesn't hold back the load with the display on | low to test; changes rendering |
 | Merge Downloads packages (CCMerger) | non-DLL | fewer segments and opens; small warm, more cold | low |
 | Exclude the game's Documents and install folders from real-time antivirus scanning | non-DLL | up to 2.4 s the first time after files change | user's choice |
 
@@ -228,7 +249,7 @@ Seconds since process creation, mean and range of three runs each, warm cache, T
 
 ## Still to measure
 
-- **A daytime A/B of patches 2 and 4** with the display on, and **a long mimalloc session** (above).
+- **A long mimalloc session:** the user's own play with `plumb-memory.log` (above).
 - **The main menu.** These runs skip it with `-load`.
 - **What the prefetch queue holds.** Which resource types it requests, and which object owns `ResPrefetch_PumpFrame`.
 - **The lot load's main-thread work.** It is CPU-bound; after the allocator, its largest parts are still to be broken down.
