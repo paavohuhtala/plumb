@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
-use crate::commands::{clone, daemon, fmt, game, index, lsp, lua, package, project, resource, survey, workshop};
+use crate::commands::{clone, daemon, fmt, game, index, lsp, lua, package, project, resource, save, survey, workshop};
 use crate::context::Context;
 
 #[derive(Parser)]
@@ -44,6 +44,8 @@ enum Command {
     /// One resource in the effective view of the game and installed mods.
     #[command(visible_alias = "res")]
     Resource(resource::Resource),
+    /// Working copies of neighbourhoods and their edits.
+    Save(save::Save),
     /// Package files on disk, without the install or the indexes.
     #[command(subcommand, visible_alias = "pkg")]
     Package(package::Command),
@@ -89,6 +91,7 @@ fn main() -> Result<()> {
         Command::Fork(c) => c.run(&cx),
         Command::Revert(c) => c.run(&cx),
         Command::Resource(c) => c.run(&cx),
+        Command::Save(c) => c.run(&cx),
         Command::Package(c) => c.run(&cx),
         Command::Index(c) => c.run(&cx),
         Command::Daemon(c) => c.run(&cx),
@@ -119,11 +122,19 @@ mod tests {
     fn every_mcp_tool_has_a_resource_command() {
         let cli = Cli::command();
         let resource = cli.find_subcommand("resource").unwrap();
+        let save = cli.find_subcommand("save").unwrap();
         for tool in plumb_server::mcp_tool_names() {
-            assert!(
-                resource.find_subcommand(&tool).is_some(),
-                "MCP tool {tool} has no `plumb resource {tool}`"
-            );
+            // Tools that change a working copy are `plumb save` commands.
+            match plumb_server::saves::WRITE_TOOLS.iter().find(|(t, _)| *t == tool) {
+                Some((_, verb)) => assert!(
+                    save.find_subcommand(verb).is_some(),
+                    "MCP tool {tool} has no `plumb save {verb}`"
+                ),
+                None => assert!(
+                    resource.find_subcommand(&tool).is_some(),
+                    "MCP tool {tool} has no `plumb resource {tool}`"
+                ),
+            }
         }
     }
 }

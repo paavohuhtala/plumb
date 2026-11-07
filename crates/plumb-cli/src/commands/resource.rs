@@ -97,7 +97,7 @@ pub enum Command {
     /// Find loaded resources by key, GUID, name or string text.
     Search(api::SearchRequest),
     /// The neighbourhoods: `hoods`, `hood`, `sims`, `sim`, `relationships`, `memories`, `lots`,
-    /// `lot`, `save-check`.
+    /// `lot`, `save-check`, `save-copies`, `save-diff`.
     #[command(flatten)]
     Saves(super::saves::Command),
 }
@@ -390,7 +390,19 @@ mod tests {
         ("lots", &[("uri", "N001")]),
         ("lot", &[("uri", "N001/11")]),
         ("save_check", &[("uri", "N001")]),
+        ("save_copies", &[]),
+        ("save_diff", &[("copy", "2026-11-06-1915")]),
     ];
+
+    /// The tools with a `plumb resource` command: all but those that change a working copy,
+    /// which are `plumb save` commands.
+    fn resource_tools() -> Vec<String> {
+        let write = plumb_server::saves::WRITE_TOOLS;
+        mcp_tool_names()
+            .into_iter()
+            .filter(|t| !write.iter().any(|(w, _)| w == t))
+            .collect()
+    }
 
     fn required(tool: &str) -> &'static [(&'static str, &'static str)] {
         let sample = REQUIRED.iter().find(|(t, _)| *t == tool);
@@ -428,7 +440,7 @@ mod tests {
     /// states.
     #[test]
     fn every_tool_reads_its_defaults_alike() {
-        for tool in mcp_tool_names() {
+        for tool in resource_tools() {
             let required = required(&tool);
             let schema = input_schema_of(&tool).unwrap();
             let names = schema["required"].as_array().into_iter().flatten();
@@ -460,7 +472,7 @@ mod tests {
     /// the command line alike, and its description states its default and maximum.
     #[test]
     fn every_tool_refuses_counts_out_of_range() {
-        for tool in mcp_tool_names() {
+        for tool in resource_tools() {
             let required = required(&tool);
             let schema = input_schema_of(&tool).unwrap();
             for (name, property) in schema["properties"].as_object().unwrap() {
