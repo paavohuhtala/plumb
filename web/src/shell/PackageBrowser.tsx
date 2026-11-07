@@ -7,7 +7,8 @@ import { Icon } from "../ui/Icon";
 import { SearchField } from "../ui/SearchField";
 import type { Package } from "../api/Package";
 import styles from "../ui/Tree.module.css";
-import { QueryState } from "../ui/Note";
+import { Note, QueryState } from "../ui/Note";
+import { listCount } from "../lib/format";
 
 type Folder = { name: string; folders: Map<string, Folder>; packages: Package[] };
 
@@ -105,6 +106,11 @@ export function PackageBrowser() {
     <>
       <SearchField label="Filter packages" value={filter} onChange={setFilter} />
       <QueryState query={packages} className={styles.note} />
+      {packages.data && packages.data.total > packages.data.items.length && (
+        <Note className={styles.note}>
+          {listCount(packages.data.items.length, packages.data.items.length, packages.data.total, "package")}
+        </Note>
+      )}
       <ul className={styles.tree}>
         {groups.map(({ pack, root }) => (
           <FolderRows
