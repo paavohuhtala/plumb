@@ -454,6 +454,17 @@ impl Prim {
             .as_ref()
     }
 
+    /// The data a present field names: an owner field's reference, or a fixed-owner field's
+    /// value in its owner.
+    pub fn data_ref(&self, name: &str) -> Option<DataRef> {
+        let (f, v) = self.fields.iter().zip(&self.values).find(|(f, _)| f.name == name)?;
+        match (f.kind, v.as_ref()?) {
+            (_, Value::Ref(r)) => Some(*r),
+            (Kind::Fixed(owner, _), Value::Num(n)) => Some(DataRef::new(owner, *n as u16)),
+            _ => None,
+        }
+    }
+
     /// Every present field with its value as `.sasm` shows it, flags as `true` or `false`, the
     /// fields the game stores but doesn't read left out.
     pub fn shown_fields(&self, cx: Context) -> Vec<(&'static str, String)> {

@@ -10,6 +10,7 @@
 //! with configured results and records the calls. Behaviour the research hasn't confirmed
 //! raises [`Error::Unmodelled`] rather than guessing, so a test that reaches it fails loudly.
 
+mod check;
 mod data;
 mod engine;
 mod error;

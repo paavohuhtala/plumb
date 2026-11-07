@@ -3,9 +3,9 @@
 
 use plumb_resources::bhav::Target;
 use simantics_asm::operands::CallArgs;
-use simantics_asm::owner::DataRef;
 use simantics_ir::{Node, Op, effects};
 
+use crate::check::Before;
 use crate::data::Cx;
 use crate::engine::{Engine, Outcome};
 use crate::error::{Error, Fault, Site};
@@ -47,17 +47,26 @@ pub struct Vm<E> {
     pub program: Program,
     pub world: World,
     pub engine: E,
+    /// Whether each node is checked against its effects in the semantics table (on unless
+    /// turned off); see [`crate::check`].
+    pub check_effects: bool,
 }
 
 /// A thread taken out of its object while it runs.
 struct Exec<'a, E> {
     cx: Cx<'a>,
     engine: &'a mut E,
+    check_effects: bool,
 }
 
 impl<E: Engine> Vm<E> {
     pub fn new(program: Program, world: World, engine: E) -> Self {
-        Self { program, world, engine }
+        Self {
+            program,
+            world,
+            engine,
+            check_effects: true,
+        }
     }
 
     fn with_thread<R>(&mut self, obj: ObjectId, f: impl FnOnce(&mut Exec<E>) -> R) -> R {
@@ -70,6 +79,7 @@ impl<E: Engine> Vm<E> {
                 thread: &mut thread,
             },
             engine: &mut self.engine,
+            check_effects: self.check_effects,
         });
         self.world.object_mut(obj).thread = thread;
         r
@@ -243,17 +253,21 @@ impl<E: Engine> Exec<'_, E> {
         let frame = t.frames.last().expect("a running thread has a frame");
         let tree = frame.tree.clone();
         let node = &tree.nodes[frame.node as usize];
+        let before = self.check_effects.then(|| Before::take(&self.cx));
         let outcome = match &node.op {
-            Op::Expr(e) => self.cx.expression(e)?.into(),
+            Op::Expr(e) => Some(self.cx.expression(e)?.into()),
             Op::Call { tree: id, args } => {
-                self.call(node, *id, args)?;
-                return Ok(Step::Continue);
+                self.call(*id, args)?;
+                None
             }
-            Op::Other(TUTORIAL) => Outcome::True,
-            _ => match self.primitive(node)? {
-                Some(o) => o,
-                None => return Ok(Step::Continue),
-            },
+            Op::Other(TUTORIAL) => Some(Outcome::True),
+            _ => self.primitive(node)?,
+        };
+        if let Some(before) = before {
+            before.check(&self.cx, node, outcome)?;
+        }
+        let Some(outcome) = outcome else {
+            return Ok(Step::Continue);
         };
         match outcome {
             Outcome::Yield => Ok(Step::Yield),
@@ -280,7 +294,7 @@ impl<E: Engine> Exec<'_, E> {
     }
 
     /// Pushes the callee of a call node, with the arguments its mode selects.
-    fn call(&mut self, node: &Node, id: u16, args: &CallArgs) -> Result<(), Error> {
+    fn call(&mut self, id: u16, args: &CallArgs) -> Result<(), Error> {
         let frame = self.cx.frame();
         let (table, stack_object) = (frame.table, frame.stack_object);
         let argc = self.cx.program.resolve(table, id)?.args as usize;
@@ -288,17 +302,15 @@ impl<E: Engine> Exec<'_, E> {
         let source: Vec<i16> = match args {
             CallArgs::Temps => self.cx.thread.temps.to_vec(),
             CallArgs::Params => (0..8).map(|i| frame.params.get(i).copied().unwrap_or(0)).collect(),
-            CallArgs::Literals(_) => (0..8)
-                .map(|i| i16::from_le_bytes([node.operands[2 * i], node.operands[2 * i + 1]]))
+            // The decoded arguments leave out trailing zeros, which the callee still reads.
+            CallArgs::Literals(words) => (0..8)
+                .map(|i| words.get(i).copied().unwrap_or_default() as i16)
                 .collect(),
-            CallArgs::Values(_) => {
+            CallArgs::Values(refs) => {
                 // Only the values the callee takes are read.
                 let mut v = vec![0; 8];
                 for (i, slot) in v.iter_mut().enumerate().take(argc.min(4)) {
-                    let ops = &node.operands[3 * i..3 * i + 3];
-                    *slot = self
-                        .cx
-                        .read(DataRef::new(ops[0], u16::from_le_bytes([ops[1], ops[2]])))?;
+                    *slot = self.cx.read(refs.get(i).copied().unwrap_or_default())?;
                 }
                 v
             }

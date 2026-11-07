@@ -401,6 +401,27 @@ bhav 0x1001 "random" {
 }
 
 #[test]
+fn steps_stay_within_their_effects() {
+    let (mut vm, me) = setup(
+        r#"
+bhav 0x1000 "random" {
+    random [01]                  -> true
+}
+"#,
+        false,
+    );
+    // The table says Random Number never yields; a stub that does is outside its effects.
+    vm.engine = Stubs::new().stub(0x08, Rule::Wait { ticks: 1, then: true });
+    let f = run(&mut vm, me).unwrap_err();
+    assert!(
+        matches!(&f.error, Error::Unmodelled(m) if m.contains("yielded, outside its effects")),
+        "{f}"
+    );
+    vm.check_effects = false;
+    assert_eq!(run(&mut vm, me), Ok(true));
+}
+
+#[test]
 fn synchronous_runs_must_not_yield() {
     let (mut vm, me) = setup(
         r#"

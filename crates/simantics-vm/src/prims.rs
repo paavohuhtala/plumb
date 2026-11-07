@@ -1,8 +1,10 @@
 //! Primitives the interpreter runs over its data-only world, from their handlers in the UC
-//! executable. Operand bytes are read the way the handlers read them.
+//! executable. Operands are read through their decoded fields ([`simantics_asm::prims`]), which
+//! describe the bytes the handlers read.
 
-use simantics_asm::owner::{CONST, CONST_TEMP, DataRef, LITERAL, LOCAL, PARAM, STACK_ID, TEMP};
-use simantics_ir::Node;
+use simantics_asm::owner::{CONST, CONST_TEMP, DataRef, LITERAL, PARAM, STACK_ID, TEMP};
+use simantics_asm::prim::{Prim, Value};
+use simantics_ir::{Node, Op};
 
 use crate::data::Cx;
 use crate::engine::Outcome;
@@ -12,18 +14,45 @@ use crate::world::{Object, ObjectId};
 /// Runs `node` if the interpreter implements its primitive: `Some(Ok(None))` when it pushed a
 /// frame, `None` when the primitive goes to the engine.
 pub(crate) fn run(cx: &mut Cx, node: &Node) -> Option<Result<Option<Outcome>, Error>> {
-    let ops = &node.operands;
+    let Op::Prim(p) = &node.op else { return None };
+    let f = Fields(p);
     Some(match node.opcode {
-        0x00 => sleep(cx, ops).map(Some),
-        0x0F => break_point(cx, ops).map(|_| Some(Outcome::True)),
-        0x14 => run_functional_tree(cx, ops),
-        0x19 => alter_budget(cx, ops, node.version).map(|b| Some(b.into())),
-        0x1F => set_to_next(cx, ops).map(|b| Some(b.into())),
-        0x20 => test_object_type(cx, ops).map(|b| Some(b.into())),
+        0x00 => sleep(cx, f).map(Some),
+        0x0F => break_point(cx, f, &node.operands).map(|_| Some(Outcome::True)),
+        0x14 => run_functional_tree(cx, f),
+        0x19 => alter_budget(cx, f).map(|b| Some(b.into())),
+        0x1F => set_to_next(cx, f).map(|b| Some(b.into())),
+        0x20 => test_object_type(cx, f).map(|b| Some(b.into())),
         0x31 => notify_out_of_idle(cx).map(|_| Some(Outcome::True)),
-        0x76 => array_operation(cx, ops).map(|b| Some(b.into())),
+        0x76 => array_operation(cx, f).map(|b| Some(b.into())),
         _ => return None,
     })
+}
+
+/// A node's decoded operand fields, by name.
+#[derive(Clone, Copy)]
+struct Fields<'a>(&'a Prim);
+
+impl Fields<'_> {
+    fn num(self, name: &str) -> Option<u32> {
+        match self.0.value(name) {
+            Some(Value::Num(n)) => Some(*n),
+            _ => None,
+        }
+    }
+
+    fn flag(self, name: &str) -> bool {
+        matches!(self.0.value(name), Some(Value::Flag(true)))
+    }
+
+    fn data(self, name: &str) -> Option<DataRef> {
+        self.0.data_ref(name)
+    }
+
+    /// A field every node of the primitive has.
+    fn data_ref(self, name: &str) -> DataRef {
+        self.data(name).unwrap_or_else(|| panic!("`{name}` is always decoded"))
+    }
 }
 
 /// Sleep (`prim_00_Sleep`, [r3-vm-runtime.md](../../../docs/research/r3-vm-runtime.md#sleep)):
@@ -31,8 +60,8 @@ pub(crate) fn run(cx: &mut Cx, node: &Node) -> Option<Result<Option<Outcome>, Er
 /// sleep counter of 0, which Notify Stack Object out of Idle sets, zeroes the parameter first.
 /// While paused, it yields without counting. The game also skips the countdown for objects a
 /// virtual check, not identified, picks; the interpreter counts for every object.
-fn sleep(cx: &mut Cx, ops: &[u8; 16]) -> Result<Outcome, Error> {
-    let param = DataRef::new(PARAM, word(ops, 0));
+fn sleep(cx: &mut Cx, f: Fields) -> Result<Outcome, Error> {
+    let param = f.data_ref("ticks");
     let ticks = cx.read(param)?;
     if cx.world.paused {
         return Ok(if ticks == 0 { Outcome::True } else { Outcome::Yield });
@@ -82,27 +111,19 @@ fn notify_out_of_idle(cx: &mut Cx) -> Result<(), Error> {
     Ok(())
 }
 
-fn word(ops: &[u8; 16], i: usize) -> u16 {
-    u16::from_le_bytes([ops[i], ops[i + 1]])
-}
-
-fn owner(ops: &[u8; 16], owner: usize, value: usize) -> DataRef {
-    DataRef::new(ops[owner], word(ops, value))
-}
-
-/// 0x0F: reads `DO(w2, w0)`, whose owner is a whole word, and raises 62 when the value is
-/// non-zero unless `b4 & 0x01` disables the break point. Owner word `0xFFFF` raises 91
-/// even when disabled.
-fn break_point(cx: &mut Cx, ops: &[u8; 16]) -> Result<(), Error> {
-    let owner = word(ops, 2);
+/// 0x0F: reads `value` and raises 62 when it is non-zero, unless `disabled`. The handler reads
+/// the value's owner as a whole word (`w2`), of which the field is the low byte: owner word
+/// `0xFFFF` raises 91 even when disabled.
+fn break_point(cx: &mut Cx, f: Fields, ops: &[u8; 16]) -> Result<(), Error> {
+    let owner = u16::from_le_bytes([ops[2], ops[3]]);
     if owner == 0xFFFF {
         return Err(Error::Vm(91));
     }
     if owner > 0xFF {
         return Err(Error::unmodelled("Break Point with an owner word above 0xFF"));
     }
-    let value = cx.read(DataRef::new(owner as u8, word(ops, 0)))?;
-    if value != 0 && ops[4] & 0x01 == 0 {
+    let value = cx.read(f.data_ref("value"))?;
+    if value != 0 && !f.flag("disabled") {
         return Err(Error::Vm(62));
     }
     Ok(())
@@ -115,10 +136,11 @@ const FIELD_6B: usize = 0x6B;
 /// Person data field holding the species: 0 for a Sim, then the pets.
 const SPECIES_FIELD: usize = 0xBA;
 
-/// 0x1F: moves the destination (the stack object, or `DO(b5, b7)` with `b4 & 0x80`) to the
-/// next object of search `b4 & 0x7F` after the one it holds. Byte 8 (read whatever the node
-/// version): `0x01` includes disabled objects, `0x02` requires object data field `w9` to equal
-/// `w11`, `0x04` skips the field `0x6B` test (`include_tree_table_overrides`).
+/// 0x1F: moves `into` (the stack object when absent) to the next object of `search` after the
+/// one it holds, keeping to objects that pass the filters: `include_disabled`, object data
+/// field `data_field` equal to `data_value`, and `include_tree_table_overrides`, which skips
+/// the field `0x6B` test. The handler reads the filter byte whatever the node version; the
+/// game clears the filters version 0 doesn't have when it loads the node.
 ///
 /// The object searches walk the lot's object list from the current object, starting over
 /// when it isn't in the list, and leave the destination alone when nothing is found. The
@@ -128,13 +150,9 @@ const SPECIES_FIELD: usize = 0xBA;
 /// order isn't IDs' (presumably the order objects joined it); here it is the ID order. Objects
 /// the game flags with two state bits of unknown meaning are skipped there; nothing in this
 /// world has them.
-fn set_to_next(cx: &mut Cx, ops: &[u8; 16]) -> Result<bool, Error> {
-    let search = ops[4] & 0x7F;
-    let dest = if ops[4] & 0x80 != 0 {
-        DataRef::new(ops[5], ops[7] as u16)
-    } else {
-        DataRef::new(STACK_ID, 0)
-    };
+fn set_to_next(cx: &mut Cx, f: Fields) -> Result<bool, Error> {
+    let search = f.num("search").unwrap_or_default();
+    let dest = f.data("into").unwrap_or(DataRef::new(STACK_ID, 0));
     if matches!(dest.owner, LITERAL | CONST | CONST_TEMP) {
         return Err(Error::Vm(19));
     }
@@ -155,17 +173,18 @@ fn set_to_next(cx: &mut Cx, ops: &[u8; 16]) -> Result<bool, Error> {
         _ => {}
     }
     let current = cx.read(dest)?;
-    let flags = ops[8];
-    let filter_field = (flags & 0x02 != 0 && (word(ops, 9) as i16) >= 0).then(|| word(ops, 9) as usize);
-    let filter_value = word(ops, 11) as i16;
+    let include_disabled = f.flag("include_disabled");
+    let include_overrides = f.flag("include_tree_table_overrides");
+    let filter_field = f.num("data_field").filter(|&w| (w as i16) >= 0).map(|w| w as usize);
+    let filter_value = f.num("data_value").unwrap_or_default() as i16;
     if filter_field.is_some_and(|f| f >= cx.world.object(cx.me).data.len()) {
         return Err(Error::unmodelled(
             "Set to Next filtering on an object data field past the modelled ones",
         ));
     }
     let accept = |o: &Object| {
-        (flags & 0x01 != 0 || o.data[DISABLED_FIELD] & 5 == 0)
-            && (flags & 0x04 != 0 || o.data[FIELD_6B] == 0)
+        (include_disabled || o.data[DISABLED_FIELD] & 5 == 0)
+            && (include_overrides || o.data[FIELD_6B] == 0)
             && filter_field.is_none_or(|f| o.data[f] == filter_value)
     };
     let species = |o: &Object| o.person.as_ref().map(|p| p.data[SPECIES_FIELD]);
@@ -193,7 +212,7 @@ fn set_to_next(cx: &mut Cx, ops: &[u8; 16]) -> Result<bool, Error> {
             let candidates: Vec<ObjectId> = match search {
                 0x04 | 0x12 => {
                     let guid = if search == 0x04 {
-                        u32::from_le_bytes([ops[0], ops[1], ops[2], ops[3]])
+                        f.num("guid").unwrap_or_default()
                     } else {
                         (cx.thread.temps[1] as u16 as u32) << 16 | cx.thread.temps[0] as u16 as u32
                     };
@@ -244,18 +263,17 @@ fn set_to_next(cx: &mut Cx, ops: &[u8; 16]) -> Result<bool, Error> {
     }
 }
 
-/// 0x20: whether object `DO(b6, w4)` has GUID `d0`.
-fn test_object_type(cx: &mut Cx, ops: &[u8; 16]) -> Result<bool, Error> {
-    let guid = u32::from_le_bytes([ops[0], ops[1], ops[2], ops[3]]);
-    let id = cx.read(owner(ops, 6, 4))?;
-    let flags = ops[7];
+/// 0x20: whether `object` has GUID `guid`.
+fn test_object_type(cx: &mut Cx, f: Fields) -> Result<bool, Error> {
+    let guid = f.num("guid").unwrap_or_default();
+    let id = cx.read(f.data_ref("object"))?;
     // The game replaces this GUID by a value from Me that isn't Me's GUID.
     if guid == 0x4C7C_AB2B {
         return Err(Error::unmodelled("Test Object Type's special GUID 0x4C7CAB2B"));
     }
     // Return GUID in temps: whether any definition has the GUID, which goes to temps 0
     // (low word) and 1 (high word).
-    if flags & 0x04 != 0 {
+    if f.flag("guid_to_temps") {
         if cx.program.def_by_guid(guid).is_none() {
             return Ok(false);
         }
@@ -263,16 +281,17 @@ fn test_object_type(cx: &mut Cx, ops: &[u8; 16]) -> Result<bool, Error> {
         cx.thread.temps[0] = guid as i16;
         return Ok(true);
     }
-    if flags & 0x02 != 0 {
+    if f.flag("neighbor_id") {
         return Err(Error::unmodelled("Test Object Type on a neighbour ID"));
     }
     let Some(obj) = cx.world.objects.get(&id) else {
         return Ok(false);
     };
-    // Flag 0x01 compares the GUID of another definition first, presumably the one the original
-    // GUID names (**inferred**); the second definition decides when it differs or is missing.
+    // `original_guid` compares the GUID of another definition first, presumably the one the
+    // original GUID names (**inferred**); the second definition decides when it differs or is
+    // missing.
     let def = cx.program.def(obj.def);
-    let first = if flags & 0x01 != 0 {
+    let first = if f.flag("original_guid") {
         cx.program
             .def_by_guid(def.original_guid)
             .map(|d| cx.program.def(d).guid)
@@ -286,10 +305,9 @@ fn test_object_type(cx: &mut Cx, ops: &[u8; 16]) -> Result<bool, Error> {
     Ok(master.guid == guid)
 }
 
-/// 0x76: an operation `b1` on array `w3` of Me (`b2` = 0) or the stack object, with value
-/// `V = DO(b5, w6)` and index `I = DO(b8, w9)`.
-fn array_operation(cx: &mut Cx, ops: &[u8; 16]) -> Result<bool, Error> {
-    let obj = if ops[2] != 0 {
+/// 0x76: an operation `op` on `array` of Me or the stack object, with `value` and `index`.
+fn array_operation(cx: &mut Cx, f: Fields) -> Result<bool, Error> {
+    let obj = if f.num("of") != Some(0) {
         let id = cx.stack_object();
         if !cx.world.objects.contains_key(&id) {
             return Err(Error::Vm(8));
@@ -298,19 +316,17 @@ fn array_operation(cx: &mut Cx, ops: &[u8; 16]) -> Result<bool, Error> {
     } else {
         cx.me
     };
-    let array = word(ops, 3) as i16;
+    let array = f.num("array").unwrap_or_default() as i16;
     let count = cx.world.object(obj).arrays.len();
     if array < 0 || array as usize >= count {
         return Err(Error::Vm(108));
     }
-    let (value_ref, index_ref) = (owner(ops, 5, 6), owner(ops, 8, 9));
-    // The value is read whatever the operation.
+    let value_ref = f.data_ref("value");
+    // The value is read whatever the operation; the index only by the operations that have one.
     let value = cx.read(value_ref)?;
-    let op = ops[1];
-    let index = match op {
-        6 | 9 | 10 | 11 => Some(cx.read(index_ref)?),
-        _ => None,
-    };
+    let op = f.num("op").unwrap_or_default();
+    let index_ref = f.data("index");
+    let index = index_ref.map(|r| cx.read(r)).transpose()?;
     let a = &mut cx.world.object_mut(obj).arrays[array as usize];
     let len = a.len();
     let at = |i: i16| (i >= 0 && (i as usize) < len).then_some(i as usize);
@@ -356,7 +372,7 @@ fn array_operation(cx: &mut Cx, ops: &[u8; 16]) -> Result<bool, Error> {
             let Some(found) = a[from..].iter().position(|&x| x == value) else {
                 return Ok(false);
             };
-            cx.write(index_ref, (from + found) as i16)?;
+            cx.write(index_ref.expect("read"), (from + found) as i16)?;
         }
         11 => {
             let i = at(value).ok_or(bad.clone())?;
@@ -370,44 +386,37 @@ fn array_operation(cx: &mut Cx, ops: &[u8; 16]) -> Result<bool, Error> {
     Ok(true)
 }
 
-/// 0x19: spends or earns an amount of the household's funds. Amount `DO(b0/b1, w2)` times
-/// multiplier `w7` (or temp 2 with `b4 & 0x04`, 0 counting as 1), or temp 2 × 10,000 + temp 3
-/// (`b4 & 0x08`, node version 1); `b4 & 0x02` negates it; `b4 & 0x01` only tests. Expense type
-/// `b6` above 10 raises 56. A positive amount the funds don't cover takes the false branch;
+/// 0x19: spends or earns an amount of the household's funds. `amount` times `multiplier` (or
+/// temp 2 with `multiplier_in_temp2`, 0 counting as 1), or temp 2 × 10,000 + temp 3
+/// (`amount_in_temps`, node version 1); `earn` negates it; `test_only` only tests. Expense
+/// `type` above 10 raises 56. A positive amount the funds don't cover takes the false branch;
 /// that the engine then subtracts the amount (so positive is spending) is **inferred** from
 /// that check.
-fn alter_budget(cx: &mut Cx, ops: &[u8; 16], version: u8) -> Result<bool, Error> {
-    let amount_owner = match ops[0] {
-        0 => LITERAL,
-        1 => PARAM,
-        2 => LOCAL,
-        _ => ops[1],
-    };
-    if ops[6] > 10 {
+fn alter_budget(cx: &mut Cx, f: Fields) -> Result<bool, Error> {
+    if f.num("type").unwrap_or_default() > 10 {
         return Err(Error::Vm(56));
     }
-    let flags = ops[4];
-    let mut amount = if version >= 1 && flags & 0x08 != 0 {
+    let mut amount = if f.flag("amount_in_temps") {
         cx.thread.temps[3] as i32 + cx.thread.temps[2] as i32 * 10_000
     } else {
-        let value = cx.read(DataRef::new(amount_owner, word(ops, 2)))?;
-        let mut multiplier = if flags & 0x04 != 0 {
+        let value = cx.read(f.data_ref("amount"))?;
+        let mut multiplier = if f.flag("multiplier_in_temp2") {
             cx.thread.temps[2]
         } else {
-            word(ops, 7) as i16
+            f.num("multiplier").unwrap_or_default() as i16
         };
         if multiplier == 0 {
             multiplier = 1;
         }
         multiplier as i32 * value as i32
     };
-    if flags & 0x02 != 0 {
+    if f.flag("earn") {
         amount = -amount;
     }
     if amount >= 0 && cx.world.funds < amount {
         return Ok(false);
     }
-    if flags & 0x01 == 0 {
+    if !f.flag("test_only") {
         cx.world.funds -= amount;
     }
     Ok(true)
@@ -446,18 +455,19 @@ const FUNCTION_ENTRIES: [Option<u16>; 28] = [
     Some(0x35),
 ];
 
-/// 0x14: pushes the stack object's OBJf tree for function `w0` (its check tree with `b2 & 0x04`),
-/// with the stack object's tree table and the stack object as the callee's, passing the
-/// caller's params with `b2 & 0x02`, or the temps without it or when the caller has no params.
+/// 0x14: pushes the stack object's OBJf tree for `function` (its check tree with
+/// `check_tree_only`), with the stack object's tree table and the stack object as the callee's,
+/// passing the caller's params with `pass_params`, or the temps without it or when the caller
+/// has no params.
 /// No function or no tree, or one that doesn't exist, takes the false branch; the caller takes
 /// the callee's exit when it returns.
-fn run_functional_tree(cx: &mut Cx, ops: &[u8; 16]) -> Result<Option<Outcome>, Error> {
+fn run_functional_tree(cx: &mut Cx, f: Fields) -> Result<Option<Outcome>, Error> {
     let target = cx.stack_object();
     let Some(obj) = cx.world.objects.get(&target) else {
         return Err(Error::Vm(21));
     };
     let table = obj.def;
-    let Some(Some(entry)) = FUNCTION_ENTRIES.get(word(ops, 0) as usize) else {
+    let Some(Some(entry)) = FUNCTION_ENTRIES.get(f.num("function").unwrap_or_default() as usize) else {
         return Ok(Some(Outcome::False));
     };
     // An entry past the OBJf's end has no trees.
@@ -468,7 +478,7 @@ fn run_functional_tree(cx: &mut Cx, ops: &[u8; 16]) -> Result<Option<Outcome>, E
         .get(*entry as usize)
         .copied()
         .unwrap_or_default();
-    let tree = if ops[2] & 0x04 != 0 { ep.check } else { ep.action };
+    let tree = if f.flag("check_tree_only") { ep.check } else { ep.action };
     if tree == 0 {
         return Ok(Some(Outcome::False));
     }
@@ -479,7 +489,7 @@ fn run_functional_tree(cx: &mut Cx, ops: &[u8; 16]) -> Result<Option<Outcome>, E
     let params = &cx.frame().params;
     // Without params to pass, the callee's params are the thread's temps, as for a call in
     // temps mode.
-    let source: &[i16] = if ops[2] & 0x02 != 0 && !params.is_empty() {
+    let source: &[i16] = if f.flag("pass_params") && !params.is_empty() {
         if argc > params.len() {
             return Err(Error::unmodelled(
                 "Run Functional Tree passing more params than the caller has",
