@@ -78,10 +78,10 @@ function ModSets({ item, nameOf }: { item: Conflict; nameOf: (p: string) => stri
   );
 }
 
-/** The mods behind each copy, in load order: what tells whether two resources are carried by the same mods. */
+/** The mods behind each copy, in load order: what tells whether two resources are in the same mods. */
 const modsOf = (k: Conflict) => k.copies.map((c) => c.package).join("|");
 
-/** Resources, each with its type; conflicts also carry a category and a way to compare the copies. The mods whose
+/** Resources, each with its type; conflicts also have a category and a way to compare the copies. The mods whose
  *  copies are used and overridden are a column of each row, unless `mods` is off because the group shows them once. */
 function Resources({
   items,
@@ -237,7 +237,7 @@ function Duplicates({ total, nameOf }: { total: number; nameOf: (p: string) => s
       </button>
       {open && (
         <>
-          <p className={styles.explain}>Every mod carries the same copy, so which one is used makes no difference.</p>
+          <p className={styles.explain}>Every mod has the same copy, so which one is used makes no difference.</p>
           <QueryState query={duplicates} loading="Reading duplicates" className={styles.note} />
           {items.length > 0 && (
             <Resources items={items} nameOf={nameOf} label="Harmless duplicates" conflicts={false} mods />
@@ -276,7 +276,9 @@ export function ConflictList({ nameOf, group }: { nameOf: (path: string) => stri
           ?
         </button>
       </div>
-      <p className={styles.explain}>Mods that carry the same resource. The game uses the copy that loads last.</p>
+      <p className={styles.explain}>
+        Mods that contain resources with the same key. The game uses the copy that loads last.
+      </p>
       {list.length === 0 && <Note className={styles.note}>No mods conflict.</Note>}
       {list.map((g, i) => (
         <Group
