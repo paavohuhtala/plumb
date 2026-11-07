@@ -12,7 +12,7 @@ use serde_json::json;
 use super::client::wait_for;
 use super::install::{LAUNCHER, default_plugin, deploy_plugin, launcher_dir};
 use super::session::Scratch;
-use super::state::{STATE_NEIGHBORHOOD, on_lot, state_id};
+use super::state::{self, STATE_NEIGHBORHOOD, on_lot, state_id};
 use super::user_data::{prepare_user_data, write_startup_cheats};
 use super::{Client, Mode, Speed, control, profile, running_pipes};
 use crate::context::Context;
@@ -88,7 +88,7 @@ impl Run {
         launch.spawn().with_context(|| format!("starting {LAUNCHER}"))?;
         eprintln!("started the game on {}", scratch.path().display());
         let mut client = self.drive()?;
-        println!("{}", client.request(json!({ "cmd": "state" }))?);
+        state::print_state(&mut client)?;
         if let Some(path) = profile {
             let report = client.request(json!({ "cmd": "profile" }))?;
             profile::print_phases(&report);

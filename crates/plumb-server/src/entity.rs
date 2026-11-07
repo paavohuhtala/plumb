@@ -983,7 +983,10 @@ pub fn calls(
     })
 }
 
-/// What `resolve` answers: an entity's summary, or a resource's.
+/// What `resolve` answers: an entity's summary, or a resource's. It serializes as the summary
+/// itself, the type the object, tree and library routes return.
+#[derive(serde::Serialize)]
+#[serde(untagged)]
 pub enum Resolved {
     Object(Box<api::Object>),
     Tree(Box<api::Tree>),

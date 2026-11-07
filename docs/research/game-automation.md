@@ -103,7 +103,7 @@ The cache folder is `Plumb/<kind>/<hood>` in the user cache directory, and `--ho
 
 ```
 plumb game run --hood N004 [--lot "Alue 52"] [--mode live|buy|build] [--speed 1|2|3|pause] [--startup-cheat "<line>"]…
-plumb game state | cheat "<line>" | mode <mode> | speed <speed>    # against the running game
+plumb game state | cheat "<line>" | mode <mode> | speed <speed>    # against the running game; state as JSON
 plumb game screenshot <out.png>                                    # the next frame, as the game shows it
 plumb game test <suite> --hood N004 --lot "Alue 52"                 # an in-game test suite (../in-game-tests.md)
 plumb game run … --profile <out.json> [--profile-function <addr>[=name]]…   # a load profile (load-times.md)

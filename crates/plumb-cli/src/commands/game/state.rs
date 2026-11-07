@@ -1,6 +1,7 @@
 //! `plumb game state`, and reading the plugin's state reply.
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
+use plumb_api::GameState;
 use serde_json::{Value, json};
 
 use super::Client;
@@ -14,8 +15,19 @@ pub(super) const MODE_NEIGHBORHOOD: u32 = 8;
 
 /// Prints the running game's state.
 pub(super) fn print() -> Result<()> {
-    println!("{}", Client::connect_running()?.request(json!({ "cmd": "state" }))?);
+    print_state(&mut Client::connect_running()?)
+}
+
+/// Asks the game for its state and prints it as JSON.
+pub(super) fn print_state(client: &mut Client) -> Result<()> {
+    let state = game_state(client.request(json!({ "cmd": "state" }))?)?;
+    println!("{}", serde_json::to_string_pretty(&state)?);
     Ok(())
+}
+
+/// The plugin's `state` reply, typed.
+fn game_state(reply: Value) -> Result<GameState> {
+    serde_json::from_value(reply).context("reading the game's state")
 }
 
 pub(super) fn state_id(state: &Value) -> Option<u32> {
@@ -48,5 +60,24 @@ mod tests {
             Some(STATE_NEIGHBORHOOD)
         );
         assert_eq!(lot_mode(&json!({})), None);
+    }
+
+    #[test]
+    fn state_replies_read_as_game_states() {
+        let reply = json!({
+            "ok": true, "state": STATE_LOT, "lot_mode": 2, "paused": false, "speed": 3,
+            "intro_skipped": true, "notice_skipped": true,
+        });
+        let state = game_state(reply).unwrap();
+        assert_eq!(
+            (state.state, state.lot_mode, state.speed),
+            (STATE_LOT, Some(2), Some(3))
+        );
+        let loading = json!({
+            "ok": true, "state": 0, "lot_mode": null, "paused": null, "speed": null,
+            "intro_skipped": false, "notice_skipped": false,
+        });
+        assert_eq!(game_state(loading).unwrap().paused, None);
+        assert!(game_state(json!({ "ok": true })).is_err());
     }
 }

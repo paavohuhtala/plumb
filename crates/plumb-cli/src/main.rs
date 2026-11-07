@@ -42,8 +42,8 @@ enum Command {
     Fork(clone::Fork),
     Revert(clone::Revert),
     /// One resource in the effective view of the game and installed mods.
-    #[command(subcommand, visible_alias = "res")]
-    Resource(resource::Command),
+    #[command(visible_alias = "res")]
+    Resource(resource::Resource),
     /// Package files on disk, without the install or the indexes.
     #[command(subcommand, visible_alias = "pkg")]
     Package(package::Command),

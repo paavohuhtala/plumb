@@ -6,10 +6,10 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, ensure};
 use clap::Args;
-use serde_json::json;
+use plumb_api::{GameTestReport, GameTestResult, TestResultKind};
 
 use super::install::{LAUNCHER, launcher_dir};
-use super::results::{RunOptions, TestResult, compare, describe, progress, result_of, run_suite};
+use super::results::{RunOptions, compare, describe, progress, result_of, run_suite};
 use super::run::Run;
 use super::session::{GameSession, Scratch, interrupted};
 use super::suite::build_package;
@@ -56,7 +56,7 @@ pub struct Test {
 /// What a game run of a suite gave: the results or why there are none, and what the teardown
 /// found.
 struct GameRun {
-    tests: Result<Vec<TestResult>>,
+    tests: Result<Vec<GameTestResult>>,
     documents_changed: Option<Vec<String>>,
     teardown: Vec<String>,
 }
@@ -90,13 +90,14 @@ impl Test {
             compare(results, vm, self.json);
         }
         if self.json {
-            let report = json!({
-                "suite": suite.name,
-                "tests": tests.as_ref().ok(),
-                "error": tests.as_ref().err().map(|e| format!("{e:#}")),
-                "documents_changed": documents_changed,
-                "teardown": teardown,
-            });
+            let report = GameTestReport {
+                suite: suite.name.clone(),
+                tests: tests.as_ref().ok().cloned(),
+                error: tests.as_ref().err().map(|e| format!("{e:#}")),
+                documents_changed: documents_changed.clone(),
+                teardown: teardown.clone(),
+                vm_only: false,
+            };
             println!("{}", serde_json::to_string_pretty(&report)?);
         } else {
             for error in &teardown {
@@ -161,7 +162,7 @@ impl Test {
         bin: &Path,
         suite: &Suite,
         package: Vec<u8>,
-    ) -> Result<Vec<TestResult>> {
+    ) -> Result<Vec<GameTestResult>> {
         let root = session.scratch().path().to_owned();
         prepare_user_data(documents, session.scratch(), hood, !self.reuse)?;
         let downloads = root.join("Downloads");
@@ -205,11 +206,21 @@ impl Test {
             progress(&describe(&result), self.json);
             results.push(result);
         }
+        let failures = results
+            .iter()
+            .filter(|r| !r.passed && r.outcome.result != TestResultKind::Skipped)
+            .count();
         if self.json {
-            let report = json!({ "suite": suite.name, "tests": results, "error": null, "vm_only": true });
+            let report = GameTestReport {
+                suite: suite.name.clone(),
+                tests: Some(results),
+                error: None,
+                documents_changed: None,
+                teardown: Vec::new(),
+                vm_only: true,
+            };
             println!("{}", serde_json::to_string_pretty(&report)?);
         }
-        let failures = results.iter().filter(|r| !r.passed && r.result != "skipped").count();
         ensure!(
             failures == 0,
             "{failures} of the suite's tests failed in the interpreter"
