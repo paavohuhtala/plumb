@@ -18,6 +18,8 @@ const item = (category: Conflict["category"]) => ({ category }) as Conflict;
 test("a group is named by its folder, or by its first mod and the others", () => {
   expect(groupLabel(group(["D/a.package", "D/b.package"], "Hair"), nameOf)).toBe("Hair, 2 mods");
   expect(groupLabel(group(["D/a.package", "D/b.package"]), nameOf)).toBe("a and b");
+  // Two mods of one name are told apart by their folders.
+  expect(groupLabel(group(["D/x/a.package", "D/y/a.package"]), nameOf)).toBe("x/a and y/a");
   expect(groupLabel(group(["D/a.package", "D/b.package", "D/c.package", "D/d.package"]), nameOf)).toBe(
     "a and 3 others",
   );

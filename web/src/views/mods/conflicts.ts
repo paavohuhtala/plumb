@@ -9,14 +9,26 @@ import type { ConflictPatch } from "../../api/ConflictPatch";
 /** The categories, the most likely to break something first. */
 export const CATEGORIES: readonly ConflictCategory[] = ["behaviour", "visual", "text", "other"];
 
-/** A group's name: the folder its mods share with their count, else the first mod and the others. */
-export function groupLabel(group: ConflictGroup, nameOf: (path: string) => string): string {
-  const mods = group.packages;
-  if (group.folder) return `${group.folder}, ${count(mods.length, "mod")}`;
-  const [first, ...rest] = mods;
+/** A package's folder and file name, without `.package`: what tells apart two mods of one name. */
+const tail = (path: string) =>
+  path
+    .split("/")
+    .slice(-2)
+    .join("/")
+    .replace(/\.package$/i, "");
+
+/** A group's mods by name: the first and the others. Two mods of the same name show with their folders. */
+export function modsLabel(group: ConflictGroup, nameOf: (path: string) => string): string {
+  const [first, ...rest] = group.packages;
   if (rest.length === 0) return nameOf(first);
-  if (rest.length === 1) return `${nameOf(first)} and ${nameOf(rest[0])}`;
-  return `${nameOf(first)} and ${count(rest.length, "other")}`;
+  if (rest.length > 1) return `${nameOf(first)} and ${count(rest.length, "other")}`;
+  const [a, b] = [nameOf(first), nameOf(rest[0])];
+  return a === b ? `${tail(first)} and ${tail(rest[0])}` : `${a} and ${b}`;
+}
+
+/** A group's name: the folder its mods share with their count, else its mods. */
+export function groupLabel(group: ConflictGroup, nameOf: (path: string) => string): string {
+  return group.folder ? `${group.folder}, ${count(group.packages.length, "mod")}` : modsLabel(group, nameOf);
 }
 
 /** A category as it reads on screen. */

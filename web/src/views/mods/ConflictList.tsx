@@ -13,7 +13,7 @@ import { Icon } from "../../ui/Icon";
 import { LinkButton } from "../../ui/LinkButton";
 import { Note, QueryState } from "../../ui/Note";
 import { compareRoute } from "../diff/side";
-import { categoryCounts, categoryName, groupLabel, patchText } from "./conflicts";
+import { categoryCounts, categoryName, groupLabel, modsLabel, patchText } from "./conflicts";
 import styles from "./ModsPage.module.css";
 
 /** How many of the mods whose copies are overridden a row names before "and N more" expands the rest. */
@@ -37,7 +37,8 @@ function Overridden({ packages, nameOf }: { packages: string[]; nameOf: (p: stri
   const [all, setAll] = useState(false);
   const shown = all ? packages : packages.slice(0, OVERRIDDEN_SHOWN);
   return (
-    <>
+    // The whole list of a big group scrolls in its cell instead of stretching the table.
+    <div className={all ? styles.allOverridden : undefined}>
       <ModLinks packages={shown} nameOf={nameOf} />
       {!all && packages.length > OVERRIDDEN_SHOWN && (
         <>
@@ -47,7 +48,7 @@ function Overridden({ packages, nameOf }: { packages: string[]; nameOf: (p: stri
           </LinkButton>
         </>
       )}
-    </>
+    </div>
   );
 }
 
@@ -129,13 +130,17 @@ function Group({
   group,
   nameOf,
   open: initiallyOpen,
+  alike,
 }: {
   group: ConflictGroup;
   nameOf: (p: string) => string;
   open: boolean;
+  /** Another group has the same name, so the mods are named beside it. */
+  alike: boolean;
 }) {
   const [open, setOpen] = useState(initiallyOpen);
   const label = groupLabel(group, nameOf);
+  const [only] = group.items;
   const patch = group.patch;
   return (
     <div className={styles.group} data-patch={patch ? (patch.applies ? "applies" : "inert") : undefined}>
@@ -144,7 +149,12 @@ function Group({
           {open ? "▾" : "▸"}
         </span>
         <span className={styles.groupTitle}>{label}</span>
-        <span className={styles.dim}>{count(group.items.length, "resource")}</span>
+        {alike && group.folder && <span className={styles.dim}>{modsLabel(group, nameOf)}</span>}
+        <span className={styles.dim}>
+          {group.items.length === 1
+            ? `1 resource, ${only.name ?? bareKey(only.key)}`
+            : count(group.items.length, "resource")}
+        </span>
         <span className={styles.cats}>
           {categoryCounts(group.items).map(([c, n]) => (
             <span key={c} data-severe={c === "behaviour" || undefined}>
@@ -206,6 +216,7 @@ export function ConflictList({ nameOf }: { nameOf: (path: string) => string }) {
     return <QueryState query={groups} loading="Reading every mod" className={styles.note} />;
   const { groups: list, duplicates } = groups.data;
   const conflicts = list.reduce((n, g) => n + g.items.length, 0);
+  const labels = list.map((g) => groupLabel(g, nameOf));
   return (
     <>
       <div className={styles.controls}>
@@ -217,8 +228,14 @@ export function ConflictList({ nameOf }: { nameOf: (path: string) => string }) {
       </div>
       <p className={styles.explain}>Mods that carry the same resource. The game uses the copy that loads last.</p>
       {list.length === 0 && <Note className={styles.note}>No mods conflict.</Note>}
-      {list.map((g) => (
-        <Group key={g.packages.join("|")} group={g} nameOf={nameOf} open={list.length === 1} />
+      {list.map((g, i) => (
+        <Group
+          key={`${g.packages.length}:${g.packages[0]}:${g.items[0]?.key}`}
+          group={g}
+          nameOf={nameOf}
+          open={list.length === 1}
+          alike={labels.indexOf(labels[i]) !== i || labels.lastIndexOf(labels[i]) !== i}
+        />
       ))}
       {duplicates > 0 && <Duplicates total={duplicates} nameOf={nameOf} />}
     </>
