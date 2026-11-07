@@ -71,8 +71,10 @@ macro_rules! names {
     };
 }
 
+mod cloning;
 mod saves;
 mod tools;
+pub use cloning::*;
 pub use saves::*;
 pub use tools::*;
 
