@@ -9,6 +9,9 @@ use plumb_api as api;
 /// A plan shows its files' contents up to this many files, and their paths beyond.
 const MAX_SHOWN: usize = 12;
 
+/// A shown file is cut after this many lines.
+const MAX_LINES: usize = 20;
+
 /// A group folder's lineage: its base, tiles and library, the forked and added parts one by one
 /// and the inherited ones by type.
 pub fn lineage(l: &api::Lineage) -> String {
@@ -173,7 +176,14 @@ fn files(out: &mut String, files: &[api::FileChange], show: bool) {
     };
     let show_all = show && files.len() <= MAX_SHOWN;
     for f in files {
-        let _ = writeln!(out, "{} {} ({} bytes)", verbs(f.action), f.path, f.bytes);
+        match f.action {
+            api::FileAction::Delete => {
+                let _ = writeln!(out, "{} {}", verbs(f.action), f.path);
+            }
+            _ => {
+                let _ = writeln!(out, "{} {} ({} bytes)", verbs(f.action), f.path, f.bytes);
+            }
+        }
         if !show_all {
             continue;
         }
@@ -182,8 +192,12 @@ fn files(out: &mut String, files: &[api::FileChange], show: bool) {
             api::FileAction::Create => f.text.as_deref(),
             api::FileAction::Delete => None,
         };
-        for line in shown.into_iter().flat_map(str::lines) {
+        let lines: Vec<&str> = shown.into_iter().flat_map(str::lines).collect();
+        for line in lines.iter().take(MAX_LINES) {
             let _ = writeln!(out, "    {line}");
+        }
+        if lines.len() > MAX_LINES {
+            let _ = writeln!(out, "    … {} more lines", lines.len() - MAX_LINES);
         }
     }
 }
