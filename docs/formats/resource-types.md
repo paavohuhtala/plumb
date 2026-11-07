@@ -231,9 +231,9 @@ Scenegraph resources (CRES, SHPE, GMND, GMDC, TXMT, TXTR, LIFO, ANIM and the res
 
 ### How a package's local group is derived
 
-The game gives most packages' `0xFFFFFFFF` resources a per-session group `0x6F000000 | n`, one per lower-cased file name without extension, so packages with the same file name share it ([r3-resource-loading.md](../research/r3-resource-loading.md#local-group-0xffffffff-and-groupscache)). `objects.package` in `Objects/`, `SCObjects` and `*.bundle.package` files keep `0xFFFFFFFF`.
+The game gives every package's `0xFFFFFFFF` and `0xFFFFFFFE` resources a per-session group `0x6F000000 | n`, one per lower-cased file name without the last extension, so packages with the same file name share it ([r3-resource-loading.md](../research/r3-resource-loading.md#local-group-0xffffffff-and-groupscache)). That includes `objects.package`, `SCObjects` and `*.bundle.package` files.
 
-`Groups.cache` in the user data folder records the assignment: a DBPF holding one resource of type `0x54535053` (group 1, instance 1), version 5, with per package a length-prefixed path (placeholders like `%userdatadir%` and `%gamedatadir1%`), a kind word, the local group, a count and that many group IDs (the groups the package contains). SimPE (`FileIndex.GetLocalGroup` → `GroupCache.GetItem`) reads local groups from it. The game reassigns the numbers each session by file name, so they aren't stable.
+`Groups.cache` in the user data folder records the assignment: a DBPF holding one resource of type `0x54535053` (group 1, instance 1), version 5, with per package a length-prefixed path (placeholders like `%userdatadir%` and `%gamedatadir1%`), a kind word, the local group, a count and that many group IDs (the groups the package's keys use after the local-group mapping, plus the local group). SimPE (`FileIndex.GetLocalGroup` → `GroupCache.GetItem`) reads local groups from it. The game reassigns the numbers each session by file name, so they aren't stable.
 
 Consequences for the toolchain:
 
