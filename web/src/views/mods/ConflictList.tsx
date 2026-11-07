@@ -22,6 +22,7 @@ import {
   modsLabel,
   patchesText,
   patchText,
+  resourcesText,
   tally,
 } from "./conflicts";
 import styles from "./ModsPage.module.css";
@@ -158,7 +159,6 @@ function Group({
     if (focused) head.current?.scrollIntoView({ block: "nearest" });
   }, [focused]);
   const label = groupLabel(group, nameOf);
-  const [only] = group.items;
   const patch = group.patch;
   return (
     <div ref={head} className={styles.group} data-patch={patch ? (patch.applies ? "applies" : "inert") : undefined}>
@@ -168,11 +168,7 @@ function Group({
         </span>
         <span className={styles.groupTitle}>{label}</span>
         {alike && group.folder && <span className={styles.dim}>{modsLabel(group, nameOf)}</span>}
-        <span className={styles.dim}>
-          {group.items.length === 1
-            ? `1 resource, ${only.name ?? bareKey(only.key)}`
-            : count(group.items.length, "resource")}
-        </span>
+        <span className={styles.dim}>{resourcesText(group)}</span>
         <span className={styles.cats}>
           {categoryCounts(group.items).map(([c, n]) => (
             <span key={c} data-severe={c === "behaviour" || undefined}>

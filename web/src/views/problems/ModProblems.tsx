@@ -7,7 +7,17 @@ import { useConflictGroups, useMods } from "../../lib/queries";
 import { navigate, type Route } from "../../route";
 import { Icon } from "../../ui/Icon";
 import { Note } from "../../ui/Note";
-import { categoryCounts, categoryName, conflictsText, groupId, groupLabel, patchText, tally } from "../mods/conflicts";
+import {
+  categoryCounts,
+  categoryName,
+  conflictsText,
+  groupId,
+  groupLabel,
+  modsLabel,
+  patchText,
+  resourcesText,
+  tally,
+} from "../mods/conflicts";
 import { modName } from "../mods/mods";
 import styles from "./Problems.module.css";
 
@@ -31,20 +41,22 @@ export function useModProblems(route: Route | undefined): ModProblemState | unde
   const byPath = new Map(all.data?.packages.map((p) => [p.path, p]) ?? []);
   const nameOf = (p: string) => modName(byPath.get(p)?.rel ?? p);
   if (groups.error) return { error: groups.error };
+  const shown = groups.data?.groups.filter((g) => isProblem(g) && (!path || g.packages.includes(path)));
+  const labels = shown?.map((g) => (g.patch ? patchText(g.patch, nameOf) : groupLabel(g, nameOf)));
   return {
-    items: groups.data?.groups
-      .filter((g) => isProblem(g) && (!path || g.packages.includes(path)))
-      .map((g) => ({
-        key: groupId(g),
-        label: g.patch ? patchText(g.patch, nameOf) : groupLabel(g, nameOf),
-        detail: g.patch
-          ? ""
-          : [
-              count(g.items.length, "resource"),
-              ...categoryCounts(g.items).map(([c, n]) => `${categoryName(c)} ${n}`),
-            ].join(", "),
-        open: inConflicts(groupId(g)),
-      })),
+    items: shown?.map((g, i) => ({
+      key: groupId(g),
+      label: labels?.[i] ?? "",
+      // Groups of the same name are told apart by their mods.
+      detail: g.patch
+        ? ""
+        : [
+            ...(labels?.filter((l) => l === labels[i]).length === 1 ? [] : [modsLabel(g, nameOf)]),
+            resourcesText(g),
+            ...categoryCounts(g.items).map(([c, n]) => `${categoryName(c)} ${n}`),
+          ].join(", "),
+      open: inConflicts(groupId(g)),
+    })),
   };
 }
 

@@ -1,6 +1,7 @@
 // How a group of conflicts reads: a name from the folder or the mods in it, how many conflicts of each category it
 // holds, and what a patch says.
 import { count } from "../../lib/format";
+import { bareKey } from "../../lib/keys";
 import type { Conflict } from "../../api/Conflict";
 import type { ConflictCategory } from "../../api/ConflictCategory";
 import type { ConflictGroup } from "../../api/ConflictGroup";
@@ -29,6 +30,14 @@ export function modsLabel(group: ConflictGroup, nameOf: (path: string) => string
 /** A group's name: the folder its mods share with their count, else its mods. */
 export function groupLabel(group: ConflictGroup, nameOf: (path: string) => string): string {
   return group.folder ? `${group.folder}, ${count(group.packages.length, "mod")}` : modsLabel(group, nameOf);
+}
+
+/** How many resources a group holds; a single one is named, which tells groups of the same mods apart. */
+export function resourcesText(group: ConflictGroup): string {
+  const [only] = group.items;
+  return group.items.length === 1
+    ? `1 resource, ${only.name ?? bareKey(only.key)}`
+    : count(group.items.length, "resource");
 }
 
 /** A category as it reads on screen. */
