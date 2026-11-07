@@ -82,6 +82,8 @@ The command exits non-zero when a test fails or the documents folder changed. Wi
 
 The interpreter loads the test package (`crates/plumb-cli/src/commands/game/differential.rs`) and runs each test as the plugin does: synchronously, on Me's thread with Me's tree table and stack object 0, temps cleared. Its world has two plain objects with 8 attributes, two Sims and the test controller, so a test that depends on the lot's objects (how many, their GUIDs, the Sims' motives) can differ for that reason alone. Its report tree replaces the package's with one whose node the engine records. Engine primitives other than that one are unmodelled, and timed tests are skipped, since the interpreter has no clock or Sleep.
 
+The interpreter checks every node it runs against the node's effects in the semantics table (`simantics_ir::effects`): the temps, params, locals and stack object it changes, whether it changes world data, and the exit it takes or whether it yields. A node outside them fails the test as unmodelled, so a suite run in the interpreter checks the table as well.
+
 ## The test controller
 
 A test with `controller = true` runs on the harness's controller, "Plumb Test Controller" (GUID `0x50C2FC01`), an object with no model whose main tree idles a tick at a time. The first such test creates it out of the world by running `0x0FFE`, which reports the new object's ID. It stays on the scratch lot for the rest of the run. Its OBJD copies the fields of a Maxis controller (Controller - Age), type 7 (`sim_type`) and the global-Sim-object flag included, and gives it 4 attributes and 2 object arrays for tests to use. **Confirmed:** with a minimal OBJD of type 4 (`normal`), Create New Object Instance took its false exit; which field matters isn't narrowed down.
