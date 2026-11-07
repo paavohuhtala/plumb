@@ -32,6 +32,7 @@ plumb [--config <file>] [--db <file>] <command>
     catalog                          Buy and Build mode categories with object counts
     objects [category]               a category's objects (--library, --sort, --desc, --offset, --limit)
     patterns [text]                  Build mode's floor and wall patterns with material and texture (--kind, --subsort, --hidden)
+    patterns [text]                  Build mode's floor and wall patterns with material and texture (--kind, --subsort, --hidden)
     libraries                        the semi-global libraries with tree and object counts
     game-mods                        the mods in the game folder: non-Maxis game packages by mod
     annotate <address> <field> [v]   a comment on a node or a variable's name or type

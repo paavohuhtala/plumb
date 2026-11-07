@@ -1417,6 +1417,10 @@ mod tests {
         assert_eq!((status, &page["total"]), (StatusCode::OK, &serde_json::json!(0)));
         let (status, _) = call(&app, get("/api/objects?library=nope")).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, page) = call(&app, get("/api/patterns?kind=floor&hidden=true&limit=10")).await;
+        assert_eq!((status, &page["total"]), (StatusCode::OK, &serde_json::json!(0)));
+        let (status, _) = call(&app, get("/api/patterns?kind=roof")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
         let (status, page) = call(&app, get("/api/search/page?text=lot&kind=lua&limit=2")).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(page["hits"].as_array().unwrap().len(), 2);
