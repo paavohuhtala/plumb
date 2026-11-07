@@ -117,7 +117,7 @@ For a group folder with `[inherit]`:
 
 Forking a part writes its text form into the clone's folder, from where it is edited like any file. It is incremental: one resource at a time, whenever the author wants to change it.
 
-- The fork's `.meta` sidecar records the content hash of the base copy it came from: `[fork] base = "…"`. When the base's effective copy changes (a dependency updates, a clone-of-clone's base is edited), the build warns and the IDE offers a three-way field diff ([ide-design.md](ide-design.md#fields-and-diffs)): base then, base now, the fork.
+- The fork's `.meta` sidecar records the content hash of the base copy it came from: `[fork] base = "…"`. When the base's effective copy changes (a dependency updates, a clone-of-clone's base is edited), the build warns and `lineage` marks the part, and the IDE offers a three-way field diff ([ide-design.md](ide-design.md#fields-and-diffs)): base then, base now, the fork.
 - Fork-time fix-ups: an OBJD fork gets its new GUID, filename, NREF and the GUID fields that name the base's own tiles (selectors, proxy, job object); `original_guid` becomes the base's GUID when it is zero. A CTSS fork gets the name as string 0 and the description as string 1 in every language. Other forks are verbatim.
 - **Revert** deletes the file, so the part is inherited again.
 - **Deep** is everything forked: `plumb clone --deep` at creation, *Make independent* later. Dropping `[inherit]` after that leaves an ordinary source tree. The package doesn't change at any step.
@@ -264,35 +264,38 @@ Inherited trees that name a base tile's GUID (a `test_object_type`, a `create_ob
 Following [cli-design.md](cli-design.md): project verbs at the top, read queries under `resource` with the MCP tools' names.
 
 ```
-plumb clone <object> --name <n> [-o <dir>]   an object as a new object that inherits from it
-      --description <t>  --guid <hex>  --variants <inst,…>
-      --recolors all|default|none  --deep
-plumb fork <folder> <resource>… [--private]  inherited parts into the clone's folder (--all)
-plumb revert <file|resource>… [--folder <d>] drop the project's copy; the part comes from beneath again
-plumb resource lineage <object>              what a clone inherits, forks and adds, and where its base moved
+plumb clone <object> --name <n> -o <dir>     an object as a new object that inherits from it
+      --description <t>  --guid <hex>  --group <hex>
+      --recolors all|default|none  --deep  --dry-run
+plumb fork <folder> <resource>… [--dry-run]  inherited parts into files of the folder (--all)
+plumb revert <file|resource>… [--folder <d>] drop the tree's copy; the part comes from beneath again (--dry-run)
+plumb resource lineage <folder>              what a clone inherits, forks and adds, and where its base moved
 ```
 
-- `<object>` is an object query as `plumb extract` takes it, a `plumb:object/<guid>` URI, or a source-tree path holding one object. With `-o` the clone is a new source tree; without it, once projects exist, a new group folder in the current project (`-C <project>`). A resource to revert is in the `--folder` given.
-- `<resource>` is `TYPE/INSTANCE` within the clone's group (`TTAB/81`) or a tree name. `--private` localizes a semi-global tree ([above](#semi-globals)).
-- `revert` works on any project file: for a fork it restores inheritance, for an extracted override it restores the game's copy.
-- `lineage` prints each part with its status, base key and hashes, drift, code naming base GUIDs, and the library. It also reads installed clones from other tools, judged by `original_guid` and content hashes matching another group's resources.
+- `<object>` is an object query as `plumb extract` takes it, a `plumb:object/<guid>` URI, or a source-tree path holding one object. The clone is a new source tree at `-o`; once projects exist, `-o` is replaced by a new group folder in the current project.
+- `<resource>` is `TYPE/INSTANCE` within the folder (`TTAB/81`) or a tree's name. Given a source tree's root, which may be new, `fork` takes full keys (`BHAV/7FD46CD0/105`) and forks the game's resources into folders that override their groups ([source-tree.md](formats/source-tree.md#extract-and-clone)): the first-class way to override a global or library tree. `--private` (localize a semi-global tree, [above](#semi-globals)) comes with the behaviour phase.
+- `revert` works on any file of a tree: for a fork it restores inheritance, for an extracted override it restores the game's copy. Parts are named in the `--folder` given.
+- `lineage` takes a group folder that inherits, or a tree with one such folder. It prints the base, the tiles with the clone's GUIDs, the library, each forked and added part with the base's key and the first digits of the hashes, whether the base's copy changed since the fork and whether the fork equals what it inherits, the inherited parts by type, and trees naming the base's GUIDs. `--json` prints `Lineage`.
+- A dry run lists the files with their text (small plans) or diff, writes nothing, and is what the same request does without it.
+- Later, `lineage` also reads installed clones from other tools, judged by `original_guid` and content hashes matching another group's resources.
 
 ### MCP
 
 - **Read**: `lineage`, with `plumb resource lineage`, its matching command. `resolve` on a clone object mentions its base.
-- **Write**: `clone`, `fork` and `revert`, named as the CLI verbs, each with `dry_run`, which returns the planned file changes as text and a diff. Agents use the dry run, show it, then apply.
+- **Write**: `clone`, `fork` and `revert`, named as the CLI verbs (a test lets these three be top-level commands in place of `plumb resource` ones), each with `dry_run`, which returns the planned file changes as text and a diff. Agents use the dry run, show it, then apply.
 
 ### Daemon API
 
 | Route | Does |
 |---|---|
-| `GET /api/lineage?object=<uri>` | `Lineage`: base, parts `{ key, status, file, base_key, base_hash, fork_hash, drift }`, base-GUID references, library |
-| `POST /api/clone` | `CloneRequest { base, name, description, guid, variants, preset, recolors, placement, project, folder, dry_run }` → `ClonePlan { files, guids, inherited, recolors, diagnostics }` |
-| `POST /api/fork` | `{ folder, resources, private, dry_run }` → a plan |
-| `POST /api/revert` | `{ paths, dry_run }` → a plan |
+| `GET /api/lineage?folder=<path>` | `Lineage`: base, tiles, parts `{ key, status, file, base_key, base_hash, forked_from, fork_hash, drift, same }`, counts, base-GUID references, library, the build's warnings for the folder |
+| `POST /api/clone` | `CloneRequest { base, out, name, description, guid, group, recolors, deep, dry_run }` → `ClonePlan { root, files, base_group, tiles, inherited, recolors, diagnostics, applied }` |
+| `POST /api/fork` | `ForkRequest { folder, resources, all, dry_run }` → `Plan { root, files, parts, diagnostics, applied }` |
+| `POST /api/revert` | `RevertRequest { paths, folder, dry_run }` → a `Plan` |
 
-- A plan lists `FileChange { path, action, text }`; applying the same request without `dry_run` runs it as one transaction with undo ([ide-design.md](ide-design.md#files-and-views-stay-in-sync)), and the usual invalidation events update open views.
-- Types live in `plumb-api` and are generated for TypeScript. The query layer behind them is shared by the CLI, which calls it without a daemon.
+- A plan lists `FileChange { path, action, text, diff, bytes }` with the action `create`, `replace` or `delete`. Applying a request checks every path first and puts back the files already written when one write fails; it refuses the game's user folder. Once projects exist it becomes one transaction with undo ([ide-design.md](ide-design.md#files-and-views-stay-in-sync)), and the usual invalidation events update open views.
+- Types live in `plumb-api` and are generated for TypeScript. The query layer behind them, `plumb_server::cloning`, is shared by the CLI, which calls it without a daemon.
+- Paths are on the daemon's disk; clients send absolute ones. The game and its colour options are loaded once per install and kept.
 - The project layer holds the inherited parts in its overlay under the clone's group, so callers, references and search see the clone as it will build.
 
 ## CAS items later

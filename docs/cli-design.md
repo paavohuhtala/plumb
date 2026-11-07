@@ -14,14 +14,15 @@ plumb [--config <file>] [--db <file>] <command>
   fmt <dir> [<path>…]                a tree's .sima files formatted, comments kept (--check)
   set <file> <key> [<value>]         one value in a tree's TOML file (--remove)
   extract <query> -o <dir>           a game object as an overriding source tree
-  clone <object> -o <dir> --name <n> a game object as a new object that inherits from it (--deep)
-  fork <folder> <resource>…          inherited parts into files of a clone or override (--all)
-  revert <file>…                     a fork's file deleted, so the part is inherited again (--folder)
+  clone <object> -o <dir> --name <n> a game object as a new object that inherits from it (--deep, --dry-run)
+  fork <folder> <resource>…          inherited parts into files of a clone or override (--all, --dry-run); in a tree's root, game resources by full key
+  revert <file>…                     a fork's file deleted, so the part is inherited again (--folder, --dry-run)
   new, deploy, test                  to come, with mod.toml
 
   resource (res) [--json]            one resource in the effective view; --json: the plumb-api type
     read <key>                       its text form (--package <file>: from that file; --copy; --syntax, --owner for trees)
     decompile <key>                  a BHAV as Sima (--package <file>, --level <n>)
+    lineage <folder>                 what a clone or override inherits, forks and adds, and where its base moved
     references (refs) <key>          what it refers to and what refers to it
     overrides <key>                  its live copies, the winner first (--fields)
     history <key>                    its versions across the packs (--fields)
@@ -98,7 +99,7 @@ plumb [--config <file>] [--db <file>] <command>
 ## Conventions
 
 - **One way to name a resource**: a key, `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex (`STR#/7F03B3AF/81`, `BHAV/7FD46CD0/105`), optionally with the `plumb:` prefix the MCP tools use. A key reads from the effective view (game, user content, and the project when there is one); `--package <file>` reads that file instead, with names from the package alone. `resource read --package` covers string tables, so there is no separate `str` command. `package disasm` filters by `--group` and `--instance` because it writes many trees at once.
-- **Names match MCP tools and HTTP routes.** `plumb resource <tool>` exists for every read tool and prints the same text from the same renderer (`plumb_server::text`). Short forms are aliases (`refs`). A test in `main.rs` walks `plumb_server::mcp_tool_names()` and checks that each tool has its subcommand, so a new MCP read tool needs its command in the same change. Tools that change a working copy are `plumb save` verbs instead; `plumb_server::saves::WRITE_TOOLS` maps each (`save_edit` to `set`) and the same test checks the verb exists.
+- **Names match MCP tools and HTTP routes.** `plumb resource <tool>` exists for every read tool and prints the same text from the same renderer (`plumb_server::text`). Short forms are aliases (`refs`). A test in `main.rs` walks `plumb_server::mcp_tool_names()` and checks that each tool has its subcommand, so a new MCP read tool needs its command in the same change. Tools that change a working copy are `plumb save` verbs instead; `plumb_server::saves::WRITE_TOOLS` maps each (`save_edit` to `set`) and the same test checks the verb exists. The tools that write source trees (`clone`, `fork`, `revert`) are the top-level commands of those names, listed in `plumb_server::cloning::WRITE_TOOLS`; they and their MCP tools and HTTP routes plan the files first (`--dry-run`, `dry_run`) and share `plumb_server::cloning`.
 - **Arguments are the tool's.** Each tool's arguments are one `plumb-api` request type (`ReferencesRequest`, …): the MCP server derives its input schema from it and deserializes into it, the HTTP route extracts it from the query string, and the command derives its clap arguments from it through plumb-api's `clap` feature, which keeps clap out of plumb-api for other users. Defaults and ranges live on the fields; counts are `Bounded<MIN, DEFAULT, MAX>` and a value out of range is refused, not clamped. Tests in `resource.rs` check that the schema, MCP, HTTP and the command agree on every tool's defaults and ranges.
 - **Global options are declared once** (`--config`, `--db`, and `-C <project>` when projects arrive) with `global = true`, not per command.
 - **No paths relative to the working directory as defaults.** Report output (`survey`) defaults to `docs/local/<name>` next to the config file (`Config::local_dir`), so it lands in the same place from any working directory.
@@ -118,7 +119,7 @@ crates/plumb-cli/src/
   commands/
     project.rs        unpack, build, check, convert, set
     workshop.rs       extract; the game the workshop commands load (plumb_source::workshop)
-    clone.rs          clone, fork, revert, and the GUIDs in use from the index
+    clone.rs          clone, fork, revert: arguments and printing over plumb_server::cloning
     resource.rs       resource *
     saves.rs          the save reads under resource (hoods, sim, …), flattened into its enum
     save.rs           save * (working copies)

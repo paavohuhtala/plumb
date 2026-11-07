@@ -371,6 +371,7 @@ exclude = ["OBJD/41AB", "MMAT/2E1A4DE8"]
 ```
 
 - `object` is the lead GUID of an object in the game's `objects.package`. The object is its lead OBJD and, for a multi-tile object, the OBJDs of its group with the same multi-tile master ID.
+- `group` in place of `object` names a game group no object does, a semi-global library or the global trees (`group = 0x7FD46CD0`). The folder must be in that group, so it is an [override](#inheritance) of it; `recolors` and `exclude` are errors with it. A group that has an object is overridden through the object's `object`, which `plumb fork` writes for it.
 - `recolors` picks which of the base's colour options a clone gets: `all` (the default), `default` (those with `defaultMaterial` set) or `none`.
 - `exclude` leaves inherited resources out, by `TYPE/INSTANCE`; an MMAT by its instance in the base's colour options.
 - Building such a tree needs the game, whatever the manifest's `names`.
@@ -379,9 +380,23 @@ exclude = ["OBJD/41AB", "MMAT/2E1A4DE8"]
 
 - **Colour options.** Every MMAT of the game's colour options (each pack's `Res/Catalog` and, with CEP installed, `Res/Sims3D/*MMAT*.package`, a later pack's copy of a key replacing an earlier one's) whose `objectGUID` is a base tile's GUID is copied into the folder's group with the GUID of the clone's tile at the same instance. It keeps its instance, or takes the next free one on a clash; its `family` becomes a UUID derived from the clone's GUID and the old family, so every build gives the same one. Nothing else in it changes. Downloads are not read, so other creators' recolours are not inherited.
 - **Checks.** A tile whose OBJD is inherited would carry the base's GUID, and a clone OBJD with a GUID the game uses would replace or hide that object: both fail the build, as does a base that isn't in the game.
-- **Warnings.** A fork that builds what it inherits (name tables compared by their US English strings), unless every part is forked, and a clone tree that names a base tile by GUID: such code still means the base, and is left for the author to retarget.
+- **Warnings.** A fork that builds what it inherits (name tables compared by their US English strings), unless every part is forked, a fork whose base has moved ([below](#fork-sidecars)), and a clone tree that names a base tile by GUID: such code still means the base, and is left for the author to retarget.
 
-**Overrides.** A folder in the base's own group is an override: it keeps the base's identity, and the game supplies every inherited resource under the same keys. The build copies and re-keys nothing and leaves out any resource a file builds as the game has it, so the package carries only what differs. An extracted tree with `omit_unchanged` is the same override written out in full.
+**Overrides.** A folder in the base's own group is an override: it keeps the base's identity, and the game supplies every inherited resource under the same keys. The build copies and re-keys nothing and leaves out any resource a file builds as the game has it, so the package carries only what differs. An extracted tree with `omit_unchanged` is the same override written out in full. With `group` the override is of a library or the global trees, and a tree of one folder with a single edited BHAV builds a package of that BHAV alone.
+
+### Fork sidecars
+
+A fork's `.meta` sidecar records the base copy it was made from, beside any `[bhav]` instances ([allocated instances](#allocated-instances)):
+
+```toml
+# The base copy plumb fork made this file from. Keep this file next to it.
+[fork]
+base = "7b469c1d0f6ae83c2a45b0d91e7f3342"
+```
+
+- `base` is the content hash (xxh3-128, 32 hex digits, the hash the indexes store) of the game's copy of the file's resource; for a file holding several (a BCON with its TRCN, an OBJD with its NREF) the hash of their hashes in key order. A re-keyed colour option records its source swatch's hash, so a new GUID is not a change.
+- The build compares it with the base's copy now and warns when they differ: "the base's copy has changed since this was forked". `plumb resource lineage` lists the parts that moved. Identity forks (a clone's OBJDs and catalog strings) have sidecars too; a GLOB forked into `group.toml` has none.
+- `plumb revert` deletes the sidecar with the file; `plumb convert` moves it to the `.sima` file.
 
 ## Extract and clone
 
@@ -395,7 +410,11 @@ The object workshop, the SimPE features for modifying and cloning objects, works
 - Every tile gets a new GUID, derived from the name and the tile's position (FNV-1a) and checked against every OBJD GUID in the game and in user content, so cloning again under the same name gives the same GUIDs. The GUIDs come from the game and user-content indexes; a package in Downloads that the index doesn't hold as it is now is read, and without an index all of Downloads is. A GUID held in user content by an object with the tile's own new filename counts as an earlier build of the same clone and is reused, so rebuilding an installed clone keeps the objects placed in saved lots. `--guid` sets the lead tile's.
 - An OBJD fork points the selector, proxy and job-object GUIDs that name one of the base's tiles at the clone's, and a zero `original_guid` becomes the base tile's GUID. The lead tile's filename becomes the name; other tiles whose filename starts with the lead's get the new name as prefix. `name_reference` (the NREF) is the name with underscores. A fork of the catalog strings gets the name as string 0 and the description, if given, as string 1 in every language. Other forks are verbatim.
 
-`plumb fork <folder> <resource>…` writes inherited resources of a folder into files of it, to edit them there: `TYPE/INSTANCE` (`TTAB/80`) or a tree's name; `--all` forks everything still inherited. A clone's OBJD and catalog string forks take its identity as above; in an override every fork is the game's copy. Resources folded into one file are forked together (a BCON with its TRCN, an OBJD with its NREF, a GLOB into `group.toml`).
+`plumb fork <folder> <resource>…` writes inherited resources of a folder into files of it, to edit them there: `TYPE/INSTANCE` (`TTAB/80`) or a tree's name; `--all` forks everything still inherited. A clone's OBJD and catalog string forks take its identity as above; in an override every fork is the game's copy. Resources folded into one file are forked together (a BCON with its TRCN, an OBJD with its NREF, a GLOB into `group.toml`). Every file gets a [sidecar](#fork-sidecars).
+
+Given a tree's root, which may be new, `plumb fork <dir> BHAV/7FD46CD0/105` forks the game's resource by full key (`TYPE/GROUP/INSTANCE`): the key's group gets a folder that overrides it (named as `plumb unpack` names the group, inheriting from the lead object for an object's group and `group = …` for any other; the manifest is `names = "game"` with the game's index format), and the tree builds a package of what was edited.
+
+`plumb clone`, `fork` and `revert` take `--dry-run`, which lists the files they would create, replace and delete, with the text of small plans and the diff of replaced files, and writes nothing. `plumb resource lineage <folder>` lists what a group folder inherits, forks and adds, with each fork's base and hashes and the parts whose base moved.
 
 `plumb revert <file>…`, or `plumb revert --folder <folder> <resource>…`, deletes a fork's file and its sidecar, so the resource is inherited again; for a GLOB it removes `semiglobal` from `group.toml`. A clone's tile OBJD can't be reverted, nor a file that builds something not inherited. In a tree without `[inherit]` that overrides the game, such as an extracted one, it deletes files whose resources the game has, so the game's copies apply again.
 
