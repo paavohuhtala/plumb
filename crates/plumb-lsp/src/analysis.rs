@@ -93,6 +93,7 @@ pub fn analyse(tree: &SourceTree, host: &dyn Host) -> Analysis {
     let hook = Hook {
         declarations: host.declarations(),
         failed: Mutex::new(Vec::new()),
+        warned: Mutex::new(Vec::new()),
         names: Mutex::new(BTreeMap::new()),
     };
     let built = plumb_source::build_resources_with(tree, base.as_ref(), Some(&hook));
@@ -120,6 +121,7 @@ pub fn analyse(tree: &SourceTree, host: &dyn Host) -> Analysis {
         }
     };
     problems.extend(lock(&hook.failed).drain(..).map(|d| (d, false)));
+    problems.extend(lock(&hook.warned).drain(..).map(|d| (d, true)));
     for (d, warning) in problems {
         out.problems.entry(d.file.clone()).or_default().push(Problem {
             span: d.at.as_ref().map(|l| l.span.clone()),
@@ -174,6 +176,8 @@ type Found = Vec<(usize, usize, String, Option<Target>)>;
 struct Hook {
     declarations: Option<Arc<Declarations>>,
     failed: Mutex<Vec<Diagnostic>>,
+    /// What compiled but may not be meant.
+    warned: Mutex<Vec<Diagnostic>>,
     names: Mutex<BTreeMap<String, Found>>,
 }
 
@@ -183,7 +187,9 @@ impl Sima for Hook {
     }
 
     fn compile(&self, files: &[SimaFile], resources: &dyn Resources, symbols: &PackageSymbols) -> Vec<Compiled> {
-        let compiled = Compiler.compile(files, resources, symbols);
+        let mut warned = Vec::new();
+        let compiled = Compiler.compile_warning(files, resources, symbols, &mut warned);
+        lock(&self.warned).extend(warned);
         let types = sima_source::types(symbols);
         for f in files {
             let Some(first) = sima_source::first_tree(f) else {

@@ -601,7 +601,7 @@ pub fn build_resources_inheriting<'t>(
         .collect();
     // `read_file` refuses `.sima` files without a compiler.
     if let (false, Some(compiler)) = (sima_files.is_empty(), sima) {
-        let compiled = compiler.compile(&sima_files, &Map(&resources), &symbols);
+        let compiled = compiler.compile_warning(&sima_files, &Map(&resources), &symbols, &mut warnings);
         for (f, trees) in sima_files.iter().zip(compiled) {
             match trees {
                 Ok(trees) => {

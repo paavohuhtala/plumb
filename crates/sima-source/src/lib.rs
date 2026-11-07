@@ -52,6 +52,16 @@ impl Sima for Compiler {
     }
 
     fn compile(&self, files: &[SimaFile], resources: &dyn Resources, symbols: &PackageSymbols) -> Vec<Compiled> {
+        self.compile_warning(files, resources, symbols, &mut Vec::new())
+    }
+
+    fn compile_warning(
+        &self,
+        files: &[SimaFile],
+        resources: &dyn Resources,
+        symbols: &PackageSymbols,
+        warnings: &mut Vec<Diagnostic>,
+    ) -> Vec<Compiled> {
         let types = types(symbols);
         let mut problems: Vec<Vec<Diagnostic>> = vec![Vec::new(); files.len()];
         // Each function, with its file and instance.
@@ -114,6 +124,9 @@ impl Sima for Compiler {
         }
         let mut built: BTreeMap<ResourceKey, Vec<u8>> = BTreeMap::new();
         let mut errors: Vec<Option<Diagnostic>> = Vec::new();
+        let mut settled = false;
+        // The trees the last pass changed, which keep changing if the passes run out.
+        let mut changing: Vec<usize> = Vec::new();
         for _ in 0..PASSES {
             let view = Over {
                 resources,
@@ -140,10 +153,29 @@ impl Sima for Compiler {
                     Err(e) => errors[u] = Some(at_function(f, &function.name, &e.message)),
                 }
             }
-            let settled = next == built;
+            changing = (0..units.len())
+                .filter(|&u| {
+                    let key = ResourceKey::new(TypeId::BHAV, files[units[u].0].group, units[u].2, 0);
+                    next.get(&key) != built.get(&key)
+                })
+                .collect();
+            settled = next == built;
             built = next;
             if settled {
                 break;
+            }
+        }
+        if !settled {
+            for &u in &changing {
+                let (i, function, _) = &units[u];
+                warnings.push(at_function(
+                    &files[*i],
+                    &function.name,
+                    &format!(
+                        "still changed after {PASSES} passes over its callers' and callees' results; \
+                         it is built as the last pass left it"
+                    ),
+                ));
             }
         }
         for ((i, ..), e) in units.iter().zip(errors) {

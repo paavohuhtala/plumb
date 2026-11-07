@@ -29,6 +29,18 @@ pub trait Sima: Sync {
     /// `.sasm` assembled: per file, its trees as BHAVs by instance, or its problems.
     fn compile(&self, files: &[SimaFile], resources: &dyn Resources, symbols: &PackageSymbols) -> Vec<Compiled>;
 
+    /// [`Self::compile`], adding to `warnings` what compiles but may not be meant.
+    fn compile_warning(
+        &self,
+        files: &[SimaFile],
+        resources: &dyn Resources,
+        symbols: &PackageSymbols,
+        warnings: &mut Vec<Diagnostic>,
+    ) -> Vec<Compiled> {
+        let _ = warnings;
+        self.compile(files, resources, symbols)
+    }
+
     /// The BHAVs `keys` of `resources` as Sima files' text, or why one can't be.
     fn decompile(
         &self,
