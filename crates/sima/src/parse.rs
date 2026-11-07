@@ -1748,11 +1748,15 @@ fn node_call(c: &mut P) -> Result<NodeExpr, AsmError> {
     let mut marks = Marks::default();
     if c.eat("@") {
         let at = c.pos();
-        let a = c
+        let a: u32 = c
             .ident()
             .filter(|a| a.starts_with('n'))
-            .and_then(|a| a[1..].parse().ok());
-        marks.anchor = Some(a.ok_or_else(|| c.error_at(at, "expected an anchor `@n17`"))?);
+            .and_then(|a| a[1..].parse().ok())
+            .ok_or_else(|| c.error_at(at, "expected an anchor `@n17`"))?;
+        if a as usize >= crate::ast::MAX_NODES {
+            return Err(c.error_at(at, format!("anchors go up to @n{}", crate::ast::MAX_NODES - 1)));
+        }
+        marks.anchor = Some(a);
     }
     if c.eat_keyword("await") {
         marks.awaits = true;

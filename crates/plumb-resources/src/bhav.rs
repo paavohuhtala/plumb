@@ -17,6 +17,8 @@ pub enum BhavError {
     TruncatedHeader(usize),
     #[error("header declares {declared} nodes but only {available} fit in the resource")]
     TruncatedNodes { declared: usize, available: usize },
+    #[error("{0} nodes; a BHAV holds at most 65535")]
+    TooManyNodes(usize),
 }
 
 /// Layout parameters that depend on the format field.
@@ -188,7 +190,23 @@ impl Bhav {
         Layout::for_format(self.format)
     }
 
+    /// The resource's bytes, or an error if the node count doesn't fit its u16 field.
+    pub fn try_to_bytes(&self) -> Result<Vec<u8>, BhavError> {
+        if self.nodes.len() > u16::MAX as usize {
+            return Err(BhavError::TooManyNodes(self.nodes.len()));
+        }
+        Ok(self.to_bytes())
+    }
+
+    /// The resource's bytes. Panics if there are more nodes than the u16 count holds, which
+    /// would write a header that disagrees with the body; [`Bhav::try_to_bytes`] returns an error
+    /// instead.
     pub fn to_bytes(&self) -> Vec<u8> {
+        assert!(
+            self.nodes.len() <= u16::MAX as usize,
+            "a BHAV holds at most 65535 nodes, not {}",
+            self.nodes.len()
+        );
         let layout = self.layout();
         let mut out = Vec::with_capacity(layout.header_len() + self.nodes.len() * layout.node_len());
         out.extend_from_slice(&self.filename);
@@ -318,5 +336,15 @@ mod tests {
             Err(BhavError::TruncatedNodes { .. })
         ));
         assert_eq!(Bhav::parse(&bytes[..10]), Err(BhavError::TruncatedHeader(10)));
+    }
+
+    #[test]
+    fn more_nodes_than_the_count_holds_are_refused() {
+        let mut bhav = sample(0x8009);
+        let node = bhav.nodes[0];
+        bhav.nodes = vec![node; 0x1_0000];
+        assert_eq!(bhav.try_to_bytes(), Err(BhavError::TooManyNodes(0x1_0000)));
+        bhav.nodes.pop();
+        assert!(bhav.try_to_bytes().is_ok());
     }
 }

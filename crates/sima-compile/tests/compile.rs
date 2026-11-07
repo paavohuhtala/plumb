@@ -1404,3 +1404,19 @@ n4:
     let (original, compiled) = round_trip(SRC);
     assert_eq!(equivalent(&original, &compiled, &|_| None), Ok(()));
 }
+
+/// Anchors stop below the exit codes, and the parser refuses the rest before the layout tries to
+/// allocate them.
+#[test]
+fn anchors_stay_below_the_exit_codes() {
+    let src = |n: &str| format!("#[bhav(0x1000)] fn f() -> bool {{ temp[0] = 1; @{n} bhav(0x1001)(); true }}");
+    for n in ["n65530", "n65533", "n70000", "n4000000000"] {
+        let e = sima::parse::parse(&src(n), Default::default()).unwrap_err();
+        assert!(e.to_string().contains("anchors go up to @n65529"), "{n}: {e}");
+    }
+    let p = sima::parse::parse(&src("n65529"), Default::default()).unwrap();
+    let c = compile(&p.functions[0], &|_: &str| None).unwrap();
+    assert_eq!(c.bhav.nodes.len(), 65530);
+    assert_eq!(c.bhav.nodes[65529].opcode, 0x1001);
+    assert!(c.bhav.try_to_bytes().is_ok());
+}

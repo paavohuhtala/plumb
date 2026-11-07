@@ -776,8 +776,15 @@ impl Lower<'_> {
             index.insert(x, at);
             Ok(())
         }
+        let max = sima::ast::MAX_NODES;
         for &x in &order {
             if let V::Node { anchor: Some(a), .. } = self.v[x] {
+                if a as usize >= max {
+                    return Err(format!(
+                        "anchor @n{a} is past @n{}, the last node a tree can have",
+                        max - 1
+                    ));
+                }
                 if x == entry && a != 0 {
                     return Err(format!("the first node is anchored at @n{a}, not @n0"));
                 }
@@ -799,6 +806,9 @@ impl Lower<'_> {
             place(&mut taken, &mut index, free, x)?;
         }
         let count = taken.len();
+        if count > max {
+            return Err(format!("{count} nodes; a tree has at most {max}"));
+        }
         let target = |v: usize| -> u16 {
             let v = canon[v];
             match self.v[v] {

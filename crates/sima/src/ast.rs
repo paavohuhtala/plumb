@@ -902,6 +902,10 @@ impl Compare {
     }
 }
 
+/// The most nodes a compiled tree has: every node index and the fall-off target stay below the
+/// exit codes, `0xFFFB` and up.
+pub const MAX_NODES: usize = 0xFFFA;
+
 /// `@n17` and `await`, which a call or primitive may carry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Marks {
