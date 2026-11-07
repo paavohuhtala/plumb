@@ -96,6 +96,12 @@ All scenegraph resources are RCOL containers. In each layout below, a named sub-
 - A CRES places its shapes through cShapeRefNodes, each a node in the transform tree whose shape index selects a SHPE among the header links. Shape vertices are local to their node, so compose the transforms from the root to each shape-ref node: drawers, clock hands and modular stair parts are offset this way (**Verified** by data). Single-shape objects are almost always at identity.
 - A SHPE maps subsets to TXMTs and names its GMND; the GMND links to the GMDC.
 - GMDC groups are triangle lists named by subset. Their opacity word is `0xFFFFFFFF` on ordinary surfaces and a small value on any translucent part (shadows, glass, glows), so find drop-shadow groups by name (`groundshadow`, `*wallshadow`) or material, not by opacity.
+- **Drop shadows** are six named groups (**RE**, `docs/local/r5/`):
+  - `groundshadow` and `wallshadow` show by default.
+  - `northwallshadow`, `southwallshadow`, `eastwallshadow` and `westwallshadow` are hidden when the model loads. On a lot, each is shown only where a wall runs along every tile its bounds cover.
+  - The object thumbnail hides all of them.
+  - A preview shows `groundshadow` and `wallshadow` and hides the four directional ones.
+- **`tsNoShadow`** lists subsets left out of the engine's rendered-shadow pass. That pass draws the model with every drop-shadow group and the `tsNoShadow` subsets hidden (**RE**). It doesn't affect how the object itself is drawn.
 - Stored vertices are the rest pose: morphs and joints are not needed for a static preview.
 
 **TXMT** (version 11): `cSGResource`, description, material type, `n × (name, value)` string pairs, and a texture name list. Property names match case-insensitively. Colours are comma-separated floats.
@@ -376,5 +382,5 @@ Each with what would settle it:
 
 1. Whether the thumbnail rig, which has no ambient light, uses plain `colour × intensity` (the lot formula with ambient 0), and whether objects receive the `Sims`-group eyefill. Settle by logging the constants while a buy-mode thumbnail renders.
 2. MMAT run time: how an object's state picks the `objectStateIndex` variant, and the order of swatches in design mode. Settle with RE of the material-state code behind primitive `0x6D` and the swatch panel.
-3. The wall UV generator and diagonal walls; how drop-shadow quads are placed and what `tsNoShadow` does. Settle with a capture of a wall's vertex buffer.
+3. The wall UV generator and diagonal walls. Settle with RE of the wall mesh builder or a capture of a wall's vertex buffer.
 4. The resource word hashed into custom floor and wall thumbnail keys. Settle with a breakpoint on the hash call.
