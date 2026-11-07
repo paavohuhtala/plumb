@@ -2,6 +2,7 @@
 import { useEditors } from "../lib/editors";
 import { navigate } from "../route";
 import { QueryState } from "../ui/Note";
+import { Tree } from "../ui/Tree";
 import { useDocs } from "../views/docs/docs";
 import styles from "../ui/Tree.module.css";
 
@@ -13,21 +14,14 @@ export function DocsTree({ prefix }: { prefix: string }) {
   if (docs.isPending || docs.error) return <QueryState query={docs} className={styles.note} />;
   const pages = docs.data.PAGES.filter((p) => p.id === prefix || p.id.startsWith(`${prefix}/`));
   return (
-    <div className={styles.tree}>
-      <ul className={styles.list}>
-        {pages.map((p) => (
-          <li key={p.id}>
-            <button
-              type="button"
-              className={styles.row}
-              aria-current={current === p.id || undefined}
-              onClick={() => navigate({ view: "docs", page: p.id })}
-            >
-              <span className={styles.name}>{p.title}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <Tree
+      label={prefix}
+      nodes={pages.map((p) => ({
+        id: p.id,
+        label: p.title,
+        current: current === p.id,
+        onActivate: () => navigate({ view: "docs", page: p.id }),
+      }))}
+    />
   );
 }

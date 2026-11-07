@@ -40,8 +40,8 @@ test("the search finds headings across the references", async ({ page, visit }) 
 test("the Documentation sidebar lists the references", async ({ page, visit }) => {
   await visit({ view: "home" });
   await page.getByRole("navigation", { name: "Sidebar views" }).getByRole("button", { name: "Documentation" }).click();
-  await page.getByRole("group", { name: "Formats" }).getByRole("button", { name: /^TTAB/ }).click();
+  await page.getByRole("group", { name: "Formats" }).getByRole("treeitem", { name: /^TTAB/ }).click();
   await expect(page).toHaveURL(/page=formats%2Fttab$/);
-  await page.getByRole("group", { name: "Guides" }).getByRole("button", { name: "Mod conflicts" }).click();
+  await page.getByRole("group", { name: "Guides" }).getByRole("treeitem", { name: "Mod conflicts" }).click();
   await expect(page).toHaveURL(/page=mod-conflicts$/);
 });

@@ -73,3 +73,21 @@ test("the bottom panel's tabs move with the arrow keys and name their panels", a
   await expect(panel.getByRole("tab", { name: "References" })).toHaveAttribute("aria-selected", "true");
   await expect(panel.getByRole("tabpanel", { name: "References" })).toContainText("Press X on a name");
 });
+
+test("the package filter opens the folders with matches and keeps the focus while typing", async ({ page, visit }) => {
+  await visit({ view: "home" });
+  const packages = page.getByRole("group", { name: "Packages" });
+  await packages.getByRole("button", { name: /Packages/ }).click();
+  const tree = packages.getByRole("tree", { name: "Packages" });
+  await expect(tree.getByRole("treeitem", { name: /^objects\.package/ })).toBeHidden();
+
+  const filter = packages.getByRole("searchbox", { name: "Filter packages" });
+  await filter.click();
+  await page.keyboard.type("objects");
+  // Every folder above a match is open, and typing never left the field.
+  await expect(tree.getByRole("treeitem", { name: /^objects\.package/ })).toBeVisible();
+  await expect(filter).toBeFocused();
+  await page.keyboard.type(".pack");
+  await expect(filter).toBeFocused();
+  await expect(tree.getByRole("treeitem", { name: /^objects\.package/ })).toBeVisible();
+});
