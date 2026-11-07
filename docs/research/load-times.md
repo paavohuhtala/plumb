@@ -1,6 +1,6 @@
 # Load times (Ultimate Collection executable)
 
-Where the time goes between starting the game and reaching Live mode on a lot, which functions it goes to, and what makes it shorter. On a fast machine the loading screens, not the loading, set most of the wait: each one plays a fixed-length animation and the game leaves it only when the animation ends ([Loading-screen animation](#loading-screen-animation)). The plugin replaces the game's allocator with mimalloc by default and carries a faster loading-screen animation and a faster RefPack decoder as options ([Load-time patches](#load-time-patches)).
+Where the time goes between starting the game and reaching Live mode on a lot, which functions it goes to, and what makes it shorter. On a fast machine the loading screens, not the loading, set most of the wait: each one plays an animation, and the game waits for it at every step ([Loading-screen animation](#loading-screen-animation)). The plugin replaces the game's allocator with mimalloc by default and carries a faster loading-screen animation and a faster RefPack decoder as options ([Load-time patches](#load-time-patches)).
 
 Tags:
 - **Measured**: timed in the game with the instruments below.
@@ -74,9 +74,14 @@ A WPR trace with context switches and ready-thread stacks shows what the main th
 - **Confirmed:** the startup, neighbourhood and lot loading screens show a window class of their own (vtable `0x11D5D10`) that plays a frame animation: the tiles revealing the picture and the progress bar.
   - `LoadScreenAnim_Update` adds the time since its last update (`Timer_Elapsed` (`0xEB90AB`), read at `0x427588`) to an accumulator, capped at four frame durations, and decodes one frame per frame duration (`LoadScreenAnim_DecodeFrame` (`0x4273B2`), `frme` chunks of 32×32 block deltas).
   - The progress bar is part of the animation, so it shows time, not progress.
-- **Measured:** the game leaves a loading screen only once its animation has ended (**inferred** from the timings; the code that waits is not mapped). In an unpatched load the neighbourhood's own work is done about 9.5 s after launch. From then until about 14.5 s the process does no file I/O and no worker thread runs. The main thread draws the loading screen at the display's rate and spends the rest of each frame in the prefetch pump's spin ([section 1](#1-resource-prefetch-pump-a-spin-until-the-frames-budget-is-spent)), or waiting in `Present` when the spin is cut.
-- **Measured:** the animation runs on loading screens only. Its update ran 524 times during startup and not at all in a minute at the main menu, in the neighbourhood view or on the lot.
-- About 5.5 s of the neighbourhood load and 2.6 s of the lot load are this wait. The Present waits in the critical-path table above are the same wait.
+- **Confirmed:** the animation plays at 30 frames a second up to an *end frame* that the screen's controller sets (`LoadScreenAnim_SetEndFrame`, `0x427792`), and stops there (`LoadScreenAnim_IsPlaying`, `0x4277BC`). The controllers wait for it to stop:
+  - **Startup screen** (153 frames): its controller (`StartupScreen_OnProgress`, `0x5AF720`) moves the end frame through stages, one per second of its own timer (`StartupScreen_StageEndFrames`, `0x13E4768`). When loading reports done, it sets the end frame to the last frame (`0x5AF93F`). The startup sequence (`Startup_Update`, `0x5AFC63`) then waits at `0x5B0CE4` until the animation stops before it goes on to the neighbourhood.
+  - **Neighbourhood and lot screens** (112 frames): the loader posts a progress message (`0x6DA2A629`) at each step and goes on only when it comes back. The screen's controller (`LoadingScreen_OnMessage`, `0x5B1A1F`) passes the first few back at once. After that it holds each one, sets the end frame 9 frames further, and its draw (`LoadingScreen_Draw`, `0x5B1937`) passes the message back once the animation has stopped. Each held step therefore costs at least 9 frames (0.3 s).
+- **Measured** (a probe on these functions, one run each, Testilaakso, all Downloads):
+  - Unpatched: loading reports done at 9.2 s. The startup animation then plays all 152 remaining frames, and its screen closes at 14.4 s. The neighbourhood screen holds 5 steps, 0.32 s apart, and the neighbourhood view is up at 16.6 s. The lot screen holds 14 steps.
+  - Factor 32: done at 9.7 s, startup screen closed at 10.1 s. The neighbourhood screen holds 15 steps, about 50 ms apart (three updates of four frames for nine frames), and the neighbourhood view is up at 11.4 s.
+- **Confirmed:** nothing else sees the scaled time. The timer is a member of the animation window (`+0xF8`), and only the window's own update, draw and end-frame methods use it. The patched call's result goes only into the accumulator. Every caller of `LoadScreenAnim_IsPlaying` in a load from launch to Live is one of the above or the window itself (probe, return addresses). The intro movies, travel between lots and Create-a-Sim were not traced.
+- About 5 s of the neighbourhood load is the startup animation playing out after the loading is done, and 2.6 s of the lot load is held steps. In the unpatched load the process does no file I/O from about 9.5 to 14.5 s. The main thread draws the loading screen and spends the rest of each frame in the prefetch pump's spin ([section 1](#1-resource-prefetch-pump-a-spin-until-the-frames-budget-is-spent)), or waiting in `Present` when the spin is cut. The Present waits in the critical-path table above are the same wait.
 
 ## Hotspots
 
@@ -256,6 +261,8 @@ Seconds since process creation, mean and range of three runs each, interleaved, 
 - The unpatched runs agree within 0.2 s. The patched ones spread by about 1 s: without the animation to wait for, the load is bound by work, which the user's other programs slow down.
 - Smoke runs with factor 32: 60 and 90 s of Live at ultra speed after the load, without problems.
 - With factor 32 the neighbourhood load is 4.5 s of indexing and reading (with 0.75 s of waiting for the segment lock, section 2) and then 3 s of building the neighbourhood view, of which about 1 s is the prefetch spin.
+- **What the animation hid** (screenshots at 0, 1, 3 and 10 s after the lot reports Live mode, unpatched, factor 32 and `skip`, one run each): at 1, 3 and 10 s the lot looks the same in all three, with no objects, sims or textures arriving late. At 0 s all three frames are black, which is the camera fading in. The neighbourhood view was not compared.
+- **Catching up at once** (`skip`, tested, not kept): lifting the four-frame cap (`0x4275B0`) and reading exactly the time up to the end frame decodes every frame due in one update. In one run the startup screen closed 0.48 s after loading was done (factor 32: 0.46 s), the neighbourhood screen took 0.8 s instead of 1.05 s, and the neighbourhood view was up at 11.5 s (factor 32: 11.4 s). Factor 32 is within about 0.3 s of the floor the animation sets, below the noise of single runs. An "end when loading is done" mode doesn't fit the neighbourhood and lot screens, which wait at every step, not just at the end.
 - Patch 7 on top of 6 couldn't be judged: the machine was busy during those runs (system CPU at 90–100% in one round), and loads to Live ranged from 15 to 50 s.
 
 ### Outcome
@@ -289,7 +296,9 @@ Seconds since process creation, mean and range of three runs each, interleaved, 
 ## Still to measure
 
 - **A long mimalloc session:** a play session with `plumb-memory.log`.
-- **The main menu.** These runs skip it with `-load`. The startup loading screen before it uses the same animation, so patch 6 should shorten it too (**inferred**).
+- **The main menu.** These runs skip it with `-load`. The startup loading screen comes before it, so patch 6 shortens it too (**inferred**).
+- **Patch 6 beyond the first load:** travel between lots, a sub-neighbourhood and Create-a-Sim. `plumb game` can't drive them yet: travel would need the lot-load message posted from a lot, which is untested, and Create-a-Sim a UI message that isn't known.
+- **The neighbourhood view after patch 6:** screenshots of the first seconds, as done for the lot.
 - **What the prefetch queue holds.** Which resource types it requests, and which object owns `ResPrefetch_PumpFrame`.
 - **The lot load's main-thread work.** It is CPU-bound; after the allocator, its largest parts are still to be broken down.
 

@@ -1,9 +1,10 @@
 //! `PLUMB_PATCH_LOADSCREEN=<factor>`: the loading screens' animation plays `<factor>` times as fast.
 //!
-//! The startup, neighbourhood and lot loading screens play a fixed-length animation (the tiles and
-//! the progress bar) in a window class of their own (vtable `0x11D5D10`), and the game leaves a
-//! loading screen only once its animation has ended. On a fast machine the animation, not the
-//! loading, decides when the neighbourhood or the lot appears.
+//! The startup, neighbourhood and lot loading screens play a frame animation (the tiles and the
+//! progress bar) in a window class of their own (vtable `0x11D5D10`). Their controllers give it an
+//! end frame and wait until it has played up to it: the startup screen before it moves on, the
+//! neighbourhood and lot screens before they pass each progress message on to the loader. On a
+//! fast machine the animation, not the loading, decides when the neighbourhood or the lot appears.
 //!
 //! The window's update (`0x427550`) adds the time since its last update to an accumulator and
 //! decodes one frame per frame duration in it, at most four per update. The patch multiplies the
