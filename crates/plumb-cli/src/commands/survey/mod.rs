@@ -79,6 +79,7 @@ impl Survey {
     pub fn run(self, cx: &Context) -> Result<()> {
         let config = cx.config()?;
         let out = self.out.unwrap_or_else(|| config.local_dir("survey"));
+        cx.check_output(&out)?;
         match self.kind {
             Kind::Inventory { recompress } => inventory::run(config, &out, recompress),
             Kind::Bhav => bhav::run(config, &out),

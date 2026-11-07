@@ -2,6 +2,7 @@ mod commands;
 mod config;
 mod context;
 mod corpus;
+mod paths;
 
 use std::path::PathBuf;
 
@@ -85,20 +86,20 @@ fn main() -> Result<()> {
         Command::Check(c) => c.run(&cx),
         Command::Convert(c) => c.run(&cx),
         Command::Fmt(c) => c.run(&cx),
-        Command::Set(c) => c.run(),
+        Command::Set(c) => c.run(&cx),
         Command::Extract(c) => c.run(&cx),
         Command::Clone(c) => c.run(&cx),
         Command::Fork(c) => c.run(&cx),
         Command::Revert(c) => c.run(&cx),
         Command::Resource(c) => c.run(&cx),
-        Command::Package(c) => c.run(),
+        Command::Package(c) => c.run(&cx),
         Command::Index(c) => c.run(&cx),
         Command::Daemon(c) => c.run(&cx),
         Command::Ide(c) => c.run(&cx),
         Command::Mcp => daemon::mcp(&cx),
         Command::Lsp => lsp::run(&cx),
         Command::Survey(c) => c.run(&cx),
-        Command::Lua(c) => c.run(),
+        Command::Lua(c) => c.run(&cx),
         Command::Game(c) => c.run(&cx),
         Command::Browse(c) => c.run(&cx),
         Command::Serve(c) => c.run(&cx),

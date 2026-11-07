@@ -2,7 +2,7 @@
 
 How UC's `Sims2EP9.exe` finds package files, registers them with the resource manager, and which copy of a resource it returns when several packages hold the same key. Behaviour only. **Confirmed** means read from the code; **tested** means also seen in the game; **inferred** means a reading that still needs a test.
 
-The in-game tests override the catalogue name of a base-game object with packages placed as described below and read which name the Buy catalogue shows; the packages come from `crates/plumb-cli/examples/ingame_tests.rs`. The registration order itself is logged without the UI: the game starts unattended on scratch user data ([game-automation.md](game-automation.md#isolation)), and a `cdb` breakpoint on the scanner's per-entry lookup of already registered paths prints every package path in scan order ([live-capture.md](live-capture.md)).
+The in-game tests override the catalogue name of a base-game object with packages placed as described below and read which name the Buy catalogue shows. The registration order itself is logged without the UI: the game starts unattended on scratch user data ([game-automation.md](game-automation.md#isolation)), and a `cdb` breakpoint on the scanner's per-entry lookup of already registered paths prints every package path in scan order ([live-capture.md](live-capture.md)).
 
 ## Summary
 

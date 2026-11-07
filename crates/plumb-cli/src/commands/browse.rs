@@ -151,6 +151,7 @@ impl Browse {
             (None, Some(config)) => config.local_dir("browse"),
             (None, None) => PathBuf::from("docs/local/browse"),
         };
+        cx.check_output(&out)?;
         run(
             config,
             &self.query,

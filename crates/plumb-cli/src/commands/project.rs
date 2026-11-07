@@ -30,6 +30,7 @@ pub struct Unpack {
 
 impl Unpack {
     pub fn run(self, cx: &Context) -> Result<()> {
+        cx.check_output(&self.out)?;
         let package = Package::open(&self.package)?;
         let game = if self.no_game_names {
             None
@@ -112,6 +113,7 @@ fn print_inherited(report: &source::BuildReport) {
 impl Build {
     pub fn run(self, cx: &Context) -> Result<()> {
         let dir = &self.source;
+        cx.check_output(&self.out)?;
         let tree = source::SourceTree::read(dir)?;
         let game = game_for(&tree, cx)?;
         let base = game.as_ref().map(|g| PackageSymbols::new(g));
@@ -120,6 +122,9 @@ impl Build {
             source::build_inheriting(&tree, base.as_ref(), Some(&sima_source::Compiler), colours.as_ref())?;
         std::fs::write(&self.out, writer.write()?)?;
         print_inherited(&report);
+        if !report.sidecars.is_empty() {
+            cx.check_output(dir)?;
+        }
         for (path, text) in &report.sidecars {
             let path = dir.join(path);
             match text {
@@ -193,6 +198,7 @@ pub struct Convert {
 impl Convert {
     pub fn run(self, cx: &Context) -> Result<()> {
         let dir = &self.source;
+        cx.check_output(dir)?;
         let mut tree = source::SourceTree::read(dir)?;
         let before = tree.files.clone();
         let game = game_for(&tree, cx)?;
@@ -231,8 +237,9 @@ pub struct Set {
 }
 
 impl Set {
-    pub fn run(self) -> Result<()> {
+    pub fn run(self, cx: &Context) -> Result<()> {
         let file = &self.file;
+        cx.check_output(file)?;
         let text = std::fs::read_to_string(file)?;
         let name = file.display().to_string();
         let edited = source::set_field(&name, &text, &self.key, self.value.as_deref())?.apply(&text);

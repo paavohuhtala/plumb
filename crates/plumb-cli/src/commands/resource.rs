@@ -195,6 +195,7 @@ impl Command {
         let out = match self {
             Self::Decompile { .. } | Self::Lua { .. } | Self::Saves(_) => unreachable!(),
             Self::Image { key, mip, out } => {
+                cx.check_output(&out)?;
                 let png = plumb_server::image::png(&index, &key, None, mip)?;
                 std::fs::write(&out, &png).with_context(|| format!("writing {}", out.display()))?;
                 format!("{key} mip {mip}: {} bytes to {}\n", png.len(), out.display())

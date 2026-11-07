@@ -26,7 +26,7 @@ A suite is a folder with `suite.toml` and the test package's [source tree](forma
 | `timed` | Timed tests, the controller, Sleep |
 
 ```toml
-name = "vm-basics"            # the package is ts2test-vm-basics.package
+name = "vm-basics"            # letters, digits, - and _; the package is ts2test-vm-basics.package
 
 [[test]]
 tree = 0x0F05
@@ -54,13 +54,13 @@ plumb game test <suite> --vm-only [--filter <text>] [--json]
 
 1. Build the package from `source/` in memory.
 2. List every file under the documents folder (size and modification time).
-3. Prepare a fresh scratch user-data folder under the user cache directory (`Plumb/game-test/<hood>`; [Isolation](research/game-automation.md#isolation)) and write `Downloads/ts2test-<suite>.package` into it. With `--reuse`, keep the folder a `--keep` run left, so tests can run on a scratch neighbourhood edited in between.
-4. Launch into the lot in Live mode, as `plumb game run` does. The lot stays paused; tests don't need the clock.
+3. Prepare a fresh scratch user-data folder under the user cache directory (`Plumb/game-test/<hood>`, where the hood is a letter and three digits; [Isolation](research/game-automation.md#isolation)) and write `Downloads/ts2test-<suite>.package` into it. With `--reuse`, keep the folder a `--keep` run left, so tests can run on a scratch neighbourhood edited in between.
+4. Launch into the lot in Live mode, as `plumb game run` does. The launcher and the game run in a job object that ends them if `plumb` itself ends, and Ctrl+C ends the game and goes on to the teardown. The lot stays paused; tests don't need the clock.
 5. Run each test and print a line for it: a `run_test` request, or for a timed test `push_test` and `timed_status` polls with the clock at ultra speed. The clock is paused again after the last test.
-6. Quit the game and delete the scratch folder, unless `--keep` is given. A game that had to be ended can hold its files for a few seconds, so the delete retries for up to 30.
+6. Quit the game and delete the scratch folder, unless `--keep` is given, however the run ended. The folder is deleted only once it resolves to a folder inside `Plumb/game-test`. A game that had to be ended can hold its files for a few seconds, so the delete retries for up to 30.
 7. List the documents folder again and fail if any file was added, changed or removed.
 
-The command exits non-zero when a test fails or the documents folder changed. With `--json` it prints one JSON document on stdout instead of the lines (they go to stderr): the suite name, per test the tree, name, `passed`, `result` (`true`, `false`, `error`, `timeout`, or `failed` when the harness couldn't run it), `me`, `reports`, `error`, `minutes` for a timed test and `message`, and `documents_changed`. It is the format for the daemon and CI. **Confirmed** in Testilaakso: the vm-basics suite passes unattended, 8 tests in about 40 seconds from launch to exit, and the documents folder is unchanged.
+The command exits non-zero when a test fails or the documents folder changed. With `--json` it prints one JSON document on stdout instead of the lines (they go to stderr): the suite name, per test the tree, name, `passed`, `result` (`true`, `false`, `error`, `timeout`, or `failed` when the harness couldn't run it), `me`, `reports`, `error`, `minutes` for a timed test and `message`, `documents_changed`, and `teardown`, the errors of the last two steps. The document is printed however the run ends, with the run's error in `error`. It is the format for the daemon and CI. **Confirmed** in Testilaakso: the vm-basics suite passes unattended, 8 tests in about 40 seconds from launch to exit, and the documents folder is unchanged.
 
 ## How a test runs
 

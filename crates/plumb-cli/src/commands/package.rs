@@ -14,6 +14,7 @@ use simantics_asm::{Context, assemble_with, disassemble};
 use plumb_source::PackageSymbols;
 
 use crate::commands::parse_hex;
+use crate::context;
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -49,7 +50,7 @@ pub enum Command {
 }
 
 impl Command {
-    pub fn run(self) -> Result<()> {
+    pub fn run(self, cx: &context::Context) -> Result<()> {
         match self {
             Self::Ls { package } => ls(&package),
             Self::Disasm {
@@ -57,13 +58,21 @@ impl Command {
                 group,
                 instance,
                 out,
-            } => disasm(&package, group, instance, out.as_deref()),
+            } => {
+                if let Some(out) = &out {
+                    cx.check_output(out)?;
+                }
+                disasm(&package, group, instance, out.as_deref())
+            }
             Self::Asm {
                 source,
                 group,
                 context,
                 out,
-            } => asm(&source, group, context.as_deref(), &out),
+            } => {
+                cx.check_output(&out)?;
+                asm(&source, group, context.as_deref(), &out)
+            }
         }
     }
 }

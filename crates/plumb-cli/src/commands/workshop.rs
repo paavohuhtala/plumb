@@ -36,6 +36,7 @@ pub struct Extract {
 
 impl Extract {
     pub fn run(self, cx: &Context) -> Result<()> {
+        cx.check_output(&self.out)?;
         extract(cx.config()?, &self.query, self.group, self.semiglobal, &self.out)
     }
 }

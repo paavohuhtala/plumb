@@ -16,9 +16,13 @@ use plumb_core::install::find_uc_packs;
 use serde_json::{Value, json};
 
 use crate::context::Context;
+use crate::paths;
 
 mod differential;
 mod harness;
+mod session;
+
+use session::{GameSession, Scratch, interrupted};
 
 /// The plugin's file in the loader's folder.
 const PLUGIN_FILE: &str = "plumb-debugger.asi";
@@ -64,7 +68,8 @@ pub enum Command {
 
 #[derive(Args)]
 pub struct Run {
-    /// The neighbourhood folder to load, e.g. `N004`; copied from the user's documents folder.
+    /// The neighbourhood folder to load, a letter and three digits such as `N004`; copied from the
+    /// user's documents folder.
     #[arg(long)]
     hood: String,
     /// The lot to load, by its name in the neighbourhood.
@@ -184,14 +189,17 @@ impl Run {
             "the game is already running; `plumb game stop` first"
         );
 
-        let root = scratch_root("game", &self.hood)?;
-        ensure!(
-            !root.starts_with(documents),
-            "the scratch folder must not be inside the documents folder"
-        );
-        prepare_user_data(documents, &root, &self.hood, self.fresh)?;
+        let scratch = Scratch::new("game", &self.hood)?;
+        cx.check_output(scratch.path())?;
+        if let Some(path) = &self.profile {
+            cx.check_output(path)?;
+        }
+        prepare_user_data(documents, &scratch, &self.hood, self.fresh)?;
         let profile = self.profile.clone();
-        let mut client = self.start(&root, &bin)?;
+        let mut launch = self.launch(scratch.path(), &bin)?;
+        launch.spawn().with_context(|| format!("starting {LAUNCHER}"))?;
+        eprintln!("started the game on {}", scratch.path().display());
+        let mut client = self.drive()?;
         println!("{}", client.request(json!({ "cmd": "state" }))?);
         if let Some(path) = profile {
             let report = client.request(json!({ "cmd": "profile" }))?;
@@ -203,16 +211,16 @@ impl Run {
         Ok(())
     }
 
-    /// Launches the game on a prepared scratch root and drives it to the requested lot, mode and
-    /// speed.
-    fn start(self, root: &Path, bin: &Path) -> Result<Client> {
+    /// The game's command line on a prepared scratch root, with the startup cheats written and the
+    /// plugin deployed.
+    fn launch(&self, root: &Path, bin: &Path) -> Result<Process> {
         let mut startup_cheats = self.startup_cheats.clone();
         if self.lot.is_some() && !startup_cheats.iter().any(|c| c == TESTING_CHEATS) {
             startup_cheats.insert(0, TESTING_CHEATS.to_owned());
         }
         write_startup_cheats(root, &startup_cheats)?;
-        let plugin = match self.plugin {
-            Some(path) => path,
+        let plugin = match &self.plugin {
+            Some(path) => path.clone(),
             None => default_plugin()?,
         };
         deploy_plugin(&plugin, &bin.join("mods"))?;
@@ -239,9 +247,11 @@ impl Run {
         if !self.profile_functions.is_empty() {
             launch.env("PLUMB_GAME_PROFILE_FUNCTIONS", self.profile_functions.join(","));
         }
-        launch.spawn().with_context(|| format!("starting {LAUNCHER}"))?;
-        eprintln!("started the game on {}", root.display());
+        Ok(launch)
+    }
 
+    /// Connects to the launched game and drives it to the requested lot, mode and speed.
+    fn drive(self) -> Result<Client> {
         let timeout = Duration::from_secs(self.timeout);
         let mut client = Client::connect(timeout)?;
         wait_for(&mut client, timeout, "the neighbourhood", |s| {
@@ -307,20 +317,11 @@ fn print_phases(report: &Value) {
     }
 }
 
-/// `Plumb/<kind>/<hood>` under the user cache directory.
-fn scratch_root(kind: &str, hood: &str) -> Result<PathBuf> {
-    Ok(dirs::cache_dir()
-        .context("no cache directory")?
-        .join("Plumb")
-        .join(kind)
-        .join(hood))
-}
-
 #[derive(Args)]
 pub struct Test {
     /// The suite folder: `suite.toml` and the test package's source tree in `source/`.
     suite: PathBuf,
-    /// The neighbourhood folder to copy and load, e.g. `N004`.
+    /// The neighbourhood folder to copy and load, a letter and three digits such as `N004`.
     #[arg(long, required_unless_present = "vm_only")]
     hood: Option<String>,
     /// The lot to run the tests on, by its name in the neighbourhood.
@@ -355,6 +356,7 @@ pub struct Test {
 /// `suite.toml`.
 #[derive(serde::Deserialize)]
 struct Suite {
+    /// A plain name (letters, digits, `-` and `_`), which names the test package.
     name: String,
     #[serde(rename = "test")]
     tests: Vec<SuiteTest>,
@@ -407,6 +409,11 @@ impl Test {
     fn run(self, cx: &Context) -> Result<()> {
         let suite: Suite =
             toml::from_str(&std::fs::read_to_string(self.suite.join("suite.toml"))?).context("reading suite.toml")?;
+        ensure!(
+            paths::is_slug(&suite.name),
+            "the suite's name {:?} must be letters, digits, - and _",
+            suite.name
+        );
         for test in &suite.tests {
             if let Expect::Exit(exit) = &test.expect {
                 ensure!(
@@ -438,28 +445,98 @@ impl Test {
             None
         };
 
-        let hood = self.hood.clone().context("--hood is required")?;
-        let config = cx.config()?;
-        let documents = config.user_dir.as_deref().context("user_dir isn't set in the config")?;
-        let bin = launcher_dir(&config.game_dir)?;
-        ensure!(
-            running_pipes()?.is_empty(),
-            "the game is already running; `plumb game stop` first"
-        );
+        let GameRun {
+            mut tests,
+            documents_changed,
+            teardown,
+        } = self.run_game(cx, &suite, package);
+        if interrupted() {
+            tests = Err(anyhow::anyhow!("interrupted"));
+        }
+        if let (Some(vm), Ok(results)) = (vm, tests.as_mut()) {
+            compare(results, vm, self.json);
+        }
+        if self.json {
+            let report = json!({
+                "suite": suite.name,
+                "tests": tests.as_ref().ok(),
+                "error": tests.as_ref().err().map(|e| format!("{e:#}")),
+                "documents_changed": documents_changed,
+                "teardown": teardown,
+            });
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        } else {
+            for error in &teardown {
+                eprintln!("teardown: {error}");
+            }
+        }
+        if let Some(changed) = &documents_changed {
+            ensure!(
+                changed.is_empty(),
+                "the documents folder changed: {}",
+                changed.join(", ")
+            );
+        }
+        ensure!(teardown.is_empty(), "the teardown failed: {}", teardown.join("; "));
+        let failures = tests?.iter().filter(|r| !r.passed).count();
+        ensure!(failures == 0, "{failures} of the suite's tests failed");
+        Ok(())
+    }
 
-        let root = scratch_root("game-test", &hood)?;
-        ensure!(
-            !root.starts_with(documents),
-            "the scratch folder must not be inside the documents folder"
-        );
-        let before = snapshot(documents)?;
-        prepare_user_data(documents, &root, &hood, !self.reuse)?;
+    /// Runs the suite in the game in a session, which tears down however the run ends.
+    fn run_game(&self, cx: &Context, suite: &Suite, package: Vec<u8>) -> GameRun {
+        let started = (|| {
+            let hood = self.hood.clone().context("--hood is required")?;
+            let config = cx.config()?;
+            let documents = config.user_dir.clone().context("user_dir isn't set in the config")?;
+            let bin = launcher_dir(&config.game_dir)?;
+            ensure!(
+                running_pipes()?.is_empty(),
+                "the game is already running; `plumb game stop` first"
+            );
+            let scratch = Scratch::new("game-test", &hood)?;
+            cx.check_output(scratch.path())?;
+            let session = GameSession::new(scratch, &documents, self.keep)?;
+            Ok((hood, documents, bin, session))
+        })();
+        let (hood, documents, bin, mut session) = match started {
+            Ok(started) => started,
+            Err(error) => {
+                return GameRun {
+                    tests: Err(error),
+                    documents_changed: None,
+                    teardown: Vec::new(),
+                };
+            }
+        };
+        let tests = self.run_in(&mut session, &documents, &hood, &bin, suite, package);
+        let teardown = session.finish();
+        GameRun {
+            tests,
+            documents_changed: teardown.documents_changed,
+            teardown: teardown.errors,
+        }
+    }
+
+    /// Prepares the session's scratch folder with the test package, launches the game into the
+    /// lot and runs the suite.
+    fn run_in(
+        &self,
+        session: &mut GameSession,
+        documents: &Path,
+        hood: &str,
+        bin: &Path,
+        suite: &Suite,
+        package: Vec<u8>,
+    ) -> Result<Vec<TestResult>> {
+        let root = session.scratch().path().to_owned();
+        prepare_user_data(documents, session.scratch(), hood, !self.reuse)?;
         let downloads = root.join("Downloads");
         std::fs::create_dir_all(&downloads)?;
         std::fs::write(downloads.join(format!("ts2test-{}.package", suite.name)), package)?;
 
         let run = Run {
-            hood,
+            hood: hood.to_owned(),
             lot: self.lot.clone(),
             mode: Some(Mode::Live),
             speed: None,
@@ -477,39 +554,22 @@ impl Test {
             wall: Duration::from_secs(self.timeout),
             json: self.json,
         };
-        let result = run.start(&root, &bin).and_then(|mut client| {
-            let results = run_suite(&mut client, &suite, &options);
-            if !self.keep {
-                stop(client)?;
-            }
-            results
-        });
-        if !self.keep {
-            remove_scratch(&root)?;
-        }
-        let changed = changes(&before, &snapshot(documents)?);
-        let mut result = result;
-        if let (Some(vm), Ok(results)) = (vm, result.as_mut()) {
-            compare(results, vm, self.json);
-        }
-        if self.json {
-            let report = json!({
-                "suite": suite.name,
-                "tests": result.as_ref().ok(),
-                "error": result.as_ref().err().map(|e| format!("{e:#}")),
-                "documents_changed": changed,
-            });
-            println!("{}", serde_json::to_string_pretty(&report)?);
-        }
-        ensure!(
-            changed.is_empty(),
-            "the documents folder changed: {}",
-            changed.join(", ")
-        );
-        let failures = result?.iter().filter(|r| !r.passed).count();
-        ensure!(failures == 0, "{failures} of the suite's tests failed");
-        Ok(())
+        let mut launch = run.launch(&root, bin)?;
+        session
+            .spawn(&mut launch)
+            .with_context(|| format!("starting {LAUNCHER}"))?;
+        eprintln!("started the game on {}", root.display());
+        let mut client = run.drive()?;
+        run_suite(&mut client, suite, &options)
     }
+}
+
+/// What a game run of a suite gave: the results or why there are none, and what the teardown
+/// found.
+struct GameRun {
+    tests: Result<Vec<TestResult>>,
+    documents_changed: Option<Vec<String>>,
+    teardown: Vec<String>,
 }
 
 impl Test {
@@ -814,12 +874,7 @@ fn set_speed(client: &mut Client, speed: Speed, timeout: Duration) -> Result<()>
 fn screenshot(cx: &Context, out: &Path) -> Result<()> {
     // The plugin writes the file, from the game's working folder.
     let out = std::path::absolute(out)?;
-    if let Some(documents) = cx.config()?.user_dir.as_deref() {
-        ensure!(
-            !out.starts_with(documents),
-            "screenshots must not go into the documents folder"
-        );
-    }
+    cx.check_output(&out)?;
     let reply = Client::connect_running()?.request(json!({ "cmd": "screenshot", "path": out }))?;
     println!("{}x{} {}", reply["width"], reply["height"], out.display());
     Ok(())
@@ -836,19 +891,6 @@ fn keep_std_handles_private() {
         };
         for id in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
             unsafe { SetHandleInformation(GetStdHandle(id), HANDLE_FLAG_INHERIT, 0) };
-        }
-    }
-}
-
-/// Deletes the scratch user data, retrying while a game that was just ended still holds files.
-fn remove_scratch(root: &Path) -> Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        match std::fs::remove_dir_all(root) {
-            Ok(()) => return Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(500)),
-            Err(error) => return Err(error).with_context(|| format!("deleting {}", root.display())),
         }
     }
 }
@@ -888,7 +930,7 @@ fn wait_for(client: &mut Client, timeout: Duration, what: &str, done: impl Fn(&V
         // While the game loads, its main thread can be busy for longer than a request waits.
         let state = match client.request(json!({ "cmd": "state" })) {
             Ok(state) => state,
-            Err(error) if Instant::now() <= deadline => {
+            Err(error) if Instant::now() <= deadline && !interrupted() => {
                 eprintln!("waiting for {what}: {error}");
                 std::thread::sleep(Duration::from_millis(500));
                 continue;
@@ -917,16 +959,15 @@ fn launcher_dir(game_dir: &Path) -> Result<PathBuf> {
 
 /// The scratch user data root: the neighbourhood, the neighbourhood manager, the user's settings
 /// and the accessory cache, copied from the documents folder, which is only read.
-fn prepare_user_data(documents: &Path, root: &Path, hood: &str, fresh: bool) -> Result<()> {
+fn prepare_user_data(documents: &Path, scratch: &Scratch, hood: &str, fresh: bool) -> Result<()> {
+    let root = scratch.path();
     let target = root.join("Neighborhoods").join(hood);
     if target.is_dir() && !fresh {
         return Ok(());
     }
     let source = documents.join("Neighborhoods").join(hood);
     ensure!(source.is_dir(), "no neighbourhood {}", source.display());
-    if root.exists() {
-        std::fs::remove_dir_all(root).with_context(|| format!("clearing {}", root.display()))?;
-    }
+    scratch.clear()?;
     copy_tree(&source, &target)?;
     copy_file(
         &documents.join("Neighborhoods/NeighborhoodManager.package"),
@@ -1025,6 +1066,7 @@ impl Client {
             {
                 return Ok(client);
             }
+            ensure!(!interrupted(), "interrupted");
             if Instant::now() > deadline {
                 bail!("the game's plugin didn't open its control channel; see mods/plumb-debugger.log");
             }
@@ -1053,6 +1095,7 @@ impl Client {
 
     /// Sends one request and returns the reply, or the plugin's error.
     fn request(&mut self, request: Value) -> Result<Value> {
+        ensure!(!interrupted(), "interrupted");
         let mut line = request.to_string();
         line.push('\n');
         self.writer.write_all(line.as_bytes())?;
