@@ -192,6 +192,8 @@ unsafe extern "system" fn present_hook(device: usize, source: usize, dest: usize
         if let Some(sender) = WAITING.lock().unwrap_or_else(|e| e.into_inner()).take() {
             let _ = sender.send(frame);
         }
+    } else if let Some(result) = unsafe { crate::patches::present::filter(device, source, dest, window, dirty) } {
+        return result;
     }
     let original: PresentFn = unsafe { std::mem::transmute(ORIGINAL_PRESENT.load(Ordering::Relaxed)) };
     unsafe { original(device, source, dest, window, dirty) }

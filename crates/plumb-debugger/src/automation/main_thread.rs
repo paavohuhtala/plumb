@@ -77,6 +77,9 @@ unsafe extern "system" fn peek_hook(msg: *mut MSG, window: HWND, first: u32, las
     if unsafe { GetCurrentThreadId() } == MAIN_THREAD.load(Ordering::Relaxed) && !RUNNING.swap(true, Ordering::Acquire)
     {
         crate::profile::on_pump();
+        if crate::patches::any() {
+            crate::patches::on_pump(super::engine::game_state_if_created().unwrap_or(0));
+        }
         loop {
             let job = QUEUE.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
             let Some(job) = job else { break };

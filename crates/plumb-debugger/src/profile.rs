@@ -342,6 +342,7 @@ pub fn report(files: usize) -> Result<Value, String> {
     Ok(json!({
         "timeline": timeline,
         "total_files": total_files,
+        "patches": crate::patches::report(),
         "files": stats.iter().take(files).map(file).collect::<Vec<_>>(),
         "dirs": dirs.iter().map(|(dir, d)| json!({
             "dir": dir, "files": d[0], "opens": d[1], "reads": d[2], "bytes": d[3], "ns": d[4], "main_ns": d[5],

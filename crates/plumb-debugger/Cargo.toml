@@ -12,6 +12,7 @@ crate-type = ["cdylib"]
 cc = "1"
 
 [target.'cfg(all(windows, target_arch = "x86"))'.dependencies]
+libmimalloc-sys = { version = "0.1.49", features = ["extended", "v2"] }
 minhook = "0.9"
 png.workspace = true
 serde.workspace = true
@@ -25,6 +26,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Memory",
     "Win32_System_Performance",
     "Win32_System_Pipes",
+    "Win32_System_ProcessStatus",
     "Win32_System_Diagnostics_Debug",
     "Win32_System_Kernel",
     "Win32_System_LibraryLoader",

@@ -78,7 +78,7 @@ The interpreter stays useful next to this: it runs without the game, on a mocked
 
 ### Control channel
 
-The plugin serves `\\.\pipe\plumb-game-<process ID>`: local clients only, one at a time, a JSON request per line and a JSON reply per line. Every reply has `ok`; a failed request has `ok: false` and `error`. Requests run on the game's main thread and fail after 10 seconds if it doesn't get to them.
+The plugin serves `\\.\pipe\plumb-game-<process ID>`: local clients only, several at once (each on its own thread), a JSON request per line and a JSON reply per line. Every reply has `ok`; a failed request has `ok: false` and `error`. Requests run on the game's main thread and fail after 10 seconds if it doesn't get to them.
 
 | Request | Reply | Notes |
 |---|---|---|
@@ -88,7 +88,7 @@ The plugin serves `\\.\pipe\plumb-game-<process ID>`: local clients only, one at
 | `{"cmd":"post","type":N,"data1":N,"data2":N}` | | Posts a framework message, as the UI's key bindings do |
 | `{"cmd":"screenshot","path":"…"}` | `width`, `height` | Writes the next frame to `path` as a PNG. The plugin hooks `Direct3DCreate9`, the device's creation and its `Present`, and copies the back buffer just before the frame is presented, so the image is exactly what the game shows, UI included. It works while the window is covered or unfocused |
 | `{"cmd":"objects"}`, `{"cmd":"run_test",…}` | | The lot's objects, and running a test tree on one: [in-game-tests.md](in-game-tests.md#control-channel) |
-| `{"cmd":"profile","files":N}` | `timeline`, `files`, `dirs`, `total_files` | The load profile, when the game was started with `PLUMB_GAME_PROFILE=1`: [load-times.md](research/load-times.md#instruments) |
+| `{"cmd":"profile","files":N}` | `timeline`, `files`, `dirs`, `total_files`, `patches` | The load profile, when the game was started with `PLUMB_GAME_PROFILE=1`, and the counters of the experimental load-time patches: [load-times.md](research/load-times.md#instruments) |
 
 The launcher sets `PLUMB_GAME_SKIP_INTRO=1` in the game's environment to skip the intro movies, since they play before any client can connect, and `PLUMB_GAME_SKIP_NOTICE=1` to skip the pack notice, which keeps the game paused ([game-automation.md](research/game-automation.md#pause-and-speed)).
 

@@ -1,5 +1,6 @@
 //! The control channel: a named pipe, `\\.\pipe\plumb-game-<process ID>`, carrying one JSON
-//! request per line and one JSON reply per line. One client at a time; local clients only.
+//! request per line and one JSON reply per line. Several clients at once, each on its own thread;
+//! local clients only.
 //! Protocol: `docs/debugger.md#control-channel`.
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -10,7 +11,7 @@ use windows_sys::Win32::Foundation::{CloseHandle, ERROR_PIPE_CONNECTED, GetLastE
 use windows_sys::Win32::Storage::FileSystem::{FlushFileBuffers, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile};
 use windows_sys::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
-    PIPE_TYPE_BYTE, PIPE_WAIT,
+    PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
 };
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 
@@ -43,7 +44,7 @@ fn serve() {
                 name.as_ptr(),
                 PIPE_ACCESS_DUPLEX,
                 PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-                1,
+                PIPE_UNLIMITED_INSTANCES,
                 BUFFER,
                 BUFFER,
                 0,
@@ -58,13 +59,22 @@ fn serve() {
         }
         let connected = unsafe { ConnectNamedPipe(pipe, std::ptr::null_mut()) } != 0
             || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
-        if connected {
+        if !connected {
+            unsafe { CloseHandle(pipe) };
+            continue;
+        }
+        // Each client gets its own thread, so a screenshot can be taken while `plumb game run`
+        // is still connected.
+        let pipe = pipe as usize;
+        std::thread::spawn(move || {
+            profile::own_thread();
+            let pipe = pipe as HANDLE;
             session(Pipe(pipe));
-        }
-        unsafe {
-            DisconnectNamedPipe(pipe);
-            CloseHandle(pipe);
-        }
+            unsafe {
+                DisconnectNamedPipe(pipe);
+                CloseHandle(pipe);
+            }
+        });
     }
 }
 

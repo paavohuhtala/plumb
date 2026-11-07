@@ -1,6 +1,6 @@
 # Load times (Ultimate Collection executable)
 
-Where the time goes between starting the game and reaching Live mode on a lot, which functions it goes to, and what could make it shorter. Fixes here are candidates only: building a speedup patch needs a proposal first.
+Where the time goes between starting the game and reaching Live mode on a lot, which functions it goes to, and what makes it shorter. The plugin carries experimental patches for the main hotspots, each off unless its environment variable is set ([Experimental patches](#experimental-patches)).
 
 Tags:
 - **Measured**: timed in the game with the instruments below.
@@ -50,7 +50,23 @@ Detours on `CreateFileA/W`, `ReadFile`, `SetFilePointer`, `FindFirstFileA`/`Find
 - **Directory listings.** 4,700 `FindFirstFileA`/`FindNextFileA` calls, 0.2 s.
 - **Groups.cache.** There is none: the user's Documents has none, and neither has the scratch copy. So `TSPersist_LoadGroupsCache` has nothing to read.
 
-With a warm cache, file I/O is a small share of the load. Cold-cache numbers need an elevated run, which flushes the standby list ([below](#still-to-measure)).
+With a warm cache, file I/O is a small share of the load.
+
+## Critical path
+
+A WPR trace with context switches and ready-thread stacks shows what the main thread waits for and who wakes it (**measured**, one warm and one cold run under tracing, full set; tracing adds about 3 s):
+
+| Phase | Main thread runs | Waits | Main waits |
+|---|---|---|---|
+| B. Startup → neighbourhood | 12.0 of 16.8 s | 4.8 s | 2.6–2.8 s in `Present`, woken by `dwm.exe`; 1.75 s in `Mutex_Lock` on the segment lock, woken by the background loader's unlock |
+| D. Lot loading | 6.9 of 8.0 s | 0.8 s | 0.45 s in `Present`; 0.5 s in a wait at `0x1EE97DC` |
+
+- **The lot load is CPU-bound** on the main thread. Speeding it up means less main-thread work, not fewer waits.
+- **Cold cache** (standby list purged first): 36.5 s against 32.3 s warm under the same tracing.
+  - The extra 4.2 s is almost all in phase B.
+  - The segment-lock wait grows to 3.1 s, because the background loader holding it reads from disk.
+  - The main thread's own reads wait 0.7 s, through SecuROM's `ReadFile` stub at `0x1EBF00F`.
+  - The disk serves 99 MB in 1.4 s in phase B, 21 MB in 0.4 s in phase D.
 
 ## Hotspots
 
@@ -62,22 +78,22 @@ Main-thread shares come from flat sampling at about 470 Hz with no instrumentati
 | Prefetch pump `ResPrefetch_PumpFrame` (`0x7DB670`), inclusive | 4.6 s | 15% |
 | of which the request-list scan `ResMgr_RequestListFindKey` (`0x74D330`) | 3.3 s | 11% |
 | `TSPersist_FindDBSegmentForKey`, inclusive | 3.2 s | 11% |
-| Waiting inside `DrawIndexedPrimitive` (`D3D_DrawIndexedPrimitiveChecked` (`0x6A4ED0`)) | 2.3 s | 8% |
+| Waiting under the renderer (sampled inside `D3D_DrawIndexedPrimitiveChecked` (`0x6A4ED0`); the ETW trace places it in `Present`) | 2.3 s | 8% |
 | `EnterCriticalSection` wrapper `Mutex_Lock` (`0x417A77`), inclusive | 2.2 s | 7% |
 | `PersistResMgr_EnumerateDBSegments` | 0.7 s | 2% |
+| RefPack decoder `RefPack_Decompress` (`0xEC7728`) | 0.5 s | 2% |
 
-### 1. Resource prefetch queue: quadratic, and fed by custom content
+### 1. Resource prefetch pump: a spin until the frame's budget is spent
 
 - **Confirmed:** `ResPrefetch_PumpFrame` is a per-frame method of a large object (vtable slot at `0x121E2B0`).
-  - It moves up to 1,000 queued resource keys per frame from a pending list into a request list, requesting each through the resource manager's slot `0x18` (`ResMgr_RequestResource` (`0x74DDD0`)).
-  - Then, for at most 10 ms per frame, it delivers keys whose resources have loaded. For every key still waiting it requests the whole remaining list again.
-- **Confirmed:** each request (`ResMgr_RequestResource` → `ResMgr_RequestListAddOrMerge`) first looks for the key in the manager's request list with `ResMgr_RequestListFindKey`.
-  - That function is a linear walk of a linked list comparing 16-byte keys (type, group, instance, high instance).
-  - So each frame costs O(pending × requested) key comparisons.
+  - It moves up to 1,000 queued resource keys per frame from a pending list into a request list (`+0x138`), requesting each through the resource manager's slot `0x18` (`ResMgr_RequestResource` (`0x74DDD0`)).
+  - It then delivers the head of the request list while it has loaded (slot `0x20`).
+  - When the head hasn't loaded and isn't in flight (slot `0x24`), it requests every key in the list again, then checks the head again. It repeats this until 10 ms of the frame have passed (`cmp eax, 0xA` after the elapsed-time call at `0x7DB754`).
+- **Confirmed:** each request first asks the resource cache whether the key is loaded, then (`ResMgr_RequestListAddOrMerge`) looks for the key in the manager's request list with `ResMgr_RequestListFindKey`, a linear walk of a linked list comparing 16-byte keys (type, group, instance, high instance).
 - **Measured:**
-  - With the full set: 1.2 million requests, 3.3 s of main-thread time in the scan, 4.6 s in the pump. In the lot load, exactly 1,000 requests per frame.
-  - With empty Downloads: the pump takes 0.3 s. The queue is filled from custom content.
-- **Inferred:** fixing it frees main-thread time but on this machine shortens the load little, because the time it takes is time the main thread would otherwise spend waiting. It matters more on slower CPUs and with larger Downloads folders.
+  - With the full set: 1.2 million requests, 3.3 s of main-thread time in the list walk, 3.9–4.6 s in the pump over 1,100 frames; 145 of them run the full 10 ms. With empty Downloads the pump takes 0.3 s: the queue is filled from custom content.
+  - 57,000 of the load's 525,000 segment lookups (section 2) come from inside the pump, as many with the spin cut short as without: they come from the first request of each key, not from the re-requests.
+- A faster request-list index wouldn't save time: the spin runs until 10 ms are gone either way, only with more passes. Patch 1 cuts the spin instead, and gains nothing ([Experimental patches](#experimental-patches)).
 
 ### 2. Segment lookup: every package asked, under a lock
 
@@ -86,26 +102,41 @@ Main-thread shares come from flat sampling at about 470 Hz with no instrumentati
   - Each segment's check takes its critical section through `Mutex_Lock`.
 - **Measured:** 525,000 lookups. `Mutex_Lock` ran 50 million times, about 95 segments asked per lookup, against 2,276 registered segments.
   - The lookups come mostly through `sub_737740` (167,000 calls), and that cost grows with the number of packages.
+- **Measured:** the groups' lists hold up to 628 segments. Of the 370,000 lookups in phase B, 150,000 are of distinct keys; the rest repeat one.
 - **Measured:** one lock wait in phase B lasted 1.45 s.
   - The main thread blocks in `TSPersist_FindDBSegmentForKey` while `TSPersist_BackgroundLoadThread` (1.49 s) runs `TSPersist_LoadResourceFolders` and holds the lock.
-  - The main thread spends that second idle.
+  - The main thread spends that second idle. The ETW trace puts the segment-lock waits at 1.75 s warm and 3.1 s cold ([Critical path](#critical-path)).
 
 ### 3. Allocator
 
-- **Confirmed:** `Mem_Alloc` (`operator new`-style, one argument) calls `sub_41a02d`, and `Mem_Free` (free, skipping null) calls `sub_4194d3`.
-  - Both are jumps through pointers that are filled at run time (`0x1EBD56C`, `0x1EB7AE4`).
-- **Measured:** the samples under them land in code in the `.securom` section (`0x1EC3B40`–`0x1ED7534`, `0x2450000`–`0x2471603`), where Binary Ninja has no functions.
-- **Measured:** 27.8 million allocations and 25.4 million frees during one load, 16% of the main thread's time.
-- **Inferred:** this is the CRT or EA heap behind a protection-era redirection. Which allocator it is, and whether the game reads its statistics, is still to be found.
+- **Confirmed:** the game allocates through one allocator object (`0x14786D0`) with four methods, each a thunk `jmp [slot]`:
 
-### 4. Waits under the renderer
+  | Thunk | Slot | Method |
+  |---|---|---|
+  | `0x41A02D` | `0x1EBD56C` | allocate `(size, flags)`; callers pass flags 0 except a few in the resource code |
+  | `0x4194D3` | `0x1EB7AE4` | free `(block)` |
+  | `0x41A067` | `0x1EB894C` | aligned allocate `(a, b, 0)`, from `sub_40e94a` only (the GZ allocator service's slot `0x14`) |
+  | `0x41961D` | `0x1EBCAA0` | constructor, from a static initializer |
 
-- **Confirmed:** `D3D_DrawIndexedPrimitiveChecked` calls `IDirect3DDevice9::DrawIndexedPrimitive` (slot `0x148`).
-- **Measured:** in phase B the main thread waits inside it for 2–3 s, at 11–14.5 s, while the NVIDIA driver's threads and `nvgpucomp32.dll` (its shader compiler) are busy.
-  - **Inferred**: the driver compiling shaders on first use. It repeats on warm runs, so the driver's shader cache doesn't keep them.
-- **Measured:** in the lot load with empty Downloads, the main thread spends 36% waiting on an event under the renderer (`sub_e9e864`). The heuristic stacks don't show who signals it, so the lot load's critical path isn't identified yet.
+  `Mem_Alloc` (`0x40E923`), `Mem_Free` (`0x40E934`) and the GZ allocator service (vtable `0x1248BB0`) all end in these. There is no realloc or size query, and no other code reads the allocator's state.
+- **Confirmed:** the slots point into `.securom` stubs of the form `push <data>; call 0x15539E0`, SecuROM's virtualized code. SecuROM fills the slots at startup, so their values on disk differ from those at run time (**measured**).
+- **Measured:** 27.8 million allocations and 25.4 million frees during one load, 16% of the main thread's time. The game's blocks are 8-byte aligned.
 
-### 5. Startup (phase A)
+### 4. Waits for the display
+
+- **Measured (ETW):** in phase B the main thread waits 2.6–2.8 s in `IDirect3DDevice9::Present` (returning to `0x6A6E2A` in `sub_6a6d20`), about 900 times, each time woken by `dwm.exe`. That is display pacing: the game presents a frame on every pass of its loading loop, and each `Present` waits for the compositor.
+- The sampler placed the same waits inside `DrawIndexedPrimitive`, because its heuristic stacks miss the `Present` frame. They aren't shader compiles.
+- **Measured:** skipping `Present` while loading (patch 4) removes those waits but doesn't shorten the load: the loading loop then waits elsewhere ([below](#experimental-patches)).
+
+### 5. RefPack decoder
+
+- **Confirmed:** `RefPack_Decompress` (`0xEC7728`, cdecl `(src, *consumed, dst, capacity)`) decodes every compressed resource. Its only caller, the resource read wrapper `0xEC7D94`, passes the stream after its 4-byte length and guards the call with SEH.
+  - The header is two flag bytes, three more if bit 0 of the first is set, then a three-byte size. The flag for four-byte sizes is ignored.
+  - Before each command it subtracts the bytes the command writes from `capacity` and returns -1 if that goes negative. A stop command returns the size from the header.
+  - Nothing checks the input's bounds or the back-reference distances, and it copies one byte at a time.
+- **Measured:** 172,000–194,000 streams and 600 MB per load to Live, 0.5 s of the main thread's time.
+
+### 6. Startup (phase A)
 
 - **Measured:** about 2 s of the 4 s is Direct3D and driver work (`NtGdiDdDDI*` calls: device, context and queue creation).
 - **Measured:** about 1.3 s is a message wait in `sub_dc3dd1` before the state machine exists.
@@ -118,37 +149,89 @@ Main-thread shares come from flat sampling at about 470 Hz with no instrumentati
   - Worker threads sleep about 50 s in all, while waiting for work.
 - **Bulk I/O when cached.**
 
-## Candidate fixes
+## Experimental patches
 
-Gains are main-thread seconds on this machine (full set, warm). Wall-time gains need A/B runs, because much of the main thread's busy time overlaps waits.
+The plugin (`crates/plumb-debugger/src/patches/`) carries one patch per hotspot. Each is off unless its environment variable is set when the game starts, and checks the bytes it changes first. `plumb game run` passes the variables through. `plumb game run --profile` reports each patch's counters under `patches`, and the plugin's log repeats them every 10 seconds.
 
-| # | Fix | Kind | Main-thread time | Wall gain here | Risk |
-|---|---|---|---|---|---|
-| 1 | Hash index for the prefetch request list, so the scan in `ResMgr_RequestListFindKey` is O(1); or skip re-requesting keys already in flight | `.asi` | 3–4.5 s | small (**inferred**), more on slower CPUs and bigger Downloads | low to medium: the list's other insert and remove points must keep the index |
-| 2 | Replace the allocator behind `Mem_Alloc`/`Mem_Free` (and realloc, msize) with mimalloc or similar | `.asi` | up to 4.7 s, less the new allocator's own cost | unknown | medium: frees of blocks allocated before the hook, `_msize`/`_expand` callers, any memory statistics the game shows or uses for decisions |
-| 3 | Per-key segment index for `TSPersist_FindDBSegmentForKey` (key → segment, rebuilt on segment register and unregister), avoiding one lock per segment | `.asi` | 2–3 s | likely part of phase B | medium: load-order semantics must be kept exactly (first segment in group order wins) |
-| 4 | Don't hold the segment lock across `TSPersist_LoadResourceFolders`, or let the main thread work on something else meanwhile | `.asi` | 1.45 s of waiting | up to 1.4 s | high: threading |
-| 5 | Persist the driver's shader compiles: DXVK (Vulkan, with its pipeline cache) or the driver's shader-cache setting | non-DLL | 2–3 s of waiting | up to 2–3 s (**inferred**) | low to test; DXVK changes rendering |
-| 6 | Merge Downloads packages (CCMerger) | non-DLL | fewer segments for fix 3's cost, fewer opens | small warm, more cold | low |
-| 7 | Exclude the game's Documents and install folders from real-time antivirus scanning | non-DLL | | up to 2.4 s the first time after files change | user's choice |
+| # | Variable | What it does |
+|---|---|---|
+| 1 | `PLUMB_PATCH_PREFETCH=onepass` | The prefetch pump ends its frame once a re-request pass leaves the head unchanged, instead of spinning to 10 ms (`budget:<ms>` sets the budget instead, `count` only counts) |
+| 2 | `PLUMB_PATCH_ALLOC=mimalloc` | The allocate and free slots point at mimalloc. Allocations with flags 0 come from mimalloc, 16-byte aligned; flagged and aligned allocations stay with the game's allocator. A free goes to mimalloc when mimalloc owns the block (`mi_is_in_heap_region`) and to the game's free otherwise, so blocks from before the patch are freed where they came from. The slots' run-time values are kept as the originals |
+| 3 | `PLUMB_PATCH_SEGMENTS=memo` | While loading (outside the neighbourhood view and lots), `TSPersist_FindDBSegmentForKey` remembers which position in the group's list answered for each key, or that none did. A remembered position is used only while the list has the same storage and length and the same segment there, and that segment is asked again. Any state change forgets everything (`count` only counts) |
+| 4 | `PLUMB_PATCH_PRESENT_THROTTLE=<ms>` | While loading, presents at most one frame per `<ms>` and returns `D3D_OK` for the rest. `nowait` presents through the swap chain with `D3DPRESENT_DONOTWAIT` instead |
+| 5 | `PLUMB_PATCH_REFPACK=1` | `RefPack_Decompress` replaced by a clone with word-sized copies (`decode.rs`) that behaves the same on every input; `verify` runs both and counts differences |
+
+### Checks
+
+- **Live:** every run below continued with two minutes of Live at ultra speed (the household's needs filled and their decay off, since nothing is saved), then a state check and a screenshot. No run crashed or left the lot, including the two- and three-minute smoke runs of each patch alone.
+- **Allocator:** 30 million allocations from mimalloc per load to Live, and 36 frees routed back to the game's allocator by then (808 after three minutes of Live). The slots still pointed at the patch at the end of every run.
+- **RefPack decoder:**
+  - In game, `verify` compared 193,724 streams (605 MB) over a load and 90 s of Live: no differences in result, consumed count or output.
+  - Offline, the clone matched plumb-core's decoder on all 2,820,121 compressed resources in the install and the Downloads copy (21.7 GB decoded), with the consumed count equal to the stream length every time.
+- **Present throttle:** the loading screen still repaints (a screenshot 12 s in shows the animated loading screen), and frames are presented as usual once the neighbourhood view or a lot is up.
+- **`nowait`:** `Present` with `D3DPRESENT_DONOTWAIT` never reported the GPU busy, so it presented every frame and waited as before (1.4 s inside it). It is no alternative to the throttle here.
+
+### A/B results
+
+Seconds since process creation, mean and range of three runs each, warm cache, Testilaakso, interleaved round by round on an otherwise idle machine at night (**measured**):
+
+| Configuration | To neighbourhood | Lot load | To Live | Gain |
+|---|---|---|---|---|
+| Off | 20.4 (20.3–20.6) | 8.2 (8.1–8.3) | 31.6 (31.4–31.8) | |
+| 1 Prefetch one pass | 20.5 (20.3–20.6) | 8.1 (8.0–8.3) | 31.6 (31.5–31.6) | none |
+| 2 mimalloc | 17.7 (17.6–17.8) | 7.2 (7.0–7.5) | 27.2 (26.9–27.7) | **−4.3 s** |
+| 3 Segment memo | 20.5 (20.2–20.6) | 8.0 (7.8–8.2) | 31.4 (31.0–31.7) | −0.2 s, within noise |
+| 4 Present throttle, 100 ms | 19.3 (19.2–19.3) | 7.1 (6.9–7.5) | 29.3 (29.0–29.6) | −2.3 s (see below) |
+| 5 RefPack decoder | 20.3 (20.2–20.4) | 8.4 (8.3–8.5) | 31.6 (31.4–31.6) | none |
+| 1 + 4 | 19.3 (19.2–19.3) | 7.0 (6.9–7.2) | 29.2 (29.1–29.4) | −2.3 s, as 4 alone |
+| All five | 16.9 (16.8–16.9) | 5.8 (5.6–6.2) | **25.0 (24.7–25.6)** | **−6.5 s (21%)** |
+| Off, no Downloads | 20.3 (20.3–20.4) | 8.0 (8.0–8.0) | 31.2 (31.2–31.3) | |
+| All five, no Downloads | 16.8 (16.7–16.9) | 6.1 (6.0–6.3) | 25.3 (25.2–25.4) | −6.0 s |
+
+- **Day and night differ.**
+  - Daytime runs, with the display on and the machine in use, reached Live in 28.5–29.9 s unpatched.
+  - In those runs the Present throttle gained nothing (29.1 and 29.4 s), and mimalloc reached Live in 27.1 s.
+  - **Inferred:** with the display asleep, each `Present` waits longer. That slows the unpatched night runs and gives the throttle its gain.
+  - The throttle's gain needs measuring with the display on; mimalloc's holds in both.
+- **Prefetch one pass:** the pump does end early (870–1,650 frames cut per load), but the segment lookups made inside the pump stay at 57,000, as unpatched. So the spin isn't what takes the segment locks; the pump's first requests are. Nor does it change the main thread's work enough to show.
+- **Segment memo:** 207,000–239,000 of 482,000–525,000 lookups are answered from the memo, at 1.6–2.2 s spent in the patch's own path. Its own cost (the hash map and the extra lock) takes most of what it saves, and the lookups that remain are each key's first.
+- **RefPack decoder:** 0.26 s for 171,000 streams against 0.45 s for the game's decoder (function timer, same load). That is 1.7 times as fast and 0.2 s of main-thread time, too little to show in wall time.
+- **Memory:** with mimalloc the process holds about 560 MB at Live against 500 MB, and 650–670 MB after two minutes of Live against about 480 MB, peaking at 690 MB against 530 MB. mimalloc keeps freed memory for reuse and allocates 16-byte aligned blocks where the game's were 8, so the game's address space use grows by about a third.
+
+### Recommendation
+
+- **2, mimalloc: keep, and make it the default** once a longer session is checked.
+  - The check: an hour of Live and several lot changes, watching private bytes against the game's 32-bit address space (4 GB with the large-address flag). mimalloc's purge delay is the knob if memory keeps growing.
+  - It is the one patch that saves seconds by day and by night, and it touches no game logic.
+- **4, Present throttle: keep as an option, not the default,** until a daytime A/B shows a gain with the display on. It is cheap, and the loading screen still repaints.
+- **5, RefPack decoder: keep as an option.** It is verified equivalent and faster, but saves only 0.2 s per load; it matters more for streaming in Live and in Create-a-Sim.
+- **1, prefetch one pass, and 3, segment memo: drop.** Neither shortens the load, and the memo needs a correctness argument (first segment wins) for nothing.
+- What remains: the segment lock held by the background loader ([Other fixes](#other-fixes)) and the CPU-bound lot load.
+
+## Other fixes
+
+| Fix | Kind | Gain | Risk |
+|---|---|---|---|
+| Don't hold the segment lock across `TSPersist_LoadResourceFolders`, or let the main thread work on something else meanwhile | `.asi` | up to 1.75 s warm and 3.1 s cold of main-thread waiting | high: threading |
+| DXVK (Vulkan, with its own presentation and pipeline cache) | non-DLL | **inferred**: removes the `Present` pacing the throttle works around | low to test; changes rendering |
+| Merge Downloads packages (CCMerger) | non-DLL | fewer segments and opens; small warm, more cold | low |
+| Exclude the game's Documents and install folders from real-time antivirus scanning | non-DLL | up to 2.4 s the first time after files change | user's choice |
 
 ## Community knowledge
 
-- **Shrinking Downloads.** The usual advice is to merge or thin out Downloads, and to remove unused neighbourhoods ([forum thread](https://forums.ea.com/discussions/the-sims-2-en/how-to-make-my-game-running-faster-with-cc/1454339/replies/1454342), [CCMerger](https://modthesims.info/d/648473)). Fix 3's cost grows with the number of packages, and merging reduces it; the warm-cache measurements show no wall-time effect on this machine.
-- **Smooth Patch** (LazyDuchess) changes the game's processing speed and claims faster loading in CAS, CAS-style screens and Buy/Build, not in neighbourhood or lot loads ([MTS](https://modthesims.info/d/658759)).
+- **Shrinking Downloads.** The usual advice is to merge or thin out Downloads, and to remove unused neighbourhoods ([forum thread](https://forums.ea.com/discussions/the-sims-2-en/how-to-make-my-game-running-faster-with-cc/1454339/replies/1454342), [CCMerger](https://modthesims.info/d/648473)). The segment lookup's cost grows with the number of packages, and merging reduces it; the warm-cache measurements show no wall-time effect on this machine.
 - **Sims2RPC** has no loading option ([MTS](https://modthesims.info/d/648220/)).
 - **TS2 Extender** turns `Groups.cache` off by default ([r4-extender-sims2tools-mermaid.md](r4-extender-sims2tools-mermaid.md)).
 - **DXVK** is recommended for long load screens on newer AMD cards ([TS2 Starter Pack](https://voicemxil.github.io/TS2-Starter-Pack)).
 - **Graphics Rules Maker** and the 4 GB patch address crashes and texture memory, not load time.
-- No existing plugin replaces the slow paths found here.
+- No existing TS2 plugin replaces the slow paths found here. Sims3SettingsSetter, a TS3 plugin, replaces that game's allocator with mimalloc and its RefPack decoder with a SIMD one ([GitHub](https://github.com/sims3fiend/Sims3SettingsSetter)). TS2's code differs, but the same two ideas apply (patches 2 and 5).
 
 ## Still to measure
 
-- **Cold-cache runs and the critical path.** An elevated run (`docs/local/loadtimes/elevated.ps1`) purges the standby list and records WPR traces with context-switch and ready-thread stacks. Those show who wakes the main thread in the lot load, and the cold I/O cost.
+- **A daytime A/B of patches 2 and 4** with the display on, and **a long mimalloc session** (above).
 - **The main menu.** These runs skip it with `-load`.
 - **What the prefetch queue holds.** Which resource types it requests, and which object owns `ResPrefetch_PumpFrame`.
-- **The allocator behind the `.securom` redirection.** Find it, and check whether the game reads its statistics.
-- **A/B runs for fixes 1–3.** An experimental build of the plugin, behind environment switches, after the proposal is approved.
+- **The lot load's main-thread work.** It is CPU-bound; after the allocator, its largest parts are still to be broken down.
 
 ## Instruments
 
@@ -165,3 +248,5 @@ Gains are main-thread seconds on this machine (full set, warm). Wall-time gains 
   - It suspends each busy game thread about every 2 ms, reads its WOW64 context and a 2 KB stack window, and keeps the stack words that point just after a call instruction in the executable. That gives a heuristic call chain.
   - Samples are bucketed by module, by Binary Ninja function ranges, and for system DLLs by their public symbols (`cdb -z` on the SysWOW64 image).
   - A thread counts as running when its cycle counter moved more than 300,000 cycles since the last tick, and as waiting when its instruction pointer is in a wait system call.
+- WPR traces (CPU with context switches and ready-thread stacks, file and disk I/O), taken from an elevated shell with the standby list purged for cold runs, read with TraceProcessor: the critical-path table above.
+- A/B runs: each run is `plumb game run --profile` with the patch variables set, then two minutes of Live at ultra speed, `plumb game state` and screenshots, then `plumb game stop`. Configurations are interleaved round by round, so drift on the machine spreads over all of them.
