@@ -46,7 +46,13 @@ pub fn serve(setup: Setup, port: u16) -> Result<()> {
     let daemon = daemon_path(&setup.paths.game);
     let _lock = daemon::Lock::take(&daemon)?;
     let ws = Arc::new(Workspace::new(setup)?);
-    let runtime = tokio::runtime::Runtime::new()?;
+    // Decompiling and compiling trees recurses over their nesting, which the decompiler and the
+    // parser keep within sima::parse::MAX_NESTING; the stack leaves room for that in every
+    // worker and blocking thread.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_stack_size(16 << 20)
+        .build()?;
     runtime.block_on(async move {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
             .await

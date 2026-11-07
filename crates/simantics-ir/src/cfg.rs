@@ -118,6 +118,91 @@ impl Dom {
     }
 }
 
+/// How deeply structured code for `g` would nest, without structuring it: the most branches
+/// enclosing a node, where a branch (a node with two node successors) encloses the nodes it
+/// dominates that don't post-dominate it. Exit edges are left out of post-dominance, so an early
+/// return doesn't enclose the rest. Counting stops past `limit`, which keeps the work to
+/// O(nodes × limit) and is what the result is then.
+pub fn nesting(g: &Graph, entry: u32, limit: usize) -> usize {
+    let n = g.succ.len();
+    if n == 0 {
+        return 0;
+    }
+    let dom = dominators(g, entry);
+    // Post-dominators: dominators of the reversed graph from a virtual exit joined to every
+    // node without node successors.
+    let exit = n as u32;
+    let mut rev = vec![Vec::new(); n + 1];
+    for (u, succ) in g.succ.iter().enumerate() {
+        let mut sink = true;
+        for s in succ {
+            if let Succ::Node(v) = *s
+                && (v as usize) < n
+            {
+                rev[v as usize].push(Succ::Node(u as u32));
+                sink = false;
+            }
+        }
+        if sink {
+            rev[n].push(Succ::Node(u as u32));
+        }
+    }
+    let pdom = dominators(&Graph { succ: rev }, exit);
+    // Pre- and postorder numbers of the post-dominator tree, so `a` post-dominates `b` is two
+    // comparisons.
+    let mut children = vec![Vec::new(); n + 1];
+    for &v in &pdom.order {
+        let p = pdom.idom[v as usize];
+        if p != v {
+            children[p as usize].push(v);
+        }
+    }
+    let (mut pre, mut post) = (vec![usize::MAX; n + 1], vec![0; n + 1]);
+    let mut clock = 0;
+    let mut stack = vec![(exit, 0usize)];
+    pre[n] = clock;
+    while let Some(&mut (v, ref mut i)) = stack.last_mut() {
+        if let Some(&c) = children[v as usize].get(*i) {
+            *i += 1;
+            clock += 1;
+            pre[c as usize] = clock;
+            stack.push((c, 0));
+        } else {
+            clock += 1;
+            post[v as usize] = clock;
+            stack.pop();
+        }
+    }
+    let post_dominates = |a: u32, b: u32| {
+        let (a, b) = (a as usize, b as usize);
+        pre[a] != usize::MAX && pre[b] != usize::MAX && pre[a] <= pre[b] && post[b] <= post[a]
+    };
+    let branch = |v: u32| g.succ[v as usize].iter().filter(|s| matches!(s, Succ::Node(_))).count() > 1;
+    // Per node, its enclosing branches as a shared stack: (branch, enclosing it, depth).
+    const NONE: usize = usize::MAX;
+    let mut arena: Vec<(u32, usize, usize)> = Vec::new();
+    let mut enclosing = vec![NONE; n];
+    let mut deepest = 0;
+    for &v in dom.order.iter().skip(1) {
+        let d = dom.idom[v as usize];
+        let mut s = enclosing[d as usize];
+        while s != NONE && post_dominates(v, arena[s].0) {
+            s = arena[s].1;
+        }
+        if branch(d) && !post_dominates(v, d) {
+            let depth = if s == NONE { 1 } else { arena[s].2 + 1 };
+            arena.push((d, s, depth));
+            s = arena.len() - 1;
+            deepest = deepest.max(depth);
+            if deepest > limit {
+                return deepest;
+            }
+        }
+        enclosing[v as usize] = s;
+    }
+    deepest
+}
+
 /// Dominators by Cooper, Harvey and Kennedy's iterative algorithm.
 pub fn dominators(g: &Graph, entry: u32) -> Dom {
     let n = g.succ.len();
@@ -300,6 +385,27 @@ mod tests {
         }
     }
     const T: Succ = Succ::Exit(Exit::True);
+    const F: Succ = Succ::Exit(Exit::False);
+
+    #[test]
+    fn nesting_counts_enclosing_branches() {
+        // Guards that return early enclose nothing.
+        let guards: Vec<Vec<Succ>> = (0..1000).map(|i| vec![N(i + 1), F]).chain([vec![T]]).collect();
+        assert_eq!(nesting(&Graph { succ: guards }, 0, 256), 0);
+        // n_i tests and goes on to n_i+1 or to J_i, and every J_i joins J_i-1: nested ifs.
+        let deep = |n: u32| {
+            let mut succ: Vec<Vec<Succ>> = (0..n).map(|i| vec![N(i + 1), N(n + 1 + i)]).collect();
+            succ.push(vec![N(2 * n)]);
+            succ.extend((0..n).map(|i| vec![if i == 0 { T } else { N(n + i) }]));
+            Graph { succ }
+        };
+        assert_eq!(nesting(&deep(10), 0, 256), 10);
+        // Counting stops past the limit.
+        assert_eq!(nesting(&deep(30_000), 0, 256), 257);
+        // Two ifs in a row nest one deep.
+        let seq = g(&[&[N(1), N(2)], &[N(2)], &[N(3), N(4)], &[N(4)], &[T]]);
+        assert_eq!(nesting(&seq, 0, 256), 1);
+    }
 
     #[test]
     fn diamond_dominators() {

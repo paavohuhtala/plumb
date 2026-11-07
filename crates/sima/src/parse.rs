@@ -46,6 +46,59 @@ struct P<'a> {
     and_ends: Vec<usize>,
     /// What the names read refer to.
     named: Vec<Named>,
+    /// How many blocks, parentheses and `!`s the parser is inside, up to [`MAX_NESTING`].
+    nesting: usize,
+}
+
+/// The deepest the parser reads blocks, parentheses and `!`s, so text can't overflow its stack.
+pub const MAX_NESTING: usize = 256;
+
+/// Text nested deeper than this, by a count that doesn't recurse, is parsed on a thread of its
+/// own with [`DEEP_STACK`]: a level of blocks takes tens of kilobytes of stack in a debug build,
+/// more than a 1 MB main thread or the language server's 2 MB one holds at the limit.
+const INLINE_NESTING: usize = 8;
+const DEEP_STACK: usize = 256 << 20;
+
+/// How deep `src` might nest, from its brackets and runs of `!`, without recursing. It may count
+/// brackets in strings and comments, which only moves a parse to the deep stack.
+fn nesting_bound(src: &str) -> usize {
+    let (mut depth, mut deepest, mut nots) = (0usize, 0, 0);
+    for b in src.bytes() {
+        match b {
+            b'(' | b'{' | b'[' => depth += 1,
+            b')' | b'}' | b']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        nots = if b == b'!' { nots + 1 } else { 0 };
+        deepest = deepest.max(depth + nots);
+    }
+    deepest
+}
+
+/// Runs `f` on a thread with [`DEEP_STACK`] if `src` nests deeper than [`INLINE_NESTING`].
+fn with_stack_for<T: Send>(src: &str, f: impl FnOnce() -> T + Send) -> T {
+    if nesting_bound(src) <= INLINE_NESTING {
+        return f();
+    }
+    std::thread::scope(|s| {
+        let parser = std::thread::Builder::new()
+            .name("sima parser".into())
+            .stack_size(DEEP_STACK)
+            .spawn_scoped(s, f)
+            .expect("a thread for the parser");
+        parser.join().unwrap_or_else(|p| std::panic::resume_unwind(p))
+    })
+}
+
+/// Runs `f` one level deeper, or fails past [`MAX_NESTING`].
+fn nested<T>(c: &mut P, f: impl FnOnce(&mut P) -> Result<T, AsmError>) -> Result<T, AsmError> {
+    if c.nesting >= MAX_NESTING {
+        return Err(c.error(format!("nested more than {MAX_NESTING} deep")));
+    }
+    c.nesting += 1;
+    let r = f(c);
+    c.nesting -= 1;
+    r
 }
 
 /// A name in the source and what the parser read it as.
@@ -100,6 +153,7 @@ impl<'a> P<'a> {
             cond_depth: 0,
             and_ends: Vec::new(),
             named: Vec::new(),
+            nesting: 0,
         }
     }
 
@@ -398,6 +452,14 @@ pub fn parse_names(
     symbols: Symbols,
     types: Option<std::sync::Arc<crate::types::Types>>,
 ) -> Result<(File, Vec<Named>), AsmError> {
+    with_stack_for(src, || parse_names_here(src, symbols, types))
+}
+
+fn parse_names_here(
+    src: &str,
+    symbols: Symbols,
+    types: Option<std::sync::Arc<crate::types::Types>>,
+) -> Result<(File, Vec<Named>), AsmError> {
     let (src, written) = scan(src);
     let mut c = P::new(&src, written, false);
     c.types = types;
@@ -427,6 +489,10 @@ pub fn parse_names(
 /// `bool`. A wrapper returns nothing or `bool`, and a parameter can stand for a number where a
 /// primitive takes one.
 pub fn wrapper(src: &str) -> Result<(Function, bool), AsmError> {
+    with_stack_for(src, || wrapper_here(src))
+}
+
+fn wrapper_here(src: &str) -> Result<(Function, bool), AsmError> {
     let (src, written) = scan(src);
     let mut c = P::new(&src, written, true);
     c.skip_ws();
@@ -774,6 +840,10 @@ fn bhav_attr(c: &mut P) -> Result<Header, AsmError> {
 
 /// A block, with the comments inside it. Those before its `{` go above the statement it is in.
 fn block(c: &mut P) -> Result<Block, AsmError> {
+    nested(c, block_here)
+}
+
+fn block_here(c: &mut P) -> Result<Block, AsmError> {
     c.skip_ws();
     let brace = c.pos();
     let head = c.take_written(brace);
@@ -1043,7 +1113,7 @@ fn stmt(c: &mut P) -> Result<StmtKind, AsmError> {
             let then = block(c)?;
             let otherwise = if c.eat_keyword("else") {
                 if c.peek_ident() == Some("if") {
-                    Some(Block::new(vec![Stmt::new(stmt(c)?)]))
+                    Some(Block::new(vec![Stmt::new(nested(c, stmt)?)]))
                 } else {
                     Some(block(c)?)
                 }
@@ -1385,7 +1455,7 @@ fn let_call(c: &mut P, if_let: bool) -> Result<Option<StmtKind>, AsmError> {
         c.scopes.pop();
         let otherwise = if c.eat_keyword("else") {
             Some(if c.peek_ident() == Some("if") {
-                Block::new(vec![Stmt::new(stmt(c)?)])
+                Block::new(vec![Stmt::new(nested(c, stmt)?)])
             } else {
                 block(c)?
             })
@@ -1517,6 +1587,10 @@ fn and_cond(c: &mut P) -> Result<Cond, AsmError> {
 }
 
 fn unary(c: &mut P) -> Result<Cond, AsmError> {
+    nested(c, unary_here)
+}
+
+fn unary_here(c: &mut P) -> Result<Cond, AsmError> {
     c.skip_ws();
     let bang = c.pos();
     if c.eat("!") {

@@ -28,6 +28,7 @@ pub use types::{Annotations, Conflict};
 mod vars;
 mod wrappers;
 
+use sima::parse::MAX_NESTING;
 use std::sync::Arc;
 
 use plumb_resources::bhav::Bhav;
@@ -251,8 +252,12 @@ pub fn decompile_annotated(
         Form::Assign(_) => unreachable!("assignments are statements"),
     };
     let mut dropped = Vec::new();
-    let body = if tree.nodes.is_empty() {
-        stats.empty = true;
+    // Code nested deeper than Sima reads back is left as an error statement, and the tree
+    // isn't structured at all: structuring it would take time and stack that grow with depth.
+    let nesting = simantics_ir::cfg::nesting(&simantics_ir::cfg::Graph::live(tree, fx), 0, MAX_NESTING);
+    let too_deep = nesting > MAX_NESTING;
+    let body = if tree.nodes.is_empty() || too_deep {
+        stats.empty = !too_deep;
         Block::new(vec![Stmt::new(StmtKind::Error)])
     } else {
         let stmt = |g: &Graph, v: u32| {
@@ -376,7 +381,10 @@ pub fn decompile_annotated(
         results: None,
         body,
     };
-    let check = check_prepared(&function, &prepared, &nodes);
+    let check = match too_deep {
+        true => Err(format!("the tree nests more than {MAX_NESTING} levels deep")),
+        false => check_prepared(&function, &prepared, &nodes),
+    };
     let mut function = function;
     let mut dead = Vec::new();
     if level >= 2 && check.is_ok() {
@@ -412,7 +420,10 @@ pub fn decompile_annotated(
         .results
         .as_ref()
         .map_or(0, |r| r.temps.iter().fold(0, |m, &t| m | 1 << t));
-    let webs = vars::webs(tree, fx, env, results);
+    let webs = match too_deep {
+        true => vars::Webs::default(),
+        false => vars::webs(tree, fx, env, results),
+    };
     let type_conflicts = if level >= 2 && check.is_ok() {
         types::introduce(&mut function, annotations, &webs, env)
     } else {

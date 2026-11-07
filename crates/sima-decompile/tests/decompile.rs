@@ -31,6 +31,46 @@ impl Env for Calm {
     }
 }
 
+/// Ifs nested `n` deep: node i tests and goes on to node i + 1 or to its join, and each join
+/// goes on to the enclosing one.
+fn nested_ifs(n: usize) -> String {
+    let mut s = String::from("bhav 0x1001 \"Deep\" {\n format 0x8009\n args 0\n locals 0\n tree_version 0\n");
+    for i in 0..n {
+        s += &format!("n{i}:\n temp[0] == 1 -> n{} else n{}\n", i + 1, n + 1 + i);
+    }
+    s += &format!("n{n}:\n temp[1] = 1 -> n{}\n", 2 * n);
+    for i in 0..n {
+        let next = if i == 0 {
+            "true".to_owned()
+        } else {
+            format!("n{}", n + i)
+        };
+        s += &format!("n{}:\n temp[2] = 1 -> {next}\n", n + 1 + i);
+    }
+    s + "}\n"
+}
+
+/// A tree nested deeper than Sima reads back isn't structured: the check says why, quickly and
+/// on a thread as small as the language server's, however deep it is.
+#[test]
+fn trees_nested_too_deep_are_refused() {
+    std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(|| {
+            for n in [300, 30_000] {
+                let a = assemble(&nested_ifs(n)).unwrap();
+                let d = decompile(0x1001, &a[0].bhav, &Alone);
+                let why = d.check.unwrap_err();
+                assert!(why.contains("nests more than 256 levels"), "{n}: {why}");
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    // `run` asserts the check passes.
+    run(&nested_ifs(20), &Alone);
+}
+
 fn run(src: &str, env: &dyn Env) -> (String, Decompiled) {
     let a = assemble(src).unwrap_or_else(|e| panic!("{e}"));
     let d = decompile(a[0].instance as u16, &a[0].bhav, env);
