@@ -2,6 +2,7 @@
 //! the MCP read tools of the same names and `plumb resource hoods` and its siblings. Design:
 //! `docs/save-editing.md`. Entities are named by save URIs (`plumb:sim/N001/0x0012`).
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -16,11 +17,14 @@ pub enum HoodOrigin {
     User,
     /// A Maxis template in the install.
     Template,
+    /// A working copy, read with `?copy=`.
+    Copy,
 }
 
 names!(HoodOrigin "origin" {
     User => "user",
     Template => "template",
+    Copy => "copy",
 });
 
 /// A neighbourhood folder in a list.
@@ -221,6 +225,12 @@ pub struct SimSheet {
     pub interests: Vec<SimValue>,
     /// Motive decay per day, which SimAntics sets; the motives themselves are on the sim's lot.
     pub decay: Vec<SimValue>,
+    /// The words each pack's block adds, for the packs the sim's format stores.
+    pub blocks: Vec<SimBlock>,
+    /// The byte after the relation list, from format 0x70.
+    pub end_byte: Option<u32>,
+    /// The Bon Voyage collectibles the sim has, by bit, from format 0x71.
+    pub collectibles: Vec<u32>,
     /// The `SDSC` format and person-data version.
     pub format: u32,
     pub data_version: u32,
@@ -245,6 +255,15 @@ pub struct SimTrait {
 pub struct SimValue {
     pub name: String,
     pub value: i32,
+}
+
+/// The person-data words an expansion or stuff pack added.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SimBlock {
+    /// `University`, `Nightlife`, `Open for Business`, …
+    pub pack: String,
+    pub values: Vec<PersonDatum>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -405,4 +424,160 @@ pub struct SaveProblem {
     /// The entity or resource: a save URI or a key URI.
     pub uri: String,
     pub message: String,
+}
+
+/// A working copy of a neighbourhood: a snapshot with the edits made to it.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CopySummary {
+    /// The copy's ID, UTC to the minute: `2026-11-06-1915`.
+    pub id: String,
+    /// The copy as a neighbourhood: `plumb:hood/N001?copy=<id>`.
+    pub hood: String,
+    /// The neighbourhood it was taken from: `plumb:hood/N001`, with `?template=<pack>` for a
+    /// template's.
+    pub source: String,
+    /// When the snapshot was taken, UTC: `2026-11-06T19:15:02Z`.
+    pub taken: String,
+    pub edits: u32,
+    /// The files the edits changed, relative to `Neighborhoods/`.
+    pub changed_files: Vec<String>,
+    /// Whether the source still matches the snapshot. Not fresh when `changed_since` lists files
+    /// or the source can't be read.
+    pub fresh: bool,
+    /// The snapshot's files that differ in the source now, were added or were removed.
+    pub changed_since: Vec<String>,
+}
+
+/// One field edit asked for: `field` of `target` set to `value`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[ts(export)]
+pub struct SaveEditRequest {
+    /// The entity: `plumb:sim/N001/0x0012`, `plumb:relationship/N001/0x0012/0x0015` or
+    /// `plumb:family/N001/3`, with or without `?copy=` of this copy.
+    pub target: String,
+    /// `skills.cooking`, `personality.neat`, `interests.food` on a sim; `daily` or `lifetime`
+    /// on a relationship; `funds` on a family.
+    pub field: String,
+    /// Sim fields 0 to 1000, relationship values -100 to 100, funds 0 to 999999999.
+    pub value: i32,
+}
+
+/// `save_copy`: a new working copy of a neighbourhood.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[cfg_attr(feature = "clap", derive(clap::Args))]
+#[ts(export, optional_fields)]
+pub struct SaveCopyRequest {
+    /// The neighbourhood: its URI or folder ID, e.g. plumb:hood/N001 or N001.
+    pub uri: String,
+    /// A pack whose Maxis template to copy instead, e.g. EP1.
+    #[cfg_attr(feature = "clap", arg(long))]
+    pub template: Option<String>,
+}
+
+impl SaveCopyRequest {
+    /// The URI with `template` added to its query.
+    pub fn address(&self) -> String {
+        match &self.template {
+            Some(t) => format!(
+                "{}{}template={t}",
+                self.uri,
+                if self.uri.contains('?') { '&' } else { '?' }
+            ),
+            None => self.uri.clone(),
+        }
+    }
+}
+
+/// `save_copies`: the working copies.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[cfg_attr(feature = "clap", derive(clap::Args))]
+#[ts(export, optional_fields)]
+pub struct SaveCopiesRequest {
+    /// Only the copies of this neighbourhood, by folder ID, e.g. N001.
+    #[cfg_attr(feature = "clap", arg(long))]
+    pub hood: Option<String>,
+}
+
+/// `save_diff`, `save_rebase` and `save_discard`: a working copy.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[cfg_attr(feature = "clap", derive(clap::Args))]
+#[ts(export)]
+pub struct SaveCopyRef {
+    /// The copy's ID, as `save_copies` lists it.
+    pub copy: String,
+}
+
+/// `save_edit`: edits to one working copy, applied together or not at all.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[ts(export)]
+pub struct SaveEditsRequest {
+    /// The copy's ID, as `save_copies` lists it.
+    pub copy: String,
+    pub edits: Vec<SaveEditRequest>,
+}
+
+/// One field's change in a working copy.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FieldDiff {
+    /// The entity: `plumb:sim/N001/0x0012`.
+    pub target: String,
+    /// The entity's name: a sim's, a family's, `Bob and Alice` for a relationship.
+    pub label: Option<String>,
+    /// `skills.cooking`.
+    pub field: String,
+    /// The snapshot's value.
+    pub old: i32,
+    pub new: i32,
+    /// The resource the field lives in, as a key URI.
+    pub resource: String,
+    /// The package the resource is in, relative to `Neighborhoods/`.
+    pub file: String,
+    /// Whether the field has been checked in game.
+    pub verified: bool,
+}
+
+/// A working copy's edits as field diffs.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SaveDiff {
+    pub copy: CopySummary,
+    pub edits: Vec<FieldDiff>,
+}
+
+/// What `save_edit` did.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SaveEdited {
+    pub copy: CopySummary,
+    /// The edits asked for, each with the snapshot's value as `old`.
+    pub edits: Vec<FieldDiff>,
+    /// Edits that are allowed but not what the game does, e.g. a personality total over 2500.
+    pub warnings: Vec<SaveProblem>,
+}
+
+/// What a rebase did.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SaveRebase {
+    pub copy: CopySummary,
+    /// The edits applied again.
+    pub replayed: Vec<FieldDiff>,
+    /// The edits dropped.
+    pub conflicts: Vec<RebaseConflict>,
+}
+
+/// An edit a rebase dropped.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RebaseConflict {
+    pub target: String,
+    pub label: Option<String>,
+    pub field: String,
+    pub old: i32,
+    pub new: i32,
+    /// The value the new snapshot holds; `None` when the entity is gone.
+    pub now: Option<i32>,
+    pub reason: String,
 }

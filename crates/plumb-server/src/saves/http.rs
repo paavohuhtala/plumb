@@ -3,11 +3,15 @@
 //! takes the arguments of the MCP tool of the same name: the entity as `uri`
 //! (`plumb:sim/N001/0x0012`, or the path without `plumb:`), with `template=<pack>` or `copy=<id>`
 //! as an alternative to the URI's own query.
+//!
+//! Working copies: `GET /api/save/copies` and `/api/save/diff`, and `POST /api/save/copy`,
+//! `/api/save/edit`, `/api/save/rebase` and `/api/save/discard` with the JSON arguments of the
+//! `save_*` tools.
 
 use axum::Json;
 use axum::Router;
 use axum::extract::State;
-use axum::routing::get;
+use axum::routing::{get, post};
 use plumb_api as api;
 
 use crate::http::{Args, Failure, Shared, blocking};
@@ -23,6 +27,12 @@ pub(crate) fn routes() -> Router<Shared> {
         .route("/api/lots", get(lots))
         .route("/api/lot", get(lot))
         .route("/api/save/check", get(check))
+        .route("/api/save/copies", get(copies))
+        .route("/api/save/diff", get(diff))
+        .route("/api/save/copy", post(copy))
+        .route("/api/save/edit", post(edit))
+        .route("/api/save/rebase", post(rebase))
+        .route("/api/save/discard", post(discard))
 }
 
 async fn hoods(
@@ -102,4 +112,47 @@ async fn lot(State(state): State<Shared>, Args(q): Args<api::LotRequest>) -> Res
 async fn check(State(state): State<Shared>, Args(q): Args<api::HoodRequest>) -> Result<Json<api::SaveCheck>, Failure> {
     let address = q.address();
     Ok(Json(blocking(&state, move |ws| ws.saves.check(&address)).await?))
+}
+
+async fn copies(
+    State(state): State<Shared>,
+    Args(q): Args<api::SaveCopiesRequest>,
+) -> Result<Json<Vec<api::CopySummary>>, Failure> {
+    Ok(Json(
+        blocking(&state, move |ws| ws.saves.copies(q.hood.as_deref())).await?,
+    ))
+}
+
+async fn diff(State(state): State<Shared>, Args(q): Args<api::SaveCopyRef>) -> Result<Json<api::SaveDiff>, Failure> {
+    Ok(Json(blocking(&state, move |ws| ws.saves.diff(&q.copy)).await?))
+}
+
+async fn copy(
+    State(state): State<Shared>,
+    Json(q): Json<api::SaveCopyRequest>,
+) -> Result<Json<api::CopySummary>, Failure> {
+    Ok(Json(blocking(&state, move |ws| ws.saves.copy(&q.address())).await?))
+}
+
+async fn edit(
+    State(state): State<Shared>,
+    Json(q): Json<api::SaveEditsRequest>,
+) -> Result<Json<api::SaveEdited>, Failure> {
+    Ok(Json(
+        blocking(&state, move |ws| ws.saves.edit(&q.copy, &q.edits)).await?,
+    ))
+}
+
+async fn rebase(
+    State(state): State<Shared>,
+    Json(q): Json<api::SaveCopyRef>,
+) -> Result<Json<api::SaveRebase>, Failure> {
+    Ok(Json(blocking(&state, move |ws| ws.saves.rebase(&q.copy)).await?))
+}
+
+async fn discard(
+    State(state): State<Shared>,
+    Json(q): Json<api::SaveCopyRef>,
+) -> Result<Json<api::CopySummary>, Failure> {
+    Ok(Json(blocking(&state, move |ws| ws.saves.discard(&q.copy)).await?))
 }

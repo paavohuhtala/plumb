@@ -5,6 +5,7 @@
 //! Parsed packages are cached by path, size and modification time, so a view read after the
 //! game saved is read again.
 
+mod copies;
 pub mod http;
 pub(crate) mod mcp;
 pub mod text;
@@ -20,9 +21,19 @@ use plumb_save::ngbh::ItemKind;
 use plumb_save::read::{self, Stamp};
 use plumb_save::sdsc::{self, field};
 use plumb_save::{Address, Characters, Hood, HoodRef, RoundTrip, Sdsc, Source, famt, idno, ltxt, srel};
+use plumb_save::{Copies, WorkingCopy};
 
 use crate::cache::lock;
 use crate::workspace::{BadRequest, NotFound};
+
+/// The MCP tools that change a working copy, each with the `plumb save` command that is the
+/// same operation. They have no `plumb resource` command, since those only read.
+pub const WRITE_TOOLS: [(&str, &str); 4] = [
+    ("save_copy", "copy"),
+    ("save_edit", "set"),
+    ("save_rebase", "rebase"),
+    ("save_discard", "discard"),
+];
 
 /// Object names by GUID, from the game index: memory objects, careers, schools and majors.
 pub type ObjectNames = HashMap<u32, String>;
@@ -34,6 +45,10 @@ type FileStamps = Vec<(PathBuf, Stamp)>;
 pub struct Saves {
     game_dir: PathBuf,
     user_dir: Option<PathBuf>,
+    /// Where working copies are kept.
+    saves_dir: Option<PathBuf>,
+    /// Held while a working copy changes, so edits to one copy never interleave.
+    writes: Mutex<()>,
     packages: Mutex<HashMap<PathBuf, (Stamp, Arc<Hood>)>>,
     characters: Mutex<HashMap<PathBuf, (FileStamps, Arc<Characters>)>>,
 }
@@ -106,8 +121,8 @@ impl Opened {
 
 fn origin(o: &Origin) -> (api::HoodOrigin, Option<String>) {
     match o {
-        // Working copies are read through `?copy=` once phase 2's server half lands.
-        Origin::User | Origin::Copy(_) => (api::HoodOrigin::User, None),
+        Origin::User => (api::HoodOrigin::User, None),
+        Origin::Copy(_) => (api::HoodOrigin::Copy, None),
         Origin::Template { pack } => (api::HoodOrigin::Template, Some((*pack).to_owned())),
     }
 }
@@ -133,10 +148,12 @@ pub struct SimFilter {
 }
 
 impl Saves {
-    pub fn new(game_dir: &Path, user_dir: Option<&Path>) -> Self {
+    pub fn new(game_dir: &Path, user_dir: Option<&Path>, saves_dir: Option<&Path>) -> Self {
         Self {
             game_dir: game_dir.to_owned(),
             user_dir: user_dir.map(Path::to_owned),
+            saves_dir: saves_dir.map(Path::to_owned),
+            writes: Mutex::default(),
             packages: Mutex::default(),
             characters: Mutex::default(),
         }
@@ -166,13 +183,33 @@ impl Saves {
                         .as_deref()
                         .is_none_or(|p| f.origin == Origin::Template { pack: code(p) })
             }),
-            Source::Copy(_) => bail!(BadRequest(
-                "working copies come with save editing's second phase".into()
-            )),
+            Source::Copy(id) => {
+                let copy = self.working_copy(id)?;
+                Some(copy.folder()).filter(|f| f.id == h.id)
+            }
         };
         match found {
             Some(f) => Ok(f),
             None => bail!(NotFound(format!("no neighbourhood {}", Address::Hood(h.clone())))),
+        }
+    }
+
+    /// The working copies' directory.
+    fn copies_dir(&self) -> Result<Copies> {
+        let Some(dir) = &self.saves_dir else {
+            bail!(BadRequest("no saves_dir: working copies have nowhere to live".into()));
+        };
+        match Copies::new(dir, self.user_dir.as_deref()) {
+            Ok(c) => Ok(c),
+            Err(e) => bail!(BadRequest(format!("{e:#}"))),
+        }
+    }
+
+    /// The working copy `id`.
+    fn working_copy(&self, id: &str) -> Result<WorkingCopy> {
+        match self.copies_dir()?.open(id) {
+            Ok(c) => Ok(c),
+            Err(e) => bail!(NotFound(format!("{e:#}"))),
         }
     }
 
@@ -453,11 +490,30 @@ impl Saves {
             skills: field::SKILLS.iter().map(|&(n, i)| value(n, i)).collect(),
             interests: field::INTERESTS.iter().map(|&(n, i)| value(n, i)).collect(),
             decay: field::DECAY.iter().map(|&(n, i)| value(n, i)).collect(),
+            blocks: s
+                .blocks()
+                .map(|(pack, words)| api::SimBlock {
+                    pack: pack.to_owned(),
+                    values: words
+                        .into_iter()
+                        .map(|(i, w)| api::PersonDatum {
+                            index: i as u32,
+                            name: named.get(&(i as u32)).map(|n| (*n).to_owned()),
+                            value: i32::from(w as i16),
+                        })
+                        .collect(),
+                })
+                .collect(),
+            end_byte: s.end_byte().map(u32::from),
+            collectibles: s
+                .collectibles()
+                .map(|bits| (0..64).filter(|b| bits >> b & 1 == 1).collect())
+                .unwrap_or_default(),
             format: s.format,
             data_version: s.data_version,
             relationships: relationships as u32,
             memories: memories as u32,
-            copies: self.copies(&o, s.sim_id),
+            copies: self.sim_copies(&o, s.sim_id),
             person_data: s
                 .person_data
                 .iter()
@@ -472,7 +528,7 @@ impl Saves {
     }
 
     /// The descriptions of `sim_id` in the folder's other packages.
-    fn copies(&self, o: &Opened, sim_id: u32) -> Vec<api::SimRef> {
+    fn sim_copies(&self, o: &Opened, sim_id: u32) -> Vec<api::SimRef> {
         o.folder
             .packages()
             .into_iter()
@@ -662,7 +718,7 @@ impl Saves {
             };
             let t = &mut types[i];
             t.resources += 1;
-            let key_uri = format!("plumb:{}", entry.key);
+            let key_uri = copies::key_uri(&entry.key);
             let outcome = match package.read(entry) {
                 Ok(data) => plumb_save::round_trip(entry.key.type_id, &data),
                 Err(e) => Some(RoundTrip::Failed(e.to_string())),
@@ -682,6 +738,9 @@ impl Saves {
         }
         types.retain(|t| t.resources > 0);
         references(&o, &mut problems);
+        if let Origin::Copy(id) = &o.folder.origin {
+            self.check_copy(&o, id, &mut problems);
+        }
         if o.folder.origin == Origin::User && o.package.sub.is_none() {
             self.unique_uids(&o, &mut problems);
         }
@@ -837,7 +896,7 @@ fn sim_row(o: &Opened, s: &Sdsc, names: &ObjectNames) -> api::SimRow {
 fn problem(o: &Opened, p: &plumb_save::hood::Problem) -> api::SaveProblem {
     api::SaveProblem {
         severity: api::Severity::Error,
-        uri: format!("plumb:{}", p.key),
+        uri: copies::key_uri(&p.key),
         message: format!("{} ({})", p.message, o.package.stem),
     }
 }

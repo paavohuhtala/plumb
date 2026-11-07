@@ -61,8 +61,19 @@ impl Context {
             annotations: annotation_folders(config),
             library: library_folders(config),
             editor: config.editor.clone(),
+            saves_dir: Some(saves_folder(config)),
         };
         Ok(self.setup.get_or_init(|| setup))
+    }
+
+    /// The neighbourhoods and working copies of this setup.
+    pub fn saves(&self) -> Result<plumb_server::saves::Saves> {
+        let config = self.config()?;
+        Ok(plumb_server::saves::Saves::new(
+            &config.game_dir,
+            config.user_dir.as_deref(),
+            Some(&saves_folder(config)),
+        ))
     }
 
     /// The game index file given with `--db`.
@@ -127,6 +138,16 @@ fn annotation_folders(config: &Config) -> Vec<PathBuf> {
         .filter(|d| d.is_dir());
     let shared = beside_exe.or_else(|| Some(config.path.parent()?.join("annotations")));
     user.into_iter().chain(shared).collect()
+}
+
+/// Where working copies of neighbourhoods are kept: `saves_dir`, or `saves` in Plumb's data
+/// directory.
+fn saves_folder(config: &Config) -> PathBuf {
+    config
+        .saves_dir
+        .clone()
+        .or_else(|| dirs::data_dir().map(|d| d.join("Plumb").join("saves")))
+        .unwrap_or_else(|| config.local_dir("saves"))
 }
 
 /// Where library declarations are read from: a `library` folder beside each annotation folder,

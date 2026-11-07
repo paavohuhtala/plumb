@@ -36,6 +36,8 @@ pub struct Setup {
     /// The command line files open with, `{path}` and `{line}` replaced; the system's handler
     /// without one.
     pub editor: Option<String>,
+    /// Where working copies of neighbourhoods are kept; none, and saves can't be copied.
+    pub saves_dir: Option<PathBuf>,
 }
 
 /// Field changes listed per copy or version.
@@ -84,7 +86,7 @@ impl Workspace {
         }
         let annotations = crate::annotations::Store::new(setup.annotations.clone());
         let library = crate::library::Store::new(setup.library.clone());
-        let saves = crate::saves::Saves::new(&setup.game_dir, setup.user_dir.as_deref());
+        let saves = crate::saves::Saves::new(&setup.game_dir, setup.user_dir.as_deref(), setup.saves_dir.as_deref());
         let ws = Self {
             saves,
             object_names: Cached::default(),

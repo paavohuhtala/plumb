@@ -2,6 +2,7 @@
 import type { FamilyRef } from "./FamilyRef";
 import type { GuidRef } from "./GuidRef";
 import type { PersonDatum } from "./PersonDatum";
+import type { SimBlock } from "./SimBlock";
 import type { SimRef } from "./SimRef";
 import type { SimTrait } from "./SimTrait";
 import type { SimValue } from "./SimValue";
@@ -31,6 +32,18 @@ personality: Array<SimTrait>, skills: Array<SimValue>, interests: Array<SimValue
  * Motive decay per day, which SimAntics sets; the motives themselves are on the sim's lot.
  */
 decay: Array<SimValue>, 
+/**
+ * The words each pack's block adds, for the packs the sim's format stores.
+ */
+blocks: Array<SimBlock>, 
+/**
+ * The byte after the relation list, from format 0x70.
+ */
+end_byte: number | null, 
+/**
+ * The Bon Voyage collectibles the sim has, by bit, from format 0x71.
+ */
+collectibles: Array<number>, 
 /**
  * The `SDSC` format and person-data version.
  */

@@ -3,4 +3,4 @@
 /**
  * Where a neighbourhood is read from.
  */
-export type HoodOrigin = "user" | "template";
+export type HoodOrigin = "user" | "template" | "copy";

@@ -18,6 +18,9 @@ pub struct Config {
     /// Where annotations are written without an active project (default: `annotations` in
     /// Plumb's data directory).
     pub annotations_dir: Option<PathBuf>,
+    /// Where working copies of neighbourhoods are kept (default: `saves` in Plumb's data
+    /// directory). Never inside `user_dir`.
+    pub saves_dir: Option<PathBuf>,
     /// The command line the IDE opens files with, `{path}` and `{line}` replaced, e.g.
     /// `code --goto {path}:{line}` (default: the system's handler).
     pub editor: Option<String>,

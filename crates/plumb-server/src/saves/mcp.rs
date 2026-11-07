@@ -1,9 +1,14 @@
 //! The save read tools of the MCP server, each with its `plumb resource` command:
-//! `hoods`, `hood`, `sims`, `sim`, `relationships`, `memories`, `lots`, `lot`, `save_check`.
+//! `hoods`, `hood`, `sims`, `sim`, `relationships`, `memories`, `lots`, `lot`, `save_check`,
+//! `save_copies` and `save_diff`; and the write tools on working copies, `save_copy`,
+//! `save_edit`, `save_rebase` and `save_discard`, which are `plumb save` commands instead.
 
 use std::sync::Arc;
 
-use plumb_api::{HoodRequest, HoodsRequest, LotRequest, SimRequest, SimsRequest};
+use plumb_api::{
+    HoodRequest, HoodsRequest, LotRequest, SaveCopiesRequest, SaveCopyRef, SaveCopyRequest, SaveEditsRequest,
+    SimRequest, SimsRequest,
+};
 
 use super::{ObjectNames, SimFilter, text};
 use crate::mcp::{Http, Tool, tool};
@@ -78,6 +83,42 @@ pub(crate) fn tools() -> Vec<Tool> {
             Http::Query,
             "The invariants over a neighbourhood package, read-only: each decoded resource parses and serialises back to its bytes, and references between sims, families, relationships, ties, memories, lots and genetics resolve. Same as `plumb resource save-check`.",
             |ws, a: HoodRequest| ws.saves.check(&a.address()).map(|c| text::check(&c)),
+        ),
+        tool(
+            "save_copies",
+            Http::Query,
+            "The working copies of neighbourhoods with their edit counts, the files they changed and whether the neighbourhood they were taken from has changed since. Same as `plumb resource save-copies`.",
+            |ws, a: SaveCopiesRequest| ws.saves.copies(a.hood.as_deref()).map(|c| text::copies(&c)),
+        ),
+        tool(
+            "save_diff",
+            Http::Query,
+            "A working copy's edits as field diffs: the entity, the field, the snapshot's value and the new one. Same as `plumb resource save-diff`.",
+            |ws, a: SaveCopyRef| ws.saves.diff(&a.copy).map(|d| text::diff(&d)),
+        ),
+        tool(
+            "save_copy",
+            Http::Json,
+            "Makes a working copy of a neighbourhood or a Maxis template: a snapshot of its folder and the neighbourhood manager in Plumb's data directory. The user's neighbourhood is only read. Same as `plumb save copy`.",
+            |ws, a: SaveCopyRequest| ws.saves.copy(&a.address()).map(|c| text::copy(&c)),
+        ),
+        tool(
+            "save_edit",
+            Http::Json,
+            "Sets fields on a working copy, all or none. Sims: skills.<cooking|mechanical|charisma|body|logic|creativity|cleaning>, personality.<neat|outgoing|active|playful|nice> and interests.<name>, 0 to 1000 (100 per displayed point); relationships: daily or lifetime, -100 to 100; families: funds, 0 to 999999999. No field is checked in game yet. Same as `plumb save set`.",
+            |ws, a: SaveEditsRequest| ws.saves.edit(&a.copy, &a.edits).map(|e| text::edited(&e)),
+        ),
+        tool(
+            "save_rebase",
+            Http::Json,
+            "Moves a working copy onto the neighbourhood as it is now: a new snapshot, with each edit whose old value the neighbourhood still holds applied again. The others are dropped and listed. Same as `plumb save rebase`.",
+            |ws, a: SaveCopyRef| ws.saves.rebase(&a.copy).map(|r| text::rebased(&r)),
+        ),
+        tool(
+            "save_discard",
+            Http::Json,
+            "Deletes a working copy. Same as `plumb save discard`.",
+            |ws, a: SaveCopyRef| ws.saves.discard(&a.copy).map(|c| text::copy(&c)),
         ),
     ]
 }

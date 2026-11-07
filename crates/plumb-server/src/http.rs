@@ -967,6 +967,7 @@ mod tests {
             annotations: vec![dir.join("annotations")],
             library: vec![dir.join("library")],
             editor: None,
+            saves_dir: None,
         };
         Arc::new(AppState {
             ws: Arc::new(Workspace::new(setup).unwrap()),
@@ -1197,7 +1198,13 @@ mod tests {
                 "memories",
                 "lots",
                 "lot",
-                "save_check"
+                "save_check",
+                "save_copies",
+                "save_diff",
+                "save_copy",
+                "save_edit",
+                "save_rebase",
+                "save_discard"
             ]
         );
         let call_tool = r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"overrides","arguments":{"key":"BHAV/7FD46CD0/2042"}}}"#;

@@ -16,5 +16,9 @@ user_dir = 'C:\Users\you\Documents\EA Games\The Sims 2 Ultimate Collection'
 # Plumb/annotations in the user's data folder).
 # annotations_dir = 'D:/plumb/annotations'
 
+# Where working copies of neighbourhoods are kept (default: Plumb/saves in the user's data
+# folder). Can't be inside user_dir.
+# saves_dir = 'D:/plumb/saves'
+
 # The command line the IDE opens files with (default: the system's handler for the file).
 # editor = 'code --goto {path}:{line}'

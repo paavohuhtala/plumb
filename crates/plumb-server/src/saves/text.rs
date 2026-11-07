@@ -47,6 +47,7 @@ pub fn hood(h: &api::HoodView) -> String {
     about.push(match (&h.origin, &h.pack) {
         (api::HoodOrigin::Template, Some(pack)) => format!("{pack} template"),
         (api::HoodOrigin::Template, None) => "template".to_owned(),
+        (api::HoodOrigin::Copy, _) => "working copy".to_owned(),
         (api::HoodOrigin::User, _) => String::new(),
     });
     about.extend(h.uid.map(|u| format!("UID {u:#X}")));
@@ -228,6 +229,31 @@ pub fn sim(s: &api::SimSheet) -> String {
         }
         out.push('\n');
     }
+    for b in &s.blocks {
+        let set: Vec<String> = b
+            .values
+            .iter()
+            .filter(|p| p.value != 0)
+            .map(|p| {
+                let name = p.name.clone().unwrap_or_else(|| format!("{:#04X}", p.index));
+                format!("{name} {}", p.value)
+            })
+            .collect();
+        let set = if set.is_empty() {
+            "all zero".to_owned()
+        } else {
+            set.join(", ")
+        };
+        let _ = writeln!(out, "{}: {set}", b.pack);
+    }
+    if let Some(end) = s.end_byte {
+        let _ = write!(out, "End byte {end}");
+        if !s.collectibles.is_empty() {
+            let bits: Vec<String> = s.collectibles.iter().map(u32::to_string).collect();
+            let _ = write!(out, ", collectibles {}", bits.join(" "));
+        }
+        out.push('\n');
+    }
     out.push_str("\nPerson data (nonzero):\n");
     for p in s.person_data.iter().filter(|p| p.value != 0) {
         let name = p
@@ -404,5 +430,90 @@ pub fn check(c: &api::SaveCheck) -> String {
         plural(count(api::Severity::Info), "note", "notes")
     );
     out.push_str(&problems(&c.problems));
+    out
+}
+
+fn copy_line(c: &api::CopySummary) -> String {
+    let state = if c.fresh {
+        "up to date".to_owned()
+    } else if c.changed_since.is_empty() {
+        "can't tell if it is up to date".to_owned()
+    } else {
+        format!(
+            "stale, {} changed since",
+            plural(c.changed_since.len() as u32, "file", "files")
+        )
+    };
+    format!(
+        "{}: {}, from {}, taken {}, {state}",
+        c.hood,
+        plural(c.edits, "edit", "edits"),
+        c.source,
+        c.taken
+    )
+}
+
+pub fn copies(copies: &[api::CopySummary]) -> String {
+    if copies.is_empty() {
+        return "no working copies\n".to_owned();
+    }
+    copies.iter().map(|c| format!("{}\n", copy_line(c))).collect()
+}
+
+/// A new or discarded copy, in one line.
+pub fn copy(c: &api::CopySummary) -> String {
+    format!("{}\n", copy_line(c))
+}
+
+fn field_diffs(edits: &[api::FieldDiff]) -> String {
+    let mut out = String::new();
+    for e in edits {
+        let label = e.label.as_deref().map(|l| format!(" {l}")).unwrap_or_default();
+        let unverified = if e.verified { "" } else { " (not checked in game)" };
+        let _ = writeln!(
+            out,
+            "  {}{label} {}: {} -> {}{unverified}",
+            e.target, e.field, e.old, e.new
+        );
+    }
+    out
+}
+
+pub fn diff(d: &api::SaveDiff) -> String {
+    let mut out = format!("{}\n", copy_line(&d.copy));
+    if d.edits.is_empty() {
+        out.push_str("no edits\n");
+    } else {
+        out.push_str(&field_diffs(&d.edits));
+        let _ = writeln!(out, "changes {}", d.copy.changed_files.join(", "));
+    }
+    out
+}
+
+pub fn edited(e: &api::SaveEdited) -> String {
+    let mut out = format!("{}\n", copy_line(&e.copy));
+    out.push_str(&field_diffs(&e.edits));
+    out.push_str(&problems(&e.warnings));
+    out
+}
+
+pub fn rebased(r: &api::SaveRebase) -> String {
+    let mut out = format!("{}\n", copy_line(&r.copy));
+    let _ = writeln!(
+        out,
+        "{} applied again",
+        plural(r.replayed.len() as u32, "edit", "edits")
+    );
+    if !r.conflicts.is_empty() {
+        let _ = writeln!(out, "{} dropped:", plural(r.conflicts.len() as u32, "edit", "edits"));
+        for c in &r.conflicts {
+            let label = c.label.as_deref().map(|l| format!(" {l}")).unwrap_or_default();
+            let _ = writeln!(
+                out,
+                "  {}{label} {} {} -> {}: {}",
+                c.target, c.field, c.old, c.new, c.reason
+            );
+        }
+    }
     out
 }
