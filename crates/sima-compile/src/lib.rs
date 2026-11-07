@@ -12,11 +12,12 @@ mod vars;
 use std::collections::HashMap;
 
 use plumb_resources::bhav::{Bhav, FILENAME_LEN, Node};
-use sima::ast::{Assign, Block, Callee, Cond, File, Function, NodeExpr, OnFalse, Otherwise, Place, Stmt, StmtKind};
+use sima::ast::{Assign, Callee, Cond, File, Function, LetCall, NodeExpr, Place, Stmt, StmtKind};
+use sima::lower::{Exit, V};
 use sima::print::Span;
 pub use sima::program::Program;
 use simantics_asm::operands::{EXPRESSION, Expr};
-use simantics_asm::owner::{DataRef, LITERAL, STACK_ID, TEMP};
+use simantics_asm::owner::{DataRef, LITERAL, STACK_ID};
 
 pub use encode::Op;
 
@@ -244,99 +245,37 @@ fn lower_with(
     skip: &[bool],
     elide: &[bool],
 ) -> Result<Lowered, String> {
-    let mut lw = Lower {
-        elide,
-        resets: Vec::new(),
-        v: vec![
-            V::Exit(Exit::True),
-            V::Exit(Exit::False),
-            V::Exit(Exit::Error),
-            V::Exit(Exit::FallOff),
-            V::End,
-        ],
-        labels: HashMap::new(),
-        loops: Vec::new(),
-        tree,
-        slots,
-        skip,
-    };
-    let entry = lw.block(&f.body, END)?;
-    lw.finish(entry)
+    let lw = sima::lower::lower(
+        f,
+        &mut Encoder {
+            tree,
+            slots,
+            skip,
+            elide,
+        },
+    )?;
+    finish(lw)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Exit {
-    True,
-    False,
-    Error,
-    FallOff,
+/// A lowered node: the node, the index it's anchored at, and its source span.
+#[derive(Debug, Clone, Copy)]
+struct N {
+    op: Op,
+    anchor: Option<u32>,
+    span: Option<(u32, u32)>,
 }
 
-#[derive(Debug, Clone)]
-enum V {
-    /// A join or a label: goes on to the vertex it names, once known.
-    Nop(Option<usize>),
-    Node {
-        op: Op,
-        anchor: Option<u32>,
-        t: usize,
-        f: usize,
-        span: Option<(u32, u32)>,
-    },
-    Exit(Exit),
-    /// Past the end of the function body.
-    End,
-}
-
-const TRUE: usize = 0;
-const FALSE: usize = 1;
-const ERROR: usize = 2;
-const FALL_OFF: usize = 3;
-const END: usize = 4;
-
-struct Lower<'a> {
-    v: Vec<V>,
-    labels: HashMap<String, usize>,
-    /// Enclosing loops and blocks: label, a loop's head, the vertex after it.
-    loops: Vec<(Option<String>, Option<usize>, usize)>,
+/// Lowers to encoded nodes.
+struct Encoder<'a> {
     tree: &'a dyn Program,
-    /// Per `for` loop, in lowering order, whether its reset is left out.
-    elide: &'a [bool],
-    /// Per `for` loop, its reset's vertex.
-    resets: Vec<Option<usize>>,
     slots: &'a [u16],
     /// Variables whose `let` emits no node.
     skip: &'a [bool],
+    /// Per `for` loop, in lowering order, whether its reset is left out.
+    elide: &'a [bool],
 }
 
-impl Lower<'_> {
-    fn add(&mut self, v: V) -> usize {
-        self.v.push(v);
-        self.v.len() - 1
-    }
-
-    fn node(&mut self, e: &NodeExpr, t: usize, f: usize) -> Result<usize, String> {
-        let op = encode::node(e, &|n| self.tree.tree_named(n), self.slots)?;
-        let marks = match e {
-            NodeExpr::Call(c) => c.marks,
-            NodeExpr::Intrinsic(i) => i.marks,
-            _ => Default::default(),
-        };
-        match (self.yields(&op), marks.awaits) {
-            (Some(true), false) => return Err("this can yield, so it's written with `await`".to_owned()),
-            (Some(false), true) => return Err("this can't yield, so it takes no `await`".to_owned()),
-            _ => {}
-        }
-        let anchor = marks.anchor;
-        Ok(self.add(V::Node {
-            op,
-            anchor,
-            t,
-            f,
-            span: e.origin().span,
-        }))
-    }
-
+impl Encoder<'_> {
     /// Whether a node can suspend the thread, where that is known
     /// ([`simantics_ir::semantics::Push::yields`]).
     fn yields(&self, op: &encode::Op) -> Option<bool> {
@@ -354,491 +293,328 @@ impl Lower<'_> {
         let e = simantics_ir::effects(&node, None);
         e.push.yields(e.yields, |id| self.tree.callee_yields(id))
     }
+}
 
-    fn block(&mut self, b: &Block, next: usize) -> Result<usize, String> {
-        let mut next = match &b.tail {
-            Some(c) => self.cond(c, TRUE, FALSE)?,
-            None => next,
+impl sima::lower::Emit for Encoder<'_> {
+    type Node = N;
+
+    fn node(&mut self, e: &NodeExpr) -> Result<N, String> {
+        let op = encode::node(e, &|n| self.tree.tree_named(n), self.slots)?;
+        let marks = match e {
+            NodeExpr::Call(c) => c.marks,
+            NodeExpr::Intrinsic(i) => i.marks,
+            _ => Default::default(),
         };
-        for s in b.stmts.iter().rev() {
-            next = self.stmt(s, next)?;
+        match (self.yields(&op), marks.awaits) {
+            (Some(true), false) => return Err("this can yield, so it's written with `await`".to_owned()),
+            (Some(false), true) => return Err("this can't yield, so it takes no `await`".to_owned()),
+            _ => {}
         }
-        Ok(next)
-    }
-
-    fn stmt(&mut self, s: &Stmt, next: usize) -> Result<usize, String> {
-        let entry = match &s.kind {
-            StmtKind::Assign(a) => self.add(V::Node {
-                op: encode::assign(a, self.slots),
-                anchor: None,
-                t: next,
-                f: ERROR,
-                span: a.at.0.span,
-            }),
-            StmtKind::Let(v, Some(a)) if !self.skip[*v as usize] => self.add(V::Node {
-                op: encode::assign(a, self.slots),
-                anchor: None,
-                t: next,
-                f: ERROR,
-                span: a.at.0.span,
-            }),
-            StmtKind::Let(..) => next,
-            StmtKind::LetCall(l) => {
-                let NodeExpr::Call(call) = &l.call else {
-                    return Err("results come from a call of a function".to_owned());
-                };
-                let temps = match &call.callee {
-                    Callee::Method { .. } => call.dynamic.0.as_ref().map(|d| d.results.clone()),
-                    Callee::Id(id) => self.tree.results(*id),
-                    Callee::Name(n) => self.tree.tree_named(n).and_then(|id| self.tree.results(id)),
-                }
-                .ok_or_else(|| "the callee's results aren't known".to_owned())?;
-                if temps.len() != l.binds.len() {
-                    return Err(format!("the callee returns {} results", temps.len()));
-                }
-                let mut copies = match &l.otherwise {
-                    Otherwise::IfLet(then, _) => self.block(then, next)?,
-                    _ => next,
-                };
-                for (b, &t) in l.binds.iter().zip(&temps).rev() {
-                    let Some(v) = b.var else { continue };
-                    let a = Assign {
-                        lhs: Place::Var(v),
-                        op: 0x05,
-                        rhs: Place::Ref(DataRef::new(TEMP, t)),
-                        at: b.at,
-                    };
-                    copies = self.add(V::Node {
-                        op: encode::assign(&a, self.slots),
-                        anchor: None,
-                        t: copies,
-                        f: ERROR,
-                        span: b.at.0.span,
-                    });
-                }
-                let f = match &l.otherwise {
-                    Otherwise::Error => ERROR,
-                    Otherwise::Return => FALSE,
-                    Otherwise::Else(b) | Otherwise::IfLet(_, Some(b)) => self.block(b, next)?,
-                    Otherwise::IfLet(_, None) => next,
-                };
-                self.node(&l.call, copies, f)?
-            }
-            StmtKind::Match(_, arms, other) => {
-                let mut miss = match other {
-                    Some(b) => self.block(b, next)?,
-                    None => next,
-                };
-                for a in arms.iter().rev() {
-                    let body = self.block(&a.body, next)?;
-                    let pats = Cond::or(a.pats.iter().map(|p| Cond::Node(NodeExpr::Compare(*p))).collect());
-                    miss = self.cond(&pats, body, miss)?;
-                }
-                miss
-            }
-            StmtKind::Eval(e, on_false) => {
-                let f = match on_false {
-                    OnFalse::Error => ERROR,
-                    OnFalse::Return => FALSE,
-                    OnFalse::Ignore => next,
-                };
-                self.node(e, next, f)?
-            }
-            StmtKind::LetPrim(_, i) => self.node(&NodeExpr::Intrinsic((**i).clone()), next, ERROR)?,
-            StmtKind::Assert(c) => self.cond(c, next, ERROR)?,
-            StmtKind::If(c, a, b) => {
-                let a = self.block(a, next)?;
-                let b = match b {
-                    Some(b) => self.block(b, next)?,
-                    None => next,
-                };
-                self.cond(c, a, b)?
-            }
-            StmtKind::Loop(b) | StmtKind::While(_, b) => {
-                let head = self.add(V::Nop(None));
-                self.loops.push((s.label.clone(), Some(head), next));
-                let body = self.block(b, head);
-                self.loops.pop();
-                let body = body?;
-                let start = match &s.kind {
-                    StmtKind::While(c, _) => self.cond(c, body, next)?,
-                    _ => body,
-                };
-                self.v[head] = V::Nop(Some(start));
-                head
-            }
-            StmtKind::For(fr) => {
-                let head = self.add(V::Nop(None));
-                self.loops.push((s.label.clone(), Some(head), next));
-                let body = self.block(&fr.body, head);
-                self.loops.pop();
-                let test = self.node(&fr.search, body?, next)?;
-                self.v[head] = V::Nop(Some(test));
-                if self.elide.get(self.resets.len()) == Some(&true) {
-                    self.resets.push(None);
-                    head
-                } else {
-                    let reset = self.add(V::Node {
-                        op: encode::assign(&fr.init, self.slots),
-                        anchor: None,
-                        t: head,
-                        f: ERROR,
-                        span: fr.init.at.0.span,
-                    });
-                    self.resets.push(Some(reset));
-                    reset
-                }
-            }
-            StmtKind::Block(b) => {
-                self.loops.push((s.label.clone(), None, next));
-                let body = self.block(b, next);
-                self.loops.pop();
-                body?
-            }
-            StmtKind::Break(l) => self.find_loop(l)?.1,
-            StmtKind::Continue(l) => self
-                .find_loop(l)?
-                .0
-                .ok_or_else(|| "`continue` names a block".to_owned())?,
-            StmtKind::Goto(l) => self.label(l),
-            StmtKind::Return(c) => self.cond(c, TRUE, FALSE)?,
-            StmtKind::Error => ERROR,
-            StmtKind::FallOffEnd => FALL_OFF,
-        };
-        Ok(match &s.label {
-            Some(l) => {
-                let at = self.label(l);
-                if matches!(self.v[at], V::Nop(Some(_))) {
-                    return Err(format!("label '{l} is defined twice"));
-                }
-                self.v[at] = V::Nop(Some(entry));
-                at
-            }
-            None => entry,
+        Ok(N {
+            op,
+            anchor: marks.anchor,
+            span: e.origin().span,
         })
     }
 
-    /// The head and the vertex after the loop a `break` or `continue` names, or the vertex
-    /// after the labelled block.
-    fn find_loop(&self, l: &Option<String>) -> Result<(Option<usize>, usize), String> {
-        let found = match l {
-            None => self.loops.iter().rev().find(|(_, head, _)| head.is_some()),
-            Some(l) => self.loops.iter().rev().find(|(name, ..)| name.as_ref() == Some(l)),
+    fn assign(&mut self, a: &Assign) -> N {
+        N {
+            op: encode::assign(a, self.slots),
+            anchor: None,
+            span: a.at.0.span,
+        }
+    }
+
+    fn emits_let(&self, var: u16) -> bool {
+        !self.skip[var as usize]
+    }
+
+    fn results(&self, l: &LetCall) -> Result<Vec<u16>, String> {
+        let NodeExpr::Call(call) = &l.call else {
+            return Err("results come from a call of a function".to_owned());
         };
-        found.map(|&(_, head, after)| (head, after)).ok_or_else(|| match l {
-            None => "`break` or `continue` outside a loop".to_owned(),
-            Some(l) => format!("no enclosing loop is labelled '{l}"),
-        })
+        match &call.callee {
+            Callee::Method { .. } => call.dynamic.0.as_ref().map(|d| d.results.clone()),
+            Callee::Id(id) => self.tree.results(*id),
+            Callee::Name(n) => self.tree.tree_named(n).and_then(|id| self.tree.results(id)),
+        }
+        .ok_or_else(|| "the callee's results aren't known".to_owned())
     }
 
-    fn label(&mut self, l: &str) -> usize {
-        if let Some(&at) = self.labels.get(l) {
-            return at;
-        }
-        let at = self.add(V::Nop(None));
-        self.labels.insert(l.to_owned(), at);
-        at
+    fn emits_reset(&self, index: usize) -> bool {
+        self.elide.get(index) != Some(&true)
     }
+}
 
-    fn cond(&mut self, c: &Cond, t: usize, f: usize) -> Result<usize, String> {
-        Ok(match c {
-            Cond::True => t,
-            Cond::False => f,
-            Cond::Values(v) => {
-                let mut next = t;
-                for a in v.iter().rev().filter(|a| a.lhs != a.rhs) {
-                    next = self.add(V::Node {
-                        op: encode::assign(a, self.slots),
-                        anchor: None,
-                        t: next,
-                        f: ERROR,
-                        span: a.at.0.span,
-                    });
-                }
-                next
-            }
-            Cond::Node(e) => self.node(e, t, f)?,
-            Cond::Chance(ch) => {
-                let cmp = self.node(&NodeExpr::Compare(ch.cmp), t, f)?;
-                self.node(&NodeExpr::Intrinsic(ch.random.clone()), cmp, ERROR)?
-            }
-            Cond::Not(c) => self.cond(c, f, t)?,
-            Cond::And(items) => {
-                let mut next = t;
-                for c in items.iter().rev() {
-                    next = self.cond(c, next, f)?;
-                }
-                next
-            }
-            Cond::Or(items) => {
-                let mut next = f;
-                for c in items.iter().rev() {
-                    next = self.cond(c, t, next)?;
-                }
-                next
-            }
-        })
-    }
-
-    /// The vertex a jump to `at` lands on: a node or an exit.
-    fn resolve(&self, mut at: usize) -> Result<usize, String> {
-        for _ in 0..=self.v.len() {
-            match &self.v[at] {
-                V::Nop(Some(next)) => at = *next,
-                V::Nop(None) => {
-                    let name = self.labels.iter().find(|&(_, &v)| v == at).map(|(l, _)| l.clone());
-                    return Err(match name {
-                        Some(l) => format!("goto '{l} names no statement"),
-                        None => "a jump goes nowhere".to_owned(),
-                    });
-                }
-                V::End => return Err("the body can run past its end; end it with a return".to_owned()),
-                _ => return Ok(at),
-            }
-        }
-        Err("a loop runs no node".to_owned())
-    }
-
-    /// Resolves jumps, merges identical nodes and lays the nodes out; with the source spans
-    /// of each node.
-    /// Fuses each `x += 1` (or `-= 1`) that only leads on to `x < y` (or `x > y`) into the one
-    /// node `++x < y` (or `--x > y`) where that does the same
-    /// ([`simantics_ir::semantics::fuse_step`]).
-    fn fuse_steps(&mut self, entry: usize) {
-        let mut preds = vec![0usize; self.v.len()];
-        preds[entry] += 1;
-        for v in &self.v {
-            if let V::Node { t, f, .. } = *v {
-                preds[t] += 1;
-                preds[f] += 1;
-            }
-        }
-        for u in 0..self.v.len() {
-            let V::Node { op, t: v, .. } = self.v[u] else { continue };
-            let V::Node {
-                op: next,
-                anchor: None,
-                t,
-                f,
-                ..
-            } = self.v[v]
-            else {
-                continue;
-            };
-            if v == u || preds[v] != 1 || op.opcode != EXPRESSION || next.opcode != EXPRESSION {
-                continue;
-            }
-            let (step, cmp) = (Expr::decode(&op.operands), Expr::decode(&next.operands));
-            // `x >= y` with its edges swapped is `x < y`, and `x <= y` is `x > y`.
-            let negated = Expr {
-                op: match cmp.op {
-                    0x0E => 0x01,
-                    0x0F => 0x00,
-                    _ => cmp.op,
-                },
-                ..cmp
-            };
-            let (fused, t, f) = match simantics_ir::semantics::fuse_step(step, cmp) {
-                Some(fused) => (fused, t, f),
-                None => match simantics_ir::semantics::fuse_step(step, negated) {
-                    Some(fused) if negated != cmp => (fused, f, t),
-                    _ => continue,
-                },
-            };
-            if let V::Node { op, t: ut, f: uf, .. } = &mut self.v[u] {
-                op.operands = fused.encode();
-                (*ut, *uf) = (t, f);
-            }
-            preds[v] = 0;
+/// Resolves jumps, merges identical nodes and lays the nodes out; with the source spans
+/// of each node.
+/// Fuses each `x += 1` (or `-= 1`) that only leads on to `x < y` (or `x > y`) into the one
+/// node `++x < y` (or `--x > y`) where that does the same
+/// ([`simantics_ir::semantics::fuse_step`]).
+fn fuse_steps(lw: &mut sima::lower::Lowered<N>) {
+    let entry = lw.entry;
+    let mut preds = vec![0usize; lw.v.len()];
+    preds[entry] += 1;
+    for v in &lw.v {
+        if let V::Node { t, f, .. } = *v {
+            preds[t] += 1;
+            preds[f] += 1;
         }
     }
+    for u in 0..lw.v.len() {
+        let V::Node {
+            node: N { op, .. },
+            t: v,
+            ..
+        } = lw.v[u]
+        else {
+            continue;
+        };
+        let V::Node {
+            node: N {
+                op: next, anchor: None, ..
+            },
+            t,
+            f,
+        } = lw.v[v]
+        else {
+            continue;
+        };
+        if v == u || preds[v] != 1 || op.opcode != EXPRESSION || next.opcode != EXPRESSION {
+            continue;
+        }
+        let (step, cmp) = (Expr::decode(&op.operands), Expr::decode(&next.operands));
+        // `x >= y` with its edges swapped is `x < y`, and `x <= y` is `x > y`.
+        let negated = Expr {
+            op: match cmp.op {
+                0x0E => 0x01,
+                0x0F => 0x00,
+                _ => cmp.op,
+            },
+            ..cmp
+        };
+        let (fused, t, f) = match simantics_ir::semantics::fuse_step(step, cmp) {
+            Some(fused) => (fused, t, f),
+            None => match simantics_ir::semantics::fuse_step(step, negated) {
+                Some(fused) if negated != cmp => (fused, f, t),
+                _ => continue,
+            },
+        };
+        if let V::Node {
+            node: N { op, .. },
+            t: ut,
+            f: uf,
+        } = &mut lw.v[u]
+        {
+            op.operands = fused.encode();
+            (*ut, *uf) = (t, f);
+        }
+        preds[v] = 0;
+    }
+}
 
-    fn finish(mut self, entry: usize) -> Result<Lowered, String> {
-        // Every node's targets land on nodes or exits.
-        for i in 0..self.v.len() {
-            if let V::Node { t, f, .. } = self.v[i] {
-                let (t, f) = (self.resolve(t)?, self.resolve(f)?);
-                if let V::Node { t: nt, f: nf, .. } = &mut self.v[i] {
-                    (*nt, *nf) = (t, f);
-                }
+fn finish(mut lw: sima::lower::Lowered<N>) -> Result<Lowered, String> {
+    let entry = lw.entry;
+    // Every node's targets land on nodes or exits.
+    for i in 0..lw.v.len() {
+        if let V::Node { t, f, .. } = lw.v[i] {
+            let (t, f) = (lw.resolve(t)?, lw.resolve(f)?);
+            if let V::Node { t: nt, f: nf, .. } = &mut lw.v[i] {
+                (*nt, *nf) = (t, f);
             }
         }
-        let mut entry = self.resolve(entry)?;
-        // A tree needs a node: a body that only returns runs a comparison that holds.
-        if !matches!(self.v[entry], V::Node { .. }) {
-            let zero = DataRef::new(LITERAL, 0);
-            let op = encode::assign(
-                &sima::ast::Assign {
-                    lhs: zero.into(),
-                    op: 0x02,
-                    rhs: zero.into(),
-                    at: Default::default(),
-                },
-                &[],
-            );
-            entry = self.add(V::Node {
+    }
+    let mut entry = lw.resolve(entry)?;
+    // A tree needs a node: a body that only returns runs a comparison that holds.
+    if !matches!(lw.v[entry], V::Node { .. }) {
+        let zero = DataRef::new(LITERAL, 0);
+        let op = encode::assign(
+            &sima::ast::Assign {
+                lhs: zero.into(),
+                op: 0x02,
+                rhs: zero.into(),
+                at: Default::default(),
+            },
+            &[],
+        );
+        entry = lw.add(V::Node {
+            node: N {
                 op,
                 anchor: None,
-                t: entry,
-                f: entry,
                 span: None,
-            });
-        }
-        self.fuse_steps(entry);
-        // Merge identical nodes until none are left, so copied tails become one.
-        let mut canon: Vec<usize> = (0..self.v.len()).collect();
-        loop {
-            let mut seen: HashMap<(Op, usize, usize), usize> = HashMap::new();
-            let mut changed = false;
-            for i in 0..self.v.len() {
-                if canon[i] != i {
-                    continue;
-                }
-                if let V::Node {
-                    op, anchor: None, t, f, ..
-                } = &self.v[i]
-                {
-                    let key = (*op, canon[*t], canon[*f]);
-                    match seen.get(&key) {
-                        Some(&j) => {
-                            canon[i] = j;
-                            changed = true;
-                        }
-                        None => {
-                            seen.insert(key, i);
-                        }
+            },
+            t: entry,
+            f: entry,
+        });
+    }
+    lw.entry = entry;
+    fuse_steps(&mut lw);
+    // Merge identical nodes until none are left, so copied tails become one.
+    let mut canon: Vec<usize> = (0..lw.v.len()).collect();
+    loop {
+        let mut seen: HashMap<(Op, usize, usize), usize> = HashMap::new();
+        let mut changed = false;
+        for i in 0..lw.v.len() {
+            if canon[i] != i {
+                continue;
+            }
+            if let V::Node {
+                node: N { op, anchor: None, .. },
+                t,
+                f,
+            } = &lw.v[i]
+            {
+                let key = (*op, canon[*t], canon[*f]);
+                match seen.get(&key) {
+                    Some(&j) => {
+                        canon[i] = j;
+                        changed = true;
+                    }
+                    None => {
+                        seen.insert(key, i);
                     }
                 }
             }
-            if !changed {
-                break;
-            }
-            for i in 0..canon.len() {
-                let mut c = canon[i];
-                while canon[c] != c {
-                    c = canon[c];
-                }
-                canon[i] = c;
-            }
         }
-        let entry = canon[entry];
-        // Reachable nodes in depth-first order, true edges first.
-        let mut order = Vec::new();
-        let mut seen = vec![false; self.v.len()];
-        let mut stack = vec![entry];
-        while let Some(x) = stack.pop() {
-            if seen[x] {
-                continue;
-            }
-            seen[x] = true;
-            if let V::Node { t, f, .. } = self.v[x] {
-                order.push(x);
-                stack.push(canon[f]);
-                stack.push(canon[t]);
-            }
+        if !changed {
+            break;
         }
-        // The entry at 0, anchored nodes at their indices, the rest in order in the gaps.
-        let mut index: HashMap<usize, usize> = HashMap::new();
-        let mut taken: Vec<Option<usize>> = Vec::new();
-        fn place(
-            taken: &mut Vec<Option<usize>>,
-            index: &mut HashMap<usize, usize>,
-            at: usize,
-            x: usize,
-        ) -> Result<(), String> {
-            if taken.len() <= at {
-                taken.resize(at + 1, None);
+        for i in 0..canon.len() {
+            let mut c = canon[i];
+            while canon[c] != c {
+                c = canon[c];
             }
-            if taken[at].is_some() {
-                return Err(format!("two nodes are anchored at @n{at}"));
-            }
-            taken[at] = Some(x);
-            index.insert(x, at);
-            Ok(())
+            canon[i] = c;
         }
-        let max = sima::ast::MAX_NODES;
-        for &x in &order {
-            if let V::Node { anchor: Some(a), .. } = self.v[x] {
-                if a as usize >= max {
-                    return Err(format!(
-                        "anchor @n{a} is past @n{}, the last node a tree can have",
-                        max - 1
-                    ));
-                }
-                if x == entry && a != 0 {
-                    return Err(format!("the first node is anchored at @n{a}, not @n0"));
-                }
-                place(&mut taken, &mut index, a as usize, x)?;
-            }
+    }
+    let entry = canon[entry];
+    // Reachable nodes in depth-first order, true edges first.
+    let mut order = Vec::new();
+    let mut seen = vec![false; lw.v.len()];
+    let mut stack = vec![entry];
+    while let Some(x) = stack.pop() {
+        if seen[x] {
+            continue;
         }
-        if !index.contains_key(&entry) {
-            place(&mut taken, &mut index, 0, entry)
-                .map_err(|_| "another node is anchored at @n0, where the first node goes".to_owned())?;
+        seen[x] = true;
+        if let V::Node { t, f, .. } = lw.v[x] {
+            order.push(x);
+            stack.push(canon[f]);
+            stack.push(canon[t]);
         }
-        let mut free = 0;
-        for &x in &order {
-            if index.contains_key(&x) {
-                continue;
-            }
-            while taken.get(free).is_some_and(Option::is_some) {
-                free += 1;
-            }
-            place(&mut taken, &mut index, free, x)?;
+    }
+    // The entry at 0, anchored nodes at their indices, the rest in order in the gaps.
+    let mut index: HashMap<usize, usize> = HashMap::new();
+    let mut taken: Vec<Option<usize>> = Vec::new();
+    fn place(
+        taken: &mut Vec<Option<usize>>,
+        index: &mut HashMap<usize, usize>,
+        at: usize,
+        x: usize,
+    ) -> Result<(), String> {
+        if taken.len() <= at {
+            taken.resize(at + 1, None);
         }
-        let count = taken.len();
-        if count > max {
-            return Err(format!("{count} nodes; a tree has at most {max}"));
+        if taken[at].is_some() {
+            return Err(format!("two nodes are anchored at @n{at}"));
         }
-        let target = |v: usize| -> u16 {
-            let v = canon[v];
-            match self.v[v] {
-                V::Exit(Exit::True) => 0xFFFD,
-                V::Exit(Exit::False) => 0xFFFE,
-                V::Exit(Exit::Error) => 0xFFFC,
-                V::Exit(Exit::FallOff) => count as u16,
-                _ => index[&v] as u16,
+        taken[at] = Some(x);
+        index.insert(x, at);
+        Ok(())
+    }
+    let max = sima::ast::MAX_NODES;
+    for &x in &order {
+        if let V::Node {
+            node: N { anchor: Some(a), .. },
+            ..
+        } = lw.v[x]
+        {
+            if a as usize >= max {
+                return Err(format!(
+                    "anchor @n{a} is past @n{}, the last node a tree can have",
+                    max - 1
+                ));
             }
-        };
-        let mut spans: Vec<Span> = (0..self.v.len())
-            .filter_map(|i| match self.v[i] {
-                V::Node {
+            if x == entry && a != 0 {
+                return Err(format!("the first node is anchored at @n{a}, not @n0"));
+            }
+            place(&mut taken, &mut index, a as usize, x)?;
+        }
+    }
+    if !index.contains_key(&entry) {
+        place(&mut taken, &mut index, 0, entry)
+            .map_err(|_| "another node is anchored at @n0, where the first node goes".to_owned())?;
+    }
+    let mut free = 0;
+    for &x in &order {
+        if index.contains_key(&x) {
+            continue;
+        }
+        while taken.get(free).is_some_and(Option::is_some) {
+            free += 1;
+        }
+        place(&mut taken, &mut index, free, x)?;
+    }
+    let count = taken.len();
+    if count > max {
+        return Err(format!("{count} nodes; a tree has at most {max}"));
+    }
+    let target = |v: usize| -> u16 {
+        let v = canon[v];
+        match lw.v[v] {
+            V::Exit(Exit::True) => 0xFFFD,
+            V::Exit(Exit::False) => 0xFFFE,
+            V::Exit(Exit::Error) => 0xFFFC,
+            V::Exit(Exit::FallOff) => count as u16,
+            _ => index[&v] as u16,
+        }
+    };
+    let mut spans: Vec<Span> = (0..lw.v.len())
+        .filter_map(|i| match lw.v[i] {
+            V::Node {
+                node: N {
                     span: Some((start, end)),
                     ..
-                } => Some(Span {
-                    node: *index.get(&canon[i])? as u16,
-                    start,
-                    end,
-                }),
-                _ => None,
-            })
-            .collect();
-        spans.sort_by_key(|s| (s.start, s.node));
-        spans.dedup();
-        let nodes = taken
-            .iter()
-            .map(|x| match x.map(|x| &self.v[x]) {
-                Some(V::Node { op, t, f, .. }) => Node {
-                    opcode: op.opcode,
-                    true_target: target(*t),
-                    false_target: target(*f),
-                    node_version: op.version,
-                    operands: op.operands,
                 },
-                // A gap below an anchored node: never run.
-                _ => Node {
-                    opcode: EXPRESSION,
-                    true_target: 0xFFFC,
-                    false_target: 0xFFFC,
-                    node_version: 0,
-                    operands: [0; 16],
-                },
-            })
-            .collect();
-        let resets = self
-            .resets
-            .iter()
-            .map(|r| r.and_then(|v| index.get(&canon[v]).copied()))
-            .collect();
-        Ok((nodes, spans, resets))
-    }
+                ..
+            } => Some(Span {
+                node: *index.get(&canon[i])? as u16,
+                start,
+                end,
+            }),
+            _ => None,
+        })
+        .collect();
+    spans.sort_by_key(|s| (s.start, s.node));
+    spans.dedup();
+    let nodes = taken
+        .iter()
+        .map(|x| match x.map(|x| &lw.v[x]) {
+            Some(V::Node {
+                node: N { op, .. },
+                t,
+                f,
+            }) => Node {
+                opcode: op.opcode,
+                true_target: target(*t),
+                false_target: target(*f),
+                node_version: op.version,
+                operands: op.operands,
+            },
+            // A gap below an anchored node: never run.
+            _ => Node {
+                opcode: EXPRESSION,
+                true_target: 0xFFFC,
+                false_target: 0xFFFC,
+                node_version: 0,
+                operands: [0; 16],
+            },
+        })
+        .collect();
+    let resets = lw
+        .resets
+        .iter()
+        .map(|r| r.and_then(|v| index.get(&canon[v]).copied()))
+        .collect();
+    Ok((nodes, spans, resets))
 }

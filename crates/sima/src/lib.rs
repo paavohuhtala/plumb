@@ -3,6 +3,7 @@
 
 pub mod ast;
 pub mod library;
+pub mod lower;
 pub mod parse;
 pub mod print;
 pub mod program;
