@@ -101,7 +101,7 @@ type Material = {
 };
 
 /** The texture URL the fixture's materials name; the mock serves it as a PNG. */
-export const TEXTURE_URL = "/api/texture?key=plumb%3ATXTR%2F1C0532FA%2F1&format=png";
+export const TEXTURE_URL = "/api/image?key=plumb%3ATXTR%2F1C0532FA%2FFF000002%2F00000002&mip=0";
 
 const floats = (a: number[]) => Buffer.from(new Float32Array(a).buffer);
 
@@ -147,7 +147,7 @@ export function testGlb(colour?: string): Buffer {
         subset: "screen",
         type: "StandardMaterial",
         properties: { stdMatAlphaBlendMode: "blend", stdMatAlphaMultiplier: "0.8", stdMatDiffCoef: "1,0.5,0" },
-        order: 1,
+        order: 17,
       },
     ],
     [
@@ -157,6 +157,7 @@ export function testGlb(colour?: string): Buffer {
         type: "StandardMaterial",
         properties: { stdMatAlphaBlendMode: "blend", stdMatDiffCoef: "0", stdMatUntexturedDiffAlpha: "0.4" },
         shadow: true,
+        order: 17,
       },
     ],
     [box([5, 5, 5], [6, 6, 6]), { subset: "nothing", type: "Null", properties: {}, hidden: true }],
@@ -204,16 +205,22 @@ export function testGlb(colour?: string): Buffer {
     scenes: [{ nodes: [0] }],
     nodes: [{ name: "loveseat_cres", mesh: 0 }],
     meshes: [{ name: "loveseat", primitives: primitives.map(({ _m, ...p }) => p) }],
-    materials: primitives.map(({ _m: m }) => ({
-      name: `${m.subset}_txmt`,
+    materials: primitives.map(({ _m: m }, group) => ({
+      name: m.subset,
       pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1] },
       extras: {
-        subset: m.subset,
-        order: m.order ?? 0,
-        shadow: m.shadow ?? false,
-        hidden: m.hidden ?? false,
         plumb: {
-          txmt: { key: `plumb:TXMT/1C0532FA/${m.subset}`, type: m.type, properties: m.properties },
+          subset: m.subset,
+          group,
+          order: m.order ?? 0,
+          shadow: m.shadow ?? false,
+          hidden: m.hidden ?? false,
+          txmt: {
+            key: `plumb:TXMT/1C0532FA/FF000001/0000000${group}`,
+            name: `${m.subset}_txmt`,
+            type: m.type,
+            properties: m.properties,
+          },
           textures: m.textures ?? {},
         },
       },

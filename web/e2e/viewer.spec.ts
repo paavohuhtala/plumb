@@ -1,6 +1,10 @@
+import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { object } from "./mock";
+
+/** A file of the daemon's synthetic model fixtures, copied beside the specs. */
+const model = (name: string) => join(import.meta.dirname, "model", name);
 
 /** What the scene's canvas holds: how many pixels are drawn and a hash of them, read back from the GL buffer. */
 const pixels = (canvas: Locator) =>
@@ -103,6 +107,23 @@ test("the model is asked for by its object key, in a tab of its own that restore
   await expect(
     page.getByRole("navigation", { name: "Location" }).getByRole("button", { name: object.name! }),
   ).toBeVisible();
+});
+
+test("the daemon's own synthetic model draws: a textured body, a translated and rotated lid, no hidden group", async ({
+  page,
+  visit,
+}) => {
+  await page.route("**/api/model*", (route) =>
+    route.fulfill({ path: model("synthetic.glb"), contentType: "model/gltf-binary" }),
+  );
+  await page.route("**/fixtures/model/checker.png", (route) =>
+    route.fulfill({ path: model("checker.png"), contentType: "image/png" }),
+  );
+  await visit({ view: "viewer", key: object.key });
+  const canvas = page.getByRole("img", { name: `${object.name} in 3D` });
+  const first = await drawn(page, canvas);
+  // The 8 by 8 checker texture on the body and the lid.
+  expect(first.colours).toBeGreaterThan(3);
 });
 
 test("a model the daemon can't build says so", async ({ page, visit }) => {

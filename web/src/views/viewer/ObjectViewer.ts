@@ -172,7 +172,7 @@ export class ObjectViewer {
           else mesh.visible = false;
         }),
       );
-      mesh.renderOrder = spec.order * 1000 + info.order;
+      mesh.renderOrder = (info.order ?? spec.order) * 1000 + info.group;
       this.slots.push({ mesh, info, spec });
     }
     await Promise.all(pending);
@@ -282,10 +282,18 @@ export class ObjectViewer {
 
   /** A texture by its ref, fetched once; a failed fetch is no texture, so the group draws untextured. */
   private texture(ref: TextureRef, spec?: MaterialSpec): Promise<Texture | undefined> {
-    const id = ("url" in ref ? ref.url : ref.faces.join("|")) + (spec ? `#${spec.addressingU}${spec.addressingV}` : "");
+    // A compressed texture is taken as the daemon stores it where the GPU reads DXT, and as PNG otherwise.
+    const url =
+      "faces" in ref
+        ? undefined
+        : ref.ktx && this.renderer.extensions.has("WEBGL_compressed_texture_s3tc")
+          ? ref.ktx
+          : ref.url;
+    const id =
+      (url ?? ("faces" in ref ? ref.faces.join("|") : "")) + (spec ? `#${spec.addressingU}${spec.addressingV}` : "");
     let t = this.textures.get(id);
     if (!t) {
-      t = ("url" in ref ? this.flat(ref.url, spec) : this.cube(ref.faces)).catch((e: unknown) => {
+      t = (url ? this.flat(url, spec) : this.cube("faces" in ref ? ref.faces : [])).catch((e: unknown) => {
         console.warn("texture failed", id, e);
         return undefined;
       });

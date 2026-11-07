@@ -1174,9 +1174,9 @@ export async function mockDaemon(page: Page) {
   await page.route("**/api/**", (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/bytes") return route.fulfill({ body: BYTES, contentType: "application/octet-stream" });
-    if (url.pathname === "/api/image") return route.fulfill({ body: PNG, contentType: "image/png" });
-    // The 3D viewer's model and its textures; like the daemon, only requests with the token are answered.
-    if (url.pathname === "/api/model" || (url.pathname === "/api/texture" && url.searchParams.has("format"))) {
+    // Images and the 3D viewer's model, which names its textures as images; like the daemon, only requests with the
+    // token are answered.
+    if (url.pathname === "/api/image" || url.pathname === "/api/model") {
       if (!route.request().headers().authorization)
         return route.fulfill({ status: 401, json: { message: "no token" } });
       return url.pathname === "/api/model"

@@ -75,6 +75,12 @@ export async function getBytes(path: string, params: Params = {}): Promise<Array
 /** A binary answer from a URL the daemon gave (an `/api/…` path with its query), with its content type. */
 export async function getBinaryAt(url: string): Promise<{ bytes: ArrayBuffer; type: string }> {
   const u = new URL(url, location.origin);
+  // Anything else the model names, such as a fixture file, is a plain file.
+  if (!u.pathname.startsWith("/api/")) {
+    const response = await fetch(u);
+    if (!response.ok) throw new ApiFailure(response.statusText, response.status);
+    return { bytes: await response.arrayBuffer(), type: response.headers.get("Content-Type") ?? "" };
+  }
   const response = await request(u.pathname.replace(/^\/api\//, ""), Object.fromEntries(u.searchParams));
   return { bytes: await response.arrayBuffer(), type: response.headers.get("Content-Type") ?? "" };
 }
