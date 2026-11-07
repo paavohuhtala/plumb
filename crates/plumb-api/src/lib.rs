@@ -5,6 +5,7 @@
 //! Hashes are 32 hex digits of a content's xxh3-128; keys are key URIs
 //! (`plumb:BHAV/7FD46CD0/2042`).
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -71,7 +72,9 @@ macro_rules! names {
 }
 
 mod saves;
+mod tools;
 pub use saves::*;
+pub use tools::*;
 
 mod game;
 pub use game::*;
@@ -488,14 +491,20 @@ pub struct OpenFile {
     pub line: Option<u32>,
 }
 
-/// An annotation edit: `field` at `address` set to `value`, or removed without one.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+/// An annotation edit, the arguments of `annotate`: `field` at `address` set to `value`, or
+/// removed without one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[cfg_attr(feature = "clap", derive(clap::Args))]
 #[ts(export)]
 pub struct Annotate {
-    /// `plumb:tree/<group>/<instance>#n15` for a node, `#local[0]@n4` for a variable.
+    /// plumb:tree/<GROUP>/<INSTANCE>#n<node> for a node, #local[0]@n4 or #temp[1]@entry for a
+    /// variable, as Sima tokens' targets give them; #fn, #param[0] or #result[0] for the tree's
+    /// library declaration.
     pub address: String,
-    /// `comment` for a node; `name` or `type` for a variable.
+    /// comment for a node; name or type for a variable, parameter or result; name for #fn.
+    #[schemars(extend("enum" = ["comment", "name", "type"]))]
     pub field: String,
+    /// The text; empty or absent removes the annotation.
     pub value: Option<String>,
 }
 
@@ -587,7 +596,7 @@ pub struct SearchPage {
 }
 
 /// What a search hit matched.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum SearchKind {
@@ -710,7 +719,7 @@ names!(ResourceForm "form" {
 });
 
 /// The syntaxes a tree can be read in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum Syntax {
@@ -1708,6 +1717,7 @@ mod tests {
     #[test]
     fn enum_names_match_their_json() {
         names_are_json::<SearchKind>(SearchKind::NAMES);
+        names_are_json::<ObjectSort>(ObjectSort::NAMES);
         names_are_json::<ResourceForm>(ResourceForm::NAMES);
         names_are_json::<Syntax>(Syntax::NAMES);
         names_are_json::<SourceOrigin>(SourceOrigin::NAMES);

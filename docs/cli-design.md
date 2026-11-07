@@ -20,13 +20,13 @@ plumb [--config <file>] [--db <file>] <command>
   new, deploy, test                  to come, with mod.toml
 
   resource (res) [--json]            one resource in the effective view; --json: the plumb-api type
-    read <key>                       its text form (--package <file>: from that file; --syntax, --owner for trees)
+    read <key>                       its text form (--package <file>: from that file; --copy; --syntax, --owner for trees)
     decompile <key>                  a BHAV as Sima (--package <file>, --level <n>)
     references (refs) <key>          what it refers to and what refers to it
     overrides <key>                  its live copies, the winner first (--fields)
     history <key>                    its versions across the packs (--fields)
     search <text>                    keys, GUIDs, names and strings (--kind, --offset: one kind, paged)
-    resolve <uri>                    an object, tree, library or resource as a summary
+    resolve <key>                    an object, tree, library or resource as a summary (--owner for trees)
     callers <key>, callees <key>     a tree's call tree (--depth)
     catalog                          Buy and Build mode categories with object counts
     objects [category]               a category's objects (--library, --sort, --desc, --offset, --limit)
@@ -91,6 +91,7 @@ plumb [--config <file>] [--db <file>] <command>
 
 - **One way to name a resource**: a key, `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex (`STR#/7F03B3AF/81`, `BHAV/7FD46CD0/105`), optionally with the `plumb:` prefix the MCP tools use. A key reads from the effective view (game, user content, and the project when there is one); `--package <file>` reads that file instead, with names from the package alone. `resource read --package` covers string tables, so there is no separate `str` command. `package disasm` filters by `--group` and `--instance` because it writes many trees at once.
 - **Names match MCP tools and HTTP routes.** `plumb resource <tool>` exists for every read tool and prints the same text from the same renderer (`plumb_server::text`). Short forms are aliases (`refs`). A test in `main.rs` walks `plumb_server::mcp_tool_names()` and checks that each tool has its subcommand, so a new MCP read tool needs its command in the same change.
+- **Arguments are the tool's.** Each tool's arguments are one `plumb-api` request type (`ReferencesRequest`, …): the MCP server derives its input schema from it and deserializes into it, the HTTP route extracts it from the query string, and the command derives its clap arguments from it through plumb-api's `clap` feature, which keeps clap out of plumb-api for other users. Defaults and ranges live on the fields; counts are `Bounded<MIN, DEFAULT, MAX>` and a value out of range is refused, not clamped. Tests in `resource.rs` check that the schema, MCP, HTTP and the command agree on every tool's defaults and ranges.
 - **Global options are declared once** (`--config`, `--db`, and `-C <project>` when projects arrive) with `global = true`, not per command.
 - **No paths relative to the working directory as defaults.** Report output (`survey`) defaults to `docs/local/<name>` next to the config file (`Config::local_dir`), so it lands in the same place from any working directory.
 - **Nothing is written to the user's game folder in Documents.** Every command that writes or deletes files passes each output path through `Context::check_output` first, which resolves it (following `..` and links) and refuses it inside the config's `user_dir` or any `EA Games\The Sims 2…` folder in Documents.
