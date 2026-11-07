@@ -1,7 +1,17 @@
 import { expect, test } from "vitest";
 import type { Conflict } from "../../api/Conflict";
 import type { ConflictGroup } from "../../api/ConflictGroup";
-import { categoryCounts, categoryName, conflictsText, groupLabel, patchesText, patchText, tally } from "./conflicts";
+import {
+  categoryCounts,
+  categoryName,
+  conflictsText,
+  groupLabel,
+  patchesText,
+  patchText,
+  splitCopies,
+  tally,
+  versionLabel,
+} from "./conflicts";
 
 const nameOf = (p: string) => p.split("/").pop()!.replace(".package", "");
 
@@ -43,6 +53,30 @@ test("only the groups no patch explains are conflicts; a patch that does nothing
   expect(patchesText(worse)).toBe("2 patches, 1 has no effect");
   expect(conflictsText(tally([]))).toBe("No conflicts");
   expect(patchesText(tally([]))).toBe("");
+});
+
+const copy = (pkg: string, hash: string | null, position: number) => ({ package: pkg, hash, position });
+
+test("copies identical to the one in use aren't overridden, and compare is by distinct content", () => {
+  const split = splitCopies([
+    copy("D/used.package", "aa", 9),
+    copy("D/same.package", "aa", 8),
+    copy("D/x.package", "bb", 7),
+    copy("D/y.package", "cc", 6),
+    copy("D/z.package", "bb", 5),
+    copy("D/unknown.package", null, 4),
+  ]);
+  expect(split.same).toEqual(["D/same.package"]);
+  expect(split.overridden).toEqual(["D/x.package", "D/y.package", "D/z.package", "D/unknown.package"]);
+  // Versions are the distinct contents, the nearest in load order first; one with no hash can't be compared.
+  expect(split.versions).toEqual([
+    { hash: "bb", packages: ["D/x.package", "D/z.package"] },
+    { hash: "cc", packages: ["D/y.package"] },
+  ]);
+  expect(versionLabel(split.versions[0], nameOf)).toBe("x and 1 other");
+  expect(versionLabel(split.versions[1], nameOf)).toBe("y");
+  // Without a hash for the one in use nothing can be compared.
+  expect(splitCopies([copy("D/a.package", null, 2), copy("D/b.package", "bb", 1)]).versions).toEqual([]);
 });
 
 test("a category reads capitalised", () => {

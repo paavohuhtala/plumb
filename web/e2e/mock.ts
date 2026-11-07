@@ -776,7 +776,12 @@ const conflictGroups: ConflictGroups = {
           key: `plumb:STR#/${TV}/0300`,
           name: "Channel names",
           category: "text",
-          copies: [copyIn(SET, 5), copyIn(FIX, 4, OLDER), ...EXTRA.map((p, i) => copyIn(p, 3 - i, OLDER))],
+          // tv-fix has the same copy as tv-set; of the rest, two mods share one content and two another.
+          copies: [
+            copyIn(SET, 5),
+            copyIn(FIX, 4),
+            ...EXTRA.map((p, i) => copyIn(p, 3 - i, i < 2 ? OLDER : "9".repeat(32))),
+          ],
         }),
       ],
     },
@@ -790,7 +795,8 @@ const conflictGroups: ConflictGroups = {
           key: "plumb:TXTR/1C0532FA/90",
           name: "hair-brown",
           category: "visual",
-          copies: [copyIn(HAIR_PATCH, 7), copyIn(HAIR_BASE, 6, OLDER), ...EXTRA.map((p, i) => copyIn(p, 3 - i, OLDER))],
+          // The base has the same copy as the patch, which is the first one the patch overrides.
+          copies: [copyIn(HAIR_PATCH, 7), copyIn(HAIR_BASE, 6), ...EXTRA.map((p, i) => copyIn(p, 3 - i, OLDER))],
         }),
       ],
     },

@@ -58,17 +58,35 @@ test("conflicts group by the mods involved, and a group opens its resources", as
   await expect(tuning.getByRole("button", { name: "tv-set" })).toBeVisible();
   await expect(tuning.getByRole("button", { name: "tv-fix" })).toBeVisible();
 
-  // Overridden copies past the first few expand in place.
+  // A copy identical to the one in use isn't overridden in effect: tv-fix is said apart, and the mods whose copy loses
+  // are listed, past the first few expanding in place.
   const names = table.getByRole("row", { name: /Channel names/ });
-  await expect(names).toContainText("and 2 more");
+  await expect(names).toContainText("Same as used: tv-fix");
+  await expect(names).toContainText("and 1 more");
   await expect(names.getByRole("button", { name: "d", exact: true })).toHaveCount(0);
-  await names.getByRole("button", { name: "and 2 more" }).click();
-  await expect(names).not.toContainText("and 2 more");
+  await names.getByRole("button", { name: "and 1 more" }).click();
   await expect(names.getByRole("button", { name: "d", exact: true })).toBeVisible();
 
   await tuning.getByRole("button", { name: "Compare" }).click();
   await expect(page).toHaveURL(/\/diff\?a=plumb%3ABCON.*b{32}&b=plumb%3ABCON.*d{32}$/);
   await expect(editors.getByRole("region", { name: "Differences" })).toContainText("values = [1, 2]");
+});
+
+test("a resource with several distinct contents among its overridden copies offers a menu to compare with", async ({
+  page,
+  visit,
+}) => {
+  await visit({ view: "mods", show: "conflicts" });
+  const editors = page.getByRole("region", { name: "Editors" });
+  await editors.getByRole("button", { name: /^tv-fix and tv-set/ }).click();
+  const names = editors
+    .getByRole("table", { name: "Conflicts of tv-fix and tv-set" })
+    .getByRole("row", { name: /Channel names/ });
+  // Each version is named by its mods, the nearest in load order first; tv-fix's copy is the one in use, not a version.
+  await names.getByRole("button", { name: "Compare with…" }).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["a and 1 other", "c and 1 other"]);
+  await page.getByRole("menuitem", { name: "c and 1 other" }).click();
+  await expect(page).toHaveURL(/\/diff\?a=plumb%3ASTR%23.*%409{32}&b=plumb%3ASTR%23.*%40d{32}$/);
 });
 
 test("a patch reads as intended when it applies, and says why when it doesn't", async ({ page, visit }) => {
@@ -86,9 +104,14 @@ test("a patch reads as intended when it applies, and says why when it doesn't", 
   await expect(resources.getByRole("columnheader", { name: "Used" })).toHaveCount(0);
   const sets = hair.locator("xpath=following::dl[1]");
   await expect(sets).toContainText("Usedhair-patch");
-  await expect(sets).toContainText("Overriddenhair-base, a, b and 2 more");
-  await sets.getByRole("button", { name: "and 2 more" }).click();
+  await expect(sets).toContainText("Same copy as usedhair-base");
+  await expect(sets).toContainText("Overriddena, b, c and 1 more");
+  await sets.getByRole("button", { name: "and 1 more" }).click();
   await expect(sets.getByRole("button", { name: "d", exact: true })).toBeVisible();
+  // The first copy it overrides is the same as its own, so comparing goes to the first that differs.
+  await resources.getByRole("button", { name: "Compare" }).click();
+  await expect(page).toHaveURL(/\/diff\?a=plumb%3ATXTR.*%40b{32}&b=plumb%3ATXTR.*%40d{32}$/);
+  await page.goBack();
   const works = editors.getByText("hair-patch patches hair-base", { exact: true });
   await expect(works).toBeVisible();
   await expect(works).toHaveAttribute("title", "adds nothing\nsame keys as the base");

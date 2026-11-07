@@ -4,6 +4,7 @@ import { count } from "../../lib/format";
 import { bareKey } from "../../lib/keys";
 import type { Conflict } from "../../api/Conflict";
 import type { ConflictCategory } from "../../api/ConflictCategory";
+import type { ConflictCopy } from "../../api/ConflictCopy";
 import type { ConflictGroup } from "../../api/ConflictGroup";
 import type { ConflictPatch } from "../../api/ConflictPatch";
 
@@ -84,3 +85,36 @@ export function patchesText(t: Tally): string {
 
 /** The key that names a group in a route: its first resource's, which no other group has. */
 export const groupId = (group: ConflictGroup): string => group.items[0]?.key ?? group.packages.join("|");
+
+/** One content of a resource that loses to the copy in use, and the mods that have it. */
+export type Version = { hash: string; packages: string[] };
+
+/** A resource's copies against the one in use: the mods whose copy is identical to it (so overriding it changes
+ *  nothing), the mods whose copy really loses, and the distinct contents among those, nearest in load order first.
+ *  A copy with no known hash can't be told apart, so it counts as losing and can't be compared. */
+export function splitCopies(copies: readonly ConflictCopy[]) {
+  const [used, ...rest] = copies;
+  const same: string[] = [];
+  const overridden: string[] = [];
+  const versions = new Map<string, string[]>();
+  for (const c of rest) {
+    if (used?.hash && c.hash === used.hash) {
+      same.push(c.package);
+      continue;
+    }
+    overridden.push(c.package);
+    if (c.hash && used?.hash) versions.set(c.hash, [...(versions.get(c.hash) ?? []), c.package]);
+  }
+  return {
+    used,
+    same,
+    overridden,
+    versions: [...versions].map(([hash, packages]): Version => ({ hash, packages })),
+  };
+}
+
+/** A version by its mods: the first, and how many others have it. */
+export function versionLabel(v: Version, nameOf: (path: string) => string): string {
+  const [first, ...rest] = v.packages;
+  return rest.length ? `${nameOf(first)} and ${count(rest.length, "other")}` : nameOf(first);
+}
