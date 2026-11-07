@@ -29,7 +29,9 @@ fn hex(h: &Option<[u8; 16]>) -> Option<String> {
 }
 
 /// The user entries, each package's first copy of a key only, and the copies of each key,
-/// the one in use first.
+/// the one in use first. A copy whose contents couldn't be read is never in use, as in the
+/// index's winners: those copies come after the readable ones, and only readable copies compete
+/// to be in use and make conflicts.
 pub struct Copies {
     pub(crate) entries: Vec<UserEntry>,
     pub(crate) by_key: HashMap<Key, Vec<usize>>,
@@ -45,7 +47,7 @@ impl Copies {
         scan.get(|| Self::read(index))
     }
 
-    fn read(index: &Index) -> Result<Self> {
+    pub(crate) fn read(index: &Index) -> Result<Self> {
         let sizes = index
             .packages()?
             .into_iter()
@@ -67,7 +69,7 @@ impl Copies {
             by_key.entry(key(e)).or_default().push(i);
         }
         for copies in by_key.values_mut() {
-            copies.sort_by_key(|&i| std::cmp::Reverse(entries[i].position));
+            copies.sort_by_key(|&i| (entries[i].hash.is_none(), std::cmp::Reverse(entries[i].position)));
         }
         let mut c = Self {
             entries,
@@ -79,29 +81,49 @@ impl Copies {
         c
     }
 
+    /// Every copy of `e`'s key, readable ones first.
     pub(crate) fn copies(&self, e: &UserEntry) -> &[usize] {
         &self.by_key[&key(e)]
     }
 
-    /// Whether `e`'s key is a conflict between mods.
+    /// The readable copies of `e`'s key, the one in use first.
+    pub(crate) fn live(&self, e: &UserEntry) -> &[usize] {
+        self.readable(self.copies(e))
+    }
+
+    /// The readable ones of `copies`, which come first.
+    fn readable<'a>(&self, copies: &'a [usize]) -> &'a [usize] {
+        let n = copies.iter().take_while(|&&i| self.entries[i].hash.is_some()).count();
+        &copies[..n]
+    }
+
+    /// The copy of `e`'s key in use, unless none is readable.
+    pub(crate) fn winner(&self, e: &UserEntry) -> Option<usize> {
+        self.live(e).first().copied()
+    }
+
+    /// Whether `e` is a copy in a conflict between mods.
     fn shared(&self, e: &UserEntry) -> bool {
-        counts_as_conflict(e, self.copies(e).len())
+        e.hash.is_some() && counts_as_conflict(e, self.live(e).len())
     }
 
-    /// The keys that are conflicts, with their copies and whether those are all identical.
+    /// The keys that are conflicts, with their readable copies and whether those are all
+    /// identical.
     pub(crate) fn conflicting(&self) -> impl Iterator<Item = (&Key, &[usize], bool)> {
-        self.by_key
-            .iter()
-            .filter(|(_, copies)| counts_as_conflict(&self.entries[copies[0]], copies.len()))
-            .map(|(k, copies)| {
-                let first = &self.entries[copies[0]].hash;
-                let identical = copies.iter().all(|&i| self.entries[i].hash == *first);
-                (k, copies.as_slice(), identical)
-            })
+        self.by_key.iter().filter_map(|(k, copies)| {
+            let live = self.readable(copies);
+            let first = &self.entries[*live.first()?];
+            if !counts_as_conflict(first, live.len()) {
+                return None;
+            }
+            let identical = live.iter().all(|&i| self.entries[i].hash == first.hash);
+            Some((k, live, identical))
+        })
     }
 
-    /// The conflict on the key with `copies`, for the API.
+    /// The conflict on the key with `copies`, between their readable ones, for the API.
     pub(crate) fn item(&self, index: &Index, copies: &[usize], identical: bool) -> Result<api::Conflict> {
+        let copies = self.readable(copies);
         let e = &self.entries[copies[0]];
         let query = index.key_of(e.type_id, e.scope, e.instance, e.resource)?;
         Ok(api::Conflict {
@@ -153,7 +175,7 @@ pub fn mods(index: &Index, scan: &At<Copies>) -> Result<api::Mods> {
             .or_default()
             .entry(e.type_id.name())
             .or_default() += 1;
-        let copies = c.copies(e);
+        let copies = c.live(e);
         if e.game.is_some() {
             row.overrides_game += 1;
         }
@@ -215,8 +237,8 @@ pub fn package(index: &Index, scan: &At<Copies>, path: &str, limit: usize) -> Re
         more: api::ModMore::default(),
         identical: api::ModMore::default(),
     };
-    // Adds, game overrides and shared keys, each as (entry, rank among its copies, copy beneath).
-    let mut rows: [Vec<(usize, usize, Option<api::ModCopy>)>; 3] = Default::default();
+    // Adds, game overrides and shared keys, each as (entry, whether it's in use, copy beneath).
+    let mut rows: [Vec<(usize, bool, Option<api::ModCopy>)>; 3] = Default::default();
     let mut found = false;
     for (i, e) in c.entries.iter().enumerate() {
         if e.package != path {
@@ -232,7 +254,9 @@ pub fn package(index: &Index, scan: &At<Copies>, path: &str, limit: usize) -> Re
             0
         };
         let rank = copies.iter().position(|&j| j == i).unwrap_or(0);
-        let beneath = match copies.get(rank + 1) {
+        // The copy in use without this one: the next readable copy, else the game's.
+        let next = copies[rank + 1..].iter().find(|&&j| c.entries[j].hash.is_some());
+        let beneath = match next {
             Some(&j) => Some(api::ModCopy {
                 package: c.entries[j].package.clone(),
                 layer: api::Layer::User,
@@ -244,7 +268,7 @@ pub fn package(index: &Index, scan: &At<Copies>, path: &str, limit: usize) -> Re
                 hash: hex(hash),
             }),
         };
-        rows[list].push((i, rank, beneath));
+        rows[list].push((i, c.winner(e) == Some(i), beneath));
     }
     let same = |e: &UserEntry, beneath: &Option<api::ModCopy>| {
         let hash = hex(&e.hash);
@@ -274,17 +298,17 @@ pub fn package(index: &Index, scan: &At<Copies>, path: &str, limit: usize) -> Re
             .filter(|(i, _, beneath)| same(&c.entries[*i], beneath))
             .count() as u32;
         *more = rows.len().saturating_sub(limit) as u32;
-        for (i, rank, beneath) in rows.into_iter().take(limit) {
+        for (i, wins, beneath) in rows.into_iter().take(limit) {
             let e = &c.entries[i];
-            let copies = c.copies(e);
+            let winner = c.winner(e).filter(|_| !wins);
             let query = index.key_of(e.type_id, e.scope, e.instance, e.resource)?;
             let hash = hex(&e.hash);
             list.push(api::ModKey {
                 key: query.to_string(),
                 name: index.name_of(&query)?,
                 type_name: e.type_id.name(),
-                wins: rank == 0,
-                winner: (rank != 0).then(|| c.entries[copies[0]].package.clone()),
+                wins,
+                winner: winner.map(|j| c.entries[j].package.clone()),
                 same_as_beneath: same(e, &beneath),
                 beneath,
                 hash,

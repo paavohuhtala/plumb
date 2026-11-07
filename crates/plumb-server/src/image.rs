@@ -94,11 +94,12 @@ pub(crate) fn find_named(
             instance: named.instance,
             resource: Some(named.resource),
         };
-        // The copy loaded last wins: user content over the game, then the latest position.
+        // The copy loaded last wins: user content over the game, then the latest position. One
+        // whose contents couldn't be read never does.
         let mut copies: Vec<_> = index
             .copies(&key)?
             .into_iter()
-            .filter(|c| c.role == plumb_db::Role::Live)
+            .filter(|c| c.role == plumb_db::Role::Live && c.hash.is_some())
             .collect();
         copies.sort_by_key(|c| (c.layer != plumb_db::Layer::User, std::cmp::Reverse(c.position), c.idx));
         for copy in copies {

@@ -45,7 +45,7 @@ The daemon computes everything here from the user index at request time (`plumb-
 
 Resources are compared by key as the index stores them, with local-group (`0xFFFFFFFF` and `0xFFFFFFFE`) resources keyed by file stem for every package, bonus bundles included. So same-named packages collide on all their local resources, and differently named ones never do ([r3-resource-loading.md](research/r3-resource-loading.md#local-group-0xffffffff-and-groupscache)).
 
-`counts_as_conflict` decides whether a shared key is a conflict at all. Every key found in two or more packages is, except the ones the game reads per package and never by key: NmaP name maps and the `0xCDB467B8` package record in group 3 ([r3-resource-loading.md](research/r3-resource-loading.md#types-that-dont-override-by-key)). Lighting scripts (`0xADEE8D84`), GZPS and 3IDR resolve by key, last loaded wins, and count like any other.
+`counts_as_conflict` decides whether a shared key is a conflict at all. Every key found in two or more packages is, except the ones the game reads per package and never by key: NmaP name maps and the `0xCDB467B8` package record in group 3 ([r3-resource-loading.md](research/r3-resource-loading.md#types-that-dont-override-by-key)). Lighting scripts (`0xADEE8D84`), GZPS and 3IDR resolve by key, last loaded wins, and count like any other. Only copies whose contents could be read compete, as in the index's winners: a copy that can't be read is never the one in use and makes no conflict, though it loads last.
 
 ### Groups
 

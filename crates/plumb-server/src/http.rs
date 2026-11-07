@@ -70,6 +70,7 @@ pub fn router(state: Shared) -> Router {
         .route("/api/callers", get(callers))
         .route("/api/callees", get(callees))
         .route("/api/events", get(events))
+        .route("/api/refresh", post(refresh))
         .route("/api/shutdown", post(shutdown))
         .merge(crate::saves::http::routes())
         .route("/mcp", post(mcp_post).get(not_allowed).delete(mcp_delete))
@@ -156,6 +157,8 @@ impl IntoResponse for Failure {
             StatusCode::BAD_REQUEST
         } else if self.0.downcast_ref::<crate::workspace::NotFound>().is_some() {
             StatusCode::NOT_FOUND
+        } else if crate::budget::over_budget(&self.0) {
+            StatusCode::UNPROCESSABLE_ENTITY
         } else {
             StatusCode::INTERNAL_SERVER_ERROR
         };
@@ -862,6 +865,16 @@ async fn open_file(State(state): State<Shared>, Json(req): Json<api::OpenFile>) 
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Brings the indexes up to date with the install and the user folder, answering once that is
+/// done; 409 while another refresh runs.
+async fn refresh(State(state): State<Shared>) -> Result<Response, Failure> {
+    let done = blocking(&state, |ws| Ok(ws.refresh())).await?;
+    Ok(match done {
+        Some(refreshed) => Json(refreshed).into_response(),
+        None => error(StatusCode::CONFLICT, "the indexes are already being refreshed"),
+    })
+}
+
 async fn shutdown(State(state): State<Shared>) -> StatusCode {
     state.shutdown.notify_one();
     StatusCode::NO_CONTENT
@@ -966,8 +979,13 @@ mod tests {
     use super::*;
     use crate::Setup;
 
+    /// The folder `test`'s daemon serves as its install, and keeps its indexes in.
+    fn scratch(test: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("plumb-server-{test}-{}", std::process::id()))
+    }
+
     fn state(test: &str, port: u16) -> Shared {
-        let dir = std::env::temp_dir().join(format!("plumb-server-{test}-{}", std::process::id()));
+        let dir = scratch(test);
         std::fs::create_dir_all(&dir).unwrap();
         let setup = Setup {
             game_dir: dir.clone(),
@@ -1248,6 +1266,153 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
         let (_, agents) = call(&app, get("/api/agents", "127.0.0.1:4000", Some("secret"))).await;
         assert_eq!(agents, serde_json::json!([]));
+    }
+
+    const OBJD: &str = "OBJD/7F000001/41A7";
+
+    /// Writes the base game's objects.package in `test`'s install, holding an OBJD whose
+    /// contents are `contents` bytes of `b'o'`, or declaring 16 MB of compressed contents in a
+    /// few bytes if `None`.
+    fn objects_package(test: &str, contents: Option<usize>) -> std::path::PathBuf {
+        use plumb_core::dbpf::{Compression, IndexFormat, PackageWriter};
+        use plumb_core::{ResourceKey, TypeId};
+        let key = ResourceKey::new(TypeId::OBJD, 0x7F00_0001, 0x41A7, 0);
+        let mut writer = PackageWriter::new(IndexFormat::Long);
+        match contents {
+            Some(n) => writer.add(key, &vec![b'o'; n], Compression::None).unwrap(),
+            None => {
+                // A RefPack header promising 16 MB, and no stream.
+                let header = [9, 0, 0, 0, 0x10, 0xFB, 0xFF, 0xFF, 0xFF];
+                writer.add_stored(key, &header, Some(0xFF_FFFF)).unwrap();
+            }
+        }
+        let path = scratch(test).join("Double Deluxe/Base/TSData/Res/Objects/objects.package");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, writer.write().unwrap()).unwrap();
+        path
+    }
+
+    fn post(uri: &str, token: Option<&str>) -> Request<Body> {
+        let mut request = Request::post(uri).header("Host", "127.0.0.1:4000");
+        if let Some(token) = token {
+            request = request.header("Authorization", format!("Bearer {token}"));
+        }
+        request.body(Body::empty()).unwrap()
+    }
+
+    #[tokio::test]
+    #[allow(
+        clippy::await_holding_lock,
+        reason = "the held lock stands for a refresh in progress"
+    )]
+    async fn refreshes_on_request_one_at_a_time() {
+        objects_package("refresh", Some(100));
+        let state = state("refresh", 4000);
+        let app = router(state.clone());
+        let mut events = state.ws.events.subscribe();
+        assert_eq!(call(&app, post("/api/refresh", None)).await.0, StatusCode::UNAUTHORIZED);
+
+        let (status, done) = call(&app, post("/api/refresh", Some("secret"))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            (done["layers"][0]["layer"].as_str(), done["layers"][0]["read"].as_u64()),
+            (Some("game"), Some(1))
+        );
+        let generation = state.ws.generation();
+        assert!(generation > 0);
+        let next =
+            |events: &mut broadcast::Receiver<api::Event>| serde_json::to_value(events.try_recv().unwrap()).unwrap();
+        assert_eq!(next(&mut events)["type"], "indexing");
+        let indexed = next(&mut events);
+        assert_eq!(
+            (indexed["type"].as_str(), indexed["read"].as_u64()),
+            (Some("indexed"), Some(1))
+        );
+        let (_, status) = call(&app, get("/api/status", "127.0.0.1:4000", Some("secret"))).await;
+        assert_eq!(
+            (status["game_index"]["packages"].as_u64(), status["indexing"].as_bool()),
+            (Some(1), Some(false))
+        );
+
+        // Nothing changed: what was read from the index stays current.
+        let (_, done) = call(&app, post("/api/refresh", Some("secret"))).await;
+        assert_eq!(done["layers"][0]["read"], 0);
+        assert_eq!(state.ws.generation(), generation);
+
+        // While another refresh runs, a request says so rather than running a second one.
+        let running = state.ws.refreshing.lock().unwrap();
+        let (status, body) = call(&app, post("/api/refresh", Some("secret"))).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(body["message"].as_str().unwrap().contains("already"));
+        drop(running);
+        assert_eq!(call(&app, post("/api/refresh", Some("secret"))).await.0, StatusCode::OK);
+    }
+
+    /// What `plumb index update` does while a daemon runs.
+    #[tokio::test]
+    #[allow(
+        clippy::await_holding_lock,
+        reason = "the held lock stands for a refresh in progress"
+    )]
+    async fn the_daemon_file_refreshes_through_the_daemon() {
+        objects_package("refresh-client", Some(100));
+        let state = serve("refresh-client").await;
+        let daemon = crate::DaemonFile {
+            port: state.port,
+            token: "secret".into(),
+            pid: std::process::id(),
+            version: String::new(),
+            build: String::new(),
+        };
+        let client = daemon.clone();
+        let done = tokio::task::spawn_blocking(move || client.refresh())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(done.unwrap().layers[0].read, 1);
+        let running = state.ws.refreshing.lock().unwrap();
+        let client = daemon.clone();
+        let done = tokio::task::spawn_blocking(move || client.refresh())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(done.is_none());
+        drop(running);
+        let wrong = crate::DaemonFile {
+            token: "wrong".into(),
+            ..daemon
+        };
+        let refused = tokio::task::spawn_blocking(move || wrong.refresh()).await.unwrap();
+        assert!(format!("{:#}", refused.unwrap_err()).contains("401"));
+    }
+
+    /// A package replaced since it was indexed with one whose resources would decompress far
+    /// past its size is refused before any of it is read.
+    #[tokio::test]
+    async fn refuses_a_package_over_its_budget() {
+        objects_package("budget", Some(100));
+        let state = state("budget", 4000);
+        let app = router(state.clone());
+        assert_eq!(call(&app, post("/api/refresh", Some("secret"))).await.0, StatusCode::OK);
+        let read = |uri: String| get(&uri, "127.0.0.1:4000", Some("secret"));
+        let response = app
+            .clone()
+            .oneshot(read(format!("/api/bytes?key={OBJD}")))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(to_bytes(response.into_body(), 1 << 20).await.unwrap().len(), 100);
+
+        objects_package("budget", None);
+        for uri in [format!("/api/bytes?key={OBJD}"), format!("/api/read?key={OBJD}")] {
+            let (status, body) = call(&app, read(uri.clone())).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}: {body}");
+            let message = body["message"].as_str().unwrap();
+            assert!(
+                message.contains("objects.package") && message.contains("budget"),
+                "{message}"
+            );
+        }
     }
 
     #[tokio::test]

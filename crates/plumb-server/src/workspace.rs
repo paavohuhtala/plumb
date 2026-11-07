@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock, TryLockError};
 
 use anyhow::{Result, bail};
 use plumb_api as api;
@@ -61,6 +61,8 @@ pub struct Workspace {
     types: Cached<Vec<api::ResourceType>>,
     info: RwLock<(Option<api::IndexInfo>, Option<api::IndexInfo>)>,
     indexing: AtomicUsize,
+    /// Held while the indexes are refreshed, so one refresh runs at a time.
+    pub(crate) refreshing: Mutex<()>,
     pub events: broadcast::Sender<api::Event>,
     /// The MCP sessions, which announce themselves on their own channel.
     pub agents: crate::agents::Agents,
@@ -100,6 +102,7 @@ impl Workspace {
             types: Cached::default(),
             info: RwLock::new((None, None)),
             indexing: AtomicUsize::new(0),
+            refreshing: Mutex::new(()),
             events: broadcast::channel(64).0,
             agents: crate::agents::Agents::default(),
             annotations,
@@ -286,44 +289,56 @@ impl Workspace {
     }
 
     /// Brings both indexes up to date with the install and the user folder, announcing each
-    /// layer's update as events. The last event goes out once the status no longer says
-    /// indexing, so a client refetching the status on it sees the update finished.
-    pub fn refresh(&self) {
+    /// layer's update as events; `None` if a refresh is already running. What was read from an
+    /// index that changed is stale from then on. The last event goes out once the status no
+    /// longer says indexing, so a client refetching the status on it sees the update finished.
+    pub fn refresh(&self) -> Option<api::Refreshed> {
+        let _running = match self.refreshing.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::Poisoned(p)) => p.into_inner(),
+            Err(TryLockError::WouldBlock) => return None,
+        };
         let send = |e: api::Event| {
             let _ = self.events.send(e);
         };
-        let last = {
+        let (layers, last) = {
             let _busy = Busy::start(&self.indexing);
-            type Refresh = fn(&Setup) -> Result<Updated>;
+            type Refresh = fn(&Setup) -> Result<Option<api::LayerRefreshed>>;
             let mut layers: Vec<(api::Layer, Refresh)> =
-                vec![(api::Layer::Game, |setup| Ok(refresh_game(setup)?.updated))];
+                vec![(api::Layer::Game, |setup| Ok(Some(refresh_game(setup)?.report(setup))))];
             if self.setup.user_dir.is_some() {
                 layers.push((api::Layer::User, |setup| {
-                    Ok(refresh_user(setup)?.map(|u| u.updated).unwrap_or_default())
+                    Ok(refresh_user(setup)?.map(|u| u.report(setup)))
                 }));
             }
+            let mut done = Vec::new();
             let mut last = None;
             for (layer, refresh) in layers {
                 if let Some(event) = last.take() {
                     send(event);
                 }
                 send(api::Event::Indexing { layer });
-                let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| refresh(&self.setup)))
-                    .unwrap_or_else(|panic| Err(anyhow::anyhow!("indexing panicked: {}", panic_message(&*panic))));
-                last = Some(match done {
-                    Ok(updated) => {
-                        self.invalidate();
+                let report = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| refresh(&self.setup)))
+                    .unwrap_or_else(|panic| Err(anyhow::anyhow!("indexing panicked: {}", panic_message(&*panic))))
+                    .unwrap_or_else(|e| Some(failed(layer, self.layer_path(layer), &e)));
+                let Some(report) = report else { continue };
+                last = Some(match &report.failed {
+                    None => {
+                        if report.read > 0 || report.removed > 0 {
+                            self.invalidate();
+                        }
                         api::Event::Indexed {
                             layer,
-                            read: updated.read as u32,
-                            removed: updated.removed as u32,
+                            read: report.read,
+                            removed: report.removed,
                         }
                     }
-                    Err(e) => api::Event::IndexFailed {
+                    Some(message) => api::Event::IndexFailed {
                         layer,
-                        message: format!("{e:#}"),
+                        message: message.clone(),
                     },
                 });
+                done.push(report);
             }
             // The first catalog request would otherwise wait for it.
             if let Err(e) = self.catalog() {
@@ -342,10 +357,19 @@ impl Workspace {
             {
                 eprintln!("scanning user content: {e:#}");
             }
-            last
+            (done, last)
         };
         if let Some(event) = last {
             send(event);
+        }
+        Some(api::Refreshed { layers })
+    }
+
+    /// The index file of `layer`.
+    fn layer_path(&self, layer: api::Layer) -> &std::path::Path {
+        match (layer, &self.setup.paths.user) {
+            (api::Layer::User, Some(user)) => user,
+            _ => &self.setup.paths.game,
         }
     }
 }
@@ -391,12 +415,92 @@ pub struct GameRefreshed {
     pub derived: Derivation,
 }
 
+impl GameRefreshed {
+    pub fn report(&self, setup: &Setup) -> api::LayerRefreshed {
+        let h = &self.history;
+        let notes = vec![
+            totals_note(&self.totals),
+            format!(
+                "pack history: compared {} changed resources, {} changed fields, {:.0} s",
+                h.pairs, h.changes, h.seconds
+            ),
+            derived_note(&self.derived),
+        ];
+        updated(api::Layer::Game, &setup.paths.game, &self.updated, notes)
+    }
+}
+
 /// What updating the user-content index did.
 pub struct UserRefreshed {
     pub updated: Updated,
     pub overrides: Diffed,
     pub summary: OverrideSummary,
     pub derived: Derivation,
+    /// Keys in more than one mod, and of those the ones whose copies differ, counted as the
+    /// mods view counts them.
+    pub shared: u32,
+    pub differing: u32,
+}
+
+impl UserRefreshed {
+    pub fn report(&self, setup: &Setup) -> api::LayerRefreshed {
+        let (s, o) = (&self.summary, &self.overrides);
+        let notes = vec![
+            derived_note(&self.derived),
+            format!(
+                "{} copies of game resources, {} of them identical to the game's; compared {} changed ones, {} changed fields, {:.0} s",
+                s.overrides, s.identical, o.pairs, o.changes, o.seconds
+            ),
+            format!(
+                "{} keys in more than one package, {} of them with different copies",
+                self.shared, self.differing
+            ),
+        ];
+        let path = setup.paths.user.as_deref().unwrap_or(&setup.paths.game);
+        updated(api::Layer::User, path, &self.updated, notes)
+    }
+}
+
+fn updated(layer: api::Layer, path: &std::path::Path, u: &Updated, notes: Vec<String>) -> api::LayerRefreshed {
+    api::LayerRefreshed {
+        layer,
+        path: path.to_string_lossy().into_owned(),
+        failed: None,
+        read: u.read as u32,
+        entries: u.entries as u32,
+        unchanged: u.unchanged as u32,
+        removed: u.removed as u32,
+        errors: u.errors.clone(),
+        seconds: u.seconds as f32,
+        notes,
+    }
+}
+
+/// A layer whose update failed with `e`.
+fn failed(layer: api::Layer, path: &std::path::Path, e: &anyhow::Error) -> api::LayerRefreshed {
+    api::LayerRefreshed {
+        failed: Some(format!("{e:#}")),
+        notes: Vec::new(),
+        ..updated(layer, path, &Updated::default(), Vec::new())
+    }
+}
+
+/// An index's size, as `plumb index` prints it.
+pub fn totals_note(t: &Totals) -> String {
+    let roles: Vec<String> = t.packages.iter().map(|(r, n)| format!("{n} {r}")).collect();
+    format!(
+        "{} entries, {} distinct contents; packages: {}",
+        t.entries,
+        t.contents,
+        roles.join(", ")
+    )
+}
+
+fn derived_note(d: &Derivation) -> String {
+    format!(
+        "derived {} new contents: {} references, {} strings, {:.0} s",
+        d.contents, d.refs, d.texts, d.seconds
+    )
 }
 
 /// Updates the game index from the install and compares the fields of its pack history, in
@@ -432,11 +536,14 @@ pub fn refresh_user(setup: &Setup) -> Result<Option<UserRefreshed>> {
         Ok((updated, derived, index.diff_overrides()?))
     })?;
     let summary = index.override_summary()?;
+    let copies = crate::mods::Copies::read(&index)?;
     Ok(Some(UserRefreshed {
         updated,
         overrides,
         summary,
         derived,
+        shared: copies.conflicting().count() as u32,
+        differing: copies.differing,
     }))
 }
 
@@ -816,11 +923,14 @@ pub fn search_kind(
     let wanted = offset + limit + 1;
     let mut hits = match kind {
         K::Key | K::Guid => exact_hits(index, text, Some(kind))?,
-        K::Tree | K::Object | K::Constants | K::Semiglobal | K::String => index
-            .search_kind(text, Some(kind.as_str()), wanted, lang)?
-            .into_iter()
-            .filter_map(db_hit)
-            .collect(),
+        K::Tree | K::Object | K::Constants | K::Semiglobal | K::String => {
+            let (hits, has_more) = index.search_page(text, kind.as_str(), offset, limit, lang)?;
+            return Ok(api::SearchPage {
+                hits: hits.into_iter().filter_map(db_hit).collect(),
+                offset: offset as u32,
+                has_more,
+            });
+        }
         // Catalog names are the first string of a catalog table; most matching strings aren't.
         K::Catalog => catalog_hits(
             index,
@@ -1012,6 +1122,8 @@ pub fn read_copy(index: &Index, groups: &Groups, key: &str, copy: Option<&str>) 
     let Some(winner) = index.winner_of(&query)? else {
         bail!(NotFound(format!("{query} is not loaded")));
     };
+    // The view below skips what it can't read; its own package says why.
+    index.package(&winner.path)?;
     let scope = query.scope();
     let mut scopes = vec![scope];
     scopes.extend(groups.semiglobal_of(scope));

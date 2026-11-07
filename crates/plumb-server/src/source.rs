@@ -688,6 +688,8 @@ impl Reach {
         let Some(winner) = index.winner_of(&query)? else {
             bail!(NotFound(format!("{query} is not loaded")));
         };
+        // Views skip what they can't read; the tree's own package says why.
+        index.package(&winner.path)?;
         let instance = query.instance;
         let scope = Scope::of_tree(instance);
         let tree_group = query.scope();

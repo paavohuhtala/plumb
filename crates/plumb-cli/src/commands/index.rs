@@ -1,13 +1,15 @@
-//! `plumb index`: the game index and the user-content index, built and inspected without the
-//! daemon.
+//! `plumb index`: the game index and the user-content index, built and inspected. An update goes
+//! through the workspace's daemon when one runs, so one process writes the indexes and the
+//! daemon's views follow.
 
 use std::path::Path;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clap::Subcommand;
-use plumb_db::{Index, Updated};
-use plumb_server::workspace;
+use plumb_api as api;
+use plumb_db::Index;
+use plumb_server::{DaemonFile, workspace};
 
 use crate::context::Context;
 
@@ -15,7 +17,7 @@ use crate::context::Context;
 pub enum Command {
     /// Build or update the game index and the user-content index: every package, its entries and
     /// a hash of every resource's contents, with the fields that changed between packs and those
-    /// that installed mods change.
+    /// that installed mods change. A running daemon does it, and its views follow.
     Update,
     /// The index files, when they were last updated and what they hold.
     Status,
@@ -32,31 +34,68 @@ impl Command {
 
 fn update(cx: &Context) -> Result<()> {
     let setup = cx.setup()?;
-    let game = workspace::refresh_game(setup)?;
-    report("game", &setup.paths.game, &game.updated);
-    println!("  {}", totals(&game.totals));
-    println!(
-        "  pack history: compared {} changed resources, {} changed fields, {:.0} s",
-        game.history.pairs, game.history.changes, game.history.seconds
-    );
-    derived(&game.derived);
-    let (Some(user), Some(user_db)) = (workspace::refresh_user(setup)?, &setup.paths.user) else {
-        return Ok(());
+    let daemon = cx.daemon_file()?;
+    if let Some(d) = DaemonFile::find(&daemon) {
+        return through(&d);
+    }
+    // Held while writing, so no daemon starts and writes too.
+    let _lock = match plumb_server::daemon::Lock::take(&daemon) {
+        Ok(lock) => lock,
+        // A daemon is starting; it answers once it listens.
+        Err(_) => return through(&DaemonFile::find_or_start(&daemon, &|| Ok(()))?),
     };
-    report("user content", user_db, &user.updated);
-    derived(&user.derived);
+    let game = workspace::refresh_game(setup)?;
+    print(&game.report(setup))?;
+    if let Some(user) = workspace::refresh_user(setup)? {
+        print(&user.report(setup))?;
+    }
+    Ok(())
+}
+
+/// Updates the indexes through the daemon `d`, after the refresh it is running if any.
+fn through(d: &DaemonFile) -> Result<()> {
+    println!("updating through the daemon at {}", d.url("/"));
+    let mut waited = false;
+    let refreshed = loop {
+        if let Some(refreshed) = d.refresh()? {
+            break refreshed;
+        }
+        if !waited {
+            println!("waiting for the daemon's own update to finish");
+            waited = true;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        while d.status()?.indexing {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    };
+    for layer in &refreshed.layers {
+        print(layer)?;
+    }
+    Ok(())
+}
+
+fn print(l: &api::LayerRefreshed) -> Result<()> {
+    let what = match l.layer {
+        api::Layer::Game => "game",
+        api::Layer::User => "user content",
+    };
+    if let Some(failed) = &l.failed {
+        bail!("updating the {what} index ({}): {failed}", l.path);
+    }
     println!(
-        "  {} copies of game resources, {} of them identical to the game's; compared {} changed ones, {} changed fields, {:.0} s",
-        user.summary.overrides,
-        user.summary.identical,
-        user.overrides.pairs,
-        user.overrides.changes,
-        user.overrides.seconds
+        "{what} ({}): read {} packages ({} entries) in {:.0} s, {} unchanged, {} removed",
+        l.path, l.read, l.entries, l.seconds, l.unchanged, l.removed
     );
-    println!(
-        "  {} keys in more than one package, {} of them with different copies",
-        user.summary.shared, user.summary.conflicting
-    );
+    for e in l.errors.iter().take(20) {
+        println!("  {e}");
+    }
+    if l.errors.len() > 20 {
+        println!("  … and {} more errors", l.errors.len() - 20);
+    }
+    for note in &l.notes {
+        println!("  {note}");
+    }
     Ok(())
 }
 
@@ -89,11 +128,16 @@ fn status(cx: &Context) -> Result<()> {
             path.display(),
             meta.len() as f64 / 1e6
         );
-        match Index::open(path) {
-            Ok(index) => println!("  {}", totals(&index.totals()?)),
-            Err(e) if e.is::<plumb_db::IndexNeedsRebuild>() => println!("  {e}"),
-            Err(e) => return Err(e),
-        }
+        print_totals(path)?;
+    }
+    Ok(())
+}
+
+fn print_totals(path: &Path) -> Result<()> {
+    match Index::open(path) {
+        Ok(index) => println!("  {}", workspace::totals_note(&index.totals()?)),
+        Err(e) if e.is::<plumb_db::IndexNeedsRebuild>() => println!("  {e}"),
+        Err(e) => return Err(e),
     }
     Ok(())
 }
@@ -105,39 +149,4 @@ fn ago(seconds: u64) -> String {
         7200..172_800 => format!("{} h", seconds / 3600),
         _ => format!("{} days", seconds / 86_400),
     }
-}
-
-fn totals(t: &plumb_db::Totals) -> String {
-    let roles: Vec<String> = t.packages.iter().map(|(r, n)| format!("{n} {r}")).collect();
-    format!(
-        "{} entries, {} distinct contents; packages: {}",
-        t.entries,
-        t.contents,
-        roles.join(", ")
-    )
-}
-
-fn report(what: &str, db: &Path, updated: &Updated) {
-    println!(
-        "{what} ({}): read {} packages ({} entries) in {:.0} s, {} unchanged, {} removed",
-        db.display(),
-        updated.read,
-        updated.entries,
-        updated.seconds,
-        updated.unchanged,
-        updated.removed
-    );
-    for e in updated.errors.iter().take(20) {
-        println!("  {e}");
-    }
-    if updated.errors.len() > 20 {
-        println!("  … and {} more errors", updated.errors.len() - 20);
-    }
-}
-
-fn derived(d: &plumb_db::Derivation) {
-    println!(
-        "  derived {} new contents: {} references, {} strings, {:.0} s",
-        d.contents, d.refs, d.texts, d.seconds
-    );
 }

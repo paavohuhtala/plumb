@@ -545,7 +545,9 @@ impl Labels {
     fn contents(&mut self, winner: &Winner) -> Result<Vec<u8>> {
         let package = match self.packages.entry(winner.path.clone()) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-            std::collections::hash_map::Entry::Vacant(e) => e.insert(Package::open_mapped(&winner.path)?),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(crate::budget::open(std::path::Path::new(&winner.path))?)
+            }
         };
         let entry = package
             .entries

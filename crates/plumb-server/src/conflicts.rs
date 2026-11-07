@@ -250,7 +250,7 @@ fn overlap(c: &Copies, owners: &HashMap<i64, &str>, base: &Package, p: &Package)
     };
     for &i in &p.indices {
         let e = &c.entries[i];
-        if !c.copies(e).iter().any(|&j| c.entries[j].package == base.path) {
+        if e.hash.is_none() || !c.live(e).iter().any(|&j| c.entries[j].package == base.path) {
             continue;
         }
         o.shared += 1;
@@ -635,6 +635,82 @@ mod tests {
         i.package("Downloads/A/dress.package", &big)
             .package("Downloads/B/dress.package", &small);
         assert!(i.plan().1[0].patch.is_none());
+    }
+
+    /// A copy whose contents couldn't be read is never the one in use, and makes no conflict,
+    /// though it loads last: in the copies, the conflicts and the mods views alike.
+    #[test]
+    fn unreadable_copies_never_win() {
+        let mut i = Install::new();
+        let (tree, texture) = ((TypeId::BHAV, 0x7F00_0001, 0x1000), (TypeId::TXTR, 0x7F00_0001, 5));
+        let entry = |(t, s, n): (TypeId, i64, u32), content| (t, s, n, content, false);
+        i.package("Downloads/A.package", &[entry(tree, 1), entry(texture, 1)])
+            .package("Downloads/B.package", &[entry(tree, 2), entry(texture, 2)])
+            .package("Downloads/C.package", &[entry(texture, 3)]);
+        // B's tree and C's texture are unreadable.
+        for e in &mut i.entries {
+            if (e.package.ends_with("B.package") && e.type_id == TypeId::BHAV) || e.package.ends_with("C.package") {
+                e.hash = None;
+            }
+        }
+        let (c, planned) = i.plan();
+        let at = |package: &str, t: TypeId| {
+            c.entries
+                .iter()
+                .position(|e| e.package.ends_with(package) && e.type_id == t)
+                .unwrap()
+        };
+        assert_eq!(
+            c.winner(&c.entries[at("B.package", TypeId::BHAV)]),
+            Some(at("A.package", TypeId::BHAV))
+        );
+        assert_eq!(
+            c.winner(&c.entries[at("C.package", TypeId::TXTR)]),
+            Some(at("B.package", TypeId::TXTR))
+        );
+        // Only the texture is a conflict, between A and B, and B's copy is in use.
+        assert_eq!(c.differing, 1);
+        assert_eq!(planned.len(), 1);
+        assert_eq!(names(&planned[0]), ["A.package", "B.package"]);
+        let conflicts: Vec<_> = c.conflicting().collect();
+        assert_eq!(conflicts.len(), 1);
+        assert_eq!(
+            conflicts[0].1,
+            [at("B.package", TypeId::TXTR), at("A.package", TypeId::TXTR)]
+        );
+
+        let dir = std::env::temp_dir().join(format!("plumb-server-unreadable-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("user.db");
+        Index::create_if_missing(&db).unwrap();
+        let index = Index::open(&db).unwrap();
+        let cached = crate::cache::Cached::default();
+        cached
+            .get_or_try_init(0, || Ok(Copies::new(i.entries.clone(), i.sizes.clone())))
+            .unwrap();
+        let scan = cached.at(0);
+        let found = groups(&index, &scan).unwrap();
+        let copies: Vec<&str> = found.groups[0].items[0]
+            .copies
+            .iter()
+            .map(|c| c.package.as_str())
+            .collect();
+        assert_eq!(copies, ["U:/user/Downloads/B.package", "U:/user/Downloads/A.package"]);
+
+        let mods = crate::mods::mods(&index, &scan).unwrap();
+        let row = |name: &str| mods.packages.iter().find(|p| p.path.ends_with(name)).unwrap();
+        assert_eq!((row("A.package").conflicts, row("A.package").wins), (1, 0));
+        assert_eq!((row("B.package").conflicts, row("B.package").wins), (1, 1));
+        assert_eq!((row("C.package").conflicts, row("C.package").wins), (0, 0));
+        let b = crate::mods::package(&index, &scan, "U:/user/Downloads/B.package", 10).unwrap();
+        assert!(!b.adds[0].wins);
+        assert_eq!(b.adds[0].winner.as_deref(), Some("U:/user/Downloads/A.package"));
+        assert!(b.conflicts[0].wins);
+        let c = crate::mods::package(&index, &scan, "U:/user/Downloads/C.package", 10).unwrap();
+        assert!(!c.adds[0].wins);
+        assert_eq!(c.adds[0].winner.as_deref(), Some("U:/user/Downloads/B.package"));
+        drop(index);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

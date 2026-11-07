@@ -39,7 +39,9 @@ fn scan(index: &Index) -> Result<ByObject> {
     let mut packages: HashMap<String, Package> = HashMap::new();
     for c in index.live_of_type(TypeId::MMAT)? {
         if !packages.contains_key(&c.path) {
-            let Ok(p) = Package::open_mapped(&c.path) else { continue };
+            let Ok(p) = crate::budget::open(std::path::Path::new(&c.path)) else {
+                continue;
+            };
             packages.insert(c.path.clone(), p);
         }
         let package = &packages[&c.path];

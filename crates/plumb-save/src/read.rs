@@ -46,10 +46,14 @@ pub fn read(path: &Path) -> Result<(Stamp, Vec<u8>)> {
     bail!("{} kept changing while it was read", path.display())
 }
 
-/// The package at `path`, read consistently.
+/// The package at `path`, read consistently. One whose resources would decompress past its
+/// budget ([`Package::check_budget`]) is an error, since callers read most of a save.
 pub fn package(path: &Path) -> Result<(Stamp, Package)> {
     let (stamp, bytes) = read(path)?;
     let package = Package::parse(bytes).with_context(|| format!("reading {}", path.display()))?;
+    package
+        .check_budget()
+        .with_context(|| format!("{} isn't read", path.display()))?;
     Ok((stamp, package))
 }
 
