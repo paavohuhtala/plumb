@@ -32,6 +32,7 @@ import {
 import menuStyles from "../../ui/Menu.module.css";
 import styles from "./ModsPage.module.css";
 import { TypeName } from "../../ui/TypeName";
+import { ShowMore } from "../../ui/ShowMore";
 import { DataTable, type Column } from "../../ui/DataTable";
 
 /** How many of the mods whose copies are overridden a row names before "and N more" expands the rest. */
@@ -61,9 +62,12 @@ function Overridden({ packages, nameOf }: { packages: string[]; nameOf: (p: stri
       {!all && packages.length > OVERRIDDEN_SHOWN && (
         <>
           {" "}
-          <LinkButton className={styles.link} onClick={() => setAll(true)}>
-            and {num(packages.length - OVERRIDDEN_SHOWN)} more
-          </LinkButton>
+          <ShowMore
+            inline
+            count={packages.length - OVERRIDDEN_SHOWN}
+            onShow={() => setAll(true)}
+            className={styles.link}
+          />
         </>
       )}
     </div>

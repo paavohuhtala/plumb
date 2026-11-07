@@ -16,6 +16,7 @@ import { DataTable, type Column } from "../../ui/DataTable";
 import { LinkButton } from "../../ui/LinkButton";
 import { openConflictsDoc } from "./ConflictList";
 import { TypeName } from "../../ui/TypeName";
+import { ShowMore } from "../../ui/ShowMore";
 
 const openMod = (path: string) => navigate({ view: "mods", path });
 
@@ -186,9 +187,11 @@ export function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: st
             ))}
           </ul>
           {withShown.length < withMods.length && (
-            <button type="button" className={styles.more} onClick={() => setAllWith(true)}>
-              {num(withMods.length - withShown.length)} more
-            </button>
+            <ShowMore
+              count={withMods.length - withShown.length}
+              onShow={() => setAllWith(true)}
+              className={styles.more}
+            />
           )}
         </section>
       )}

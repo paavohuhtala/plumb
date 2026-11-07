@@ -9,8 +9,8 @@ import { KeyLink } from "../../ui/KeyLink";
 import { CallGraphView } from "./graph/CallGraphView";
 import styles from "./TreePage.module.css";
 import { bareKey } from "../../lib/keys";
-import { num } from "../../lib/format";
 import { Note } from "../../ui/Note";
+import { ShowMore } from "../../ui/ShowMore";
 
 const SHOW = [
   ["graph", "Graph"],
@@ -52,12 +52,12 @@ function CallList({ tree, owner, depth }: { tree: Tree; owner: string | null; de
                 </span>
               )}
               {n.repeat && <span className={styles.dim}>above</span>}
-              {n.more > 0 && <span className={styles.dim}>and {num(n.more)} more</span>}
+              <ShowMore inline count={n.more} className={styles.dim} />
             </li>
           ))}
         </ul>
       )}
-      {c && c.more > 0 && <p className={styles.dim}>And {num(c.more)} more</p>}
+      {c && <ShowMore count={c.more} className={styles.dim} />}
       {c?.truncated && <p className={styles.dim}>Cut short at the node limit</p>}
       {(tree.runs.length > 0 || tree.more > 0) && (
         <section className={styles.sect} aria-label="Run by">
@@ -74,7 +74,7 @@ function CallList({ tree, owner, depth }: { tree: Tree; owner: string | null; de
               </li>
             ))}
           </ul>
-          {tree.more > 0 && <p className={styles.dim}>And {num(tree.more)} more callers and runs</p>}
+          <ShowMore count={tree.more} what="callers and runs" className={styles.dim} />
         </section>
       )}
     </div>
