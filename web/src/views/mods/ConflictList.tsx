@@ -3,6 +3,7 @@
 // its conflicts and its resources a click away; a group that is one mod patching another reads as intended.
 // Duplicates, whose copies are identical, change nothing and wait in their own section until asked for.
 import { useEffect, useRef, useState } from "react";
+import { Menu } from "@base-ui/react/menu";
 import type { Conflict } from "../../api/Conflict";
 import type { ConflictGroup } from "../../api/ConflictGroup";
 import { count, num } from "../../lib/format";
@@ -23,8 +24,12 @@ import {
   patchesText,
   patchText,
   resourcesText,
+  splitCopies,
   tally,
+  versionLabel,
+  type Version,
 } from "./conflicts";
+import menuStyles from "../../ui/Menu.module.css";
 import styles from "./ModsPage.module.css";
 import { TypeName } from "../../ui/TypeName";
 
@@ -64,23 +69,97 @@ function Overridden({ packages, nameOf }: { packages: string[]; nameOf: (p: stri
   );
 }
 
-/** The mods of every resource in a group, once: the copy the game uses, and those it overrides. */
+/** The mods of every resource in a group, once: the copy the game uses, the mods whose copy is the same, and those
+ *  whose copy loses. */
 function ModSets({ item, nameOf }: { item: Conflict; nameOf: (p: string) => string }) {
-  const [winner, ...overridden] = item.copies;
+  const { used, same, overridden } = splitCopies(item.copies);
   return (
     <dl className={styles.sets}>
       <dt title="The copy the game loads; it loads last.">Used</dt>
-      <dd>{winner && <ModLinks packages={[winner.package]} nameOf={nameOf} />}</dd>
-      <dt>Overridden</dt>
-      <dd>
-        <Overridden packages={overridden.map((o) => o.package)} nameOf={nameOf} />
-      </dd>
+      <dd>{used && <ModLinks packages={[used.package]} nameOf={nameOf} />}</dd>
+      {same.length > 0 && (
+        <>
+          <dt>Same copy as used</dt>
+          <dd>
+            <Overridden packages={same} nameOf={nameOf} />
+          </dd>
+        </>
+      )}
+      {overridden.length > 0 && (
+        <>
+          <dt>Overridden</dt>
+          <dd>
+            <Overridden packages={overridden} nameOf={nameOf} />
+          </dd>
+        </>
+      )}
     </dl>
   );
 }
 
-/** The mods behind each copy, in load order: what tells whether two resources are in the same mods. */
-const modsOf = (k: Conflict) => k.copies.map((c) => c.package).join("|");
+/** The mods behind each copy, and which of them hold the copy in use: what tells whether two resources are in the
+ *  same mods in the same way. */
+function modsOf(k: Conflict): string {
+  const { used, same, overridden } = splitCopies(k.copies);
+  return [used?.package, same.join("|"), overridden.join("|")].join("/");
+}
+
+/** A resource's copies by mod: the mods whose copy loses, and under it those whose copy is the same as the one in
+ *  use, which overriding changes nothing about. */
+function CopyMods({ item, nameOf }: { item: Conflict; nameOf: (p: string) => string }) {
+  const { same, overridden } = splitCopies(item.copies);
+  return (
+    <>
+      {overridden.length > 0 && <Overridden packages={overridden} nameOf={nameOf} />}
+      {same.length > 0 && (
+        <div className={styles.dim}>
+          Same as used: <Overridden packages={same} nameOf={nameOf} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The way to compare a resource's copy in use with one that loses: a link for a single other content, else a menu
+ *  of the distinct contents, each by the mods that have it. */
+function CompareWith({ item, nameOf }: { item: Conflict; nameOf: (p: string) => string }) {
+  const { used, versions } = splitCopies(item.copies);
+  const to = (v: Version) => compareRoute(item.key, v.hash, used?.hash);
+  if (versions.length === 0) return null;
+  if (versions.length === 1) {
+    const route = to(versions[0]);
+    return (
+      route && (
+        <LinkButton className={styles.link} onClick={() => navigate(route)}>
+          Compare
+        </LinkButton>
+      )
+    );
+  }
+  return (
+    <Menu.Root>
+      <Menu.Trigger className={`${menuStyles.trigger} ${styles.link}`}>Compare with…</Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Positioner side="bottom" align="end" sideOffset={4} className={menuStyles.positioner}>
+          <Menu.Popup className={menuStyles.popup}>
+            {versions.map((v) => (
+              <Menu.Item
+                key={v.hash}
+                className={menuStyles.item}
+                onClick={() => {
+                  const route = to(v);
+                  if (route) navigate(route);
+                }}
+              >
+                {versionLabel(v, nameOf)}
+              </Menu.Item>
+            ))}
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}
 
 /** Resources, each with its type; conflicts also have a category and a way to compare the copies. The mods whose
  *  copies are used and overridden are a column of each row, unless `mods` is off because the group shows them once. */
@@ -119,9 +198,8 @@ function Resources({
       </thead>
       <tbody>
         {items.map((k) => {
-          // Copies are in use order: the one the game loads, then those it overrides.
-          const [winner, ...overridden] = k.copies;
-          const compare = conflicts ? compareRoute(k.key, overridden[0]?.hash, winner?.hash) : null;
+          // Copies are in use order: the one the game loads, then the others.
+          const [winner, ...others] = k.copies;
           return (
             <tr key={k.key} data-harmless={!conflicts || undefined}>
               <td>
@@ -142,16 +220,16 @@ function Resources({
               {mods && <td>{winner && <ModLinks packages={[winner.package]} nameOf={nameOf} />}</td>}
               {mods && (
                 <td>
-                  <Overridden packages={overridden.map((o) => o.package)} nameOf={nameOf} />
+                  {conflicts ? (
+                    <CopyMods item={k} nameOf={nameOf} />
+                  ) : (
+                    <Overridden packages={others.map((o) => o.package)} nameOf={nameOf} />
+                  )}
                 </td>
               )}
               {conflicts && (
                 <td className={styles.act}>
-                  {compare && (
-                    <LinkButton className={styles.link} onClick={() => navigate(compare)}>
-                      Compare
-                    </LinkButton>
-                  )}
+                  <CompareWith item={k} nameOf={nameOf} />
                 </td>
               )}
             </tr>

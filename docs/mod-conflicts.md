@@ -32,7 +32,7 @@ When the base loads after the patch, the patch has no effect. That is a problem,
 
 ## Resolving a conflict
 
-- **Compare** shows the Used copy against an Overridden one, as text, so you can see what the other copy would have changed.
+- **Compare** shows the Used copy against an Overridden one, as text or, for a resource without a text form, as bytes, so you can see what the other copy would have changed. Mods whose copy is identical to the Used one are listed apart as "Same copy as used", since overriding them changes nothing; Overridden holds only the mods whose copy loses. Where those copies differ among themselves, "Compare with…" lists each distinct version by the mods that have it.
 - **Remove a mod** when one of the two does what you wanted from both.
 - **Change the load order** by renaming a package or the folder it is in, so the one you want sorts last.
 - Leave it when the Used copy is the one you wanted, which is the usual case for a patch.

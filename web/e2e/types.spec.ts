@@ -17,6 +17,36 @@ test("a resource type says what it is on hover, and to assistive technology", as
   await expect(tip).toHaveCount(0);
 });
 
+test("the type filter and a palette row without a name carry the summary too", async ({ page, visit }) => {
+  await page.route("**/api/search?*", (route) =>
+    route.fulfill({
+      json: [
+        {
+          key: "plumb:BCON/7F2785FB/1001",
+          kind: "key",
+          text: "",
+          index: null,
+          language: null,
+          layer: "game",
+          pack: "Base",
+          rel: "Res/Objects/objects.package",
+        },
+      ],
+    }),
+  );
+  await visit({ view: "package", path: FIX });
+  const editors = page.getByRole("region", { name: "Editors" });
+  await expect(editors.getByRole("combobox", { name: "Type" }).getByRole("option", { name: /^BCON/ })).toHaveAttribute(
+    "title",
+    "SimAntics constants table",
+  );
+
+  await page.keyboard.press("Control+p");
+  await page.keyboard.type("1001");
+  const hit = page.getByRole("dialog", { name: "Go to anything" }).getByRole("option");
+  await expect(hit.getByText("BCON", { exact: true })).toHaveAttribute("aria-description", "SimAntics constants table");
+});
+
 test("a type the daemon has no summary for reads as plain text", async ({ page, visit }) => {
   await page.route("**/api/type-summaries", (route) => route.fulfill({ json: [] }));
   await visit({ view: "package", path: FIX });
