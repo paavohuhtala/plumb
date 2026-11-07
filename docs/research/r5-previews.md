@@ -104,7 +104,9 @@ UVs are Direct3D style, with v growing downward. Use them with `texture.flipY = 
 
 For three.js, build the node tree in game space and put one rotation of −90° about X on the root. That maps (x, y, z) to (x, z, −y), is a proper rotation, and keeps triangle winding.
 
-`stdMatCullMode cullClockwise` (the default) then means three.js `FrontSide` and `none` means `DoubleSide`. This is **Inferred**: check it on an object with text on it. Which way an object's front faces (±Y) is also to be checked.
+An object's front faces +Y (**Verified**). The object thumbnail camera sits on the +Y side ([Thumbnails](#thumbnails)), and rendering that camera's silhouettes against 120 base-game seed thumbnails matches better than the same camera on the −Y side in 74 objects and worse in 7, decisively for wall-hung paintings, statues and the diving board. After the root rotation, the front faces three.js −Z.
+
+`stdMatCullMode cullClockwise` (the default) then means three.js `FrontSide` and `none` means `DoubleSide`. This is **Inferred**: check it on an object with text on it.
 
 ## Materials
 
@@ -219,15 +221,24 @@ With diffuse 0.8, surfaces facing the sun come out brighter than their texture, 
 
 **Thumbnail rig.** `Res/Lights/LightRig.txt` maps the object, fence, roof, pool, stair, dormer, fireplace and foundation thumbnail rigs to the `Thumbnails` rig: a CRES with LGHT resources in `Sims3D/LightRigs.package`. It has five directional lights and no ambient:
 
-| Light | Intensity | Colour | From |
-|---|---|---|---|
-| key | 1.6 | (1, 1, 0.88) | upper front-left |
-| rightfill | 0.7 | (1, 0.95, 0.85) | left, slightly above |
-| bottomfill | 0.8 | (0.9, 0.9, 1) | below |
-| rightrim | 0.5 | (0.88, 0.9, 1) | behind |
-| eyefill | 0.3 | (0.88, 0.9, 1) | front |
+| Light | Intensity | Colour | Toward the light (game axes) | Seen from the thumbnail camera |
+|---|---|---|---|---|
+| key | 1.6 | (1, 1, 0.88) | (0.62, 0.69, 0.37) | upper front, camera's left |
+| rightfill | 0.7 | (1, 0.95, 0.85) | (−0.98, 0, 0.19) | camera's right, slightly above |
+| bottomfill | 0.8 | (0.9, 0.9, 1) | (0, 0, −1) | below |
+| rightrim | 0.5 | (0.88, 0.9, 1) | (−0.24, −0.97, 0) | behind, camera's right |
+| eyefill | 0.3 | (0.88, 0.9, 1) | (−0.23, 0.92, −0.31) | front, slightly below |
 
-The directions come from the rig's node tree. Whether they are relative to the camera is open. The floor and wall rigs hold one ambient light each, which doesn't matter because those shaders ignore lighting.
+**The lights are in world space, which is the object's own space**, and do not follow the camera (**RE**, **Verified**):
+- The engine attaches the rig to the scene root, not to the camera, and centres the object at the origin without rotating it (`docs/local/r5/`).
+- In the CRES, the lights hang from an unrotated node under the root, apart from the camera chain (`camthumbnails_rotz`, `_elevate`, `_dolly`). The engine doesn't use that chain.
+- Each light shines along its node's −Z, rotated by the node's stored quaternion as read.
+- Measured in the seed thumbnails with the RE'd camera, front faces are brighter than left faces in 36 of 48 objects (median 1.29×) and tops darker than fronts (0.68×). These are the ratios this table predicts. The conjugate reading would make the left side about twice as bright as the front.
+- The names fit too: rightfill and rightrim light the camera's right side.
+
+The eyefill's light reference names the light group `Sims` where the others name `Practical`. Whether objects receive it is open; it is the weakest light.
+
+The floor and wall rigs hold one ambient light each, which doesn't matter because those shaders ignore lighting.
 
 ## Thumbnails
 
@@ -275,7 +286,14 @@ The mask always fits one segment (at worst about 1/128 larger than the raw mask)
 - **Fence and roof:** instance = the XML `guid`.
 
 **How the game renders them:**
-- **Objects:** the thumbnail rig, normal materials, a three-quarter view from the front-left and above, fitted to the frame (from the sample images). Field of view and fitting are open; the LOD is the `lod` 0 item, as everywhere else.
+- **Objects:** the thumbnail rig, normal materials and the `lod` 0 item, with this camera (**RE**, `docs/local/r5/`, unless marked):
+  1. **Bounds.** Take the box of all the model's geometry, drop-shadow groups included, and raise its bottom to z = 0 if it is below. An empty model gets a 0.5 cube. Move the model so the box centre is at the origin; don't rotate it.
+  2. **Size.** With box size (sx, sy, sz): `s = max(sx, sz)`, `d = max(s / (2·tan(fov/2)), 0.01)`, `D = sy/2 + d`.
+  3. **Camera.** Put it at `D · (−0.296, 0.814, 0.5)` looking at the origin, with no roll (up is toward +Z). That is 30° above the horizon, on the front (+Y) side, turned 20° toward −X. The engine builds it as the inverse of `rotZ(160°)·rotX(30°)` applied to a camera that starts at −Y looking toward +Y.
+  4. **Projection.** Square, `fov` ≈ 19.75° (fitted; **Verified** to ±0.5°), near `0.8·d`, far `1.2·D`. The engine sets the field of view in protected code, so the value comes from fitting silhouettes on 48 flat paintings and posters.
+  5. **Shadows.** The drop-shadow groups are hidden before rendering, though they still count in the bounds. The engine hides `wallshadow` and `north`/`east`/`westwallshadow`, plus either `groundshadow` or `southwallshadow` depending on the object's placement flags.
+  - A model whose CRES data list has a `thumbnailExtension` entry uses the camera of the CRES it names instead.
+  - **Check:** silhouettes with this camera reach a mean IoU of 0.85 against the ALFA masks of 80 base-game seed thumbnails, and 0.95 to 0.99 on opaque objects. Translucent parts (glass, water) are what's left over.
 - **Floors and walls:** a flat swatch of the raw texture.
 
 **PlumbEd:**
@@ -341,9 +359,8 @@ Avoid these when porting:
 
 Each with what would settle it:
 
-1. Whether the thumbnail rig, which has no ambient light, uses plain `colour × intensity` (the lot formula with ambient 0). Settle by logging the constants while a buy-mode thumbnail renders.
-2. The thumbnail camera: field of view, how the object is fitted, and whether rig lights follow the camera. Settle with RE of the thumbnail render setup, or by fitting against seed thumbnails.
-3. MMAT selection: the store keys by `objectGUID` and model name and drops a later MMAT with the same subset and `name` ([r7](r7-cloning.md#colour-options)). Open: how design mode groups swatches and picks the default (`family`, `defaultMaterial`, state index and flags).
-4. Object front direction (±Y) and cull winding after the root rotation. Settle by rendering an object with text on it.
-5. The wall UV generator and diagonal walls; how drop-shadow quads are placed and what `tsNoShadow` does. Settle with a capture of a wall's vertex buffer.
-6. The resource word hashed into custom floor and wall thumbnail keys. Settle with a breakpoint on the hash call.
+1. Whether the thumbnail rig, which has no ambient light, uses plain `colour × intensity` (the lot formula with ambient 0), and whether objects receive the `Sims`-group eyefill. Settle by logging the constants while a buy-mode thumbnail renders.
+2. MMAT selection: the store keys by `objectGUID` and model name and drops a later MMAT with the same subset and `name` ([r7](r7-cloning.md#colour-options)). Open: how design mode groups swatches and picks the default (`family`, `defaultMaterial`, state index and flags).
+3. Cull winding after the root rotation. Settle by rendering an object with text on it.
+4. The wall UV generator and diagonal walls; how drop-shadow quads are placed and what `tsNoShadow` does. Settle with a capture of a wall's vertex buffer.
+5. The resource word hashed into custom floor and wall thumbnail keys. Settle with a breakpoint on the hash call.
