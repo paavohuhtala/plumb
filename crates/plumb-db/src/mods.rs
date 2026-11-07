@@ -154,13 +154,13 @@ impl Index {
         add("SELECT type, count(*) FROM main.live_winner GROUP BY type")?;
         if self.game {
             // The game's winners whose key user content doesn't override.
-            add("SELECT w.type, count(*) FROM game.live_winner w
+            add(&format!(
+                "SELECT w.type, count(*) FROM game.live_winner w
                  JOIN game.entry e ON e.package = w.package AND e.idx = w.idx
-                 WHERE NOT EXISTS (
-                     SELECT 1 FROM main.entry u JOIN main.package p ON p.id = u.package
-                     WHERE u.type = e.type AND u.scope = e.scope AND u.instance = e.instance
-                       AND u.resource = e.resource AND p.role = 'live' AND u.hash IS NOT NULL)
-                 GROUP BY w.type")?;
+                 WHERE {}
+                 GROUP BY w.type",
+                crate::live::not_overridden("e")
+            ))?;
         }
         Ok(counts.into_iter().map(|(t, n)| (TypeId(t), n)).collect())
     }

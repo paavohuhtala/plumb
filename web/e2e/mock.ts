@@ -1133,9 +1133,9 @@ export async function mockDaemon(page: Page) {
     const answers: Partial<Endpoints> = {
       status,
       packs: [
-        { code: "Base", layer: "game", live: 40, history: 0, locale: 12, template: 3 },
-        { code: "SP9", layer: "game", live: 2, history: 5, locale: 0, template: 0 },
-        { code: "User", layer: "user", live: 2, history: 0, locale: 0, template: 0 },
+        { code: "Base", layer: "game", live: 40, history: 0, locale: 12, template: 3, save: 0 },
+        { code: "SP9", layer: "game", live: 2, history: 5, locale: 0, template: 0, save: 0 },
+        { code: "User", layer: "user", live: 2, history: 0, locale: 0, template: 0, save: 0 },
       ],
       packages: packageList,
       entries,

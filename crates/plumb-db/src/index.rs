@@ -21,7 +21,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use crate::scan::Found;
 
 /// Bump when the schema or what is stored changes; an index of another version is rebuilt.
-pub(crate) const SCHEMA_VERSION: i64 = 7;
+pub(crate) const SCHEMA_VERSION: i64 = 8;
 
 /// How long a reader waits for a lock: in WAL mode only a checkpoint or recovery holds one.
 const READ_BUSY: Duration = Duration::from_secs(5);
@@ -31,8 +31,10 @@ const WRITE_BUSY: Duration = Duration::from_secs(30);
 const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 -- Every package of the set. position: the place in registration order among live packages,
--- the last registered winning. mtime: seconds since the Unix epoch. created: the DBPF header's
--- created-date field, NULL if the header can't be read. file_hash: the whole file's xxh3-128.
+-- the last registered winning. mtime_ns: the modification time, in nanoseconds since the Unix
+-- epoch. created: the DBPF header's created-date field, NULL if the header can't be read.
+-- file_hash: the whole file's xxh3-128. error: why the package couldn't be read, its entries
+-- then left out; the next update reads it again.
 -- provenance, confidence, evidence (signal names, space-separated): where a game package comes
 -- from (provenance.rs); NULL for user content.
 CREATE TABLE package (
@@ -44,7 +46,7 @@ CREATE TABLE package (
     role TEXT NOT NULL,
     position INTEGER,
     size INTEGER NOT NULL,
-    mtime INTEGER NOT NULL,
+    mtime_ns INTEGER NOT NULL,
     created INTEGER,
     file_hash BLOB,
     provenance TEXT,
@@ -165,9 +167,33 @@ struct Row {
 
 struct ReadPackage {
     found: usize,
-    size: u64,
-    mtime: i64,
+    /// The file's stamp as it was read.
+    stamp: Stamp,
     file: ReadFile,
+}
+
+/// A file's size and modification time in nanoseconds since the Unix epoch: an update reads a
+/// package again when its stamp changes.
+type Stamp = (u64, i64);
+
+fn stamp(path: &Path) -> Option<Stamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    let mtime = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    Some((meta.len(), i64::try_from(mtime.as_nanos()).ok()?))
+}
+
+/// The package at `path` as it is now: read, unless its stamp changed while it was read, which
+/// makes it a package that couldn't be read, read again by the next update.
+fn read_stamped(path: &Path) -> (Stamp, ReadFile) {
+    let before = stamp(path);
+    let file = read_package(path);
+    match before {
+        Some(before) if stamp(path) == Some(before) => (before, file),
+        _ => (
+            before.unwrap_or_default(),
+            ReadFile::failed("the file changed while it was read".to_owned()),
+        ),
+    }
 }
 
 /// A package file as read: its hash, its header's created date and its entries.
@@ -175,6 +201,16 @@ struct ReadFile {
     hash: Option<[u8; 16]>,
     created: Option<u32>,
     rows: Result<Vec<Row>, String>,
+}
+
+impl ReadFile {
+    fn failed(error: String) -> Self {
+        Self {
+            hash: None,
+            created: None,
+            rows: Err(error),
+        }
+    }
 }
 
 /// The schema version of the index in `schema`, `None` if it has none.
@@ -411,6 +447,7 @@ impl Index {
             crate::derive::ensure_schema(&self.conn)?;
             let out = f(self)?;
             crate::live::ensure(&self.conn, "main")?;
+            self.record_game()?;
             self.conn.execute_batch("COMMIT")?;
             Ok(out)
         })();
@@ -418,6 +455,39 @@ impl Index {
             let _ = self.conn.execute_batch("ROLLBACK");
         }
         out
+    }
+
+    /// Records which state of the game index's effective view this index was written over: the
+    /// game's live fingerprint, or none without a game index attached.
+    fn record_game(&self) -> Result<()> {
+        if self.game {
+            self.conn.execute(
+                "INSERT OR REPLACE INTO main.meta (key, value)
+                 SELECT 'game', value FROM game.meta WHERE key = 'live'",
+                [],
+            )?;
+        } else {
+            self.conn.execute("DELETE FROM main.meta WHERE key = 'game'", [])?;
+        }
+        Ok(())
+    }
+
+    /// Whether this user-content index was last written over the attached game index's
+    /// effective view as it is now. A game refresh commits before the user refresh that follows
+    /// it, so in between a reader sees the new game index beneath the old user one; this tells
+    /// it so. True without a game index attached. Ask within [`read`](Self::read) for an answer
+    /// about the snapshot the other queries see.
+    pub fn matches_game(&self) -> Result<bool> {
+        if !self.game {
+            return Ok(true);
+        }
+        let matches: bool = self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM main.meta u JOIN game.meta g ON g.key = 'live' AND g.value = u.value
+                            WHERE u.key = 'game')",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(matches)
     }
 
     /// Moves a fresh index from `<path>.new` to the writer's path, and reopens it there.
@@ -469,8 +539,9 @@ impl Index {
     }
 
     /// Makes the index hold exactly `found`: reads new and changed packages (by size and
-    /// modification time), drops removed ones, refreshes every package's role and position, and
-    /// judges where each game package comes from.
+    /// modification time) and the ones that couldn't be read before, drops removed ones,
+    /// refreshes every package's role and position, and judges where each game package comes
+    /// from.
     pub fn update(&mut self, found: &[Found]) -> Result<Updated> {
         self.write(|index| index.update_packages(found))
     }
@@ -479,15 +550,13 @@ impl Index {
         let start = Instant::now();
         let mut out = Updated::default();
         let tx = &self.conn;
-        let known: HashMap<String, (i64, u64, i64)> = {
-            let mut stmt = tx.prepare("SELECT path, id, size, mtime FROM package")?;
-            let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?;
+        // Path → (id, stamp, whether it couldn't be read).
+        let known: HashMap<String, (i64, Stamp, bool)> = {
+            let mut stmt = tx.prepare("SELECT path, id, size, mtime_ns, error IS NOT NULL FROM package")?;
+            let rows = stmt.query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, (r.get(1)?, (r.get(2)?, r.get(3)?), r.get(4)?)))
+            })?;
             rows.collect::<rusqlite::Result<_>>()?
-        };
-        let stamp = |path: &Path| -> Option<(u64, i64)> {
-            let meta = std::fs::metadata(path).ok()?;
-            let mtime = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs() as i64;
-            Some((meta.len(), mtime))
         };
 
         let wanted: HashMap<String, usize> = found.iter().enumerate().map(|(i, f)| (path_key(&f.path), i)).collect();
@@ -502,14 +571,14 @@ impl Index {
             let key = path_key(&f.path);
             let now = stamp(&f.path);
             match (known.get(&key), now) {
-                (Some(&(id, size, mtime)), Some(now)) if (size, mtime) == now => {
+                (Some(&(id, stamp, false)), Some(now)) if stamp == now => {
                     tx.execute(
                         "UPDATE package SET pack = ?2, pack_order = ?3, rel = ?4, role = ?5, position = ?6 WHERE id = ?1",
                         params![id, f.pack, f.pack_order, f.rel, f.role.as_str(), f.position],
                     )?;
                     out.unchanged += 1;
                 }
-                (Some(&(id, _, _)), _) => {
+                (Some(&(id, ..)), _) => {
                     tx.execute("DELETE FROM package WHERE id = ?1", [id])?;
                     to_read.push(i);
                 }
@@ -523,18 +592,12 @@ impl Index {
         std::thread::scope(|scope| -> Result<()> {
             scope.spawn(|| {
                 to_read.par_iter().for_each_with(send, |send, &i| {
-                    let f = &found[i];
-                    let (size, mtime) = stamp(&f.path).unwrap_or_default();
-                    let _ = send.send(ReadPackage {
-                        found: i,
-                        size,
-                        mtime,
-                        file: read_package(&f.path),
-                    });
+                    let (stamp, file) = read_stamped(&found[i].path);
+                    let _ = send.send(ReadPackage { found: i, stamp, file });
                 });
             });
             let mut add_package = tx.prepare(
-                "INSERT INTO package (path, pack, pack_order, rel, role, position, size, mtime, created, file_hash, error)
+                "INSERT INTO package (path, pack, pack_order, rel, role, position, size, mtime_ns, created, file_hash, error)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             )?;
             let mut add_entry = tx.prepare(
@@ -553,8 +616,8 @@ impl Index {
                     f.rel,
                     f.role.as_str(),
                     f.position,
-                    read.size,
-                    read.mtime,
+                    read.stamp.0,
+                    read.stamp.1,
                     read.file.created,
                     read.file.hash,
                     error
@@ -648,13 +711,7 @@ impl LocalGroups {
 fn read_package(path: &Path) -> ReadFile {
     let data = match std::fs::read(path) {
         Ok(data) => data,
-        Err(e) => {
-            return ReadFile {
-                hash: None,
-                created: None,
-                rows: Err(e.to_string()),
-            };
-        }
+        Err(e) => return ReadFile::failed(e.to_string()),
     };
     let hash = Some(xxhash_rust::xxh3::xxh3_128(&data).to_le_bytes());
     match Package::parse(data) {
@@ -672,6 +729,19 @@ fn read_package(path: &Path) -> ReadFile {
             rows: Err(e.to_string()),
         },
     }
+}
+
+/// Opens the package at `path` to read resources from, mapped or read into memory. A package
+/// whose entries expand past its budget is an error, so none of it is decompressed.
+pub(crate) fn open_package(path: &str, mapped: bool) -> Result<Package> {
+    let package = if mapped {
+        Package::open_mapped(path)
+    } else {
+        Package::open(path)
+    }
+    .with_context(|| format!("opening {path}"))?;
+    package.check_budget().with_context(|| format!("reading {path}"))?;
+    Ok(package)
 }
 
 fn entry_rows(package: &Package) -> Vec<Row> {
@@ -1051,15 +1121,18 @@ mod tests {
         let (first, last) = (dir.join("first.package"), dir.join("last.package"));
         package(&first, &[(key, &good)]);
         package(&last, &[(key, &[b'b'; 200])]);
-        // Make the last copy's RefPack header promise more than its stream holds.
+        // Make the last copy's RefPack header promise more than its stream holds, within the
+        // package's budget.
         let mut data = std::fs::read(&last).unwrap();
         let parsed = Package::parse(data.clone()).unwrap();
         let entry = parsed.entries.iter().find(|e| e.key == key).unwrap();
         assert!(parsed.read(entry).is_ok());
         let size = entry.offset as usize + 6;
-        data[size..size + 3].copy_from_slice(&[0x0F, 0xFF, 0xFF]);
+        data[size..size + 3].copy_from_slice(&[0x00, 0x04, 0x00]);
         std::fs::write(&last, &data).unwrap();
-        assert!(Package::parse(data).unwrap().read(entry).is_err());
+        let patched = Package::parse(data).unwrap();
+        assert!(patched.read(entry).is_err());
+        patched.check_budget().unwrap();
 
         let set: Vec<Found> = [first.clone(), last]
             .into_iter()
@@ -1079,6 +1152,14 @@ mod tests {
 
         let winner = index.winner(TypeId::OBJD, 0x7F00_0001, 0x41A7, 0).unwrap().unwrap();
         assert_eq!(winner.path, path_key(&first));
+        // The copy that loads last can't be read, so the winner comes first among the copies.
+        let copies = index.copies(&"OBJD/7F000001/41A7".parse().unwrap()).unwrap();
+        assert_eq!(copies.len(), 2);
+        assert_eq!(
+            (copies[0].path.as_str(), copies[0].hash),
+            (winner.path.as_str(), Some(winner.hash))
+        );
+        assert!(copies[1].hash.is_none());
         let live = index.live_of_type(TypeId::OBJD).unwrap();
         assert_eq!(live.len(), 1);
         assert_eq!(live[0].path, path_key(&first));
@@ -1088,6 +1169,172 @@ mod tests {
         let view = index.group_view(&[0x7F00_0001]).unwrap();
         assert_eq!(view.get(&key).as_deref(), Some(good.as_slice()));
         drop(index);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Sets the modification time of the file at `path`.
+    fn set_mtime(path: &Path, time: std::time::SystemTime) {
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    }
+
+    /// The live user package at `path`.
+    fn live(path: PathBuf, position: usize) -> Found {
+        Found {
+            rel: format!("Downloads/{}", path.file_name().unwrap().to_string_lossy()),
+            path,
+            pack: crate::scan::USER_PACK,
+            pack_order: 1000,
+            role: Role::Live,
+            position: Some(position),
+        }
+    }
+
+    /// An edit within the same second, to the same size, is still an edit.
+    #[test]
+    fn sub_second_edits_are_detected() {
+        let dir = scratch("subsecond");
+        let path = dir.join("price.package");
+        let key = ResourceKey::new(TypeId::OBJD, 0x7F00_0001, 0x41A7, 0);
+        let second = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        package(&path, &[(key, b"price 350")]);
+        let size = std::fs::metadata(&path).unwrap().len();
+        set_mtime(&path, second + Duration::from_millis(100));
+        let set = [live(path.clone(), 0)];
+        let mut index = Index::open_writer(&dir.join("user.db")).unwrap();
+        assert_eq!(index.update(&set).unwrap().read, 1);
+        let before = index
+            .winner(TypeId::OBJD, 0x7F00_0001, 0x41A7, 0)
+            .unwrap()
+            .unwrap()
+            .hash;
+
+        package(&path, &[(key, b"price 299")]);
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), size, "the same size");
+        set_mtime(&path, second + Duration::from_millis(600));
+        let updated = index.update(&set).unwrap();
+        assert_eq!((updated.read, updated.unchanged), (1, 0));
+        let after = index
+            .winner(TypeId::OBJD, 0x7F00_0001, 0x41A7, 0)
+            .unwrap()
+            .unwrap()
+            .hash;
+        assert_ne!(before, after);
+        drop(index);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A package that couldn't be read is read again by every update, though its file looks
+    /// the same.
+    #[test]
+    fn failed_packages_are_retried() {
+        let dir = scratch("retry");
+        let path = dir.join("late.package");
+        let key = ResourceKey::new(TypeId::OBJD, 0x7F00_0001, 0x41A7, 0);
+        package(&path, &[(key, b"price 350")]);
+        let good = std::fs::read(&path).unwrap();
+        let mtime = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        std::fs::write(&path, vec![0; good.len()]).unwrap();
+        set_mtime(&path, mtime);
+        let set = [live(path.clone(), 0)];
+        let mut index = Index::open_writer(&dir.join("user.db")).unwrap();
+        let first = index.update(&set).unwrap();
+        assert_eq!((first.read, first.errors.len()), (1, 1));
+        let again = index.update(&set).unwrap();
+        assert_eq!((again.read, again.unchanged, again.errors.len()), (1, 0, 1));
+
+        // The same size and time, now readable.
+        std::fs::write(&path, &good).unwrap();
+        set_mtime(&path, mtime);
+        let fixed = index.update(&set).unwrap();
+        assert_eq!((fixed.read, fixed.entries, fixed.errors.len()), (1, 1, 0));
+        assert!(index.winner(TypeId::OBJD, 0x7F00_0001, 0x41A7, 0).unwrap().is_some());
+        let package = &index.packages().unwrap()[0];
+        assert_eq!(package.error, None);
+        assert_eq!(package.mtime, 1_700_000_000);
+        assert_eq!(index.update(&set).unwrap().unchanged, 1, "then left alone");
+        drop(index);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Makes the RefPack header of `key`'s entry in the package at `path` promise 16 MB, the
+    /// file's size unchanged: far past the budget of a file this small.
+    fn inflate(path: &Path, key: ResourceKey) {
+        let mut data = std::fs::read(path).unwrap();
+        let parsed = Package::parse(data.clone()).unwrap();
+        parsed.check_budget().unwrap();
+        let entry = parsed.entries.iter().find(|e| e.key == key).unwrap();
+        let at = entry.offset as usize + 6;
+        data[at..at + 3].copy_from_slice(&[0xFF; 3]);
+        std::fs::write(path, &data).unwrap();
+        assert!(Package::parse(data).unwrap().check_budget().is_err());
+    }
+
+    /// Nothing reads resources from a package whose entries expand past its budget, though the
+    /// index still lists them from before: derivation skips it, and contents and views can't be
+    /// read from it.
+    #[test]
+    fn over_budget_packages_are_never_decompressed() {
+        let dir = scratch("budget");
+        let path = dir.join("bomb.package");
+        let tree = ResourceKey::new(TypeId::BHAV, 0x7F00_0001, 0x1000, 0);
+        let filler = ResourceKey::new(TypeId::STR, 0x7F00_0001, 0x12D, 0);
+        let src = "bhav 0x1000 \"Tick\" {\n    temp[0] = 1 -> true\n}";
+        let bhav = simantics_asm::assemble(src).unwrap().remove(0).bhav.to_bytes();
+        package(&path, &[(tree, &bhav), (filler, &[b'x'; 64])]);
+        let mut index = Index::open_writer(&dir.join("game.db")).unwrap();
+        index.update(&[live(path.clone(), 0)]).unwrap();
+        let winner = index
+            .winner_of(&"BHAV/7F000001/1000".parse().unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(index.contents(&winner).unwrap(), bhav);
+        index.close_packages();
+
+        inflate(&path, filler);
+        let derived = index.derive(&[]).unwrap();
+        assert_eq!(derived.contents, 0);
+        assert_eq!(index.name_of(&"BHAV/7F000001/1000".parse().unwrap()).unwrap(), None);
+        let e = index.contents(&winner).unwrap_err();
+        assert!(format!("{e:#}").contains("budget"), "{e:#}");
+        use plumb_source::Resources as _;
+        assert_eq!(index.type_view(TypeId::BHAV).unwrap().get(&tree), None);
+        drop(index);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A user index tells a reader whether it was written over the game index as it is now.
+    #[test]
+    fn user_index_knows_the_game_index_beneath_it() {
+        let dir = scratch("pair");
+        let (game_db, user_db) = (dir.join("game.db"), dir.join("user.db"));
+        let mut game = Index::open_writer(&game_db).unwrap();
+        game.update(&[objects(&dir, "base.package", 2, 0)]).unwrap();
+        let mut user = Index::open_writer(&user_db).unwrap();
+        user.attach_game(&game_db).unwrap();
+        user.update(&[objects(&dir, "mod.package", 1, 0)]).unwrap();
+        let reader = crate::IndexPaths {
+            game: game_db.clone(),
+            user: Some(user_db.clone()),
+        }
+        .open()
+        .unwrap();
+        assert!(reader.read(|r| r.matches_game()).unwrap());
+
+        // The game refresh commits first.
+        let more = [objects(&dir, "base.package", 2, 0), objects(&dir, "ep1.package", 1, 1)];
+        game.update(&more).unwrap();
+        assert!(!reader.read(|r| r.matches_game()).unwrap());
+        user.update(&[objects(&dir, "mod.package", 1, 0)]).unwrap();
+        assert!(reader.read(|r| r.matches_game()).unwrap());
+        // A game write that leaves its effective view as it was changes nothing.
+        game.write(|_| Ok(())).unwrap();
+        assert!(reader.read(|r| r.matches_game()).unwrap());
+        drop((game, user, reader));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

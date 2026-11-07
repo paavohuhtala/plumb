@@ -5,4 +5,4 @@ import type { Layer } from "./Layer";
  * A pack of the install (`Base`, `EP1`, …) or the user folder (`User`), and how many of its
  * packages have each role.
  */
-export type Pack = { code: string, layer: Layer, live: number, history: number, locale: number, template: number, };
+export type Pack = { code: string, layer: Layer, live: number, history: number, locale: number, template: number, save: number, };

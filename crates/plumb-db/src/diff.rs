@@ -10,7 +10,7 @@ use plumb_source::{FieldChange, diff_fields, fields};
 use rayon::prelude::*;
 use rusqlite::{OptionalExtension, params};
 
-use crate::index::Index;
+use crate::index::{Index, open_package};
 
 /// What [`Index::diff_history`] did.
 #[derive(Debug, Default)]
@@ -86,7 +86,10 @@ impl Index {
                 if pairs.is_empty() {
                     continue;
                 }
-                let (old, new) = (Package::open(old_path)?, Package::open(new_path)?);
+                // A package that can't be read now is compared by a later update.
+                let (Ok(old), Ok(new)) = (open_package(old_path, false), open_package(new_path, false)) else {
+                    continue;
+                };
                 let diffs: Vec<(&Pair, Option<Vec<FieldChange>>)> = pairs
                     .par_iter()
                     .map(|p| {
@@ -154,25 +157,29 @@ impl Index {
                 .filter(|r| plumb_source::has_fields(TypeId(r.0)))
                 .collect()
         };
-        let mut game: HashMap<String, Package> = HashMap::new();
+        // Packages that can't be read now are compared by a later update.
+        let mut game: HashMap<String, Option<Package>> = HashMap::new();
         for user_rows in rows.chunk_by(|a, b| a.5 == b.5) {
-            let user = Package::open(&user_rows[0].5)?;
+            let Ok(user) = open_package(&user_rows[0].5, false) else {
+                continue;
+            };
             for r in user_rows {
                 if !game.contains_key(&r.3) {
-                    game.insert(r.3.clone(), Package::open(&r.3)?);
+                    game.insert(r.3.clone(), open_package(&r.3, false).ok());
                 }
             }
             let diffs: Vec<_> = user_rows
                 .par_iter()
-                .map(|(type_id, old, new, game_path, game_idx, _, user_idx)| {
+                .filter_map(|(type_id, old, new, game_path, game_idx, _, user_idx)| {
+                    let game = game[game_path].as_ref()?;
                     let read = |package: &Package, idx: usize| {
                         let data = package.read(&package.entries[idx]).ok()?;
                         fields(TypeId(*type_id), &data)
                     };
-                    let changes = read(&game[game_path], *game_idx)
+                    let changes = read(game, *game_idx)
                         .zip(read(&user, *user_idx))
                         .map(|(a, b)| diff_fields(&a, &b));
-                    (*old, *new, changes)
+                    Some((*old, *new, changes))
                 })
                 .collect();
             store(tx, &mut field_ids, diffs.into_iter(), &mut out)?;
@@ -219,7 +226,7 @@ impl Index {
                 )
                 .optional()?;
             if let Some((path, idx)) = found {
-                let package = Package::open(&path)?;
+                let package = open_package(&path, false)?;
                 return Ok(package.read(&package.entries[idx])?.into_owned());
             }
         }
@@ -359,7 +366,7 @@ mod tests {
             [
                 ("Downloads/a.package", Role::Live, Some(0)),
                 ("Downloads/b.package", Role::Live, Some(1)),
-                ("Neighborhoods/N001/N001_Neighborhood.package", Role::Template, None)
+                ("Neighborhoods/N001/N001_Neighborhood.package", Role::Save, None)
             ]
         );
         let mut user = Index::open_writer(&dir.join("user.db")).unwrap();

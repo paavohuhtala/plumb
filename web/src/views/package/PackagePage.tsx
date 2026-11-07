@@ -31,6 +31,7 @@ const ROLES: Record<string, string> = {
   history: "An earlier copy, kept for the pack history",
   locale: "Translations",
   template: "Save data templates",
+  save: "A save",
 };
 
 function ModSummary({ path }: { path: string }) {

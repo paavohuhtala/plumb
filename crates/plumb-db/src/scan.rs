@@ -15,9 +15,10 @@ pub enum Role {
     History,
     /// A `Res/Locale/<language>/` variant, read only for the game's language.
     Locale,
-    /// Save data: shipped templates (`Res/UserData/`, `Res/NeighborhoodTemplate/`) and the user's
-    /// `Neighborhoods`.
+    /// Shipped save data: the install's `Res/UserData/` and `Res/NeighborhoodTemplate/`.
     Template,
+    /// The user's saves: the packages under the user folder's `Neighborhoods`.
+    Save,
 }
 
 impl Role {
@@ -27,11 +28,12 @@ impl Role {
             Role::History => "history",
             Role::Locale => "locale",
             Role::Template => "template",
+            Role::Save => "save",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
-        [Role::Live, Role::History, Role::Locale, Role::Template]
+        [Role::Live, Role::History, Role::Locale, Role::Template, Role::Save]
             .into_iter()
             .find(|r| r.as_str() == s)
     }
@@ -106,7 +108,7 @@ pub fn scan_user(user_dir: &Path) -> Vec<Found> {
                 pack: USER_PACK,
                 pack_order: USER_PACK_ORDER,
                 rel,
-                role: if saves { Role::Template } else { Role::Live },
+                role: if saves { Role::Save } else { Role::Live },
                 position: None,
             }
         })

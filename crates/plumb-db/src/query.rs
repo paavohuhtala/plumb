@@ -1,6 +1,6 @@
 //! Queries over an index: the copies of a key, its pack history, and corpus measurements.
 
-use std::cmp::Ordering;
+use std::cmp::{Ordering, Reverse};
 
 use anyhow::{Result, anyhow, bail};
 use plumb_core::TypeId;
@@ -204,7 +204,9 @@ pub struct Version {
 
 impl Index {
     /// Every copy of `key` in the index and the game index attached beneath it: live ones in
-    /// registration order, topmost first, then the others by pack.
+    /// registration order, topmost first, with the copies that can't be read after the readable
+    /// ones, since they never win; then the others by pack. The first copy of each resource word
+    /// is its winner, if it is live and readable.
     pub fn copies(&self, key: &KeyQuery) -> Result<Vec<Copy>> {
         let mut copies = self.copies_in("main", Layer::User, key)?;
         if self.game {
@@ -213,10 +215,10 @@ impl Index {
             copies.iter_mut().for_each(|c| c.layer = Layer::Game);
         }
         copies.sort_by(|a, b| {
-            let live = |c: &Copy| c.position.map(|p| (c.layer, p));
+            // A package's first entry for a key wins.
+            let live = |c: &Copy| c.position.map(|p| (c.hash.is_none(), Reverse((c.layer, p)), c.idx));
             match (live(a), live(b)) {
-                // A package's first entry for a key wins.
-                (Some(x), Some(y)) => y.cmp(&x).then(a.idx.cmp(&b.idx)),
+                (Some(x), Some(y)) => x.cmp(&y),
                 (Some(_), None) => Ordering::Less,
                 (None, Some(_)) => Ordering::Greater,
                 (None, None) => (a.pack_order, &a.rel, a.idx).cmp(&(b.pack_order, &b.rel, b.idx)),
@@ -302,7 +304,7 @@ impl Index {
         for &(schema, layer) in schemas {
             let mut stmt = self.conn.prepare(&format!(
                 "SELECT p.path, p.pack, p.pack_order, p.rel, p.role, p.position, p.size, p.error, COALESCE(n.entries, 0),
-                        p.mtime, p.created, p.provenance, p.confidence, p.evidence
+                        p.mtime_ns / 1000000000, p.created, p.provenance, p.confidence, p.evidence
                  FROM {schema}.package p
                  LEFT JOIN (SELECT package, COUNT(*) AS entries FROM {schema}.entry GROUP BY package) n
                      ON n.package = p.id
