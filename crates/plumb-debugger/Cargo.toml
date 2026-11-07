@@ -8,6 +8,12 @@ license.workspace = true
 [lib]
 crate-type = ["cdylib"]
 
+[dependencies]
+toml.workspace = true
+
+[dev-dependencies]
+plumb-core.workspace = true
+
 [build-dependencies]
 cc = "1"
 
@@ -17,10 +23,10 @@ minhook = "0.9"
 png.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-toml.workspace = true
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",
+    "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_IO",
