@@ -27,7 +27,7 @@ impl GroupView {
         if let Some(p) = open.get(path) {
             return Some(p.clone());
         }
-        let p = Arc::new(crate::index::open_package(path, true).ok()?);
+        let p = Arc::new(crate::index::open_package(path).ok()?);
         open.insert(path.to_owned(), p.clone());
         Some(p)
     }

@@ -203,7 +203,7 @@ impl Index {
         if let Some(p) = open.get(path) {
             return Ok(p.clone());
         }
-        let p = std::sync::Arc::new(crate::index::open_package(path, true)?);
+        let p = std::sync::Arc::new(crate::index::open_package(path)?);
         open.insert(path.to_owned(), p.clone());
         Ok(p)
     }

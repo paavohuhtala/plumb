@@ -87,7 +87,7 @@ impl Index {
                     continue;
                 }
                 // A package that can't be read now is compared by a later update.
-                let (Ok(old), Ok(new)) = (open_package(old_path, false), open_package(new_path, false)) else {
+                let (Ok(old), Ok(new)) = (open_package(old_path), open_package(new_path)) else {
                     continue;
                 };
                 let diffs: Vec<(&Pair, Option<Vec<FieldChange>>)> = pairs
@@ -159,12 +159,12 @@ impl Index {
         // Packages that can't be read now are compared by a later update.
         let mut game: HashMap<String, Option<Package>> = HashMap::new();
         for user_rows in rows.chunk_by(|a, b| a.5 == b.5) {
-            let Ok(user) = open_package(&user_rows[0].5, false) else {
+            let Ok(user) = open_package(&user_rows[0].5) else {
                 continue;
             };
             for r in user_rows {
                 if !game.contains_key(&r.3) {
-                    game.insert(r.3.clone(), open_package(&r.3, false).ok());
+                    game.insert(r.3.clone(), open_package(&r.3).ok());
                 }
             }
             let diffs: Vec<_> = user_rows

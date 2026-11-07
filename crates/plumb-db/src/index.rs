@@ -32,6 +32,13 @@ const WRITE_BUSY: Duration = Duration::from_secs(30);
 const READ_CACHE_KIB: i64 = 32 * 1024;
 /// Statements a connection keeps prepared: one per query and schema.
 const STATEMENT_CACHE: usize = 128;
+/// The page cache of a writer, in KiB. An update inserts millions of entries keyed by hash in
+/// no order, so the tables' pages are needed again and again; with SQLite's 2 MB default a
+/// game build spends most of its time reading them back.
+const WRITE_CACHE_KIB: i64 = 256 * 1024;
+/// The most packages an update reads at once. Past this the readers wait on the disk and on the
+/// one thread writing what they read.
+const MAX_READERS: usize = 8;
 
 const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -81,8 +88,6 @@ CREATE TABLE entry (
     hash BLOB,
     PRIMARY KEY (package, idx)
 ) WITHOUT ROWID;
-CREATE INDEX entry_key ON entry (type, scope, instance, resource);
-CREATE INDEX entry_hash ON entry (hash);
 -- Pairs of contents of one type whose fields were compared: changes is the number that differ,
 -- NULL if either has no fields. The values are read from the contents when shown.
 CREATE TABLE diffed (
@@ -100,6 +105,14 @@ CREATE TABLE field_change (
     PRIMARY KEY (pair, field)
 ) WITHOUT ROWID;
 CREATE INDEX field_change_field ON field_change (field);
+";
+
+/// The entry table's secondary indexes. An index being built gets them once its first update
+/// has inserted every entry (or at the end of its first write), which takes a fraction of the
+/// time keeping them up row by row does.
+const ENTRY_INDEXES: &str = "
+CREATE INDEX IF NOT EXISTS entry_key ON entry (type, scope, instance, resource);
+CREATE INDEX IF NOT EXISTS entry_hash ON entry (hash);
 ";
 
 /// An index a reader can't use: it isn't built yet, or another version of Plumb built it.
@@ -295,6 +308,8 @@ fn open_write_connection(path: &Path, synchronous: &str) -> Result<Connection> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", synchronous)?;
     conn.pragma_update(None, "foreign_keys", true)?;
+    conn.pragma_update(None, "cache_size", -WRITE_CACHE_KIB)?;
+    conn.pragma_update(None, "temp_store", "MEMORY")?;
     Ok(conn)
 }
 
@@ -457,6 +472,7 @@ impl Index {
         let out = (|| {
             crate::derive::ensure_schema(&self.conn)?;
             let out = f(self)?;
+            self.conn.execute_batch(ENTRY_INDEXES)?;
             crate::live::ensure(&self.conn, "main")?;
             self.record_game()?;
             self.conn.execute_batch("COMMIT")?;
@@ -601,12 +617,17 @@ impl Index {
 
         // Packages are read in parallel and written here, one at a time.
         let (send, receive) = mpsc::sync_channel::<ReadPackage>(32);
+        let readers = rayon::ThreadPoolBuilder::new()
+            .num_threads(rayon::current_num_threads().min(MAX_READERS))
+            .build()?;
         std::thread::scope(|scope| -> Result<()> {
             scope.spawn(|| {
-                to_read.par_iter().for_each_with(send, |send, &i| {
-                    let (stamp, file) = read_stamped(&found[i].path);
-                    let _ = send.send(ReadPackage { found: i, stamp, file });
-                });
+                readers.install(|| {
+                    to_read.par_iter().for_each_with(send, |send, &i| {
+                        let (stamp, file) = read_stamped(&found[i].path);
+                        let _ = send.send(ReadPackage { found: i, stamp, file });
+                    })
+                })
             });
             let mut add_package = tx.prepare(
                 "INSERT INTO package (path, pack, pack_order, rel, role, position, size, mtime_ns, created, file_hash, entries, error)
@@ -681,6 +702,7 @@ impl Index {
             }
             Ok(())
         })?;
+        self.conn.execute_batch(ENTRY_INDEXES)?;
         self.classify_provenance()?;
         out.seconds = start.elapsed().as_secs_f64();
         Ok(out)
@@ -721,38 +743,34 @@ impl LocalGroups {
 /// A package file's hash and header, and its entries, every one decompressed and hashed. The
 /// compression directory is left out: it describes the package, not a resource. A package whose
 /// entries expand past its budget is an error, so none of it is decompressed.
+///
+/// The file is mapped rather than read: a build reads packages on several threads, and a few
+/// game packages are hundreds of megabytes each.
 fn read_package(path: &Path) -> ReadFile {
-    let data = match std::fs::read(path) {
-        Ok(data) => data,
-        Err(e) => return ReadFile::failed(e.to_string()),
-    };
-    let hash = Some(xxhash_rust::xxh3::xxh3_128(&data).to_le_bytes());
-    match Package::parse(data) {
+    let hash = |data: &[u8]| Some(xxhash_rust::xxh3::xxh3_128(data).to_le_bytes());
+    match Package::open_mapped(path) {
         Ok(package) => ReadFile {
-            hash,
+            hash: hash(package.file_bytes()),
             created: Some(package.header.created),
             rows: package
                 .check_budget()
                 .map(|()| entry_rows(&package))
                 .map_err(|e| e.to_string()),
         },
+        // A file that isn't a package still has a hash, for telling its copies apart.
         Err(e) => ReadFile {
-            hash,
+            hash: std::fs::read(path).ok().and_then(|data| hash(&data)),
             created: None,
             rows: Err(e.to_string()),
         },
     }
 }
 
-/// Opens the package at `path` to read resources from, mapped or read into memory. A package
-/// whose entries expand past its budget is an error, so none of it is decompressed.
-pub(crate) fn open_package(path: &str, mapped: bool) -> Result<Package> {
-    let package = if mapped {
-        Package::open_mapped(path)
-    } else {
-        Package::open(path)
-    }
-    .with_context(|| format!("opening {path}"))?;
+/// Opens the package at `path` to read resources from, mapped, so reading a few resources of a
+/// large package touches only their pages. A package whose entries expand past its budget is an
+/// error, so none of it is decompressed.
+pub(crate) fn open_package(path: &str) -> Result<Package> {
+    let package = Package::open_mapped(path).with_context(|| format!("opening {path}"))?;
     package.check_budget().with_context(|| format!("reading {path}"))?;
     Ok(package)
 }

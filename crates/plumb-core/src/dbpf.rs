@@ -401,6 +401,11 @@ impl Package {
     pub fn file_len(&self) -> usize {
         self.data.len()
     }
+
+    /// The whole file's bytes.
+    pub fn file_bytes(&self) -> &[u8] {
+        &self.data
+    }
 }
 
 /// How [`PackageWriter::add`] stores a resource.

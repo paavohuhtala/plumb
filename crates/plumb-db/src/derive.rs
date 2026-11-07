@@ -387,7 +387,7 @@ impl Index {
             let packages: Vec<_> = by_package.into_iter().collect();
             scope.spawn(move || {
                 packages.par_iter().for_each_with(send, |send, (path, items)| {
-                    let Ok(package) = crate::index::open_package(path, false) else {
+                    let Ok(package) = crate::index::open_package(path) else {
                         return;
                     };
                     for &(idx, hash, type_id) in items {
