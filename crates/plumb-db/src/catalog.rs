@@ -161,3 +161,96 @@ impl Index {
         Ok(out)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use plumb_resources::{Objd, objd};
+
+    use super::*;
+    use crate::scan::{Found, Role};
+    use crate::testing::{key, live, package, scratch, strings};
+
+    const CHAIRS: u32 = 0x7F00_0001;
+    const LAMPS: u32 = 0x7F00_0002;
+
+    fn object(name: &str, catalog: u16) -> Vec<u8> {
+        let mut filename = [0; 64];
+        filename[..name.len()].copy_from_slice(name.as_bytes());
+        let mut fields = [0; objd::FIELD_COUNT];
+        fields[objd::field::CATALOG_STRINGS_ID] = catalog;
+        Objd {
+            filename,
+            fields,
+            name: None,
+            trailing: Vec::new(),
+        }
+        .to_bytes()
+    }
+
+    fn pack(path: &std::path::Path, pack: &'static str, pack_order: usize) -> Found {
+        Found {
+            pack_order,
+            role: Role::Live,
+            position: Some(pack_order),
+            ..live(path, pack, 0)
+        }
+    }
+
+    /// Each loaded object is its winning copy, user content's over the game's, with the first
+    /// pack that has it and its catalog strings in US English and the other languages.
+    #[test]
+    fn objects_are_winners_with_their_catalog_strings() {
+        let dir = scratch("catalog");
+        let (base, ep, fix) = (
+            dir.join("game/base.package"),
+            dir.join("game/ep1.package"),
+            dir.join("user/fix.package"),
+        );
+        package(
+            &base,
+            &[
+                (key(TypeId::OBJD, CHAIRS, 0x41A7), object("Chair", 0x80)),
+                (
+                    key(TypeId::CTSS, CHAIRS, 0x80),
+                    strings(&[(1, "Chair"), (1, "Sit on it"), (11, "Tuoli"), (11, "Istu")]),
+                ),
+            ],
+        );
+        package(&ep, &[(key(TypeId::OBJD, LAMPS, 0x41A8), object("Lamp", 0))]);
+        package(&fix, &[(key(TypeId::OBJD, CHAIRS, 0x41A7), object("Chair fix", 0x80))]);
+        let game_db = dir.join("game.db");
+        let mut game = Index::open_writer(&game_db).unwrap();
+        game.update(&[pack(&base, "Base", 0), pack(&ep, "EP1", 1)]).unwrap();
+        game.derive(&[11]).unwrap();
+        drop(game);
+        let mut user = Index::open_writer(&dir.join("user.db")).unwrap();
+        user.attach_game(&game_db).unwrap();
+        user.update(&[live(&fix, crate::scan::USER_PACK, 0)]).unwrap();
+        user.derive(&[11]).unwrap();
+
+        let objects = user.objects().unwrap();
+        assert_eq!(objects.len(), 2);
+        let (chair, lamp) = (&objects[0], &objects[1]);
+        assert_eq!(chair.key.to_string(), "plumb:OBJD/7F000001/41A7");
+        assert_eq!(
+            (chair.layer, chair.name.as_deref(), chair.origin.as_deref()),
+            (Layer::User, Some("Chair fix"), Some("Base"))
+        );
+        assert_eq!(
+            (chair.catalog_name.as_deref(), chair.description.as_deref()),
+            (Some("Chair"), Some("Sit on it"))
+        );
+        assert_eq!(
+            chair.translations,
+            [(11, Some("Tuoli".to_owned()), Some("Istu".to_owned()))]
+        );
+        assert_eq!(chair.field(CATALOG_STRINGS_ID), 0x80);
+        assert_eq!(
+            (lamp.layer, lamp.pack.as_str(), lamp.origin.as_deref()),
+            (Layer::Game, "EP1", Some("EP1"))
+        );
+        assert_eq!(lamp.catalog_name, None);
+        drop(user);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

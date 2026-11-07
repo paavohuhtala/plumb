@@ -121,3 +121,60 @@ impl Index {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use plumb_core::TypeId;
+    use plumb_source::Resources as _;
+
+    use crate::index::{Index, local_scope};
+    use crate::testing::{key, live, package, scratch, tree};
+
+    const GROUP: u32 = 0x7F00_0001;
+
+    /// Views hold the winning copy of each key, user content's over the game's, with the tree
+    /// names from the index; a local group's keys have group 0xFFFFFFFF.
+    #[test]
+    fn views_read_winners_across_layers_and_local_groups() {
+        let dir = scratch("view");
+        let (objects, fix) = (dir.join("game/objects.package"), dir.join("user/fix.package"));
+        let local = tree(0x1000, "Local tree");
+        let fixed = tree(0x1000, "Fixed");
+        package(
+            &objects,
+            &[
+                (key(TypeId::BHAV, u32::MAX, 0x1000), local.clone()),
+                (key(TypeId::BHAV, GROUP, 0x1000), tree(0x1000, "Shared")),
+                (key(TypeId::BHAV, GROUP, 0x1001), tree(0x1001, "Other")),
+            ],
+        );
+        package(&fix, &[(key(TypeId::BHAV, GROUP, 0x1000), fixed.clone())]);
+        let game_db = dir.join("game.db");
+        let mut game = Index::open_writer(&game_db).unwrap();
+        game.update(&[live(&objects, "Base", 0)]).unwrap();
+        game.derive(&[]).unwrap();
+        drop(game);
+        let mut user = Index::open_writer(&dir.join("user.db")).unwrap();
+        user.attach_game(&game_db).unwrap();
+        user.update(&[live(&fix, crate::scan::USER_PACK, 0)]).unwrap();
+        user.derive(&[]).unwrap();
+
+        let shared = key(TypeId::BHAV, GROUP, 0x1000);
+        let view = user.type_view(TypeId::BHAV).unwrap();
+        assert_eq!(view.keys(), [shared, key(TypeId::BHAV, GROUP, 0x1001)], "no local keys");
+        assert_eq!(view.get(&shared).as_deref(), Some(fixed.as_slice()));
+        assert_eq!(view.tree_name(&shared).as_deref(), Some("Fixed"));
+
+        let view = user.group_view(&[local_scope("objects")]).unwrap();
+        let local_key = key(TypeId::BHAV, u32::MAX, 0x1000);
+        assert_eq!(view.keys(), [local_key]);
+        assert_eq!(view.get(&local_key).as_deref(), Some(local.as_slice()));
+        assert_eq!(view.tree_name(&local_key).as_deref(), Some("Local tree"));
+
+        let both = user.group_view(&[GROUP.into(), local_scope("objects")]).unwrap();
+        assert_eq!(both.keys().len(), 3);
+        assert_eq!(both.tree_name(&shared).as_deref(), Some("Fixed"));
+        drop(user);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

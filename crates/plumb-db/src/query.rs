@@ -379,20 +379,6 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// How many keys of the file at `rel` have 1, 2, … distinct contents across the packs' copies.
-    pub fn versions_by_count(&self, rel: &str) -> Result<Vec<(usize, usize)>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT n, COUNT(*) FROM (
-                 SELECT COUNT(DISTINCT e.hash) AS n
-                 FROM entry e JOIN package p ON p.id = e.package
-                 WHERE p.rel = ?1
-                 GROUP BY e.type, e.scope, e.instance, e.resource)
-             GROUP BY n ORDER BY n",
-        )?;
-        let rows = stmt.query_map([rel], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-
     pub fn totals(&self) -> Result<Totals> {
         let count = |sql: &str| self.conn.query_row(sql, [], |r| r.get::<_, usize>(0));
         let mut stmt = self

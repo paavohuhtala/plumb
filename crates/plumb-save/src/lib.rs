@@ -9,7 +9,7 @@ pub mod address;
 pub mod character;
 pub mod fami;
 pub mod famt;
-#[doc(hidden)]
+#[cfg(any(test, feature = "fixture"))]
 pub mod fixture;
 pub mod hood;
 pub mod idno;

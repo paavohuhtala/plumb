@@ -13,6 +13,8 @@ mod provenance;
 mod query;
 pub mod scan;
 mod search;
+#[cfg(test)]
+mod testing;
 mod view;
 mod xref;
 

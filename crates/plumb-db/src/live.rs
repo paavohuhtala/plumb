@@ -163,3 +163,89 @@ fn rebuild(conn: &Connection, schema: &str) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use plumb_core::TypeId;
+
+    use crate::Index;
+    use crate::query::Layer;
+    use crate::testing::{key, live, package, scratch};
+
+    const GROUP: u32 = 0x7F00_0001;
+
+    fn counts(index: &Index) -> Vec<(String, usize)> {
+        let counts = index.live_type_counts().unwrap();
+        counts.into_iter().map(|(t, n)| (t.name(), n)).collect()
+    }
+
+    /// The live tables follow the load order within an index and user content over the game,
+    /// and a write that changes nothing leaves them alone.
+    #[test]
+    fn winners_and_counts_layer_user_content_over_the_game() {
+        let dir = scratch("live");
+        let (base, ep, fix) = (
+            dir.join("game/base.package"),
+            dir.join("game/ep.package"),
+            dir.join("user/fix.package"),
+        );
+        package(
+            &base,
+            &[
+                (key(TypeId::OBJD, GROUP, 1), b"one".to_vec()),
+                (key(TypeId::OBJD, GROUP, 2), b"two".to_vec()),
+                (key(TypeId::BHAV, GROUP, 0x1000), b"tree".to_vec()),
+            ],
+        );
+        package(&ep, &[(key(TypeId::OBJD, GROUP, 1), b"one again".to_vec())]);
+        package(
+            &fix,
+            &[
+                (key(TypeId::OBJD, GROUP, 2), b"two fixed".to_vec()),
+                (key(TypeId::STR, GROUP, 0x12D), b"strings".to_vec()),
+            ],
+        );
+        let set = [live(&base, "Base", 0), live(&ep, "EP1", 1)];
+        let game_db = dir.join("game.db");
+        let mut game = Index::open_writer(&game_db).unwrap();
+        game.update(&set).unwrap();
+        let winner = game.winner(TypeId::OBJD, GROUP.into(), 1, 0).unwrap().unwrap();
+        assert!(winner.path.ends_with("ep.package"), "the later package wins");
+        assert_eq!(counts(&game), [("BHAV".to_owned(), 1), ("OBJD".to_owned(), 2)]);
+        let analyzed: i64 = game
+            .conn
+            .query_row("SELECT count(*) FROM sqlite_stat1 WHERE tbl = 'live_winner'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert!(analyzed > 0, "the planner has statistics");
+
+        // Nothing changed, so nothing is rebuilt: a count changed by hand stays until it is.
+        game.conn
+            .execute("UPDATE live_type SET keys = 7 WHERE type = ?1", [TypeId::BHAV.0])
+            .unwrap();
+        game.update(&set).unwrap();
+        assert_eq!(counts(&game)[0], ("BHAV".to_owned(), 7));
+        game.conn.execute("DELETE FROM meta WHERE key = 'live'", []).unwrap();
+        game.write(|_| Ok(())).unwrap();
+        assert_eq!(counts(&game)[0], ("BHAV".to_owned(), 1), "rebuilt");
+        drop(game);
+
+        let mut user = Index::open_writer(&dir.join("user.db")).unwrap();
+        user.attach_game(&game_db).unwrap();
+        user.update(&[live(&fix, crate::scan::USER_PACK, 0)]).unwrap();
+        assert_eq!(
+            counts(&user),
+            [("BHAV".to_owned(), 1), ("OBJD".to_owned(), 2), ("STR#".to_owned(), 1)],
+            "an override counts once"
+        );
+        let objects = user.live_of_type(TypeId::OBJD).unwrap();
+        let found: Vec<_> = objects.iter().map(|c| (c.layer, c.instance)).collect();
+        assert_eq!(found, [(Layer::User, 2), (Layer::Game, 1)]);
+        assert_eq!(objects[0].size, Some(9));
+        let winner = user.winner(TypeId::OBJD, GROUP.into(), 2, 0).unwrap().unwrap();
+        assert_eq!((winner.layer, winner.schema), (Layer::User, "main"));
+        drop(user);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

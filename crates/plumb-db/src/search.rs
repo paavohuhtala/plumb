@@ -302,4 +302,35 @@ mod tests {
         drop(user);
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    /// A hit in a package's local group is named by the package's file stem, in pages of names
+    /// and of strings alike.
+    #[test]
+    fn local_hits_are_named_by_file_stem() {
+        use crate::testing::{key, live, scratch, strings, tree};
+        let dir = scratch("search-local");
+        let path = dir.join("Lamp.package");
+        crate::testing::package(
+            &path,
+            &[
+                (key(TypeId::BHAV, u32::MAX, 0x1000), tree(0x1000, "Lamp glow")),
+                (key(TypeId::STR, 0xFFFF_FFFE, 0x12D), strings(&[(1, "A glowing lamp")])),
+            ],
+        );
+        let mut index = Index::open_writer(&dir.join("game.db")).unwrap();
+        index.update(&[live(&path, "Base", 0)]).unwrap();
+        index.derive(&[]).unwrap();
+        let (trees, more) = index.search_page("glow", "tree", 0, 10, 1).unwrap();
+        assert!(!more);
+        assert_eq!(trees[0].key.to_string(), "plumb:BHAV/local:lamp/1000");
+        let (texts, _) = index.search_page("glowing", "string", 0, 10, 1).unwrap();
+        assert_eq!(texts[0].key.to_string(), "plumb:STR#/local:lamp/12D");
+        assert_eq!(
+            index.search_page("gl", "tree", 0, 10, 1).unwrap().0.len(),
+            1,
+            "short text scans"
+        );
+        drop(index);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

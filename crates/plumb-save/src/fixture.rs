@@ -320,4 +320,67 @@ mod tests {
         assert!(characters.get(TOWNIE).is_none());
         std::fs::remove_dir_all(&root).unwrap();
     }
+
+    /// The bytes at the end of a resource of `type_id` its parser keeps raw.
+    fn tail_len(type_id: TypeId, data: &[u8]) -> usize {
+        match type_id {
+            types::SDSC => Sdsc::parse(data).unwrap().tail.len(),
+            types::SREL => Srel::parse(data).unwrap().tail.len(),
+            types::FAMI => Fami::parse(data).unwrap().tail.len(),
+            types::FAMT => Famt::parse(data).unwrap().tail.len(),
+            types::NGBH => Ngbh::parse(data).unwrap().tail.len(),
+            types::LTXT => Ltxt::parse(data).unwrap().tail.len(),
+            types::IDNO => Idno::parse(data).unwrap().tail.len(),
+            types::POPS => Pops::parse(data).unwrap().tail.len(),
+            types::SCID => Scid::parse(data).unwrap().tail.len(),
+            _ => unreachable!("{type_id:?} has no parser"),
+        }
+    }
+
+    /// Every prefix of every resource the fixture's neighbourhood holds, and of the package
+    /// files themselves, is an error and never a panic, but a cut within the raw bytes a
+    /// resource ends with, which reads as the same resource ending sooner.
+    #[test]
+    fn truncated_saves_are_errors() {
+        let hood = hood_package();
+        let package = plumb_core::Package::parse(hood.clone()).unwrap();
+        let mut checked = 0;
+        for entry in &package.entries {
+            let data = package.read(entry).unwrap();
+            if crate::round_trip(entry.key.type_id, &data).is_none() {
+                continue;
+            }
+            for cut in 0..data.len() {
+                let prefix = &data[..cut];
+                let parsed = std::panic::catch_unwind(|| crate::round_trip(entry.key.type_id, prefix));
+                let Ok(Some(parsed)) = parsed else {
+                    panic!("{}: parsing {cut} of {} bytes panicked", entry.key, data.len());
+                };
+                // A cut within the bytes kept raw at the end leaves a shorter resource.
+                let decoded = data.len() - tail_len(entry.key.type_id, &data);
+                if cut < decoded {
+                    assert!(
+                        matches!(parsed, crate::RoundTrip::Failed(_)),
+                        "{}: {cut} of {} bytes parsed: {parsed:?}",
+                        entry.key,
+                        data.len()
+                    );
+                } else {
+                    assert!(
+                        matches!(parsed, crate::RoundTrip::Same { .. }),
+                        "{}: {cut} bytes: {parsed:?}",
+                        entry.key
+                    );
+                }
+                checked += 1;
+            }
+        }
+        assert!(checked > 1000, "{checked} prefixes");
+        for file in [hood, character(ADA, "Ada", "Tester")] {
+            for cut in 0..file.len() {
+                let parsed = std::panic::catch_unwind(|| plumb_core::Package::parse(file[..cut].to_vec()));
+                assert!(matches!(parsed, Ok(Err(_))), "a package cut at {cut} of {}", file.len());
+            }
+        }
+    }
 }

@@ -5,6 +5,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# The synthetic neighbourhood other crates' tests read.
+fixture = []
+
 [dependencies]
 plumb-core.workspace = true
 plumb-resources.workspace = true
