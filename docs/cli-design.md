@@ -41,7 +41,8 @@ plumb [--config <file>] [--db <file>] <command>
     relationships (rels) <sim>       both directions, with family ties
     memories <sim>                   memories and gossip, then tokens and inventory
     lots <hood>, lot <lot>
-    save-check <hood>                a neighbourhood's invariants, read-only
+    save-check <hood>                a neighbourhood's invariants, read-only; a copy's edits too
+    save-copies, save-diff <copy>    working copies; a copy's edits as field diffs
     diff                             to come
 
   package (pkg)                      package files on disk, no install needed
@@ -67,8 +68,15 @@ plumb [--config <file>] [--db <file>] <command>
   mods                               to come: user content
     conflicts, merge
 
-  save                               to come: working copies of neighbourhoods
-    copy, ls, set, diff, check, rebase, verify, apply, backups, restore, discard
+  save [--json]                      working copies of neighbourhoods
+    copy <hood>                      a new copy (--template <pack>)
+    ls                               copies, with edit counts and freshness (--hood)
+    set <address> <field> <value>    one edit (--copy, or ?copy= in the address)
+    diff <copy>                      the edits as field diffs
+    check <copy>                     the invariants over every package of the copy
+    rebase <copy>                    onto the neighbourhood as it is now
+    discard <copy>
+    to come: verify, apply, backups, restore
 
   live                               to come: the in-game debugger plugin
     install, uninstall, status
@@ -90,7 +98,7 @@ plumb [--config <file>] [--db <file>] <command>
 ## Conventions
 
 - **One way to name a resource**: a key, `TYPE/GROUP/INSTANCE[/RESOURCE]` in hex (`STR#/7F03B3AF/81`, `BHAV/7FD46CD0/105`), optionally with the `plumb:` prefix the MCP tools use. A key reads from the effective view (game, user content, and the project when there is one); `--package <file>` reads that file instead, with names from the package alone. `resource read --package` covers string tables, so there is no separate `str` command. `package disasm` filters by `--group` and `--instance` because it writes many trees at once.
-- **Names match MCP tools and HTTP routes.** `plumb resource <tool>` exists for every read tool and prints the same text from the same renderer (`plumb_server::text`). Short forms are aliases (`refs`). A test in `main.rs` walks `plumb_server::mcp_tool_names()` and checks that each tool has its subcommand, so a new MCP read tool needs its command in the same change.
+- **Names match MCP tools and HTTP routes.** `plumb resource <tool>` exists for every read tool and prints the same text from the same renderer (`plumb_server::text`). Short forms are aliases (`refs`). A test in `main.rs` walks `plumb_server::mcp_tool_names()` and checks that each tool has its subcommand, so a new MCP read tool needs its command in the same change. Tools that change a working copy are `plumb save` verbs instead; `plumb_server::saves::WRITE_TOOLS` maps each (`save_edit` to `set`) and the same test checks the verb exists.
 - **Arguments are the tool's.** Each tool's arguments are one `plumb-api` request type (`ReferencesRequest`, …): the MCP server derives its input schema from it and deserializes into it, the HTTP route extracts it from the query string, and the command derives its clap arguments from it through plumb-api's `clap` feature, which keeps clap out of plumb-api for other users. Defaults and ranges live on the fields; counts are `Bounded<MIN, DEFAULT, MAX>` and a value out of range is refused, not clamped. Tests in `resource.rs` check that the schema, MCP, HTTP and the command agree on every tool's defaults and ranges.
 - **Global options are declared once** (`--config`, `--db`, and `-C <project>` when projects arrive) with `global = true`, not per command.
 - **No paths relative to the working directory as defaults.** Report output (`survey`) defaults to `docs/local/<name>` next to the config file (`Config::local_dir`), so it lands in the same place from any working directory.
@@ -113,6 +121,7 @@ crates/plumb-cli/src/
     clone.rs          clone, fork, revert, and the GUIDs in use from the index
     resource.rs       resource *
     saves.rs          the save reads under resource (hoods, sim, …), flattened into its enum
+    save.rs           save * (working copies)
     package.rs        package *, the .sasm commands
     index.rs          index *
     daemon.rs         daemon *, ide, mcp, start_daemon

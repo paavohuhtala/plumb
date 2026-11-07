@@ -100,7 +100,7 @@ Each edit changes values inside resources that already exist; none adds, removes
 
 | Edit | Writes | Validation | Why it is safe |
 |---|---|---|---|
-| Skills (the 8 core skills) | `SDSC` | 0–1000 | plain person data; SimPE edits it routinely |
+| Skills (the 7 core skills) | `SDSC` | 0–1000 | plain person data; SimPE edits it routinely |
 | Personality (current) | `SDSC` | 0–1000 each; total warned, not blocked | as above; genetic personality stays |
 | Interests | `SDSC` | 0–1000 | as above |
 | Relationship values | one `SREL` | −100–100, existing pair only | values only; flags stay |
@@ -110,7 +110,7 @@ Each edit changes values inside resources that already exist; none adds, removes
 | Family name | hood `STR#` | non-empty | one string |
 | Lot name and description | `LTXT`, hood `STR#`, lot `STR#` | all copies at once | the game shows the hood `STR#`; the others are kept equal so no copy goes stale |
 
-Every edit names the old value it replaces, and every field is enabled only after an in-game check ([Verifying in game](#verifying-in-game)) shows the game reads it and keeps it through a save.
+Every edit names the old value it replaces. A field is marked checked once an in-game check ([Verifying in game](#verifying-in-game)) shows the game reads it and keeps it through a save. Editing a working copy is allowed before that and lists the field as not checked; an apply requires every edited field to be checked. Values the game wrote past a field's range (a played sim's interest can exceed 1000, **Seen**) stay as they are until the field is edited.
 
 ### 3. Risky, out of scope
 
@@ -150,9 +150,10 @@ saves/N001/2026-11-06-1915/
 └── manifest.toml    # every snapshot file's path, size, modification time and hash
 ```
 
-- A whole-folder snapshot is one consistent save: the hood, its lots and its characters as of one moment, which a read-in-place view can't guarantee across files.
+- A copy's ID is the time of the snapshot in UTC to the minute (`2026-11-06-1915`, then `-2`, `-3` for a second one in the same minute), unique across neighbourhoods, so commands take the bare ID. Templates can be copied too, since verify runs on template copies; an apply refuses them.
+- A whole-folder snapshot is one consistent save: the hood, its lots and its characters as of one moment, which a read-in-place view can't guarantee across files. It is retaken if any file changes while it is copied.
 - `work/` holds only changed files, so a copy costs one snapshot (about 80 MB for a base-game hood).
-- Edits apply to `work/` as they are made, so the copy is a complete neighbourhood that `plumb game run` can load.
+- Edits apply to `work/` as they are made, so the copy is a complete neighbourhood that `plumb game run` can load. `work/` is rebuilt from `base/` and all the edits, checked in memory, and written through a temporary file, so a failed edit changes nothing.
 
 ### Edits
 
@@ -179,7 +180,8 @@ guid = 0x4C2B1E07                          # the memory's object, checked before
 
 - A git-friendly patch over the binary save, not a source tree: saves change every time the game plays, and most of a hood (terrain, lots, stacks) is opaque and never edited, so unpacking it into files would be a large, stale copy. The edit file is small, reviewable and diffable.
 - Entity edits expand to resource edits: renaming a sim writes `CTSS` strings 0 and 2 in every language entry of its character file.
-- Rebase: when the user plays after copying, a new snapshot is taken and every edit whose old value still matches is applied again; the rest are listed as conflicts.
+- An edit's `old` is always the snapshot's value. Setting a field again updates `new`, and setting it back to `old` removes the edit. A request with several edits is one transaction.
+- Rebase: when the user plays after copying, a new snapshot is taken and every edit whose old value still matches is applied again; the rest are dropped and listed as conflicts, with the value the new save holds.
 - The daemon's undo journal covers edits on a copy as it does project files.
 
 ### Invariants
@@ -224,9 +226,9 @@ MCP agents can browse saves, make working copies, edit them, check them and veri
 ## Fidelity
 
 - **Unchanged files are never rewritten.** An apply replaces only files with a changed resource; every other file stays byte-identical.
-- **Unchanged resources stay byte-identical**: a changed package is rebuilt with `Package::repack`, copying every other resource's stored bytes, compression and index order. The writer gains an option to keep the original header's version and date fields. Holes are dropped.
+- **Unchanged resources stay byte-identical**: a changed package is rebuilt by `plumb_save::rebuild`, copying every other resource's stored bytes, compression and index order, and keeping a key the index lists twice (some templates do). The writer gains an option to keep the original header's version and date fields. Holes are dropped.
 - **Edited resources round-trip**: each typed save resource keeps the bytes it doesn't decode (unknown blocks, tails, version-specific padding) and writes fields in place over the original bytes, as SimPE does for `SDSC` but without dropping anything. A resource is compressed again only if it was compressed. A type whose parse → serialise isn't byte-identical over the whole corpus stays read-only.
-- **Corpus**: `plumb survey saves` (output under `docs/local/survey/`) parses every save resource, checks round trip and invariants, and histograms versions. It runs on (a) the Maxis template neighbourhoods of every pack in the install, read in place and, for the apply simulation, copied to a temporary folder, and (b) the user's neighbourhoods, read in place and never written. The apply simulation makes a working copy, applies a no-op edit and one edit per safe field to it, and checks that only the target resource changed and that the result passes the invariants. 0 mismatches is the gate; the survey is heavy, so it isn't in `tools/gate.ps1`. The default gates cover the formats with synthetic resources built in tests, since game data is never committed.
+- **Corpus**: `plumb survey saves` (output under `docs/local/survey/`) parses every save resource, checks round trip and invariants, and histograms versions. It runs on (a) the Maxis template neighbourhoods of every pack in the install and (b) the user's neighbourhoods, both read in place and never written. For editing it rebuilds every package unchanged and checks that no resource was added, removed or moved, sets every editable field of every sim, relationship and family to both ends of its range and checks that putting the old value back gives the input's bytes, and takes each neighbourhood through a working copy in a temporary folder: an edit of every kind of field, the copy's reads and invariants against the neighbourhood's, a rebase onto the unchanged neighbourhood that replays every edit, setting the values back until no edit and no changed file is left, and discard. 0 mismatches is the gate; the survey is heavy, so it isn't in `tools/gate.ps1`. The default gates cover the formats with synthetic resources built in tests, since game data is never committed.
 
 ## Verifying in game
 
@@ -235,7 +237,7 @@ MCP agents can browse saves, make working copies, edit them, check them and veri
 - `plumb game run --hood N001 --copy <copy>`: the scratch root gets the working copy (base plus work) instead of the documents folder's neighbourhood.
 - `plumb save verify <copy> [--lot <name>]`: loads the neighbourhood and, with `--lot`, the household's lot; then reads the edited values back through the debugger plugin (person data and motives of each edited sim, family funds, relationship values), watches for SimAntics errors ([vm-errors.md](research/vm-errors.md)), and quits without saving. With `--save`, it saves on scratch and parses the saved copy, so an edit is known to survive the game's own write.
 
-This needs two plugin requests (lane C): reading an object's person data and motives, and saving the game (the message behind the Save button, not yet traced). A safe edit is enabled once its verify passes on a template copy.
+This needs two plugin requests: reading an object's person data and motives (a sim by NID or sim ID; a family's funds; a relationship's daily and lifetime values), and saving the game (the message behind the Save button, not yet traced). The scratch root's `Neighborhoods/` is the copy's `base/` with `work/` over it (the manifest's paths are relative to it, `NeighborhoodManager.package` included). Each field is marked checked once its verify passes on a template copy, for a sim with sub-hood copies too ([decision 6](#decisions)); every field is unchecked until then, and `plumb save diff` and the API say so.
 
 ## Surface
 
@@ -280,13 +282,15 @@ resource
   lots <hood>
   lot <lot>
   save-check <hood>                  invariants over a neighbourhood or a copy
+  save-copies                        working copies (--hood)
+  save-diff <copy>                   a copy's edits as field diffs
 
 save                                 working copies of neighbourhoods
   copy <hood>                        a new working copy
   ls                                 working copies, with edit counts and freshness
-  set <address> <field> <value>      one edit on a copy (--remove)
+  set <address> <field> <value>      one edit on a copy (--copy, or ?copy= in the address)
   diff <copy>                        its edits as field diffs
-  check <copy>                       alias of resource save-check
+  check <copy>                       resource save-check over every package of the copy
   rebase <copy>                      onto the neighbourhood as it is now
   verify <copy>                      in game on scratch data (--lot, --save)
   apply <copy>                       dry run, confirmation, backup, write (--yes --plan <hash>)
@@ -295,12 +299,12 @@ save                                 working copies of neighbourhoods
   discard <copy>
 ```
 
-Every read takes `--json` and an address with `?copy=` or `?template=`. An address can drop `plumb:` and its kind (`plumb resource sim N001/0x12`). `plumb survey saves` (output under `docs/local/survey/`) parses and round-trips every save resource of the templates and the user's neighbourhoods, histograms versions and measures sub-hood copies.
+Every read takes `--json` and an address with `?copy=` or `?template=`; so does every `save` command. A write tool is the `save` verb of the same operation (`save_edit` is `save set`), not a `resource` command. An address can drop `plumb:` and its kind (`plumb resource sim N001/0x12`). `plumb survey saves` (output under `docs/local/survey/`) parses and round-trips every save resource of the templates and the user's neighbourhoods, histograms versions and measures sub-hood copies.
 
 ### MCP
 
-- Read tools, each with its `plumb resource` command: `hoods`, `hood`, `sims`, `sim`, `relationships`, `memories`, `lots`, `lot`, `save_check`.
-- Write tools on working copies: `save_copy`, `save_edit` (a list of edits, applied as one transaction), `save_rebase`, `save_verify`, `save_discard`, and `save_apply`, which only files a pending apply for the person to confirm.
+- Read tools, each with its `plumb resource` command: `hoods`, `hood`, `sims`, `sim`, `relationships`, `memories`, `lots`, `lot`, `save_check`, `save_copies`, `save_diff`.
+- Write tools on working copies, each the `plumb save` verb of the same operation: `save_copy`, `save_edit` (a list of edits, applied as one transaction), `save_rebase`, `save_discard`, and with verify and apply `save_verify` and `save_apply`, which only files a pending apply for the person to confirm.
 
 ### Daemon API
 
@@ -314,7 +318,8 @@ Types live in `plumb-api` with the rest.
 ## Phases
 
 1. **Browse.** A new `plumb-save` crate: neighbourhood layout (user folder from the config, templates from the scan's template role), consistent reads, and read-only parsers for `IDNO`, `FAMI` with family names, `SDSC` base fields, `SREL`, `FAMT`, `NGBH`, `LTXT` and the character file's `OBJD` and `CTSS`. The format spec in `docs/formats/neighbourhood.md`. Routes, MCP read tools and `plumb resource` commands; PlumbEd's explorer, neighbourhood view, read-only sim sheet, relationships as a list, memory list and lot list. `plumb survey saves` with parse and version histograms. Names for memory objects and careers come from the game index. Crates: `plumb-save` (new), `plumb-api`, `plumb-server`, `plumb-cli` (resource and survey modules), `web/`.
-2. **Working copies and edits.** Byte-identical serialisers for the phase 1 types, the EP blocks of `SDSC`, `edits.toml`, invariants, `plumb save copy|set|diff|check|rebase|discard`, forms on the sim sheet and the Changes panel, MCP write tools; `plumb game run --copy`, `plumb save verify` and the plugin's person-data and save requests; each safe field verified in game. Crates: `plumb-save`, `plumb-cli` (save, game), `plumb-server`, `plumb-api`, `plumb-debugger`, `web/`.
+2. **Working copies and edits.** Byte-identical serialisers for the phase 1 types, the EP blocks of `SDSC`, `edits.toml`, invariants, `plumb save copy|ls|set|diff|check|rebase|discard`, the daemon routes and MCP write tools, `?copy=` reads, and in PlumbEd forms on the sim sheet and the Changes panel. Crates: `plumb-save`, `plumb-cli` (save), `plumb-server`, `plumb-api`, `web/`.
+   **Verify in game.** `plumb game run --copy`, `plumb save verify` and the plugin's person-data and save requests; each safe field marked checked once its verify passes. Crates: `plumb-cli` (save, game), `plumb-debugger`.
 3. **Apply.** Freshness, game-running detection, plan hashes, backups, atomic replace with the apply journal, restore; the Apply dialog and status bar; the pending apply for agents. Crates: `plumb-save`, `plumb-core` (header-keeping writer option, additive), `plumb-cli`, `plumb-server`, `web/`.
 4. **More.** Memory removal, names and descriptions with lot names, the relationship web and family-tree mode, wants and fears read-only, motives once `PERS` is decoded, save lints in the Problems panel. Risky operations stay out until each has a design of its own.
 
@@ -328,6 +333,10 @@ Types live in `plumb-api` with the rest.
 6. **Sub-hood copies of `SDSC`.** A sub-neighbourhood's description of a sim is its own record, matched to the main one by sim ID. A sim's address names one package's description, an edit writes that one, and the sim sheet lists the sim's other copies. Whether the game copies person data between them when a sim travels isn't traced, so each safe field is verified in game on a sim with copies.
 7. **Sims saved on a lot.** `PERS` doesn't override `SDSC` person data, so person-data edits are allowed for every sim; motives stay out until `PERS` is decoded.
 8. **Custom content in verify runs.** Verify runs leave out the user's Downloads (data checks hold, sims may look different); `--downloads` copies them into the scratch root. They are never linked.
-9. **Rebase on a newer save.** Automatic: edits whose old values still match are replayed and the rest are listed.
+9. **Rebase on a newer save.** Automatic: edits whose old values still match are replayed; the rest are dropped and listed, and nothing keeps them afterwards.
 10. **Personality totals.** CAS gives adults 25 points; a total above it warns and doesn't block.
 11. **NPCs and townies without a character file.** Browse only, with no name edits.
+12. **Copies of templates.** Allowed, since verify runs on template copies; an apply refuses them.
+13. **Edits before verify.** A working copy takes edits to any field; apply requires each edited field to be checked in game.
+14. **Copy IDs.** UTC to the minute and unique across neighbourhoods, so a command takes a bare ID.
+15. **The first fields.** The seven core skills, personality, interests, relationship daily and lifetime values and family funds. Memory removal and names stay in phase 4.

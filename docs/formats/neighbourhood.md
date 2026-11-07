@@ -23,6 +23,19 @@ Type `0xAACE2EFB`, instance = the sim's NID. A sim description (**Confirmed**, `
 - *n* comes from the person-data version: `0x20` 170, `0x22` 179, `0x29` 195, `0x2A` 199, `0x2C` 200, `0x2D` 201, `0x2E`/`0x2F` 204, `0x33` 228, `0x36` 231. Words past *n* read as 0. Plumb reads formats from `0x6F`; older ones have a block before the person data that isn't traced.
 - The person data is the sim's SimAntics person data, named as the Expression primitive's operands name it (`simantics_asm::fields::PERSON_DATA`): personality `0x02`–`0x07`, skills `0x09`–`0x12`, aspiration `0x2E`, genetic personality `0x2F`–`0x33`, age `0x3A`, family `0x3D`, gender `0x41`, career GUID `0x59`/`0x5A`, motive decay per day `0x5D`–`0x65`, school GUID `0x6B`/`0x6C`, interests `0x7C`–`0x8D`, NPC type `0x9B`, aspiration score `0xA0`, major GUID `0xAA`/`0xAB`, species `0xBA`, reputation `0xE4`.
 - Ages (`0x3A`): 1 baby, 2 toddler, 3 child, `0x10` teen, `0x40` young adult, `0x13` adult, `0x33` elder. Gender (`0x41`): 0 male, 1 female. Species (`0xBA`): 0 human, 1 large dog, 2 small dog, 3 cat. Aspirations (`0x2E`, bits): 1 romance, 2 family, 4 fortune, `0x10` popularity, `0x20` knowledge, `0x40` grow up, `0x80` pleasure, `0x100` grilled cheese (**SimPE**).
+- The packs' words sit past the base game's, grouped by the pack that added them (offsets from SimPE's `SDescWrapper.cs`, `SdscFreetime.cs` and `SdscApartment.cs`, which are the person-data index plus `0x0C`; **SimPE**). A description shows the blocks its version stores, and a block whose words all lie past them is left out.
+
+  | Pack | Person-data words |
+  |---|---|
+  | University | `0x04`, `0x53`, `0xAA`–`0xB2` |
+  | Nightlife | `0xB3`–`0xC2` |
+  | Open for Business | `0xC3`–`0xC6` |
+  | Pets | `0x6A`, `0xC7` |
+  | Bon Voyage | `0xC8`–`0xCB` |
+  | FreeTime | `0xCC`–`0xE3` |
+  | Apartment Life | `0xE4`–`0xE6` |
+
+- The tail starts with the end byte (from format `0x70`). From `0x71` the next eight bytes are the Bon Voyage collectibles, a bit per collectible, little-endian (**SimPE** `SdscVoyage`); SimPE's writer drops both. Parsing and writing keep every tail byte.
 - No motive levels: those are on the sim's lot.
 - Many sims' relation lists name their own NID, with no `SREL` for it (12 of 138 in the base-game template, **Seen**).
 

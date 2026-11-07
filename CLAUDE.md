@@ -28,7 +28,7 @@ core crates → analysis database → CLI / daemon (HTTP API, MCP, LSP) → web 
 | `simantics-vm` | SimAntics interpreter over a data-only world, engine primitives behind stubs |
 | `plumb-source` | Source trees: layout, per-resource files, diagnostics, field edits; object extract, clone and fork (`workshop`) |
 | `plumb-db` | SQLite game and user indexes: override stacks, content hashes, history, field diffs, xrefs, search |
-| `plumb-save` | Neighbourhood saves: layout, consistent reads, typed SDSC/SREL/FAMI/NGBH/… with raw tails |
+| `plumb-save` | Neighbourhood saves: layout, consistent reads, typed SDSC/SREL/FAMI/NGBH/… with raw tails; working copies and field edits |
 | `plumb-server`, `plumb-api` | Daemon (axum HTTP + WebSocket + MCP); API types exported to TypeScript via ts-rs (`cargo test -p plumb-api`) |
 | `plumb-cli` | The `plumb` binary; command tree in `docs/cli-design.md` |
 | `plumb-debugger` | In-game debugger: a 32-bit `.asi` plugin hooking the SimAntics VM |
