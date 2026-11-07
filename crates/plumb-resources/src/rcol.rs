@@ -3,14 +3,18 @@
 
 use crate::bin::{Error, Reader, Result};
 
-/// A .NET string: a 7-bit varint length, then the bytes.
-pub fn string(r: &mut Reader) -> Result<String> {
+/// A .NET string's bytes: a 7-bit varint length, then the bytes. `strict` rejects a length
+/// written in more bytes than it needs, which wouldn't write back the same.
+pub fn net_bytes<'a>(r: &mut Reader<'a>, strict: bool) -> Result<&'a [u8]> {
     let mut len = 0usize;
     let mut shift = 0;
     loop {
         let b = r.u8()?;
         len |= usize::from(b & 0x7F) << shift;
         if b & 0x80 == 0 {
+            if strict && b == 0 && shift > 0 {
+                return Err(Error::Invalid("a string length with extra bytes"));
+            }
             break;
         }
         shift += 7;
@@ -18,7 +22,23 @@ pub fn string(r: &mut Reader) -> Result<String> {
             return Err(Error::Invalid("string length too long"));
         }
     }
-    Ok(String::from_utf8_lossy(r.bytes(len)?).into_owned())
+    r.bytes(len)
+}
+
+/// A .NET string as text, whatever its length's encoding.
+pub fn string(r: &mut Reader) -> Result<String> {
+    Ok(String::from_utf8_lossy(net_bytes(r, false)?).into_owned())
+}
+
+/// Writes a .NET string, its length in as few bytes as it needs.
+pub fn put_net(out: &mut Vec<u8>, s: &[u8]) {
+    let mut len = s.len();
+    while len >= 0x80 {
+        out.push(len as u8 | 0x80);
+        len >>= 7;
+    }
+    out.push(len as u8);
+    out.extend_from_slice(s);
 }
 
 /// Skips an RCOL container's links and block list, leaving the reader at the first block's
@@ -59,13 +79,7 @@ pub(crate) mod tests {
     /// A .NET string's bytes.
     pub(crate) fn net_string(s: &str) -> Vec<u8> {
         let mut out = Vec::new();
-        let mut len = s.len();
-        while len >= 0x80 {
-            out.push(len as u8 | 0x80);
-            len >>= 7;
-        }
-        out.push(len as u8);
-        out.extend_from_slice(s.as_bytes());
+        put_net(&mut out, s.as_bytes());
         out
     }
 
@@ -104,6 +118,14 @@ pub(crate) mod tests {
         assert!(matches!(
             string(&mut Reader::new(&[3, b'a'])),
             Err(Error::Truncated { .. })
+        ));
+
+        // A length with a needless continuation byte reads, only not strictly.
+        let padded = [0x82, 0x00, b'a', b'b'];
+        assert_eq!(string(&mut Reader::new(&padded)).unwrap(), "ab");
+        assert!(matches!(
+            net_bytes(&mut Reader::new(&padded), true),
+            Err(Error::Invalid(_))
         ));
     }
 

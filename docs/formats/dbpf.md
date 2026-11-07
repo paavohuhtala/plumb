@@ -62,7 +62,7 @@ A resource listing every compressed resource in the package with its uncompresse
 
 A resource is compressed if and only if it is listed here; the stored data then begins with a RefPack header (see `refpack.md`). Packages without compressed resources have no DIR.
 
-SimPE handles directories written in the "wrong" record size for the package's index format (it re-parses with the other size if the third record doesn't resolve). The reader does the same; no package in the UC install or the sampled Downloads needed it.
+Some tools write the directory in the other record size than the package's index format. The reader uses the other size when it divides the directory's length evenly and either the header's size doesn't or the other size's records resolve to more index entries, and reports that as an anomaly; otherwise it uses the header's. No package in the UC install or the sampled Downloads needed it.
 
 Observed irregularities, all outside object/code packages:
 
