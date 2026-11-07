@@ -5,7 +5,7 @@
 
 use std::ffi::CStr;
 
-use crate::game::expect_bytes;
+use crate::game::{GAME_MANAGER, GAME_STATE, expect_bytes};
 
 /// Starts an intro movie: `thiscall(intro state, &name, 1) -> bool started`. Its only callers are
 /// the intro's two movies; when it returns false the intro moves on, as when the file is missing.
@@ -34,11 +34,6 @@ const MESSAGE_SERVER: usize = 0x00ec_1d3f;
 const MESSAGE_SERVER_BYTES: [u8; 10] = [0x55, 0x8b, 0xec, 0x51, 0x83, 0x3d, 0xe0, 0xc3, 0x4a, 0x01];
 const MESSAGE_POST: usize = 0x10;
 
-/// The game state machine, cached: `cdecl() -> manager`. Slot 0x14 returns the current state ID.
-const GAME_MANAGER: usize = 0x0079_9b65;
-const GAME_MANAGER_BYTES: [u8; 8] = [0xa1, 0xc0, 0x90, 0x48, 0x01, 0x85, 0xc0, 0x75];
-const GAME_STATE: usize = 0x14;
-
 /// The simulation clock, cached: `cdecl() -> clock`. Slot 0x54 returns the speed (2 normal,
 /// 3 fast, 4 ultra) and slot 0x68 whether the game is paused.
 const SIM_CLOCK: usize = 0x0079_9b80;
@@ -65,7 +60,6 @@ pub fn verify() -> Result<(), String> {
     expect_bytes("operator new", OPERATOR_NEW, &OPERATOR_NEW_BYTES)?;
     expect_bytes("message constructor", MESSAGE_CONSTRUCT, &MESSAGE_CONSTRUCT_BYTES)?;
     expect_bytes("message server", MESSAGE_SERVER, &MESSAGE_SERVER_BYTES)?;
-    expect_bytes("game manager", GAME_MANAGER, &GAME_MANAGER_BYTES)?;
     expect_bytes("simulation clock", SIM_CLOCK, &SIM_CLOCK_BYTES)?;
     expect_bytes("mode manager", MODE_MANAGER, &MODE_MANAGER_BYTES)
 }
@@ -135,17 +129,6 @@ pub fn post_message(kind: u32, data1: u32, data2: u32) -> Result<(), String> {
         call0(message, MESSAGE_RELEASE);
     }
     Ok(())
-}
-
-/// Where [`GAME_MANAGER`] caches the state machine (its `mov eax, [0x014890C0]`).
-const GAME_MANAGER_CACHE: usize = 0x0148_90c0;
-
-/// The current game state ID, without creating the state machine when it doesn't exist yet.
-pub fn game_state_if_created() -> Option<u32> {
-    unsafe {
-        let manager = *(GAME_MANAGER_CACHE as *const usize);
-        (manager != 0).then(|| call0(manager, GAME_STATE) as u32)
-    }
 }
 
 /// The current game state ID, if the state machine exists yet.

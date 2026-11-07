@@ -124,18 +124,9 @@ pub(crate) fn start_daemon(cx: &Context) -> Result<()> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;
-        use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
-        use windows_sys::Win32::System::Console::{
-            GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
-        };
-        // Children inherit every inheritable handle, so a daemon started by `plumb mcp` would
-        // otherwise hold the client's pipes open after the proxy exits.
-        for std_handle in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
-            // SAFETY: plain calls on this process's own standard handles.
-            unsafe {
-                SetHandleInformation(GetStdHandle(std_handle), HANDLE_FLAG_INHERIT, 0);
-            }
-        }
+        // A daemon started by `plumb mcp` would otherwise hold the client's pipes open after the
+        // proxy exits.
+        crate::process::keep_std_handles_private();
         const DETACHED_PROCESS: u32 = 0x8;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
         const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;

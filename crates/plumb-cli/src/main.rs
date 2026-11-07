@@ -3,15 +3,14 @@ mod config;
 mod context;
 mod corpus;
 mod paths;
+mod process;
 
 use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
-use crate::commands::{
-    browse, clone, daemon, fmt, game, index, lsp, lua, package, project, resource, survey, workshop,
-};
+use crate::commands::{clone, daemon, fmt, game, index, lsp, lua, package, project, resource, survey, workshop};
 use crate::context::Context;
 
 #[derive(Parser)]
@@ -43,8 +42,8 @@ enum Command {
     Fork(clone::Fork),
     Revert(clone::Revert),
     /// One resource in the effective view of the game and installed mods.
-    #[command(subcommand, visible_alias = "res")]
-    Resource(resource::Command),
+    #[command(visible_alias = "res")]
+    Resource(resource::Resource),
     /// Package files on disk, without the install or the indexes.
     #[command(subcommand, visible_alias = "pkg")]
     Package(package::Command),
@@ -67,8 +66,6 @@ enum Command {
     /// The running game: start it on scratch user data and drive it.
     #[command(subcommand)]
     Game(game::Command),
-    #[command(hide = true)]
-    Browse(browse::Browse),
     /// `daemon run`, the command line MCP proxies of older builds start the daemon with.
     #[command(hide = true)]
     Serve(daemon::Run),
@@ -101,7 +98,6 @@ fn main() -> Result<()> {
         Command::Survey(c) => c.run(&cx),
         Command::Lua(c) => c.run(&cx),
         Command::Game(c) => c.run(&cx),
-        Command::Browse(c) => c.run(&cx),
         Command::Serve(c) => c.run(&cx),
         Command::Stop => daemon::stop(&cx),
     }

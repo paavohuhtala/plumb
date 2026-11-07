@@ -73,7 +73,7 @@ core crates  →  analysis database  →  CLI · backend server (HTTP API · MCP
     - Queries and paging happen on the server; views load on demand (the corpus has over half a million BHAVs).
 10. **LSP server** — go-to-definition across game + installed mods, find references, "who overrides this", hover with decoded operands, diagnostics from the linter. Served to VS Code and, over a websocket, to the web IDE's code editor.
 11. **VS Code extension** — thin LSP client plus a webview for tree graphs.
-12. **Web IDE** — "Ghidra for The Sims 2" plus mod-creation tools; TypeScript + React (Vite) in `web/`, talking to the backend server. `plumb browse` (static HTML pages per object) is the prototype of its first views. A desktop wrapper (Tauri) stays optional and can reuse the same frontend.
+12. **Web IDE** — "Ghidra for The Sims 2" plus mod-creation tools; TypeScript + React (Vite) in `web/`, talking to the backend server. A desktop wrapper (Tauri) stays optional and can reuse the same frontend.
     - Core refactorings, in priority order: rename local, rename parameter, retype local/parameter (Ghidra's Retype Variable). In Sima source these are LSP operations. In decompiled Maxis code, locals go to the annotation sidecar, and parameters to the tree's binding declaration in the library.
     - Views: resource browser with override stack, tree graph view (layered layout with back-edges), decompiled code view with clickable xrefs, xref panel, hex view, annotation editor, conflict report.
     - Creation tools: object cloning, catalog/string editing, packaging.
@@ -152,7 +152,7 @@ Ordered by dependency.
 5. **Language round trip.** Spec v0, the structuring decompiler, and a compiler for the subset it emits; decompile → compile → validate over the whole corpus as a gate ([sima-design.md](sima-design.md#round-trip)). Then the analysed and annotated decompiler levels with effect inference.
 6. **Language write path.** Idiomatic authoring: interactions, interfaces, BCON-backed enums and tables, string tables, `wrap`, the standard library, formatter, linter, source maps, `test` blocks.
 7. **Editor integration.** LSP server, VS Code extension.
-8. **IDE.** The web IDE: first the read-only views (object overview, tree view, xrefs, growing out of `plumb browse`), then data forms and annotations, then mod-creation tools.
+8. **IDE.** The web IDE: first the read-only views (object overview, tree view, xrefs), then data forms and annotations, then mod-creation tools.
 
 ## Testing strategy
 

@@ -1,5 +1,4 @@
-//! Load-time profile, on when the launcher sets `PLUMB_GAME_PROFILE=1` (`plumb game run
-//! --profile`). The main thread's message pump records each change of game state and lot mode with
+//! Load-time profile, on with the `automation.profile` setting (`plumb game run --profile`). The main thread's message pump records each change of game state and lot mode with
 //! the time since the process started, the main thread's and the process's CPU time, and the
 //! counters below. Detours on the file and sleep functions the executable imports count calls,
 //! bytes and the time spent in them, split between the main thread and the others, and per file.
@@ -22,8 +21,6 @@ use windows_sys::Win32::System::Threading::{
 
 use crate::detour::guarded;
 use crate::log;
-
-const VARIABLE: &str = "PLUMB_GAME_PROFILE";
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static MAIN_THREAD: AtomicU32 = AtomicU32::new(0);
@@ -158,7 +155,7 @@ fn is_own(id: u32) -> bool {
 /// Installs the detours when the launcher asked for a profile. Called before the game's main
 /// thread runs.
 pub fn install(main_thread: u32) -> Result<(), String> {
-    if !std::env::var(VARIABLE).is_ok_and(|v| v == "1") {
+    if !crate::config::get().automation.profile {
         return Ok(());
     }
     MAIN_THREAD.store(main_thread, Ordering::Relaxed);
@@ -315,7 +312,7 @@ pub fn on_pump() {
 /// The profile so far: the timeline, the counters now, and the files by time spent.
 pub fn report(files: usize) -> Result<Value, String> {
     if !enabled() {
-        return Err(format!("the game wasn't started with {VARIABLE}=1"));
+        return Err("the game wasn't started with a load profile (`plumb game run --profile`)".into());
     }
     record("report", None);
     let timeline = TIMELINE.lock().unwrap_or_else(|e| e.into_inner()).clone();

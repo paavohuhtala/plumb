@@ -15,7 +15,7 @@ Read in UC's `Sims2EP9.exe`. **Confirmed** means read in the code; **inferred** 
 - **VM errors are C++ exceptions of one type**, an `int` code thrown with a single throw descriptor. The catch sites don't unwind the frame stack ([r3-error-reports.md](research/r3-error-reports.md#from-exception-to-report)), and a vectored exception handler sees the throw first-chance, before any catch runs, with the code and the exact faulting node. **Confirmed** for the throw sites in the step function and the Break Point primitive.
 - **Break Point (`0x0F`) is a natural `debugger` statement.** It evaluates its operand and, unless the node is disabled or the value is 0, raises 62 "Tree break encountered." A hook on it can stop in the debugger and return true instead. It must keep the operand read: Force Error's check tree is a disabled Break Point whose owner raises 91 when read, and that error is the feature. **Confirmed.**
 - **Maxis' debugger hooks are compiled in but inert.** A node tracer (indented "Node … result true/false", "Exit Node", "Tree Errored Out.", Edith's node text) is called after every node, and the error handler changes its buttons when a tracer is attached. The tracer has no output in retail. Plumb doesn't depend on it, but its call sites mark the places Maxis hooked, and attaching to its interface is an alternative to patching if it turns out to be complete. **Confirmed** that the calls exist; the interface is not mapped.
-- **Plugins load early.** Sims2RPC starts the game suspended and injects every `mods\*.asi` with `LoadLibraryA` before resuming it, so the plugin installs its hooks before any game code runs. Without Sims2RPC, Ultimate-ASI-Loader does the same through a proxy DLL (what TS2 Extender uses). **Confirmed** from Sims2RPC's strings.
+- **Plugins load early.** Sims2RPC injects every `mods\*.asi` with `LoadLibraryA` from a thread of its own early in startup, well before the intro. The game's main thread is already running then: it has used processor time and isn't suspended (**confirmed** in the game). Without Sims2RPC, Ultimate-ASI-Loader loads plugins through a proxy DLL (what TS2 Extender uses).
 
 The interpreter stays useful next to this: it runs without the game, on a mocked world, deterministically, and in CI. The live debugger answers what the interpreter can't: what the real engine primitives did, with the real lot, Sims and mods.
 
@@ -41,8 +41,10 @@ The interpreter stays useful next to this: it runs without the game, on a mocked
 
   Vtable patching is for the cases where one class's slot is the target, such as a per-frame update to drive the agent while the game runs.
 - **Exceptions pass through the hook.** VM errors are thrown inside the original step function and unwind through the detour into the game's catch. The detour is `extern "thiscall-unwind"`, holds no values with destructors across the call to the original, and does its own work in separate non-unwinding functions. Panics never cross into game code; a panic disables the plugin and logs.
-- **Executable check.** Each hook site is found by a byte pattern with its expected UC address, as TS2 Extender does. If any pattern fails, the plugin installs nothing and logs why. The Sims2RPC executable differs from the original only in a header flag, so one table covers both; a Legacy table is added the same way when Legacy is in scope.
-- **Startup.** DllMain only records the module handle and starts the plugin's thread; hooks go in from that thread while the game's main thread is still suspended. **Confirmed**: the intro hook, installed this way, catches the intro's first movie.
+- **Executable check.** Each hook site is found by a byte pattern with its expected UC address, as TS2 Extender does. The plugin installs nothing unless the image base and the game's state machine match; past that, each patch and hook checks its own sites and stays off on a mismatch, and the debugger needs the VM's step function and throw descriptor. Every failure goes to the log. The Sims2RPC executable differs from the original only in a header flag, so one table covers both; a Legacy table is added the same way when Legacy is in scope.
+- **Startup.** The main thread runs alongside the plugin, so what must be in place before the game gets further goes in from DllMain itself, before the loader returns: the settings, the log, the load-time patches, the message pump hook and the intro hooks. DllMain then starts the plugin's thread, which installs the rest: the VM hooks, screenshots, the load profile and the control channel. Nothing in DllMain loads a library or waits for another thread, since the loader lock is held. **Confirmed**: the intro hook catches the intro's first movie.
+- **Code writes are atomic.** A patch of code the game may be running at that moment is written in one store: an aligned 4-byte value, or bytes within one aligned 8-byte block through `lock cmpxchg8b`. A thread running the code sees either the old instruction or the new one.
+- **The log** is `plumb-debugger.log` next to the plugin, each line stamped with the local time. At launch the previous session's log moves to `plumb-debugger.log.1`. A run of the same VM error is logged once, and its repeats are counted in the next statistics line, as are VM errors past 20 lines per 10 seconds.
 - **All game state is touched on the main thread.** The control thread only moves messages. Requests to read or write state queue up and are served by the agent inside a hook on the main thread: while stopped, from the stop loop; while running, at the next step or in the message pump (`PeekMessageA`, called once per frame), which a request wakes with `WM_NULL`. Every node runs on the game's main thread (**confirmed** in the game).
 - **Cost when idle.** With no session attached, the step hook does one load and one branch per node, and a lot runs a few thousand nodes a second, so the cost is negligible. Attached, a breakpoint check is a bit test on a 64 K-bit set indexed by tree ID, and the full key comparison only on a hit.
 
@@ -80,7 +82,7 @@ The interpreter stays useful next to this: it runs without the game, on a mocked
 
 The plugin serves `\\.\pipe\plumb-game-<process ID>`: a JSON request per line and a JSON reply per line, up to 8 clients at once, each on its own thread. Every reply has `ok`; a failed request has `ok: false` and `error`. Requests run on the game's main thread; one it doesn't get to within 10 seconds is cancelled and fails.
 
-Only the user the game runs as and the system can open the pipe, and only from this machine. The plugin creates the pipe's first instance itself, so another process can't claim the name first. A request line is at most 64 KiB; a longer one gets an error and the connection closes. A game started without the launcher can turn the channel off with `control = false` at the top of `plumb-debugger.toml`; the launcher sets `PLUMB_GAME_CONTROL=1`, which turns it on regardless.
+Only the user the game runs as and the system can open the pipe, and only from this machine. The plugin creates the pipe's first instance itself, so another process can't claim the name first. A request line is at most 64 KiB; a longer one gets an error and the connection closes. The `control` setting turns the channel off for play ([Settings](#settings)); the launcher turns it on regardless.
 
 | Request | Reply | Notes |
 |---|---|---|
@@ -90,9 +92,34 @@ Only the user the game runs as and the system can open the pipe, and only from t
 | `{"cmd":"post","type":N,"data1":N,"data2":N}` | | Posts a framework message, as the UI's key bindings do |
 | `{"cmd":"screenshot","name":"…"}` | `width`, `height`, `path` | Writes the next frame as a PNG to `path`, in `plumb-captures` in the temporary folder; the plugin writes screenshots nowhere else. The file name comes from `name` (letters, digits, `-` and `_`; anything else becomes `_`), or the plugin makes one up. `plumb game screenshot` moves the file where it was asked to. The plugin hooks `Direct3DCreate9`, the device's creation and its `Present`, and copies the back buffer just before the frame is presented, so the image is exactly what the game shows, UI included. It works while the window is covered or unfocused |
 | `{"cmd":"objects"}`, `{"cmd":"run_test",…}` | | The lot's objects, and running a test tree on one: [in-game-tests.md](in-game-tests.md#control-channel) |
-| `{"cmd":"profile","files":N}` | `timeline`, `files`, `dirs`, `total_files`, `patches` | The load profile, when the game was started with `PLUMB_GAME_PROFILE=1`, and the counters of the load-time patches: [load-times.md](research/load-times.md#instruments) |
+| `{"cmd":"profile","files":N}` | `timeline`, `files`, `dirs`, `total_files`, `patches` | The load profile, when the game was started with `plumb game run --profile`, and the counters of the load-time patches: [load-times.md](research/load-times.md#instruments) |
 
-The launcher sets `PLUMB_GAME_SKIP_INTRO=1` in the game's environment to skip the intro movies, since they play before any client can connect, and `PLUMB_GAME_SKIP_NOTICE=1` to skip the pack notice. A game started without the launcher skips the intro when `plumb-debugger.toml` next to the plugin has `skip_intro = true` under `[patches]`, which keeps the game paused ([game-automation.md](research/game-automation.md#pause-and-speed)).
+The launcher skips the intro movies, since they play before any client can connect, and the pack notice, which keeps the game paused ([game-automation.md](research/game-automation.md#pause-and-speed)).
+
+### Settings
+
+`plumb-debugger.toml` next to the plugin holds its settings, and an environment variable overrides each one: `PLUMB_GAME_<KEY>` for `[automation]`, `PLUMB_PATCH_<KEY>` for `[patches]`. `plumb game run` sets the variables for what it needs, so its choices win over the file. A setting that is missing, empty or doesn't parse keeps its default, and every problem goes to the log.
+
+```toml
+[automation]
+control = false       # the control channel; on
+skip_intro = true     # the intro movies; off
+skip_notice = true    # the pack notice; off
+
+[patches]
+alloc = "off"         # mimalloc; on
+loadscreen = 32       # the loading screens' speed-up, 2 to 1000; off
+refpack = "verify"    # the RefPack decoder, "on" or "verify"; off
+memory_log = 1        # minutes between memory log lines; off
+```
+
+| Setting | `plumb game run` |
+|---|---|
+| `control` | On |
+| `skip_intro`, `skip_notice` | On, unless `--intro` or `--notice` |
+| `profile`, `profile_functions` | `--profile`, `--profile-function`: the load profile and the functions it times |
+
+The patches are in [load-times.md](research/load-times.md#load-time-patches). They use only the plugin's shared layer (settings, log, code writes and the main thread's pump) and install even when the debugger's hooks don't, so they can move to a plugin of their own.
 
 ### In the daemon and clients
 

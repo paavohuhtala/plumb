@@ -1,12 +1,12 @@
 //! `plumb resource`: one resource in the effective view of the game and installed mods, read from
-//! the indexes. Each command prints what the MCP tool of the same name answers, from the same
-//! renderer, and parses into the tool's `plumb-api` request type, so its arguments and defaults
-//! are the tool's.
+//! the indexes. Each command parses into the `plumb-api` request type of the MCP tool of the same
+//! name, so its arguments and defaults are the tool's, and prints what the tool answers, from the
+//! same renderer, or with `--json` the `plumb-api` type the daemon's route returns.
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result};
-use clap::Subcommand;
+use anyhow::{Context as _, Result, bail};
+use clap::{Args, Subcommand};
 use plumb_api as api;
 use plumb_core::Package;
 use plumb_db::{GroupQuery, KeyQuery};
@@ -15,7 +15,23 @@ use plumb_server::entity::{self, CallLimits, Direction};
 use plumb_server::{language, source, text, workspace};
 use plumb_source::{Form, LOCAL_GROUP, Layout, PackageSymbols};
 
+use super::Out;
 use crate::context::Context;
+
+#[derive(Args)]
+pub struct Resource {
+    /// Print the `plumb-api` answer as JSON, the type the daemon's route returns.
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+impl Resource {
+    pub fn run(self, cx: &Context) -> Result<()> {
+        self.command.run(cx, Out { json: self.json })
+    }
+}
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -87,90 +103,106 @@ pub enum Command {
 }
 
 impl Command {
-    pub fn run(self, cx: &Context) -> Result<()> {
+    fn run(self, cx: &Context, out: Out) -> Result<()> {
         if let Self::Saves(c) = self {
-            return c.run(cx);
+            return c.run(cx, out);
+        }
+        if out.json && matches!(self, Self::Decompile { .. } | Self::Image { .. }) {
+            bail!("decompile and image have no JSON form");
         }
         if let Self::Read {
             args,
             package: Some(package),
         } = &self
         {
+            if out.json {
+                bail!("--json reads from the indexes; with --package, read prints text only");
+            }
             return read_package(package, &args.key);
         }
         if let Self::Lua(a) = &self {
-            print!("{}", plumb_server::lua::search(&a.query, a.limit.as_usize()));
-            return Ok(());
+            let limit = a.limit.as_usize();
+            return out.print(&plumb_server::lua::search_api(&a.query, limit), |_| {
+                plumb_server::lua::search(&a.query, limit)
+            });
         }
         if let Self::Decompile { key, package, level } = &self {
             return decompile(cx, key, package.as_deref(), level.unwrap_or(2));
         }
         let index = cx.setup()?.paths.open()?;
-        let out = match self {
+        match self {
             Self::Decompile { .. } | Self::Lua(_) | Self::Saves(_) => unreachable!(),
             Self::Image { key, mip, out } => {
                 cx.check_output(&out)?;
                 let png = plumb_server::image::png(&index, &key, None, mip)?;
                 std::fs::write(&out, &png).with_context(|| format!("writing {}", out.display()))?;
-                format!("{key} mip {mip}: {} bytes to {}\n", png.len(), out.display())
+                println!("{key} mip {mip}: {} bytes to {}", png.len(), out.display());
+                Ok(())
             }
             Self::Read { args, .. } => match args.syntax {
-                None => text::resource_text(&workspace::read_copy(
-                    &index,
-                    &index.groups()?,
-                    &args.key,
-                    args.copy.as_deref(),
-                )?),
-                Some(syntax) => text::source(&source::source(
-                    &index,
-                    &index.groups()?,
-                    source::Sources {
-                        annotations: &cx.annotations()?,
-                        library: &cx.library()?,
-                        cache: &source::SourceCache::default(),
-                        generation: 0,
-                        results: None,
-                    },
-                    source::SourceRequest {
-                        key: &args.key,
-                        syntax,
-                        owner: args.owner.as_deref(),
-                        copy: args.copy.as_deref(),
-                    },
-                )?),
+                None => out.print(
+                    &workspace::read_copy(&index, &index.groups()?, &args.key, args.copy.as_deref())?,
+                    text::resource_text,
+                ),
+                Some(syntax) => out.print(
+                    &source::source(
+                        &index,
+                        &index.groups()?,
+                        source::Sources {
+                            annotations: &cx.annotations()?,
+                            library: &cx.library()?,
+                            cache: &source::SourceCache::default(),
+                            generation: 0,
+                            results: None,
+                        },
+                        source::SourceRequest {
+                            key: &args.key,
+                            syntax,
+                            owner: args.owner.as_deref(),
+                            copy: args.copy.as_deref(),
+                        },
+                    )?,
+                    text::source,
+                ),
             },
-            Self::References(a) => text::references(&workspace::references(
-                &index,
-                &index.groups()?,
-                &a.key,
-                a.limit.as_usize(),
-            )?),
-            Self::Overrides(a) => text::overrides(&workspace::overrides(&index, &a.key, a.fields)?),
-            Self::History(a) => text::history(&workspace::pack_history(&index, &a.key, a.fields)?),
+            Self::References(a) => out.print(
+                &workspace::references(&index, &index.groups()?, &a.key, a.limit.as_usize())?,
+                text::references,
+            ),
+            Self::Overrides(a) => out.print(&workspace::overrides(&index, &a.key, a.fields)?, text::overrides),
+            Self::History(a) => out.print(&workspace::pack_history(&index, &a.key, a.fields)?, text::history),
             Self::Search(a) => {
                 a.check()?;
                 let lang = language::parse(a.lang.as_deref())?;
                 let (groups, limit) = (index.groups()?, a.limit.as_usize());
                 match a.kind {
-                    None => text::search(&workspace::search(&index, &groups, &a.text, limit, lang)?),
+                    None => out.print(&workspace::search(&index, &groups, &a.text, limit, lang)?, |hits| {
+                        text::search(hits)
+                    }),
                     Some(kind) => {
                         let offset = a.offset.as_usize();
                         let page = workspace::search_kind(&index, &groups, &a.text, kind, offset, limit, lang)?;
-                        text::search_page(&page)
+                        out.print(&page, text::search_page)
                     }
                 }
             }
             Self::Libraries => {
                 let catalog = Catalog::read(&index)?;
-                text::libraries(&catalog::libraries(&catalog, &workspace::tree_counts(&index)?))
+                out.print(
+                    &catalog::libraries(&catalog, &workspace::tree_counts(&index)?),
+                    |libraries| text::libraries(libraries),
+                )
             }
             Self::Resolve(a) => {
                 let lang = language::parse(a.lang.as_deref())?;
                 let owner = a.owner_group()?;
-                entity::resolve(&index, &index.groups()?, &a.key, a.limit.as_usize(), lang, owner)?.text()
+                out.print(
+                    &entity::resolve(&index, &index.groups()?, &a.key, a.limit.as_usize(), lang, owner)?,
+                    entity::Resolved::text,
+                )
             }
-            Self::Callers(a) => calls(&index, &a, Direction::Callers)?,
-            Self::Callees(a) => calls(&index, &a, Direction::Callees)?,
+            Self::Callers(a) => out.print(&calls(&index, &a, Direction::Callers)?, text::call_tree),
+            Self::Callees(a) => out.print(&calls(&index, &a, Direction::Callees)?, text::call_tree),
             Self::Annotate(a) => {
                 let done = plumb_server::annotations::annotate(
                     &index,
@@ -184,10 +216,12 @@ impl Command {
                     &a.field,
                     a.value.as_deref(),
                 )?;
-                format!("{} annotated in {}\n", done.tree, done.path)
+                out.print(&done, |done| format!("{} annotated in {}\n", done.tree, done.path))
             }
-            Self::Catalog => text::catalog(&catalog::categories(&Catalog::read(&index)?)),
-            Self::GameMods => text::game_mods(&plumb_server::game_mods::game_mods(&index.packages()?)),
+            Self::Catalog => out.print(&catalog::categories(&Catalog::read(&index)?), |roots| {
+                text::catalog(roots)
+            }),
+            Self::GameMods => out.print(&plumb_server::game_mods::game_mods(&index.packages()?), text::game_mods),
             Self::Objects(a) => {
                 let lang = language::parse(a.lang.as_deref())?;
                 let filter = catalog::Filter {
@@ -197,11 +231,9 @@ impl Command {
                 let offset = usize::try_from(a.offset).unwrap_or(usize::MAX);
                 let catalog = Catalog::read(&index)?;
                 let page = catalog::objects_in(&catalog, filter, a.sort, a.desc, offset, a.limit.as_usize(), lang);
-                text::objects(&a.category, &page)
+                out.print(&page, |page| text::objects(&a.category, page))
             }
-        };
-        print!("{out}");
-        Ok(())
+        }
     }
 
     /// The arguments of the MCP tool this command is, as JSON with every default filled in;
@@ -229,15 +261,14 @@ impl Command {
     }
 }
 
-fn calls(index: &plumb_db::Index, a: &api::CallsRequest, direction: Direction) -> Result<String> {
+fn calls(index: &plumb_db::Index, a: &api::CallsRequest, direction: Direction) -> Result<api::CallTree> {
     let lang = language::parse(a.lang.as_deref())?;
     let owner = a.owner_group()?;
     let limits = CallLimits {
         depth: a.depth.get(),
         ..CallLimits::default()
     };
-    let tree = entity::calls(index, &index.groups()?, &a.key, direction, limits, lang, owner)?;
-    Ok(text::call_tree(&tree))
+    entity::calls(index, &index.groups()?, &a.key, direction, limits, lang, owner)
 }
 
 /// The package's first entry for `query`, a local group matching either stored form,
@@ -326,7 +357,7 @@ mod tests {
     use super::Command;
 
     #[derive(Parser)]
-    struct Resource {
+    struct Cli {
         #[command(subcommand)]
         command: Command,
     }
@@ -385,7 +416,7 @@ mod tests {
             .into_iter()
             .map(String::from)
             .chain(argv.iter().cloned());
-        let parsed = Resource::try_parse_from(argv).map_err(|e| e.to_string())?;
+        let parsed = Cli::try_parse_from(argv).map_err(|e| e.to_string())?;
         Ok(parsed
             .command
             .arguments()

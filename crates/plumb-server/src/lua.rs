@@ -201,7 +201,7 @@ pub fn search(query: &str, limit: usize) -> String {
     let mut n = 0;
     for owner in &api.owners {
         for f in &owner.functions {
-            if !f.name.to_lowercase().contains(&q) && !owner.name.to_lowercase().contains(&q) {
+            if !matches(owner, f, &q) {
                 continue;
             }
             n += 1;
@@ -223,9 +223,64 @@ pub fn search(query: &str, limit: usize) -> String {
     out
 }
 
+/// The API cut down to what [`search`] lists: the first `limit` functions whose name or owner
+/// contains `query`, ignoring case, under their owners, without the owners' constants.
+pub fn search_api(query: &str, limit: usize) -> api::LuaApi {
+    let q = query.to_lowercase();
+    let api = api();
+    let mut left = limit;
+    let mut owners = Vec::new();
+    for owner in &api.owners {
+        let functions: Vec<_> = owner
+            .functions
+            .iter()
+            .filter(|f| matches(owner, f, &q))
+            .take(left)
+            .cloned()
+            .collect();
+        left -= functions.len();
+        if !functions.is_empty() {
+            owners.push(api::LuaOwner {
+                name: owner.name.clone(),
+                kind: owner.kind,
+                functions,
+                constants: Vec::new(),
+            });
+        }
+    }
+    api::LuaApi {
+        lua: api.lua.clone(),
+        states: api.states.clone(),
+        effects: api.effects.clone(),
+        owners,
+    }
+}
+
+/// Whether `query`, in lower case, is in the function's name or its owner's.
+fn matches(owner: &api::LuaOwner, f: &api::LuaFunction, query: &str) -> bool {
+    f.name.to_lowercase().contains(query) || owner.name.to_lowercase().contains(query)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_api_lists_what_search_prints() {
+        let count = |a: &api::LuaApi| a.owners.iter().map(|o| o.functions.len()).sum::<usize>();
+        let all = search_api("business", usize::MAX);
+        assert!(all.owners.iter().any(|o| o.name == "nBusiness"));
+        assert_eq!(
+            search("business", usize::MAX)
+                .lines()
+                .filter(|l| !l.starts_with(' '))
+                .count(),
+            count(&all)
+        );
+        let some = search_api("business", 2);
+        assert_eq!(count(&some), 2.min(count(&all)));
+        assert!(search_api("no such function anywhere", 10).owners.is_empty());
+    }
 
     #[test]
     fn groups_the_api_by_owner() {
