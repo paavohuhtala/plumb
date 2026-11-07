@@ -414,3 +414,73 @@ fn reverts_an_override_to_the_game() {
         Err(Error::NotInGroupFolder(_))
     ));
 }
+
+#[test]
+fn forks_game_resources_by_full_key_into_overrides() {
+    let package = game();
+    let symbols = PackageSymbols::new(&package);
+    let colours = ColourOptions::default();
+    let game = Game {
+        package: &package,
+        symbols: &symbols,
+        colours: &colours,
+        sima: None,
+    };
+    let library = symbols.semiglobal_of(TV_GROUP).unwrap();
+    let shared = ResourceKey::new(TypeId::BHAV, library, 0x2000, 0);
+    let ttab = ResourceKey::new(TypeId::TTAB, TV_GROUP, 0x81, 0);
+
+    // An empty tree gets a manifest, the library's folder and the fork.
+    let mut tree = SourceTree::default();
+    let forked = fork_keys(&game, &tree, &[shared]).unwrap();
+    assert_eq!(forked.keys, [shared]);
+    assert!(forked.files.contains_key(MANIFEST));
+    let group_file = forked.files.keys().find(|p| p.ends_with("group.toml")).unwrap().clone();
+    let text = String::from_utf8(forked.files[&group_file].clone()).unwrap();
+    assert!(text.contains(&format!("[inherit]\ngroup = 0x{library:08X}")), "{text}");
+    let sasm = forked.files.keys().find(|p| p.ends_with(".sasm")).unwrap().clone();
+    assert!(forked.files.contains_key(&format!("{sasm}.meta")));
+    assert_eq!(forked.files.len(), 4);
+    tree.files.extend(forked.files);
+
+    // Unchanged, the tree builds nothing; edited, it builds the one tree.
+    let packaged = |tree: &SourceTree| -> Vec<ResourceKey> {
+        let built = build(tree, &game.build_options(true)).unwrap_or_else(|e| panic!("{e}"));
+        let (writer, _) = built.package(Some(&symbols)).unwrap();
+        let package = Package::parse(writer.write().unwrap()).unwrap();
+        package
+            .entries
+            .iter()
+            .map(|e| e.key)
+            .filter(|k| k.type_id != TypeId::DIR)
+            .collect()
+    };
+    assert!(packaged(&tree).is_empty());
+    let text = String::from_utf8(tree.files[&sasm].clone()).unwrap();
+    tree.files
+        .insert(sasm.clone(), text.replace("local[0] = 1", "local[0] = 2").into_bytes());
+    assert_eq!(packaged(&tree), [shared]);
+
+    // The same group's folder is found again; another group gets its own, naming the lead.
+    let again = fork_keys(&game, &tree, &[ttab]).unwrap();
+    assert!(again.files.keys().filter(|p| p.ends_with("group.toml")).count() == 1);
+    let tv_group = again.files.keys().find(|p| p.ends_with("group.toml")).unwrap();
+    assert_ne!(*tv_group, group_file);
+    assert!(String::from_utf8_lossy(&again.files[tv_group]).contains(&format!("object = 0x{TV:08X}")));
+    assert!(!again.files.contains_key(MANIFEST));
+    let both = fork_keys(&game, &tree, &[ttab, shared]);
+    assert!(both.unwrap_err().to_string().contains("forked already"));
+
+    // What the game doesn't have, and a folder that holds the group without inheriting.
+    let missing = ResourceKey::new(TypeId::BHAV, library, 0x2001, 0);
+    assert!(matches!(
+        fork_keys(&game, &tree, &[missing]),
+        Err(Error::NotInTheGame(k)) if k == missing
+    ));
+    let extracted = extract(&package, &symbols, "lamp", None, false).unwrap().tree;
+    let objd = ResourceKey::new(TypeId::OBJD, LAMP_GROUP, 0x4300, 0);
+    assert!(matches!(
+        fork_keys(&game, &extracted, &[objd]),
+        Err(Error::NotInheriting { group: LAMP_GROUP, .. })
+    ));
+}

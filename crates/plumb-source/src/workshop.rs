@@ -58,6 +58,10 @@ pub enum Error {
     NoPart { folder: String, part: String },
     /// A part of an override is named other than as `TYPE/INSTANCE`.
     NotAPart(String),
+    /// The game has no such resource to fork.
+    NotInTheGame(ResourceKey),
+    /// A folder of the tree holds the game's group without inheriting from it.
+    NotInheriting { group: u32, folder: String },
     /// The tree has problems: files that don't parse or don't build.
     Tree(Diagnostics),
     /// Reading, unpacking or forking failed.
@@ -94,6 +98,11 @@ impl fmt::Display for Error {
             ),
             Error::NoPart { folder, part } => write!(f, "nothing in {folder} is {part}"),
             Error::NotAPart(part) => write!(f, "{part:?} is not TYPE/INSTANCE"),
+            Error::NotInTheGame(key) => write!(f, "the game has no {key}"),
+            Error::NotInheriting { group, folder } => write!(
+                f,
+                "{folder} holds the game's group 0x{group:08X} without inheriting from it; fork inside it, or add an [inherit] table"
+            ),
             Error::Tree(d) => write!(f, "{d}"),
             Error::Source(e) => write!(f, "{e:#}"),
         }
@@ -562,6 +571,88 @@ pub fn fork(
         &folder.current,
         game.symbols,
     )?)
+}
+
+/// The game's resources `keys` (full keys) forked into `tree` as overrides: each key's group
+/// gets a folder that inherits from the game's group, made if the tree has none, and the tree
+/// gets a manifest if it has none. Building the tree then gives a package of what was edited,
+/// since an override leaves out what is the game's own. Returns the files to write, new
+/// folders' `group.toml` and the manifest among them.
+pub fn fork_keys(game: &Game, tree: &SourceTree, keys: &[ResourceKey]) -> Result<Forked> {
+    let mut working = SourceTree {
+        files: tree.files.clone(),
+    };
+    let mut out = Forked::default();
+    let mut new_files = BTreeMap::new();
+    if !working.files.contains_key(MANIFEST) {
+        let manifest = Manifest {
+            index: game.package.header.index_format(),
+            names: Names::Game,
+            omit_unchanged: false,
+        };
+        new_files.insert(MANIFEST.to_owned(), manifest.to_toml().into_bytes());
+    }
+    let mut groups: BTreeMap<u32, Vec<ResourceKey>> = BTreeMap::new();
+    for key in keys {
+        if game.symbols.get(key).is_none() {
+            return Err(Error::NotInTheGame(*key));
+        }
+        groups.entry(key.group).or_default().push(*key);
+    }
+    for (group, keys) in groups {
+        let folder = match override_folder_of(&working, group)? {
+            Some(folder) => folder,
+            None => {
+                let (folder, text) = inherit::override_folder(game.symbols, group)?;
+                new_files.insert(format!("{folder}{GROUP_FILE}"), text.into_bytes());
+                folder
+            }
+        };
+        for (path, data) in &new_files {
+            working.files.entry(path.clone()).or_insert_with(|| data.clone());
+        }
+        let opened = inherit::open_folder(&working, &folder, game.symbols, Some(game.colours), game.sima)?;
+        let forked = inherit::fork(
+            &working,
+            &opened.path,
+            &opened.inheritance,
+            &keys,
+            None,
+            None,
+            &opened.current,
+            game.symbols,
+        )?;
+        working.files.extend(forked.files.clone());
+        out.files.extend(forked.files);
+        out.keys.extend(forked.keys);
+    }
+    out.files.extend(new_files);
+    Ok(out)
+}
+
+/// The folder of `tree` overriding the game's group `group` that inherits from it, if there is
+/// one; a folder holding the group that doesn't inherit is refused.
+fn override_folder_of(tree: &SourceTree, group: u32) -> Result<Option<String>> {
+    for (path, data) in &tree.files {
+        let Some(folder) = path
+            .strip_suffix(GROUP_FILE)
+            .filter(|f| f.is_empty() || f.ends_with('/'))
+        else {
+            continue;
+        };
+        let (found, inherits) = read_group_file(path, data)?;
+        match inherits {
+            Some(_) if found == group => return Ok(Some(folder.to_owned())),
+            None if found == group => {
+                return Err(Error::NotInheriting {
+                    group,
+                    folder: folder.to_owned(),
+                });
+            }
+            _ => {}
+        }
+    }
+    Ok(None)
 }
 
 /// The identity forks of a clone's OBJDs and catalog strings take: the one its files give, with
