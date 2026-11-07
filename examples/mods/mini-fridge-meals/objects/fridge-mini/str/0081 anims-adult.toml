@@ -1,0 +1,39 @@
+instance = 0x0081
+name = "Anims - adult"
+
+en-us = [
+    "a2o-minifridge-get-start",  # 0
+    "a2o-minifridge-get-stop-babybottle",  # 1
+    "a2o-minifridge-get-stop-ingredients",  # 2
+    "a2o-minifridge-get-stop-noFood",  # 3
+    "a2o-minifridge-get-stop-beverage",  # 4
+    "a2o-minifridge-snackBag-get",  # 5
+    "a2o-babyBottle-carry(carry)",  # 6
+    "a2o-minifridge-get-stop",  # 7
+    "a2o-minifridge-get-start-withBaby",  # 8
+    "a2o-minifridge-get-stop-babybottle-withBaby",  # 9
+    "a2o-minifridge-put-marketBasket",  # 10
+    "",  # 11
+    "------------- Lazy Eat From Fridge --------------",  # 12
+    "a2o-minifridge-lazy-eatFrom-open",  # 13
+    "a2o-minifridge-lazy-eatFrom-breatheLoop",  # 14
+    "a2o-minifridge-lazy-eatFrom-toMouth",  # 15
+    "a2o-minifridge-lazy-eatFrom-drinkMilk",  # 16
+    "a2o-minifridge-lazy-eatFrom-close",  # 17
+    ".",  # 18
+    ".",  # 19
+    ".",  # 20
+    ".",  # 21
+    ".",  # 22
+    ".playful play with anims.",  # 23
+    "a2o-minifridge-playful-start",  # 24
+    "a2o-minifridge-playful-openShutCheckLight",  # 25
+    "a2o-minifridge-playful-doorFlipBothDoors",  # 26
+    "a2o-minifridge-playful-swingOnDoor",  # 27
+    ".",  # 28
+    ".",  # 29
+    ".playful juggle anims.",  # 30
+    "a2o-playful-juggle-getStuffFromFridge",  # 31
+    "",  # 32
+    "a2o-minifridge-put-marketBasket",  # 33
+]

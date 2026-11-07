@@ -1,0 +1,5 @@
+/// Nothing counts as a mini fridge, so dishes put leftovers away in it like in any fridge.
+#[bhav(0x2098, name = "Test - Mini Fridge?", tree_version = 0xFFFF800A)]
+fn test_mini_fridge(_: i16) -> bool {
+    false
+}

@@ -1,0 +1,652 @@
+instance = 0x0080
+languages = ["en-us", "en-gb", "fr", "de", "it", "es", "nl", "da", "sv", "no", "fi", "he", "ru", "pt", "ja", "pl", "zh-hans", "zh-hant", "th", "ko", "hi", "ar", "bg", "lang-24", "uk", "cs", "el", "hu", "is", "ro", "lang-31", "lang-32", "lang-33", "lang-34", "pt-br", "lang-36", "lang-37", "lang-38", "lang-39", "lang-40", "lang-41", "lang-42"]
+
+all = [
+    { value = "Have A Meal", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "Have A Snack", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "Serve Meal", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "Have Lite Meal", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "Debug Snack", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Debug Light Meal", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "Debug Reg Meal", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "Debug Group Meal", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+]
+
+en-us = [
+    { value = "Have a Snack", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "Serve Snack", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "Have Meal ", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "Serve Meal", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "Feed Baby", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Restock", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "Have Grilled Food", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "Serve Grilled Food", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "Have Dessert", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "Serve Dessert", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "Baby Bottle", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "Stuff Face", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "",  # 12
+    { value = "Juggle Bottles", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "Check Food Supplies", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "Get Bottle", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "Feed Baby", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "Have a Snack", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "test", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "Dynamic Menu",  # 19
+    "Dynamic Menu",  # 20
+    { value = "Put Away Groceries", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "Stock", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "Get Leftovers", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+en-gb = [
+    { value = "Have a Snack", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "Serve Snack", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "Have Meal ", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "Serve Meal", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "Feed Baby", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Restock", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "Have Grilled Food", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "Serve Grilled Food", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "",  # 12
+    { value = "Juggle Bottles", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "",  # 19
+    "",  # 20
+    { value = "Put Away Groceries", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "Stock", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "Get Leftovers", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+fr = [
+    { value = "Grignoter", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "Servir de quoi grignoter", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "Prendre un repas", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "Servir un repas", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "Remplir le biberon", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Restock", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "Manger une grillade", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "Servir des grillades", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "Prendre un dessert", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "Servir le dessert", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "Biberon", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "Stuff Face", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "Jouer",  # 12
+    { value = "Juggle Bottles", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "Vérifier les réserves", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "Prendre le biberon", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "Nourrir le bébé", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "Grignoter", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "Menu Dynamique",  # 19
+    "Menu Dynamique",  # 20
+    { value = "Ranger les courses", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "Approvisionner", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "Prendre les restes", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+de = [
+    { value = "Imbiss zu sich nehmen", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "Imbiss servieren", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "Mahlzeit zu sich nehmen ", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "Mahlzeit servieren", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "Flasche geben", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Restock", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "Gegrilltes essen", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "Gegrilltes servieren", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "Nachtisch essen", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "Nachtisch servieren", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "Nuckelflasche", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "Stuff Face", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "Spielen",  # 12
+    { value = "Juggle Bottles", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "Essensvorräte prüfen", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "Flasche geben", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "Baby füttern", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "Imbiss zu sich nehmen", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "Dynamisches Menü",  # 19
+    "Dynamisches Menü",  # 20
+    { value = "Lebensmittel wegräumen", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "Füllen", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "Reste nehmen", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+it = [
+    { value = "Mangia uno spuntino", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "Servi uno spuntino", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "Consuma un pasto", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "Servi un pasto", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "Dai il biberon", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Restock", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "Mangia cibo alla griglia", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "Servi cibo alla griglia", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "Mangia un dessert", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "Servi un dessert", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "Biberon", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "Stuff Face", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "Gioca",  # 12
+    { value = "Juggle Bottles", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "Controlla la riserva di cibo", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "Prendi il biberon", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "Imbocca il bambino", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "Mangia uno spuntino", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "Menu dinamico",  # 19
+    "Menu dinamico",  # 20
+    { value = "Riponi gli alimentari", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "Rifornisci", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "Prendi gli avanzi", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+es = [
+    { value = "Tomar un tentempié", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "Servir un tentempié", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "Tomar la comida", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "Servir la comida", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "Dar el biberón", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Restock", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "Tomar comida a la parrilla", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "Servir comida a la parrilla", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "Tomar el postre", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "Servir el postre", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "Biberón", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "Stuff Face", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "Jugar",  # 12
+    { value = "Juggle Bottles", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "Comprobar las reservas de comida", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "Coger el biberón", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "Dar de comer al bebé", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "Tomar un tentempié", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "Menú dinámico",  # 19
+    "Menú dinámico",  # 20
+    { value = "Guardar comestibles", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "Abastecer", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "Coger sobras", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+nl = [
+    { value = "Snack pakken", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "Snack opdienen", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "Maaltijd pakken", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "Maaltijd opdienen", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "Flesje geven", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Restock", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "Gegrild eten pakken", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "Gegrild eten opdienen", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "Toetje pakken", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "Toetje opdienen", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "Babyfles", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "Stuff Face", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "Spelen",  # 12
+    { value = "Juggle Bottles", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "Voedselvoorraad controleren", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "Flesje pakken", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "Baby voeden", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "Snack pakken", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "Dynamisch menu",  # 19
+    "Dynamisch menu",  # 20
+    { value = "Boodschappen opbergen", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "Bevoorraden", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "Restjes pakken", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+da = [
+    { value = "Spis snack", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "Servér snack", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "Spis måltid", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "Servér måltid", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "Giv baby mad", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Restock", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "Få grillmad", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "Servér grillmad", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "Spis dessert", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "Servér dessert", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "Babyflaske", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "Stuff Face", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "",  # 12
+    { value = "Juggle Bottles", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "Tjek madbeholdning", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "Tag flaske", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "Mad baby", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "Spis snack", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "Dynamisk menu",  # 19
+    "Dynamisk menu",  # 20
+    { value = "Fjern varer", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "Fyld op", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "Tag rester", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+sv = [
+    { value = "Ta ett mellanmål", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "Servera mellanmål", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "Ät måltid ", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "Servera måltid", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "Mata med flaska", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Restock", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "Ät grillad mat", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "Servera grillad mat", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "Ät efterrätt", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "Servera efterrätt", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "Nappflaska", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "Stuff Face", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "Lek",  # 12
+    { value = "Juggle Bottles", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "Kolla matförråd", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "Hämta flaska", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "Mata bebis", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "Ta ett mellanmål", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "Dynamisk meny",  # 19
+    "Dynamisk meny",  # 20
+    { value = "Lägg undan matvaror", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "Lagra", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "Hämta rester", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+no = [
+    { value = "Ta en godbit", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "Server godbit", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "Spis måltid", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "Server måltid", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "Mat baby", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Restock", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "Spis grillmat", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "Server grillmat", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "Spis dessert", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "Server dessert", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "Tåteflaske", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "Stuff Face", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "Lek",  # 12
+    { value = "Juggle Bottles", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "Sjekk matbeholdning", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "Hent flaske", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "Mat baby", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "Ta en godbit", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "Dynamisk meny",  # 19
+    "Dynamisk meny",  # 20
+    { value = "Legg vekk varer", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "Fyll opp", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "Hent rester", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+fi = [
+    { value = "Ota välipalaa", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "Tarjoa välipalaa", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "Syö ateria", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "Tarjoa ateria", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "Syötä vauva", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Restock", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "Syö grilliruokaa", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "Tarjoa grilliruokaa", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "Syö jälkiruokaa", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "Tarjoa jälkiruokaa", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "Tuttipullo", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "Stuff Face", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "Leiki",  # 12
+    { value = "Juggle Bottles", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "Tarkista ruokatilanne", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "Hae pullo", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "Syötä vauva", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "Ota välipalaa", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "Toimi",  # 19
+    "Toimi",  # 20
+    { value = "Pura ostokset", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "Lisää aineksia", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "Ota ruoantähteet", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+ru = [
+    { value = "Перекусить", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "Подать закуску", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "Поесть", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "Подать еду", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "Покормить ребенка", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Debug Light Meal", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "Поесть жареного", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "Подать жареное мясо", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "Взять десерт", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "Подать десерт", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "Бутылочка", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "Набить брюхо", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "",  # 12
+    { value = "Жонглировать бутылками", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "Проверить запасы еды", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "Взять бутылку", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "Покормить ребенка", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "Перекусить", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "Динамическое меню",  # 19
+    "Динамическое меню",  # 20
+    { value = "Убрать покупки", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "Загрузить ингредиенты", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "Взять отходы", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+pt = [
+    { value = "Comer um Snack", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "Servir um Snack", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "Comer Refeição", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "Servir Refeição", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "Dar Biberão", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Restock", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "Comer Grelhados", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "Servir Grelhados", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "Comer Sobremesa", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "Servir Sobremesa", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "Biberão", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "Stuff Face", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "Brincar",  # 12
+    { value = "Juggle Bottles", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "Ver se há Comida Suficiente", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "Pegar no Biberão", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "Alimentar Bebé", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "Comer um Snack", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "Menu Dinâmico",  # 19
+    "Menu Dinâmico",  # 20
+    { value = "Guardar Mercearias", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "Abastecer", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "Ir Buscar Restos", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+ja = [
+    { value = "スナックを食べる", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "スナックを用意する", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "食事をする", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "食事を用意す", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "ボトルに詰める", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Restock", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "焼いた物を食べる", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "焼いた食べ物を用意する", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "デザートを食べる", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "デザートを用意する", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "哺乳ビン", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "Stuff Face", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "遊ぶ",  # 12
+    { value = "Juggle Bottles", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "食料をチェックする", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "哺乳ビンを取る", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "赤ちゃんに飲ませる", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "スナックを食べる", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "",  # 19
+    "",  # 20
+    { value = "食料雑貨をしまう", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "蓄える", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "食べ残しを取り出す", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+pl = [
+    { value = "Przegryź coś", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "Podaj przekąskę", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "Zjedz posiłek", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "Podaj posiłek", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "Nakarm butelką", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Restock", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "Zjedz coś z rusztu", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "Podaj coś z rusztu", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "Zjedz deser", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "Podaj deser", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "Butelka do karmienia dzieci", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "Stuff Face", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "Baw się",  # 12
+    { value = "Juggle Bottles", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "Sprawdź zapasy żywności", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "Weź butelkę", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "Nakarm dziecko", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "Przegryź coś", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "Menu dynamiczne",  # 19
+    "Menu dynamiczne",  # 20
+    { value = "Odłóż produkty spożywcze", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "Uzupełnij", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "Weź resztki", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+zh-hans = [
+    { value = "吃零食", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "招待零食", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "就餐", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "招待餐点", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "喂养婴儿", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Restock", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "吃烧烤食品", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "招待烧烤食品", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "吃甜食", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "招待甜食", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "婴儿奶瓶", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "Stuff Face", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "玩耍",  # 12
+    { value = "Juggle Bottles", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "检查食物存量", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "拿奶瓶", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "喂养婴儿", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "吃零食", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "",  # 19
+    "",  # 20
+    { value = "放好物品", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "库存", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "拿取剩余", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+zh-hant = [
+    { value = "吃點心", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "招待點心", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "用餐點", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "招待餐點", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "餵奶瓶", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Restock", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "用烤食", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "招待烤食", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "吃甜點", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "招待甜點", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "寶寶奶瓶", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "Stuff Face", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "玩",  # 12
+    { value = "Juggle Bottles", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "檢查食物存量", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "拿奶瓶", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "餵寶寶", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "吃點心", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "",  # 19
+    "",  # 20
+    { value = "補充雜貨", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "庫存", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "拿剩菜", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+th = [
+    { value = "ทานของว่าง", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "เสิร์ฟของว่าง", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "ทานอาหาร ", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "เสิร์ฟอาหาร", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "ป้อนทารก", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Restock", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "ทานอาหารย่าง", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "เสิร์ฟอาหารย่าง", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "ทานของหวาน", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "เสิร์ฟของหวาน", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "ขวดนมเด็กทารก", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "Stuff Face", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "เล่น",  # 12
+    { value = "Juggle Bottles", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "ตรวจ​สอบ​เสบียง​อาหาร", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "หยิบขวด", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "ป้อนทารก", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "ทานของว่าง", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "",  # 19
+    "",  # 20
+    { value = "จัดเก็บของ", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "เติมอาหาร", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "ทาน​อาหารที่​เหลือ​", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+ko = [
+    { value = "간식 먹기", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "간식 내오기", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "식사하기", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "식사 차리기", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "젖병 물리기", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Restock", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "구이 요리 먹기", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "구이 요리 차리기", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "디저트 먹기", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "디저트 차리기", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "아기 젖병", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "Stuff Face", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "놀기",  # 12
+    { value = "Juggle Bottles", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "식품 재고 확인하기", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "젖병 꺼내기", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "아기 먹이기", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "간식 먹기", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "",  # 19
+    "",  # 20
+    { value = "식료품 채우기", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "재고 채우기", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "남은 음식 집기", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+cs = [
+    { value = "Dát si svačinu", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "Podávat svačinu", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "Dát si jídlo", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "Podávat jídlo", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "Nakrmit dítě", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Restock", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "Dát si něco grilovaného", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "Podávat něco grilovaného", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "Dát si moučník", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "Podávat moučník", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "Kojenecká láhev", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "Stuff Face", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "Hrát si",  # 12
+    { value = "Juggle Bottles", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "Zkontrolovat zásoby potravin", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "Vzít si láhev", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "Nakrmit dítě", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "Dát si svačinu", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "Dynamická nabídka",  # 19
+    "Dynamická nabídka",  # 20
+    { value = "Uložit potraviny", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "Naplnit", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "Vzít nesnědené jídlo", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+hu = [
+    { value = "Nassolás", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "Szolgáljon fel harapnivalót", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "Egyen főételt", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "Főételt szolgál fel", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "Feed Baby", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Debug Light Meal", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "Egyen grillezett ételt", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "Tálaljon grillezett ételt", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "Játsszon",  # 12
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "Ellenőrizze az élelmiszertartalékokat", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "Nassolás", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "Dinamikus menü",  # 19
+    "Dinamikus menü",  # 20
+    { value = "Tegye el a termékeket ", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "Töltse fel", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "Vegye elő a maradékot", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]
+
+pt-br = [
+    { value = "Comer Lanche", description = "The Sims2EP1 - Translated - Copy translations" },  # 0
+    { value = "Servir Lanche", description = "The Sims2EP1 - Translated - Copy translations" },  # 1
+    { value = "Comer Refeição", description = "The Sims2EP1 - Translated - Copy translations" },  # 2
+    { value = "Servir Refeição", description = "The Sims2EP1 - Translated - Copy translations" },  # 3
+    { value = "Encher Garrafa", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 4
+    { value = "Restock", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 5
+    { value = "Comer Grelhado", description = "The Sims2EP1 - Translated - Copy translations" },  # 6
+    { value = "Servir Grelhado", description = "The Sims2EP1 - Translated - Copy translations" },  # 7
+    { value = "Comer Sobremesa", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 8
+    { value = "Servir Sobremesa", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 9
+    { value = "Mamadeira", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 10
+    { value = "Stuff Face", description = "!!The Sims2EP1 - Translated - Copy translations" },  # 11
+    "Usar",  # 12
+    { value = "Juggle Bottles", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 13
+    { value = "Verificar Mantimentos", description = "The Sims2EP1 - Translated - Copy translations" },  # 14
+    { value = "Pegar Mamadeira", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 15
+    { value = "Alimentar Bebê", description = "!!!!!!!!!!!!!!!!!!The Sims2EP1 - Translated - Copy translations" },  # 16
+    { value = "Comer Lanche", description = """
+The Sims2EP1 - Translated - Copy Translations
+This is exactly the same as string 1 in this stringset.""" },  # 17
+    { value = "", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 18
+    "Menu Dinâmico",  # 19
+    "Menu Dinâmico",  # 20
+    { value = "Guardar Mantimentos", description = "The Sims2EP3 - Batch 9" },  # 21
+    { value = "Abastecer", description = "Sims 2 EP7: Needs Text" },  # 22
+    { value = "Pegar Sobras", description = "The Sims 2 EP7 - Needs ReTranslation" },  # 23
+]

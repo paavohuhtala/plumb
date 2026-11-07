@@ -1,0 +1,39 @@
+instance = 0x0082
+name = "Anims - Child"
+
+en-us = [
+    "c2o-minifridge-get-start",  # 0
+    "",  # 1
+    "",  # 2
+    "c2o-minifridge-get-stop-noFood",  # 3
+    "c2o-minifridge-get-stop-beverage",  # 4
+    "c2o-minifridge-snackBag-get",  # 5
+    "",  # 6
+    "c2o-minifridge-get-stop",  # 7
+    "",  # 8
+    "",  # 9
+    "c2o-minifridge-put-marketBasket",  # 10
+    "",  # 11
+    "------------- Lazy Eat From Fridge --------------",  # 12
+    "c2o-minifridge-lazy-eatFrom-open",  # 13
+    "c2o-minifridge-lazy-eatFrom-breathLoop",  # 14
+    "c2o-minifridge-lazy-eatFrom-toMouth",  # 15
+    "c2o-minifridge-lazy-eatFrom-drinkMilk",  # 16
+    "c2o-minifridge-lazy-eatFrom-close",  # 17
+    ".",  # 18
+    ".",  # 19
+    ".",  # 20
+    ".",  # 21
+    ".",  # 22
+    ".play with fridge anims.",  # 23
+    "c2o-minifridge-playful-start",  # 24
+    "c2o-minifridge-playful-openShutCheckLight",  # 25
+    "c2o-minifridge-playful-doorFlipBothDoors",  # 26
+    "c2o-minifridge-playful-swingOnDoor",  # 27
+    "",  # 28
+    "",  # 29
+    "",  # 30
+    "",  # 31
+    "",  # 32
+    "c2o-minifridge-put-marketBasket",  # 33
+]

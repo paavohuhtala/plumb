@@ -1,0 +1,306 @@
+instance = 0x0080
+name = "TreeTable"
+format = 0x55
+table_name = "TreeTable"
+
+[[interaction]]  # 0: Have a Snack
+action = 0x2010  # Interaction -  Have a Snack
+guard = 0x200F  # Interaction -  Have a Snack - TEST
+string = 0
+flags = ["visitor", "children", "adults", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 50
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+human.adult = { hunger = { type = 5 } }
+human.child = { hunger = { type = 5 } }
+human.toddler = { hunger = { type = 5 } }
+human.teen = { hunger = { type = 5 } }
+human.elder = { hunger = { type = 5 } }
+
+[[interaction]]  # 1: Serve Snack
+action = 0x2015  # Interaction -  Serve a Snack
+guard = 0x2012  # Interaction -  Serve a Snack - TEST
+string = 1
+flags = ["visitor", "adults", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 50
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+human.adult = { hunger = { type = 5 } }
+human.child = { hunger = { type = 5 } }
+human.toddler = { hunger = { type = 5 } }
+human.teen = { hunger = { type = 5 } }
+human.elder = { hunger = { type = 5 } }
+
+[[interaction]]  # 2: Have Meal 
+action = 0x2016  # Interaction -  Have a Meal
+guard = 0x2013  # Interaction -  Have a Meal - TEST
+string = 2
+flags = ["visitor", "adults", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 50
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+human.adult = { hunger = { type = 10 } }
+human.child = { hunger = { type = 10 } }
+human.toddler = { hunger = { type = 10 } }
+human.teen = { hunger = { type = 10 } }
+human.elder = { hunger = { type = 10 } }
+
+[[interaction]]  # 3: Serve Meal
+action = 0x2017  # Interaction -  Serve a Meal
+guard = 0x2014  # Interaction -  Serve a Meal - TEST
+string = 3
+flags = ["visitor", "adults", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 50
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+human.adult = { hunger = { type = 10 } }
+human.child = { hunger = { type = 10 } }
+human.toddler = { hunger = { type = 10 } }
+human.teen = { hunger = { type = 10 } }
+human.elder = { hunger = { type = 10 } }
+
+[[interaction]]  # 4: Have Grilled Food
+action = 0x2022  # xxxInteraction - Have a Grill
+guard = 0x2023  # xxxInteraction - Have a Grill - TEST
+string = 6
+flags = ["visitor", "adults", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 50
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+human.adult = { hunger = { type = 10 } }
+human.child = { hunger = { type = 10 } }
+human.toddler = { hunger = { type = 10 } }
+human.teen = { hunger = { type = 10 } }
+human.elder = { hunger = { type = 10 } }
+
+[[interaction]]  # 5: Serve Dessert
+action = 0x2026  # Interaction -  Serve a Dessert
+guard = 0x2027  # Interaction -  Serve a Dessert - TEST
+string = 9
+flags = ["visitor", "adults", "debug_only", "elders", "teens"]
+attenuation = "custom"
+autonomy = 100
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 6: Serve Grilled Food
+action = 0x2025  # Interaction -  Serve a Grill
+guard = 0x2024  # Interaction -  Serve a Grill - TEST
+string = 7
+flags = ["visitor", "adults", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 50
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+human.adult = { hunger = { type = 10 } }
+human.child = { hunger = { type = 10 } }
+human.toddler = { hunger = { type = 10 } }
+human.teen = { hunger = { type = 10 } }
+human.elder = { hunger = { type = 10 } }
+
+[[interaction]]  # 7: Have Dessert
+action = 0x2028  # xxxInteraction - Have a Dessert
+guard = 0x2029  # xxxInteraction - Have a Dessert - TEST
+string = 8
+flags = ["visitor", "adults", "debug_only", "elders", "teens"]
+attenuation = "custom"
+autonomy = 100
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 8: Feed Baby
+action = 0x2055  # Interaction - Baby Bottle - Feed Baby
+guard = 0x2001  # Interaction - Baby Bottle - Feed Baby - TEST
+string = 4
+flags = ["visitor", "adults", "debug_only", "elders", "teens", "allow_subqueue"]
+attenuation = "low"
+autonomy = 50
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+human.adult = { mood = { type = 1 }, energy = { type = 1 }, comfort = { type = 1 }, hunger = { type = 1 }, hygiene = { type = 1 }, bladder = { type = 1 }, environment = { type = 1 }, social = { type = 1 }, fun = { type = 1 } }
+human.child = { mood = { type = 1 }, energy = { type = 1 }, comfort = { type = 1 }, hunger = { type = 1 }, hygiene = { type = 1 }, bladder = { type = 1 }, environment = { type = 1 }, social = { type = 1 }, fun = { type = 1 } }
+human.toddler = { mood = { type = 1 }, energy = { type = 1 }, comfort = { type = 1 }, hunger = { type = 1 }, hygiene = { type = 1 }, bladder = { type = 1 }, environment = { type = 1 }, social = { type = 1 }, fun = { type = 1 } }
+human.teen = { mood = { type = 1 }, energy = { type = 1 }, comfort = { type = 1 }, hunger = { type = 1 }, hygiene = { type = 1 }, bladder = { type = 1 }, environment = { type = 1 }, social = { type = 1 }, fun = { type = 1 } }
+human.elder = { mood = { type = 1 }, energy = { type = 1 }, comfort = { type = 1 }, hunger = { type = 1 }, hygiene = { type = 1 }, bladder = { type = 1 }, environment = { type = 1 }, social = { type = 1 }, fun = { type = 1 } }
+
+[[interaction]]  # 9: Restock
+action = 0x201F  # Interaction - DEBUG - Restock
+string = 5
+flags = ["run_immediately", "children", "adults", "debug_only", "toddlers", "elders", "teens", "adult_big_dogs", "adult_cats"]
+flags2 = ["babies"]
+attenuation = "custom"
+autonomy = 100
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 10: Baby Bottle
+action = 0x2004  # Interaction - Baby Bottle - Feed Toddler
+guard = 0x2005  # Interaction - Baby Bottle - Feed Toddler - TEST
+string = 10
+flags = ["visitor", "adults", "debug_only", "elders", "teens", "allow_subqueue"]
+attenuation = "moderate"
+autonomy = 100
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 11: Stuff Face
+action = 0x203A  # Interaction - Lazy - Eat From Fridge
+guard = 0x203B  # Interaction - Lazy - Eat From Fridge - TEST
+string = 11
+flags = ["children", "adults", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 50
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+human.adult = { hunger = { min = 4, type = 15 } }
+human.child = { hunger = { min = 4, type = 20 } }
+human.toddler = { hunger = { min = 4, type = 20 } }
+human.teen = { hunger = { min = 4, type = 20 } }
+human.elder = { hunger = { min = 4, type = 10 } }
+
+[[interaction]]  # 12: Juggle Bottles
+action = 0x2042  # Interaction - Juggle
+guard = 0x2047  # Interaction - Juggle - TEST
+string = 13
+flags = ["adults", "debug_only", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 50
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+human.adult = { fun = { min = 7, delta = 1, type = 4 } }
+human.child = { fun = { min = 7, delta = 1, type = 4 } }
+human.toddler = { fun = { min = 7, delta = 1, type = 4 } }
+human.teen = { fun = { min = 7, delta = 1, type = 4 } }
+human.elder = { fun = { min = 7, delta = 1, type = 4 } }
+
+[[interaction]]  # 13: Check Food Supplies
+action = 0x204A  # Interaction - Check Food Level
+guard = 0x2049  # Interaction - Check Food Level - TEST
+string = 14
+flags = ["children", "adults", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 100
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 14: Get Bottle
+action = 0x2054  # Interaction - Baby Bottle - Get
+guard = 0x0109  # Hide Menu
+string = 15
+flags = ["visitor", "adults", "debug_only", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 100
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 15: Feed Baby
+action = 0x2054  # Interaction - Baby Bottle - Get
+guard = 0x0109  # Hide Menu
+string = 16
+flags = ["visitor", "adults", "debug_only", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 100
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 16: Have a Snack
+action = 0x2010  # Interaction -  Have a Snack
+guard = 0x2070  # Interaction -  Have a Snack - Party - TEST
+string = 17
+flags = ["visitor", "children", "adults", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 50
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+human.adult = { energy = { delta = 10 }, hunger = { delta = 35 }, social = { delta = 20 }, fun = { min = 12, delta = 15, type = 10 } }
+human.child = { energy = { delta = 10 }, hunger = { delta = 35 }, social = { delta = 20 }, fun = { min = 12, delta = 15, type = 10 } }
+human.toddler = { energy = { delta = 10 }, hunger = { delta = 35 }, social = { delta = 20 }, fun = { min = 12, delta = 15, type = 10 } }
+human.teen = { energy = { delta = 10 }, hunger = { delta = 35 }, social = { delta = 20 }, fun = { min = 12, delta = 15, type = 10 } }
+human.elder = { energy = { delta = 10 }, hunger = { delta = 35 }, social = { delta = 20 }, fun = { min = 12, delta = 15, type = 10 } }
+
+[[interaction]]  # 17: test
+action = 0x100B  # Debug
+string = 18
+flags = ["children", "adults", "debug_only", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 100
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 18: Dynamic Menu
+action = 0x2078  # Interaction -  Business - Assign Job
+guard = 0x2079  # Interaction -  Business - Assign Job - TEST
+string = 19
+flags = ["visitor", "run_immediately", "adults", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 100
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 19: Dynamic Menu
+action = 0x207A  # Interaction -  Business - Make Food
+guard = 0x207B  # Interaction -  Business - Make Food - TEST
+string = 20
+flags = ["visitor", "adults", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 100
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 20: Put Away Groceries
+action = 0x2083  # Interaction - Restock Fridge
+guard = 0x2084  # Interaction - Restock Fridge - TEST
+string = 21
+flags = ["adults", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 100
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 21: Stock
+action = 0x2090  # Interaction - Serve Platter
+guard = 0x2091  # Interaction - Serve Platter - TEST
+string = 22
+flags = ["visitor", "adults", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 100
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 22: Get Leftovers
+action = 0x208B  # Interaction - Get Leftovers
+guard = 0x208C  # Interaction - Get Leftovers TEST
+string = 23
+flags = ["children", "adults", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 100
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5

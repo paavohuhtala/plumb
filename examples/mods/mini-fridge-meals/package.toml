@@ -1,0 +1,9 @@
+# A Plumb source tree: `plumb build` turns it into a package.
+
+# DBPF index format: "long" stores a resource word in every key, "short" doesn't.
+index = "long"
+# Names in .sasm resolve against this tree and, with "game", the game's objects.package.
+names = "game"
+# Leave out resources identical to the game's objects.package, so the package overrides
+# only what was edited. Installed mods are never compared against. Remove to build all.
+omit_unchanged = "game"

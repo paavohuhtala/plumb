@@ -1,0 +1,45 @@
+instance = 0x0086
+name = "Anims - Object"
+
+en-us = [
+    "o2a-minifridge-get-start",  # 0
+    "o2a-minifridge-get-stop-babybottle",  # 1
+    "o2a-minifridge-get-stop-ingredients",  # 2
+    "o2a-minifridge-get-stop-noFood",  # 3
+    "o2a-minifridge-get-stop-beverage",  # 4
+    "o2a-minifridge-snackBag-getBag",  # 5
+    "o2c-minifridge-get-start-stepstool-pose",  # 6
+    "o2a-minifridge-snackBag-get",  # 7
+    "o2a-minifridge-get-stop",  # 8
+    "",  # 9
+    "o2a-minifridge-put-marketBasket",  # 10
+    "o2a-minifridge-marketBasket-anim",  # 11
+    "------------- Lazy Eat From Fridge --------------",  # 12
+    "o2a-minifridge-lazy-EatFrom-open",  # 13
+    "o2a-fridge-lazy-eatFrom-milk-RHand-pose",  # 14
+    "o2a-minifridge-lazy-EatFrom-close",  # 15
+    ".",  # 16
+    "-",  # 17
+    ".",  # 18
+    ".",  # 19
+    "o2a-miniFridge-snackBag-get-bagPose",  # 20
+    "o2a-miniFridge-get-stop-beverage-beveragePose",  # 21
+    ".",  # 22
+    ".playful play with anims.",  # 23
+    "o2a-minifridge-playful-openShutCheckLight",  # 24
+    "o2a-minifridge-playful-doorFlipBothDoors",  # 25
+    "-",  # 26
+    ".",  # 27
+    ".",  # 28
+    ".juggle anims.",  # 29
+    "o2a-minifridge-juggle-get",  # 30
+    "o2a-minifridge-get-start-withBaby",  # 31
+    "o2a-minifridge-get-stop-babyBottle-withBaby",  # 32
+    ".",  # 33
+    "o2a-miniFridge-snackBag-get-bagPose",  # 34
+    "o-minifridge-burn",  # 35
+    "o-minifridge-extinguishFire",  # 36
+    ".",  # 37
+    "o2a-minifridge-put-marketBasket",  # 38
+    "o-generic-resetToZero-pose",  # 39
+]

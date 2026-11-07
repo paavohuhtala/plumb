@@ -1,0 +1,13 @@
+#[bhav(0x100F, name = "Function - Init", tree_version = 0x14)]
+fn function_init(me) -> bool {
+    @n0 await bhav(0x2006)(..temps);  // Function - Init
+    refresh(who: my, what: room_score_contribution);
+    me.data.energy_utility_usage_per_hour = tuning[2];  // [2] = 15
+    me.data.allowed_height_flags.set_flag(standard_heights[10]);  // [10] = 10
+    me.data.placement_flags.set_flag(forced_to_slot_orientation);
+    me.data.support_strength = 100;
+    me.data.weight = 100;
+    me.data.wall_placement_flags.set_flag(wall_not_allowed_in_front);
+    // `restrict_cook_types` stays 0, so the cooking menu offers every meal type.
+    true
+}

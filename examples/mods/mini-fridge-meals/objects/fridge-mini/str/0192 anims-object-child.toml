@@ -1,0 +1,45 @@
+instance = 0x0192
+name = "Anims - Object - Child"
+
+en-us = [
+    "o2c-minifridge-get-start",  # 0
+    "",  # 1
+    "",  # 2
+    "o2c-minifridge-get-stop-noFood",  # 3
+    "o2c-minifridge-get-stop-beverage",  # 4
+    "o2c-snackBag-carry",  # 5
+    "o2c-minifridge-get-start-stepstool-pose",  # 6
+    "o2c-minifridge-snackBag-get",  # 7
+    "o2c-minifridge-get-stop",  # 8
+    "",  # 9
+    "o2c-minifridge-put-marketBasket",  # 10
+    "o2c-minifridge-marketBasket-anim",  # 11
+    "------------- Lazy Eat From Fridge --------------",  # 12
+    "o2c-minifridge-lazy-eatFrom-open",  # 13
+    "o2c-fridge-lazy-eatFrom-milk-RHand-pose",  # 14
+    "o2c-minifridge-lazy-eatFrom-close",  # 15
+    ".",  # 16
+    ".",  # 17
+    ".",  # 18
+    ".",  # 19
+    "o2a-miniFridge-snackBag-get-bagPose",  # 20
+    "o2a-miniFridge-get-stop-beverage-beveragePose",  # 21
+    ".",  # 22
+    ".play with anims.",  # 23
+    "o2c-minifridge-playful-openShutCheckLight",  # 24
+    "o2c-minifridge-playful-doorFlipBothDoors",  # 25
+    "o2c-minifridge-playful-swingOnDoor",  # 26
+    "",  # 27
+    "",  # 28
+    "",  # 29
+    "",  # 30
+    "",  # 31
+    "",  # 32
+    "",  # 33
+    "",  # 34
+    "",  # 35
+    "",  # 36
+    "",  # 37
+    "o2c-minifridge-put-marketBasket",  # 38
+    "o-generic-resetToZero-pose",  # 39
+]
