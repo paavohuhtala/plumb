@@ -1,0 +1,18 @@
+/// Runs the queued sub-queue interaction (Watch TV) for a seated Sim, then restores
+/// the Sim's seated motive changes.
+#[bhav(0x2105, name = "Toilet - Sit - Handle Subqueue")]
+fn toilet_sit_handle_subqueue(me, ticks: i16) -> bool {
+    if stack.semi_attr[6] != 1
+        || stack.semi_attr[7] != 0
+        || me.person.ci_sub_queue_interaction_count == 0
+    {
+        return true;
+    }
+    stack.id = me.person.cn_next_sub_queue_interaction_object_id;
+    if stack.data.category != category[10] {
+        return true;
+    }
+    await idle_for_input(ticks: ticks, sub_queue);
+    toilet_sit_reset_motive_deltas(..temps);
+    true
+}

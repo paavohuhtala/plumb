@@ -1,0 +1,36 @@
+/// Watch TV from the toilet is offered while the Sim uses it (interaction 0) or sits on it (interaction 15).
+#[bhav(0x2009, name = "Interaction - Toilet SubQ - Watch - TEST", locals = 2, tree_version = 0xFFFF800B, header_flag = 0x02)]
+fn interaction_toilet_subq_watch_test(me) -> bool {
+    local[0] = stack.id;
+    if stack.data.room != me.data.room {
+        return false;
+    }
+    if lua(script: 206, table: 0x0130, args: (me.person.neighbor_id, ep7_constants[2], advert.min.fun), in_objlua) {  // [2] = 206
+        advert.min.fun = temp[0];
+    }
+    @n14 await tv_ok_to_watch(..temps)?;
+    stack.id = me.data.container_id;
+    if stack.id <= 0
+        || stack.data.category != category[5]  // [5] = 5
+        || test_object_type(object: stack.id, guid: 0x0C28109D)  // Toilet - Stall
+        || me.person.ci_current_interaction_object_id != me.data.container_id
+        || me.person.ci_current_interaction_index != 0 && me.person.ci_current_interaction_index != 15  // Use or Sit
+        || stack.semi_attr[6] != 1
+        || stack.semi_attr[7] != 0
+    {
+        return false;
+    }
+    local[1] = stack.id;
+    stack.id = local[0];
+    @n13 await bhav(0x0190)(me.data.object_id, local[0], stack.id, stack.id)?;  // Test - Obj A facing MT Obj B?
+    @n4 await bhav(0x0105)(me.data.object_id, local[0], stack.id, stack.id);  // Get in Temp 0 & 1 - Rel. and Abs. Direction - From (X) to (Y)
+    if temp[0] > 1 && temp[0] != 7 {
+        return false;
+    }
+    temp[0] = distance(from: me.data.object_id);
+    if temp[0] > 7 {
+        return false;
+    }
+    stack.id = local[1];
+    true
+}

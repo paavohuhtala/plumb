@@ -1,0 +1,40 @@
+/// Sit on the toilet like an armchair: seat down, sit, then stay while the Sim's
+/// comfort recovers. Sub-queue interactions (Watch TV) run from here, as they do
+/// during Use. The game stands the Sim up through `Function - Stand` when this ends.
+#[bhav(0x2100, name = "Interaction - Sit", locals = 2)]
+fn interaction_sit(me) -> bool {
+    await function_sit(..temps)?;
+    stack.semi_attr[6] = 1;
+    stack.semi_attr[7] = 0;
+    toilet_sit_reset_motive_deltas(..temps);
+
+    let mut autonomous = 0;
+    if autonomous_am_i(..temps) {
+        autonomous = 1;
+    } else {
+        me.person.priority -= 1;
+    }
+    let mut rounds = 0;
+    loop {
+        await toilet_sit_handle_subqueue(0);
+        if await wait_for_notify(30) {
+            set_motive_change(clear_all);
+            return true;
+        }
+        // An autonomous Sim stays at least 10 rounds and at most 20.
+        if autonomous == 1 {
+            rounds += 1;
+            if rounds < 10 {
+                continue;
+            }
+            if rounds >= 20 {
+                set_motive_change(clear_all);
+                return true;
+            }
+        }
+        if bhav(0x033E)(75, me.data.object_id, 0, 0) {  // Comfort Object - Exit?
+            set_motive_change(clear_all);
+            return true;
+        }
+    }
+}

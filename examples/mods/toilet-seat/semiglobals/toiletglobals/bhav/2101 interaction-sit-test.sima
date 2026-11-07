@@ -1,0 +1,15 @@
+/// Menu and autonomy test for Sit. `param[0]` is 1 when autonomy is asking.
+#[bhav(0x2101, name = "Interaction - Sit - TEST")]
+fn interaction_sit_test(me, asking_autonomy: i16) -> bool {
+    if in_use_smart_check_tree_test(me.data.object_id, stack.id, asking_autonomy, stack.id) {
+        return false;
+    }
+    if me.person.sitting != 0 {
+        return false;
+    }
+    // A toilet is a seat of last resort: autonomy only picks it when comfort is low.
+    if asking_autonomy == 1 && me.motive.comfort >= 50 {
+        return false;
+    }
+    true
+}

@@ -1,0 +1,10 @@
+instance = 0x41A7
+events = 57
+init = 0x1000  # Function - Init
+main = 0x1001  # Function - Main
+cleanup = 0x203F  # Function - Cleanup
+clean = { action = 0x2008, guard = 0x2009 }  # Interaction - Clean; guard: Interaction - Clean - TEST
+repair = { action = 0x2004, guard = 0x200D }  # Interaction - Repair; guard: Interaction - Repair - TEST
+object_updated_by_design_mode = 0x202B  # Function - Design Mode
+sit = { action = 0x2102, guard = 0x2103 }  # Function - Sit; guard: Function - Sit - TEST
+stand = 0x2104  # Function - Stand

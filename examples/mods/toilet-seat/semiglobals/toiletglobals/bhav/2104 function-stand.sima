@@ -1,0 +1,23 @@
+/// The OBJf `stand` function: step off the toilet and release it.
+#[bhav(0x2104, name = "Function - Stand", locals = 1)]
+fn function_stand(me) -> bool {
+    stack.semi_attr[6] = 0;
+    stack.semi_attr[7] = 0;
+    animate_stop(object: me.data.object_id, stop: all_overlay_animations, blend_out);
+    if age_am_i_a_child(..temps) {
+        _ = await animate_sim(anim: 33, table: child, ik_object: stack.id);  // "c2o-chairDining-transition-Slump2SitFwd"
+    }
+    // The spot in front of the toilet can be taken, by a Sim waiting to use it for one.
+    // Use waits for it without limit; this gives up only after 300 rounds.
+    let mut tries = 0;
+    while !snap(type: slot, slot: 0, ask_to_move) && tries < 300 {
+        tries += 1;
+        await idle(10);
+    }
+    snap_away(..temps);
+    _ = await animate_sim(anim: 2, table: adult, ik_object: stack.id);  // "a2o-ChairDining-getOut-N"
+    await toilet_remove_marker(..temps);
+    standard_exit(0, 0, 0, 0);
+    me.person.sitting = 0;
+    true
+}

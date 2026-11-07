@@ -1,0 +1,18 @@
+/// The OBJf `sit` function: route to the toilet, lower the seat and sit down.
+/// Sit, and everything that looks for a seat (reading, magazines, drinks), runs it.
+#[bhav(0x2102, name = "Function - Sit")]
+fn function_sit(me) -> bool {
+    await toilet_standard_entry(..temps)?;
+    await toilet_put_seat_down_up(0);
+    if !snap_into(object: me.data.object_id, into: stack.id, slot: 0) {
+        await toilet_remove_marker(..temps);
+        standard_exit(0, 0, 0, 0);
+        return false;
+    }
+    _ = await animate_sim(anim: 1, table: adult, ik_object: stack.id);  // "a2o-ChairDining-getIn-N"
+    if age_am_i_a_child(..temps) {
+        _ = await animate_sim(anim: 32, table: child, ik_object: stack.id);  // "c2o-chairDining-Transition-SitFwd2Slump"
+    }
+    me.person.sitting = 1;
+    true
+}

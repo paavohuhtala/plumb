@@ -1,0 +1,991 @@
+instance = 0x0001
+languages = ["en-us", "en-gb", "fr", "de", "it", "es", "nl", "da", "sv", "no", "fi", "he", "ru", "pt", "ja", "pl", "zh-hans", "zh-hant", "th", "ko", "hi", "ar", "bg", "lang-24", "uk", "cs", "el", "hu", "is", "ro", "lang-31", "lang-32", "lang-33", "lang-34", "pt-br"]
+
+all = [
+    { value = "Use", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "Flush", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "Clean", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "Throw Up", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "Unclog", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "Play With", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "Flush Down", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "",  # 7
+    "",  # 8
+    "Ultra Clean",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    "Use",  # 15
+    "Train to Pee",  # 16
+    "Be Trained to Pee",  # 17
+    "Sit",  # 18
+]
+
+en-us = [
+    { value = "Use", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "Flush", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "Clean", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "Throw Up", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "Unclog", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "Play With", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "Flush Down", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "",  # 7
+    "",  # 8
+    "",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "Use", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "Train to Pee", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "Be Trained to Pee", description = "Sims 2 EP6: Needs Text" },  # 17
+    "Sit",  # 18
+]
+
+en-gb = [
+    { value = "Use", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "Flush", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "Clean", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "Throw Up", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "Unclog", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "Play With", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "Flush Down", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "",  # 7
+    "",  # 8
+    "",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    "Use",  # 15
+    "Train to Pee",  # 16
+    "Be Trained to Pee",  # 17
+    "Sit",  # 18
+]
+
+fr = [
+    { value = "Utiliser", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "Tirer la chasse", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "Nettoyer", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "Vomir", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "Déboucher", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "Jouer", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "Tirer la chasse", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "Break",  # 7
+    "Entretenir",  # 8
+    "Nettoyer à fond",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "Utiliser", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "Dresser pour se soulager", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "Se faire dresser pour se soulager", description = "Sims 2 EP6: Needs Text" },  # 17
+    "S'asseoir",  # 18
+]
+
+de = [
+    { value = "Benutzen", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "Abziehen", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "Säubern", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "Übergeben", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "Reinigen", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "Spielen mit", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "Runterspülen", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "Break",  # 7
+    "Warten",  # 8
+    "Schrubben",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "Benutzen", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "Gassi gehen trainieren", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "Gassi gehen lernen", description = "Sims 2 EP6: Needs Text" },  # 17
+    "Sitzen",  # 18
+]
+
+it = [
+    { value = "Usa", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "Tira l'acqua", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "Pulisci", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "Rigetta", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "Sgorga", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "Gioca con", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "Getta nello scarico", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "Break",  # 7
+    "Fai manutenzione",  # 8
+    "Pulisci bene",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "Usa", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "Insegna a fare la pipì", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "Fatti insegnare a fare la pipì", description = "Sims 2 EP6: Needs Text" },  # 17
+    "Siediti",  # 18
+]
+
+es = [
+    { value = "Usar", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "Tirar de la cadena", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "Limpiar", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "Vomitar", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "Desatascar", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "Jugar con", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "Tirar por el retrete", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "Break",  # 7
+    "Mantenimiento",  # 8
+    "Ultralimpieza",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "Usar", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "Enseñar a hacer pis", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "Te enseñan a hacer pis", description = "Sims 2 EP6: Needs Text" },  # 17
+    "Sentarse",  # 18
+]
+
+nl = [
+    { value = "Gebruiken", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "Doortrekken", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "Schoonmaken", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "Over je nek gaan", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "Ontstoppen", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "Ermee spelen", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "Doorspoelen", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "Break",  # 7
+    "Onderhouden",  # 8
+    "Superschoon",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "Gebruiken", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "Plastraining geven", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "Plastraining krijgen", description = "Sims 2 EP6: Needs Text" },  # 17
+    "Zitten",  # 18
+]
+
+da = [
+    { value = "Brug", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "Skyl ud", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "Gør rent", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "Kast op", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "Rens", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "Leg med", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "Skyl ud", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "Break",  # 7
+    "Vedligehold",  # 8
+    "Gør ultrarent",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "Brug", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "Træn til at tisse", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "Bliv trænet til at tisse", description = "Sims 2 EP6: Needs Text" },  # 17
+    "Sid",  # 18
+]
+
+sv = [
+    { value = "Använd", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "Spola", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "Gör ren", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "Kräks", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "Rensa", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "Lek med", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "Spola ner", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "Break",  # 7
+    "Sköt om",  # 8
+    "Ultrastäda",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "Använd", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "Träna att kissa", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "Bli tränad att kissa", description = "Sims 2 EP6: Needs Text" },  # 17
+    "Sitt",  # 18
+]
+
+no = [
+    { value = "Bruk", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "Trekk ned", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "Gjør rent", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "Kast opp", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "Stak opp", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "Lek med", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "Trekk ned", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "Break",  # 7
+    "Vedlikehold",  # 8
+    "Ultraren",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "Bruk", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "Tren til å tisse", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "Bli trent til å tisse", description = "Sims 2 EP6: Needs Text" },  # 17
+    "Sitt",  # 18
+]
+
+fi = [
+    { value = "Käytä", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "Vedä", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "Puhdista", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "Ykää", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "Poista tukos", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "Leiki", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "Vedä vessasta", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "Break",  # 7
+    "Huolla",  # 8
+    "Tehopuhdistus",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "Käytä", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "Opeta tekemään tarpeet", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "Opetettavana", description = "Sims 2 EP6: Needs Text" },  # 17
+    "Istu",  # 18
+]
+
+ru = [
+    { value = "Воспользоваться", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "Смыть", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "Почистить", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "Очистить желудок", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "Прочистить", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "Играть", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "Спустить воду", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "",  # 7
+    "",  # 8
+    "",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "Использовать", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "Учить ходить в лоток", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "Учиться ходить в лоток", description = "Sims 2 EP6: Needs Text" },  # 17
+    "Сесть",  # 18
+]
+
+pt = [
+    { value = "Usar", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "Puxar Autoclismo", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "Limpar", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "Vomitar", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "Desentupir", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "Brincar Com", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "Puxar Autoclismo", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "Break",  # 7
+    "Manter",  # 8
+    "Ultra Limpo",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "Usar", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "Ensinar a Fazer Xixi", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "Ser Ensinado a Fazer Xixi", description = "Sims 2 EP6: Needs Text" },  # 17
+    "Sentar",  # 18
+]
+
+ja = [
+    { value = "使う", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "水を流す", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "掃除する", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "吐く", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "詰まりを取る", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "遊ぶ", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "流し出す", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "Break",  # 7
+    "点検する",  # 8
+    "ウルトラきれい",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "使う", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "おしっこの訓練をする", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "おしっこの訓練を受ける", description = "Sims 2 EP6: Needs Text" },  # 17
+    "座る",  # 18
+]
+
+pl = [
+    { value = "Skorzystaj", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "Spuść wodę", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "Wyczyść", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "Wymiotuj", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "Odetkaj", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "Baw się tym", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "Spuść wodę", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "Break",  # 7
+    "Konserwuj",  # 8
+    "Doskonała czystość",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "Użyj", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "Ucz załatwiania się", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "Uczy mnie załatwiania się", description = "Sims 2 EP6: Needs Text" },  # 17
+    "Usiądź",  # 18
+]
+
+zh-hans = [
+    { value = "使用", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "冲水", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "清扫", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "呕吐", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "清除阻塞", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "玩耍", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "冲下去", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "Break",  # 7
+    "维护",  # 8
+    "强力洗净",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "使用", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "训练撒尿", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "被训练撒尿", description = "Sims 2 EP6: Needs Text" },  # 17
+    "就坐",  # 18
+]
+
+zh-hant = [
+    { value = "使用", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "沖水", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "清理", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "嘔吐", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "通馬桶", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "玩", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "沖掉", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "Break",  # 7
+    "維護",  # 8
+    "超級乾淨",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "使用", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "訓練尿尿", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "被訓練尿尿", description = "Sims 2 EP6: Needs Text" },  # 17
+    "坐下",  # 18
+]
+
+th = [
+    { value = "ใช้", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "กดน้ำ", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "ทำความสะอาด", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "อ๊วก", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "ระบายทิ้ง", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "เล่นกับ", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "กดน้ำ", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "Break",  # 7
+    "ดูแลรักษา",  # 8
+    "ทำความสะอาดที่สุด",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "​ใช้​", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "​ฝึก​ให้​ฉี่​", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "​ถูก​ฝึก​ให้​ฉี่​", description = "Sims 2 EP6: Needs Text" },  # 17
+    "นั่ง",  # 18
+]
+
+ko = [
+    { value = "사용하기", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "물 내리기", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "청소하기", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "토하기", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "뚫기", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "가지고 놀기", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "물 내리기", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "Break",  # 7
+    "유지관리하기",  # 8
+    "극도로 깨끗이",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "사용하기", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "용변 훈련하기", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "용변 훈련받기", description = "Sims 2 EP6: Needs Text" },  # 17
+    "앉기",  # 18
+]
+
+cs = [
+    { value = "Použít", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "Spláchnout", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "Vyčistit", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "Vyzvracet se", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "Prošťouchnout", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "Hrát si", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "Spláchnout", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "Break",  # 7
+    "Provést údržbu",  # 8
+    "Vydrhnout",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "Použít", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "Naučit používat toaletu", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "Naučit se používat toaletu", description = "Sims 2 EP6: Needs Text" },  # 17
+    "Sedět",  # 18
+]
+
+hu = [
+    { value = "Használja", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "Öblít", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "Pucolja meg", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "Rókázik", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "Duguláselhárítás", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "Játsszon vele", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "Lehúz", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "",  # 7
+    "",  # 8
+    "",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "Használja", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "Szobatisztaságra nevelés", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "Szobatisztaságra nevelik", description = "Sims 2 EP6: Needs Text" },  # 17
+    "Üljön le",  # 18
+]
+
+pt-br = [
+    { value = "Usar", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 0
+    { value = "Dar Descarga", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 1
+    { value = "Limpar", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 2
+    { value = "Vomitar", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 3
+    { value = "Desentupir", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 4
+    { value = "Brincar", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 5
+    { value = "Mandar pela Descarga", description = """
+The Sims 2 - Needs Translation - Batch16\r
+\r
+Note: These strings are used in Toilet-Cheap, but they're the same as stringset sent in Batch 15 for Toilet Expensive.""" },  # 6
+    "Break",  # 7
+    "Fazer Manutenção",  # 8
+    "Ultralimpar",  # 9
+    { value = "*Set Dirty State.../Dirty", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 10
+    { value = "*Set Dirty State.../Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 11
+    { value = "*Set Dirty State.../Ultra-Clean", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 12
+    { value = "*Set Clogged State.../Clogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 13
+    { value = "*Set Clogged State.../Unclogged", description = "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" },  # 14
+    { value = "Usar", description = "Sims 2 EP6: Needs Text" },  # 15
+    { value = "Treinar para Urinar", description = "Sims 2 EP6: Needs Text" },  # 16
+    { value = "Ter Treinamento para Urinar", description = "Sims 2 EP6: Needs Text" },  # 17
+    "Sentar",  # 18
+]

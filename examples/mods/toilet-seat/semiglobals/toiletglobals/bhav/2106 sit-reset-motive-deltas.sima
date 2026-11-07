@@ -1,0 +1,7 @@
+/// A seated Sim recovers comfort up to 75, and nothing else changes.
+#[bhav(0x2106, name = "Toilet - Sit - Reset Motive Deltas")]
+fn toilet_sit_reset_motive_deltas() -> bool {
+    set_motive_change(clear_all);
+    set_motive_change(motive: comfort, per_hour: 50, stop_at: 75);
+    true
+}

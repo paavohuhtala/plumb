@@ -1,0 +1,214 @@
+instance = 0x0082
+name = "untitled tree table"
+format = 0x55
+table_name = "untitled tree table"
+
+[[interaction]]  # 0: Use
+action = 0x2001  # Interaction - Use
+guard = 0x2002  # Interaction - Use - TEST
+string = 0
+flags = ["visitor", "bit_3", "children", "adults", "auto_first_select", "elders", "teens", "allow_subqueue"]
+flags2 = ["affects_ownership"]
+attenuation = "moderate"
+autonomy = 50
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+human.adult = { bladder = { min = 11, delta = 45, type = 10 } }
+human.child = { bladder = { min = 11, delta = 45, type = 10 } }
+human.toddler = { bladder = { min = 11, delta = 45, type = 10 } }
+human.teen = { bladder = { min = 11, delta = 45, type = 10 } }
+human.elder = { bladder = { min = 11, delta = 45, type = 10 } }
+
+[[interaction]]  # 1: Flush
+action = 0x2007  # Interaction - Flush
+guard = 0x200A  # Interaction - Flush - TEST
+string = 1
+flags = ["visitor", "children", "adults", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 50
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+human.adult = { fun = { min = 11, type = 30 } }
+human.child = { fun = { min = 11, type = 30 } }
+human.toddler = { fun = { min = 11, type = 30 } }
+human.teen = { fun = { min = 11, type = 30 } }
+human.elder = { fun = { min = 11, type = 30 } }
+
+[[interaction]]  # 2: Clean
+action = 0x2008  # Interaction - Clean
+guard = 0x2009  # Interaction - Clean - TEST
+string = 2
+flags = ["children", "adults", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 50
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+human.adult = { environment = { min = 11, type = 40 } }
+human.child = {}
+human.toddler = {}
+human.teen = { environment = { min = 11, type = 40 } }
+human.elder = { environment = { min = 11, type = 40 } }
+
+[[interaction]]  # 3: Throw Up
+action = 0x200B  # Interaction - Throw Up
+guard = 0x0109  # Hide Menu
+string = 3
+flags = ["visitor", "bit_3", "children", "adults", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 100
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 4: Unclog
+action = 0x2004  # Interaction - Repair
+guard = 0x200D  # Interaction - Repair - TEST
+string = 4
+flags = ["visitor", "adults", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 100
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+human.adult = { bladder = { min = 16, type = 50 } }
+human.child = {}
+human.toddler = {}
+human.teen = { bladder = { min = 16, type = 40 } }
+human.elder = { bladder = { min = 16, type = 50 } }
+
+[[interaction]]  # 5: Play With
+action = 0x200E  # Interaction - Play With
+guard = 0x200F  # Interaction - Play With - TEST
+string = 5
+flags = ["toddlers"]
+attenuation = "moderate"
+autonomy = 50
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+human.adult = { mood = { min = 12, delta = 10, type = 35 }, fun = { min = 7, delta = 10, type = 5 } }
+human.child = { mood = { min = 12, delta = 10, type = 35 }, fun = { min = 7, delta = 10, type = 5 } }
+human.toddler = { mood = { min = 12, delta = 10, type = 35 }, fun = { min = 7, delta = 10, type = 5 } }
+human.teen = { mood = { min = 12, delta = 10, type = 35 }, fun = { min = 7, delta = 10, type = 5 } }
+human.elder = { mood = { min = 12, delta = 10, type = 35 }, fun = { min = 7, delta = 10, type = 5 } }
+
+[[interaction]]  # 6: Flush Down
+action = 0x2013  # Interaction - Flush Down Toilet
+guard = 0x2014  # Interaction - Flush Down Toilet - TEST
+string = 6
+flags = ["children", "adults", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 100
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 7: *Set Dirty State.../Dirty
+action = 0x0265  # Dirty - Set To Dirty
+string = 10
+flags = ["visitor", "run_immediately", "children", "adults", "debug_only", "toddlers", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 50
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 8: *Set Dirty State.../Clean
+action = 0x02E0  # Dirty - Set To Clean
+string = 11
+flags = ["visitor", "run_immediately", "children", "adults", "debug_only", "toddlers", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 50
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 9: *Set Dirty State.../Ultra-Clean
+action = 0x02E1  # Dirty - Set To Ultra-Clean
+string = 12
+flags = ["visitor", "run_immediately", "children", "adults", "debug_only", "toddlers", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 50
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 10: *Set Clogged State.../Clogged
+action = 0x2026  # DEBUG - Clog
+string = 13
+flags = ["visitor", "run_immediately", "children", "adults", "debug_only", "toddlers", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 100
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 11: *Set Clogged State.../Unlogged
+action = 0x2027  # DEBUG - Unclog
+string = 14
+flags = ["visitor", "run_immediately", "children", "adults", "debug_only", "toddlers", "elders", "teens"]
+attenuation = "moderate"
+autonomy = 100
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 12: Use
+action = 0x202D  # Interaction - Pet - Use
+guard = 0x202E  # Interaction - Pet - Use TEST
+string = 15
+flags = ["visitor", "adult_cats"]
+flags2 = ["elder_cats"]
+attenuation = "moderate"
+autonomy = 50
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+animal.animal_0 = {}
+animal.animal_1 = {}
+animal.animal_2 = {}
+animal.animal_3 = {}
+animal.animal_4 = { bladder = [{ min = 40, delta = 40, type = 40 }, { min = 40, delta = 40, type = 40 }, { min = 40, delta = 40, type = 40 }, { min = 40, delta = 40, type = 40 }, { min = 40, delta = 40, type = 40 }] }
+animal.animal_5 = { bladder = [{ min = 40, delta = 40, type = 40 }, { min = 40, delta = 40, type = 40 }, { min = 40, delta = 40, type = 40 }, { min = 40, delta = 40, type = 40 }, { min = 40, delta = 40, type = 40 }] }
+
+[[interaction]]  # 13: Train to Pee
+action = 0x2030  # Interaction - Pet Command - Trainer
+guard = 0x0109  # Hide Menu
+string = 16
+flags = ["visitor", "children", "adults", "elders", "teens", "subqueue"]
+attenuation = "moderate"
+autonomy = 100
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 14: Be Trained to Pee
+action = 0x2031  # Interaction - Pet Command - Pet
+guard = 0x0109  # Hide Menu
+string = 17
+flags = ["visitor", "adult_cats", "subqueue"]
+flags2 = ["elder_cats"]
+attenuation = "moderate"
+autonomy = 100
+facial_anim_type = 2
+icon_table_index = 1
+mem_iterative_mult = 0.5
+
+[[interaction]]  # 15: Sit
+action = 0x2100  # Interaction - Sit
+guard = 0x2101  # Interaction - Sit - TEST
+string = 18
+flags = ["visitor", "children", "adults", "elders", "teens", "allow_subqueue"]
+flags2 = ["affects_ownership"]
+attenuation = "moderate"
+autonomy = 50
+facial_anim_type = 3
+icon_table_index = 1
+mem_iterative_mult = 0.5
+human.adult = { comfort = { min = 4, delta = 20, type = 10 } }
+human.child = { comfort = { min = 4, delta = 20, type = 10 } }
+human.teen = { comfort = { min = 4, delta = 20, type = 10 } }
+human.elder = { comfort = { min = 4, delta = 20, type = 10 } }

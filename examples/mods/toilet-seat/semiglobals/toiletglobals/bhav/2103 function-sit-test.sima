@@ -1,0 +1,11 @@
+/// Guard of the OBJf `sit` function: the toilet is free and nobody sits on it.
+#[bhav(0x2103, name = "Function - Sit - TEST")]
+fn function_sit_test(me) -> bool {
+    if stack.data.for_sale_flags.has_flag(for_sale_flags[0]) {
+        return false;
+    }
+    if in_use(..temps) {
+        return false;
+    }
+    stack.slot[0] == 0
+}
