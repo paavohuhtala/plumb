@@ -2,14 +2,15 @@
 //! Binary messages carry the LSP stream's bytes, framing included, as `plumb lsp` pipes them
 //! from an editor's stdio.
 
-use std::sync::{Arc, OnceLock};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use std::path::PathBuf;
 
-use plumb_core::Package;
+use plumb_lsp::Game;
 use sima::library::{Declarations, Library, Problem};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -17,10 +18,7 @@ use crate::http::AppState;
 use crate::workspace::Workspace;
 
 pub async fn lsp(State(state): State<Arc<AppState>>, upgrade: WebSocketUpgrade) -> Response {
-    let host = Arc::new(Host {
-        ws: state.ws.clone(),
-        game: OnceLock::new(),
-    });
+    let host = Arc::new(Host { ws: state.ws.clone() });
     upgrade.on_upgrade(move |socket| session(socket, host))
 }
 
@@ -57,27 +55,33 @@ async fn session(mut socket: WebSocket, host: Arc<Host>) {
 /// The game and the library, as the daemon has them.
 struct Host {
     ws: Arc<Workspace>,
-    game: OnceLock<Option<Arc<Package>>>,
 }
 
+/// The games sessions have read, by install folder: each objects.package is mapped and its
+/// names read once for every session, and kept for the life of the daemon.
+static GAMES: Mutex<Option<HashMap<PathBuf, Option<&'static Game>>>> = Mutex::new(None);
+
 impl plumb_lsp::Host for Host {
-    fn game(&self) -> Option<Arc<Package>> {
-        self.game
-            .get_or_init(|| {
-                let path = plumb_core::install::find_uc_packs(&self.ws.setup.game_dir)
+    fn game(&self) -> Option<&'static Game> {
+        let dir = &self.ws.setup.game_dir;
+        let mut games = GAMES.lock().unwrap_or_else(|e| e.into_inner());
+        *games
+            .get_or_insert_with(HashMap::new)
+            .entry(dir.clone())
+            .or_insert_with(|| {
+                let path = plumb_core::install::find_uc_packs(dir)
                     .into_iter()
                     .rev()
                     .map(|p| p.data_dir.join("Res/Objects/objects.package"))
                     .find(|p| p.is_file())?;
-                match crate::budget::read(&path) {
-                    Ok(package) => Some(Arc::new(package)),
+                match crate::budget::open(&path) {
+                    Ok(package) => Some(Game::leak(package)),
                     Err(e) => {
                         eprintln!("lsp: {e:#}");
                         None
                     }
                 }
             })
-            .clone()
     }
 
     fn declarations(&self) -> Option<Arc<Declarations>> {

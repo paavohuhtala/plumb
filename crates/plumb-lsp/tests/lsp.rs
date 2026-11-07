@@ -11,7 +11,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexS
 struct NoGame;
 
 impl plumb_lsp::Host for NoGame {
-    fn game(&self) -> Option<Arc<plumb_core::Package>> {
+    fn game(&self) -> Option<&'static plumb_lsp::Game> {
         None
     }
 
@@ -119,9 +119,13 @@ impl Client {
 }
 
 async fn session() -> Client {
+    session_with(Arc::new(NoGame)).await
+}
+
+async fn session_with(host: Arc<dyn plumb_lsp::Host>) -> Client {
     let (client, server) = tokio::io::duplex(1 << 20);
     let (server_read, server_write) = tokio::io::split(server);
-    tokio::spawn(plumb_lsp::serve(server_read, server_write, Arc::new(NoGame)));
+    tokio::spawn(plumb_lsp::serve(server_read, server_write, host));
     let (read, write) = tokio::io::split(client);
     let mut c = Client {
         write,
@@ -194,7 +198,7 @@ async fn a_session_checks_hovers_goes_to_definitions_and_formats() {
 struct Lib(PathBuf);
 
 impl plumb_lsp::Host for Lib {
-    fn game(&self) -> Option<Arc<plumb_core::Package>> {
+    fn game(&self) -> Option<&'static plumb_lsp::Game> {
         None
     }
 
@@ -287,5 +291,73 @@ async fn library_files_get_problems_hovers_definitions_and_formatting() {
         )
         .await;
     assert_eq!(edits[0]["newText"], LIBRARY);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Counts how often an analysis asks for the library: twice when it builds the tree (for its
+/// content hash and its names), once when an earlier analysis of the same content serves it.
+struct Counting(std::sync::atomic::AtomicUsize);
+
+impl plumb_lsp::Host for Counting {
+    fn game(&self) -> Option<&'static plumb_lsp::Game> {
+        None
+    }
+
+    fn declarations(&self) -> Option<Arc<sima::library::Declarations>> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        None
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn analyses_are_shared_and_kept_by_content() {
+    let root = tree("shared");
+    let a_uri = uri(&root.join("o/bhav/1000 a.sima"));
+    let host = Arc::new(Counting(Default::default()));
+    let mut c = session_with(host.clone()).await;
+    let count = || host.0.load(std::sync::atomic::Ordering::SeqCst);
+    // Texts with a problem, so every analysis publishes diagnostics.
+    let first = A.replace("b()?;", "nope();");
+    let second = A.replace("b()?;", "nope2();");
+    let change = |version: i64, text: &str| json!({"textDocument": {"uri": a_uri, "version": version}, "contentChanges": [{"text": text}]});
+
+    c.notify(
+        "textDocument/didOpen",
+        json!({"textDocument": {"uri": a_uri, "languageId": "sima", "version": 1, "text": first}}),
+    )
+    .await;
+    c.diagnostics(&a_uri).await;
+    assert_eq!(count(), 2, "built once");
+    c.notify("textDocument/didChange", change(2, &second)).await;
+    c.diagnostics(&a_uri).await;
+    assert_eq!(count(), 4, "built again for new text");
+    c.notify("textDocument/didChange", change(3, &first)).await;
+    c.diagnostics(&a_uri).await;
+    assert_eq!(count(), 5, "the first text's analysis serves it again");
+
+    // Two hovers right after a change wait for one analysis.
+    let edited = format!(
+        "{A}
+"
+    );
+    c.notify("textDocument/didChange", change(4, &edited)).await;
+    let position = json!({"textDocument": {"uri": a_uri}, "position": at(&first, "nope")});
+    for id in [100, 101] {
+        c.send(json!({"jsonrpc": "2.0", "id": id, "method": "textDocument/hover", "params": position}))
+            .await;
+    }
+    let mut answered = 0;
+    while answered < 2 {
+        let m = c.receive().await;
+        if m["id"] == 100 || m["id"] == 101 {
+            assert!(
+                m["result"]["contents"]["value"].as_str().unwrap().contains("0x1001"),
+                "{m}"
+            );
+            answered += 1;
+        }
+    }
+    c.diagnostics(&a_uri).await;
+    assert_eq!(count(), 7, "one analysis for both hovers and the diagnostics");
     let _ = std::fs::remove_dir_all(&root);
 }

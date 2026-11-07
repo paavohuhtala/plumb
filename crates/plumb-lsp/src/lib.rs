@@ -11,7 +11,8 @@ mod analysis;
 mod library;
 mod text;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -20,16 +21,35 @@ use plumb_core::Package;
 use plumb_source::{MANIFEST, PackageSymbols};
 use sima::library::{self as lib, Declarations, Library};
 use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::watch;
 use tower_lsp_server::jsonrpc::Result;
 use tower_lsp_server::ls_types::*;
 use tower_lsp_server::{Client, LanguageServer, LspService, Server};
 
 pub use analysis::{Analysis, Problem, Resolved, analyse};
 
+/// The game's objects.package and the names it gives, read once and kept for the life of the
+/// process, so every session and every analysis shares them.
+pub struct Game {
+    pub package: &'static Package,
+    pub symbols: PackageSymbols<'static>,
+}
+
+impl Game {
+    /// Keeps `package` and its names for the rest of the process.
+    pub fn leak(package: Package) -> &'static Game {
+        let package: &'static Package = Box::leak(Box::new(package));
+        Box::leak(Box::new(Game {
+            package,
+            symbols: PackageSymbols::new(package),
+        }))
+    }
+}
+
 /// What a session reads besides the files: the daemon's game and library.
 pub trait Host: Send + Sync + 'static {
-    /// The game's objects.package, for trees whose manifest needs the game's names.
-    fn game(&self) -> Option<Arc<Package>>;
+    /// The game's objects.package and its names, for trees whose manifest needs the game's names.
+    fn game(&self) -> Option<&'static Game>;
     /// The library's declarations, which hovers show and definitions go to.
     fn declarations(&self) -> Option<Arc<Declarations>>;
     /// The library folders, the first winning.
@@ -83,8 +103,24 @@ struct Lib {
 struct Tree {
     changes: u64,
     analysis: Option<(u64, Arc<Analysis>)>,
+    /// The analysis being made, as of a change; requests for that change wait for it.
+    running: Option<(u64, watch::Receiver<Option<Arc<Analysis>>>)>,
+    /// Recent analyses by the content they read, newest last, so text read before is not
+    /// built again.
+    by_content: VecDeque<(u64, Arc<Analysis>)>,
     /// The files diagnostics were published for, to clear when they have none.
     published: BTreeSet<String>,
+}
+
+/// How many analyses a tree keeps by content.
+const BY_CONTENT: usize = 4;
+
+/// A hash of what an analysis reads: the tree's files and the library's declarations.
+fn content_hash(tree: &plumb_source::SourceTree, declarations: Option<&Arc<Declarations>>) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    tree.files.hash(&mut h);
+    declarations.map(Arc::as_ptr).hash(&mut h);
+    h.finish()
 }
 
 fn lock(m: &Mutex<State>) -> std::sync::MutexGuard<'_, State> {
@@ -256,34 +292,63 @@ impl Backend {
             .collect()
     }
 
-    /// The tree's analysis as of its latest change.
+    /// The tree's analysis as of its latest change. One analysis runs per change: requests
+    /// made while it runs wait for it, and one whose content an earlier analysis read reuses
+    /// that.
     async fn analysis(&self, root: &Path) -> Option<Arc<Analysis>> {
-        let changes = {
-            let state = lock(&self.state);
-            let tree = state.trees.get(root);
-            let changes = tree.map_or(0, |t| t.changes);
-            if let Some((at, a)) = tree.and_then(|t| t.analysis.as_ref())
+        let open = self.open_in(root);
+        let (changes, mut waiting, tx) = {
+            let mut state = lock(&self.state);
+            let tree = state.trees.entry(root.to_path_buf()).or_default();
+            let changes = tree.changes;
+            if let Some((at, a)) = &tree.analysis
                 && *at == changes
             {
                 return Some(a.clone());
             }
-            changes
+            match &tree.running {
+                Some((at, rx)) if *at == changes => (changes, rx.clone(), None),
+                _ => {
+                    let (tx, rx) = watch::channel(None);
+                    tree.running = Some((changes, rx.clone()));
+                    (changes, rx, Some(tx))
+                }
+            }
         };
-        let open = self.open_in(root);
-        let (root_owned, host) = (root.to_path_buf(), self.host.clone());
-        let analysis = tokio::task::spawn_blocking(move || {
-            let tree = analysis::read(&root_owned, &open).ok()?;
-            Some(Arc::new(analyse(&tree, &*host)))
-        })
-        .await
-        .ok()
-        .flatten()?;
-        let mut state = lock(&self.state);
-        let tree = state.trees.entry(root.to_path_buf()).or_default();
-        if tree.changes == changes {
-            tree.analysis = Some((changes, analysis.clone()));
+        if let Some(tx) = tx {
+            let (root, host, state) = (root.to_path_buf(), self.host.clone(), self.state.clone());
+            // On a thread of its own, so it finishes and is kept even if this request is
+            // cancelled.
+            tokio::task::spawn_blocking(move || {
+                let analysis = analysis::read(&root, &open).ok().map(|tree| {
+                    let hash = content_hash(&tree, host.declarations().as_ref());
+                    let known = lock(&state)
+                        .trees
+                        .get(&root)
+                        .and_then(|t| t.by_content.iter().find(|(h, _)| *h == hash).map(|(_, a)| a.clone()));
+                    let a = known.unwrap_or_else(|| Arc::new(analyse(&tree, &*host)));
+                    (hash, a)
+                });
+                let mut s = lock(&state);
+                let t = s.trees.entry(root).or_default();
+                if let Some((hash, a)) = &analysis {
+                    t.by_content.retain(|(h, _)| h != hash);
+                    t.by_content.push_back((*hash, a.clone()));
+                    if t.by_content.len() > BY_CONTENT {
+                        t.by_content.pop_front();
+                    }
+                    if t.changes == changes {
+                        t.analysis = Some((changes, a.clone()));
+                    }
+                }
+                if t.running.as_ref().is_some_and(|(at, _)| *at == changes) {
+                    t.running = None;
+                }
+                drop(s);
+                let _ = tx.send(Some(analysis.map(|(_, a)| a).unwrap_or_default()));
+            });
         }
-        Some(analysis)
+        waiting.wait_for(Option::is_some).await.ok()?.clone()
     }
 
     /// Notes a change in the tree at `root`, and publishes its problems once changes settle.
@@ -484,7 +549,10 @@ impl LanguageServer for Backend {
         };
         if self.in_library(&path) {
             let old = self.text_of(&path);
-            let new = library::format(&old);
+            let text = old.clone();
+            let Ok(new) = tokio::task::spawn_blocking(move || library::format(&text)).await else {
+                return Ok(None);
+            };
             return Ok(Some(if new == old {
                 Vec::new()
             } else {
@@ -505,9 +573,8 @@ impl LanguageServer for Backend {
         let target = rel.clone();
         let formatted = tokio::task::spawn_blocking(move || {
             let tree = analysis::read(&root, &open).ok()?;
-            let game = analysis::game_for(&tree, &*host);
-            let base = game.as_deref().map(|g| PackageSymbols::new(g));
-            let mut out = sima_source::format(&tree, base.as_ref(), Some(std::slice::from_ref(&target))).ok()?;
+            let base = analysis::game_for(&tree, &*host).map(|g| &g.symbols);
+            let mut out = sima_source::format(&tree, base, Some(std::slice::from_ref(&target))).ok()?;
             out.remove(&target)?.ok()
         })
         .await

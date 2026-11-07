@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use plumb_core::{Package, ResourceKey, TypeId};
+use plumb_core::{ResourceKey, TypeId};
 use plumb_source::sima::{Compiled, Declared, Map, Sima, SimaFile};
 use plumb_source::{Diagnostic, Diagnostics, Manifest, Names, PackageSymbols, Resources, SourceTree};
 use sima::library::Declarations;
@@ -14,7 +14,7 @@ use sima_source::Compiler;
 use simantics_asm::Scope;
 use simantics_asm::symbols::Symbols;
 
-use crate::Host;
+use crate::{Game, Host};
 
 /// A problem in a file of the tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,7 +79,7 @@ pub fn read(root: &Path, open: &HashMap<String, String>) -> anyhow::Result<Sourc
 }
 
 /// The game, if `tree`'s manifest needs it.
-pub fn game_for(tree: &SourceTree, host: &dyn Host) -> Option<Arc<Package>> {
+pub fn game_for(tree: &SourceTree, host: &dyn Host) -> Option<&'static Game> {
     let manifest = Manifest::of(tree).ok()?;
     (manifest.names == Names::Game || manifest.omit_unchanged)
         .then(|| host.game())
@@ -88,8 +88,7 @@ pub fn game_for(tree: &SourceTree, host: &dyn Host) -> Option<Arc<Package>> {
 
 /// Reads `tree`, building it as `plumb check` does.
 pub fn analyse(tree: &SourceTree, host: &dyn Host) -> Analysis {
-    let game = game_for(tree, host);
-    let base = game.as_deref().map(|g| PackageSymbols::new(g));
+    let base = game_for(tree, host).map(|g| &g.symbols);
     let hook = Hook {
         declarations: host.declarations(),
         failed: Mutex::new(Vec::new()),
@@ -99,7 +98,7 @@ pub fn analyse(tree: &SourceTree, host: &dyn Host) -> Analysis {
     let built = plumb_source::build(
         tree,
         &plumb_source::BuildOptions {
-            base: base.as_ref(),
+            base,
             sima: Some(&hook),
             colours: None,
         },
@@ -113,7 +112,7 @@ pub fn analyse(tree: &SourceTree, host: &dyn Host) -> Analysis {
         }
         Ok(b) => {
             let resources = Map(&b.resources);
-            let symbols = PackageSymbols::layered(&resources, base.as_ref());
+            let symbols = PackageSymbols::layered(&resources, base);
             for g in sima_source::yielding_guards(&resources, &symbols) {
                 let file = b.origin.get(&g.ttab).copied().unwrap_or_default();
                 let text = String::from_utf8_lossy(tree.files.get(file).map_or(&[][..], |d| d.as_slice()));
