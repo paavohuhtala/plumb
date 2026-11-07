@@ -50,11 +50,26 @@ Exe addresses and per-file citations are in the local notes (`docs/local/r5/`).
 5. **Materials.** For each GMDC group, take the SHPE part with the same subset name (compare case-insensitively), then `<material>_txmt`. The TXMT's `stdMatBaseTextureName` (also `stdMatNormalMapTextureName`, `stdMatEnvCubeTextureName`) gives `<texture>_txtr`.
    - The TXMT is looked up in the SHPE's group.
    - OpenTS2 looks textures up by name in any group, and says the engine does too (**Inferred**).
-6. **Colour options (MMAT).** An MMAT is a CPF with these fields: `modelName`, `subsetName`, `name` (TXMT without `_txmt`), `family` (a GUID tying one swatch's subsets together), `defaultMaterial`, `objectGUID`, `objectStateIndex`, `materialStateFlags`.
-   - A swatch = one family. Applying it replaces each listed subset's material.
-   - Most MMATs for Maxis objects are in `Res/Catalog/Materials/Materials.package` (2,869 of them).
+6. **Colour options (MMAT).** An MMAT is a CPF with these fields: `modelName`, `subsetName`, `name` (TXMT without `_txmt`), `family`, `defaultMaterial`, `objectGUID`, `objectStateIndex`, `materialStateFlags`, plus `flags` (0) and `type` (`modelMaterial`).
+   - Most MMATs for Maxis objects are in each pack's `Res/Catalog/Materials/Materials.package`: 10,275 binary MMATs in the install.
    - CEP's `_EnableColorOptionsMMAT/GMND` packages add more (they live in the game folder; see the provenance rules in [ide-design.md](../ide-design.md)).
-   - SimPE ignores `objectGUID` and the state fields. The game's selection rules are open.
+   - SimPE ignores `objectGUID` and the state fields.
+
+   **How they group** (**Verified** over every install MMAT unless marked):
+   - **Swatch.** A `family` is one swatch of one subset: 8,932 of 8,943 families (per object GUID, model and subset) have a single subset. Applying a swatch replaces that subset's material; `tsDesignModeSlaveSubsets` carries it to slave subsets.
+   - **Default.** In 2,697 of 2,730 (GUID, model, subset) groups, exactly one family has an MMAT with `defaultMaterial` set. That family is the subset's default swatch.
+   - **State variants.** A family usually holds one MMAT, with `objectStateIndex −1` and `materialStateFlags 0`. Where an object changes material at run time, the family holds one MMAT per state instead, each with its own `objectStateIndex`. `materialStateFlags` marks the state: bit 0 lit, bit 1 dirty.
+     - Lamps: `lightingtablebohemian` base `brass_lit` (index 6, flags 1) and `brass_unlit` (7, 0).
+     - Counters: `countermission` countertop `slate_clean` (2, 0) and `slate_dirty` (3, 2).
+     - Each (GUID, subset, flags) uses one index in 818 of 860 cases.
+     - The default flag sits on the clean variant for dirtiable objects and on the lit one for lamps.
+   - **For a preview,** show the default family, and within it the variant with `materialStateFlags 0`, or the only one. That is the clean, unlit look.
+   - How the engine maps an object's run-time state to `objectStateIndex` was not traced (**Inferred** from names: lit and dirty states).
+
+   **Design mode** (**RE**, `docs/local/r5/`):
+   - It offers at most two recolourable subsets, each with its own swatch panel. It walks the object's shapes and their subsets in order and takes those listed in the GMND's `tsDesignModeEnabled` (compared case-insensitively) whose name doesn't contain `shadow`. The first fills panel one; the next subset that panel one doesn't already cover fills panel two.
+   - A subset named in the GMND's `tsMaterialsMeshName` takes its MMATs from that model (`<name>_cres`). That is how the loveseat's fabric offers `sofaQuaint2`'s swatches.
+   - Swatch order and how the default is highlighted were not traced.
    - `GET /api/colours?key=<OBJD>` lists an object's MMATs by `objectGUID`, grouped by `family`. It doesn't yet follow `tsMaterialsMeshName`, so objects that borrow another model's materials (the loveseat) show none.
 
 Lookups go through Plumb's effective view (override stacks, [r3-resource-loading.md](r3-resource-loading.md)), not through SimPE's folder-order search.
@@ -360,7 +375,7 @@ Avoid these when porting:
 Each with what would settle it:
 
 1. Whether the thumbnail rig, which has no ambient light, uses plain `colour × intensity` (the lot formula with ambient 0), and whether objects receive the `Sims`-group eyefill. Settle by logging the constants while a buy-mode thumbnail renders.
-2. MMAT selection: the store keys by `objectGUID` and model name and drops a later MMAT with the same subset and `name` ([r7](r7-cloning.md#colour-options)). Open: how design mode groups swatches and picks the default (`family`, `defaultMaterial`, state index and flags).
+2. MMAT run time: how an object's state picks the `objectStateIndex` variant, and the order of swatches in design mode. Settle with RE of the material-state code behind primitive `0x6D` and the swatch panel.
 3. Cull winding after the root rotation. Settle by rendering an object with text on it.
 4. The wall UV generator and diagonal walls; how drop-shadow quads are placed and what `tsNoShadow` does. Settle with a capture of a wall's vertex buffer.
 5. The resource word hashed into custom floor and wall thumbnail keys. Settle with a breakpoint on the hash call.
