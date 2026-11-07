@@ -329,10 +329,10 @@ fn forks_and_reverts_parts_of_a_clone() {
     let forked = fork(&game, &tree, &folder, &["TTAB/81".to_owned()], false, &guids_unused()).unwrap();
     let ttab = ResourceKey::new(TypeId::TTAB, LOCAL_GROUP, 0x81, 0);
     assert!(forked.keys.contains(&ttab));
-    let [(path, _)] = forked.files.iter().collect::<Vec<_>>()[..] else {
-        panic!("{:?}", forked.files.keys())
-    };
-    let path = path.clone();
+    let sidecar = forked.files.keys().find(|p| p.ends_with(".meta")).unwrap().clone();
+    let path = sidecar.strip_suffix(".meta").unwrap().to_owned();
+    assert_eq!(forked.files.len(), 2);
+    assert!(forked.files.contains_key(&path));
     tree.files.extend(forked.files);
     assert!(matches!(
         fork(&game, &tree, &folder, &["TTAB/81".to_owned()], false, &guids_unused()),
@@ -354,7 +354,7 @@ fn forks_and_reverts_parts_of_a_clone() {
     )
     .unwrap();
     assert_eq!(reverted.reverted, std::slice::from_ref(&path));
-    assert_eq!(reverted.delete, std::slice::from_ref(&path));
+    assert_eq!(reverted.delete, [path.clone(), sidecar]);
     assert_eq!(revert(&game, &tree, RevertTarget::File(&path)).unwrap(), reverted);
 
     // Forking everything leaves nothing to fork.
