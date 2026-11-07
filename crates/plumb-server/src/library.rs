@@ -108,7 +108,7 @@ pub fn resolve(library: &Library, index: &plumb_db::Index) -> Result<(Declaratio
     let entries = |group: u32, instance: u16| -> Option<usize> {
         let bcon = plumb_core::TypeId::BCON;
         let winner = index.winner(bcon, i64::from(group), u32::from(instance), 0).ok()??;
-        let data = index.contents(&winner).ok()?;
+        let data = crate::budget::contents(index, &winner).ok()?;
         Some(plumb_resources::bcon::Bcon::parse(&data).ok()?.values.len())
     };
     problems.extend(declarations.stale_bcons(&entries));

@@ -67,6 +67,50 @@ impl DaemonFile {
         Ok(answer.body_mut().read_to_string()?)
     }
 
+    /// Asks the daemon to bring its indexes up to date, answering once it has; `None` while
+    /// another refresh runs.
+    pub fn refresh(&self) -> Result<Option<plumb_api::Refreshed>> {
+        let answer = self
+            .agent()
+            .post(self.url("/api/refresh"))
+            .header("Authorization", self.bearer())
+            .send_empty()?;
+        match answer.status().as_u16() {
+            409 => Ok(None),
+            _ => Ok(Some(serde_json::from_str(&self.answer(answer)?)?)),
+        }
+    }
+
+    /// What the daemon serves.
+    pub fn status(&self) -> Result<plumb_api::Status> {
+        let answer = self
+            .agent()
+            .get(self.url("/api/status"))
+            .header("Authorization", self.bearer())
+            .call()?;
+        Ok(serde_json::from_str(&self.answer(answer)?)?)
+    }
+
+    /// An agent that hands back error responses, which carry the daemon's message.
+    fn agent(&self) -> ureq::Agent {
+        ureq::Agent::config_builder().http_status_as_error(false).build().into()
+    }
+
+    fn bearer(&self) -> String {
+        format!("Bearer {}", self.token)
+    }
+
+    /// The body of a successful answer, or the error an unsuccessful one reports.
+    fn answer(&self, mut answer: ureq::http::Response<ureq::Body>) -> Result<String> {
+        let status = answer.status();
+        let body = answer.body_mut().with_config().limit(64 << 20).read_to_string()?;
+        if !status.is_success() {
+            let message = serde_json::from_str::<plumb_api::ApiError>(&body).map_or(body, |e| e.message);
+            bail!("the daemon answered {status}: {message}");
+        }
+        Ok(body)
+    }
+
     /// Posts an MCP message in session `session`: the answer, and the session an `initialize`
     /// started.
     pub fn post_mcp(&self, body: &str, session: Option<&str>) -> Result<(String, Option<String>)> {
@@ -106,7 +150,8 @@ pub fn log_path(daemon: &Path) -> PathBuf {
     daemon.with_extension("log")
 }
 
-/// Held while a daemon runs; a second daemon for the workspace fails to take it.
+/// Held while a daemon runs, and while `plumb index update` writes the indexes without one; a
+/// second holder for the workspace fails to take it.
 pub struct Lock {
     _file: File,
 }
@@ -122,7 +167,10 @@ impl Lock {
             .with_context(|| format!("creating {}", path.display()))?;
         match file.try_lock() {
             Ok(()) => Ok(Self { _file: file }),
-            Err(_) => bail!("another daemon is running for this workspace ({})", daemon.display()),
+            Err(_) => bail!(
+                "another daemon or plumb index update is running for this workspace ({})",
+                daemon.display()
+            ),
         }
     }
 }

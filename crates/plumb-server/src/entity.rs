@@ -398,7 +398,7 @@ pub fn object(index: &Index, groups: &Groups, address: ObjectAddress, lang: u8) 
     let Some(winner) = index.winner_of(&key)? else {
         bail!(NotFound(format!("{key} is not loaded")));
     };
-    let objd = Objd::parse(&index.contents(&winner)?)?;
+    let objd = Objd::parse(&crate::budget::contents(index, &winner)?)?;
     let scope = key.scope();
     let group = Group::new(index, scope)?.in_language(lang);
     let field = |f: usize| u32::from(objd.fields[f]);
@@ -545,7 +545,9 @@ impl Labels {
     fn contents(&mut self, winner: &Winner) -> Result<Vec<u8>> {
         let package = match self.packages.entry(winner.path.clone()) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-            std::collections::hash_map::Entry::Vacant(e) => e.insert(Package::open_mapped(&winner.path)?),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(crate::budget::open(std::path::Path::new(&winner.path))?)
+            }
         };
         let entry = package
             .entries
@@ -645,7 +647,7 @@ pub fn tree(
     let Some(winner) = index.winner_of(&key)? else {
         bail!(NotFound(format!("{key} is not loaded")));
     };
-    let bhav = Bhav::parse(&index.contents(&winner)?)?;
+    let bhav = Bhav::parse(&crate::budget::contents(index, &winner)?)?;
     let scope = key.scope();
     let class = scope_class(groups, scope);
 
@@ -675,7 +677,7 @@ pub fn tree(
         && let Ok(Tprp {
             body: TprpBody::Labels(labels),
             ..
-        }) = Tprp::parse(&index.contents(&w)?)
+        }) = Tprp::parse(&crate::budget::contents(index, &w)?)
     {
         let names = |l: &[Vec<u8>]| l.iter().map(|n| String::from_utf8_lossy(n).into_owned()).collect();
         param_names = names(&labels.params);

@@ -97,6 +97,36 @@ pub struct IndexInfo {
     pub contents: u32,
 }
 
+/// What `POST /api/refresh` did: the game index's update, then the user-content index's.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Refreshed {
+    pub layers: Vec<LayerRefreshed>,
+}
+
+/// One index brought up to date with its folder.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LayerRefreshed {
+    pub layer: Layer,
+    /// The index file.
+    pub path: String,
+    /// Why the update failed; the counts are zero then.
+    pub failed: Option<String>,
+    /// Packages read, because they are new or changed.
+    pub read: u32,
+    /// Entries of the packages read.
+    pub entries: u32,
+    pub unchanged: u32,
+    pub removed: u32,
+    /// Packages that couldn't be opened, and entries that couldn't be read.
+    pub errors: Vec<String>,
+    pub seconds: f32,
+    /// What the update found besides, a line each: totals, compared fields, derived contents
+    /// and keys shared between mods.
+    pub notes: Vec<String>,
+}
+
 /// Which index a package is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]

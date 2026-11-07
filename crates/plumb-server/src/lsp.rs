@@ -69,7 +69,13 @@ impl plumb_lsp::Host for Host {
                     .rev()
                     .map(|p| p.data_dir.join("Res/Objects/objects.package"))
                     .find(|p| p.is_file())?;
-                Package::open(&path).ok().map(Arc::new)
+                match crate::budget::read(&path) {
+                    Ok(package) => Some(Arc::new(package)),
+                    Err(e) => {
+                        eprintln!("lsp: {e:#}");
+                        None
+                    }
+                }
             })
             .clone()
     }

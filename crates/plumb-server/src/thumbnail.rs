@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
+use plumb_core::TypeId;
 use plumb_core::hash::crc32_mpeg2;
 use plumb_core::install::find_uc_packs;
-use plumb_core::{Package, TypeId};
 use plumb_db::{GroupQuery, Index, KeyQuery};
 use plumb_resources::Objd;
 use plumb_resources::str::StrTable;
@@ -41,7 +41,7 @@ fn scan(game_dir: &Path) -> Seeds {
     let mut out = Seeds::default();
     for pack in find_uc_packs(game_dir) {
         let path = pack.data_dir.join("Res/UserData/Thumbnails/ObjectThumbnails.package");
-        let Ok(package) = Package::open_mapped(&path) else {
+        let Ok(package) = crate::budget::open(&path) else {
             continue;
         };
         for (i, e) in package.entries.iter().enumerate() {
@@ -106,7 +106,7 @@ pub fn object(index: &Index, game_dir: &Path, seeds: &At<Seeds>, key: &str) -> R
     let mut found = seed_of(index, &seeds, &query)?;
     if found.is_none()
         && let Some(winner) = index.winner_of(&query)?
-        && let Ok(objd) = Objd::parse(&index.contents(&winner)?)
+        && let Ok(objd) = Objd::parse(&crate::budget::contents(index, &winner)?)
     {
         for other in index.objects_with_guid(objd.guid())? {
             if other != query
@@ -120,7 +120,7 @@ pub fn object(index: &Index, game_dir: &Path, seeds: &At<Seeds>, key: &str) -> R
     let Some((path, idx)) = found else {
         return Ok(None);
     };
-    let package = Package::open_mapped(&path)?;
+    let package = crate::budget::open(&path)?;
     let Some(entry) = package.entries.get(idx) else {
         return Ok(None);
     };
@@ -141,7 +141,7 @@ fn seed_of(index: &Index, seeds: &Seeds, query: &KeyQuery) -> Result<Option<(Pat
     let Some(winner) = index.winner_of(&names)? else {
         return Ok(None);
     };
-    let Ok(table) = StrTable::parse(&index.contents(&winner)?) else {
+    let Ok(table) = StrTable::parse(&crate::budget::contents(index, &winner)?) else {
         return Ok(None);
     };
     let english: Vec<_> = table.language(1).collect();

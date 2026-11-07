@@ -688,6 +688,7 @@ impl Reach {
         let Some(winner) = index.winner_of(&query)? else {
             bail!(NotFound(format!("{query} is not loaded")));
         };
+        crate::budget::indexed(index, &winner.path)?;
         let instance = query.instance;
         let scope = Scope::of_tree(instance);
         let tree_group = query.scope();
