@@ -5,6 +5,7 @@
 //! alloc = "off"     # mimalloc is on by default
 //! refpack = 1
 //! memory_log = 1    # minutes between memory log lines, 0 for none
+//! skip_intro = true # the intro movies, as `plumb game run` skips them
 //! ```
 //!
 //! Each key is a patch variable's name without `PLUMB_PATCH_`, in lower case. A variable set in
