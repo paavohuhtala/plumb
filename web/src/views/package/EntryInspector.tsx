@@ -3,23 +3,32 @@ import type { Entry } from "../../api/Entry";
 import { navigate } from "../../route";
 import { Overrides } from "../overrides/Overrides";
 import styles from "../../ui/Inspector.module.css";
-import { bareKey } from "../../lib/keys";
 import { num } from "../../lib/format";
 import { LinkButton } from "../../ui/LinkButton";
+import { KeyId, TypeName } from "../../ui/TypeName";
 
 export function EntryInspector({ entry }: { entry: Entry }) {
   return (
     <div className={styles.inspector}>
       <div>
-        <h3>{entry.name ?? entry.type_name}</h3>
+        <h3>{entry.name ?? <TypeName name={entry.type_name} />}</h3>
         <div className={styles.sub}>
-          {entry.name ? `${entry.type_name}, resource` : "Resource"} {entry.idx} of the package
+          {entry.name ? (
+            <>
+              <TypeName name={entry.type_name} />, resource
+            </>
+          ) : (
+            "Resource"
+          )}{" "}
+          {entry.idx} of the package
         </div>
       </div>
       <dl className={styles.props}>
         <dt>Key</dt>
         <dd className={styles.code}>
-          <LinkButton onClick={() => navigate({ view: "resource", key: entry.key })}>{bareKey(entry.key)}</LinkButton>
+          <LinkButton onClick={() => navigate({ view: "resource", key: entry.key })}>
+            <KeyId id={entry.key} />
+          </LinkButton>
         </dd>
         <dt>Size</dt>
         <dd>

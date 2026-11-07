@@ -5,13 +5,13 @@ import { treeFor } from "../lib/tree";
 import { navigate } from "../route";
 import styles from "./KeyLink.module.css";
 import { hex } from "../lib/format";
-import { bareKey } from "../lib/keys";
 import { LinkButton } from "./LinkButton";
+import { KeyId } from "./TypeName";
 
 export function KeyLink({ named }: { named: Named }) {
   return (
     <LinkButton onClick={() => navigate({ view: "resource", key: named.key })}>
-      {named.name ?? bareKey(named.key)}
+      {named.name ?? <KeyId id={named.key} />}
     </LinkButton>
   );
 }

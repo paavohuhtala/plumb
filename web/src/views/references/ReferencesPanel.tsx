@@ -11,6 +11,7 @@ import { hex } from "../../lib/format";
 import { bareKey } from "../../lib/keys";
 import { Note } from "../../ui/Note";
 import { LinkButton } from "../../ui/LinkButton";
+import { TypeName } from "../../ui/TypeName";
 
 /** Where a reference is made, in words: a node for a call or a read, an interaction, a hook. */
 function siteText(via: string, site: number, sub: number | null): string {
@@ -57,7 +58,7 @@ function Outgoing({ refs }: { refs: OutgoingRef[] }) {
             ))
           ) : (
             <span className={styles.dim}>
-              {r.type_name} {r.scope} {hex(r.instance, 1)}
+              <TypeName name={r.type_name} /> {r.scope} {hex(r.instance, 1)}
             </span>
           )}
           <span className={styles.dim}>{siteText(r.via, r.site, r.sub)}</span>

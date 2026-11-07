@@ -26,6 +26,7 @@ import {
   tally,
 } from "./conflicts";
 import styles from "./ModsPage.module.css";
+import { TypeName } from "../../ui/TypeName";
 
 /** How many of the mods whose copies are overridden a row names before "and N more" expands the rest. */
 const OVERRIDDEN_SHOWN = 3;
@@ -134,7 +135,9 @@ function Resources({
                 </button>
                 {k.overrides_game && <div className={styles.folder}>Replaces a game resource</div>}
               </td>
-              <td className={styles.type}>{k.type_name}</td>
+              <td className={styles.type}>
+                <TypeName name={k.type_name} />
+              </td>
               {conflicts && <td className={styles.dim}>{categoryName(k.category)}</td>}
               {mods && <td>{winner && <ModLinks packages={[winner.package]} nameOf={nameOf} />}</td>}
               {mods && (

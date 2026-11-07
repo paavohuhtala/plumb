@@ -1,0 +1,21 @@
+/* A type name looks like the text around it until it is hovered. */
+.name {
+  cursor: inherit;
+}
+
+.positioner {
+  z-index: 30;
+}
+
+.tip {
+  max-width: 280px;
+  padding: 5px 9px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--floating);
+  color: var(--text);
+  font-family: var(--ui);
+  font-size: var(--fs-md);
+  line-height: 1.35;
+}

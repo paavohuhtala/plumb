@@ -21,6 +21,7 @@ import { useGridSelection } from "../../lib/grid";
 import { Note, QueryState } from "../../ui/Note";
 import { Select } from "../../ui/Select";
 import { LinkButton } from "../../ui/LinkButton";
+import { TypeName } from "../../ui/TypeName";
 
 const ROW_HEIGHT = 30;
 
@@ -163,7 +164,9 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
                 const e = rows[v.index];
                 return (
                   <tr key={v.key} {...grid.row(v.index)} aria-rowindex={v.index + 2} className={styles.row}>
-                    <td className={styles.type}>{e.type_name}</td>
+                    <td className={styles.type}>
+                      <TypeName name={e.type_name} />
+                    </td>
                     {named && (
                       <td title={e.name ?? undefined}>
                         <span className={styles.named}>

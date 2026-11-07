@@ -11,9 +11,9 @@ import { DiffTable } from "./DiffTable";
 import { parseSide, useSideText, type DiffSide } from "./side";
 import { SYNTAXES } from "./VersionDiff";
 import styles from "./Diff.module.css";
-import { bareKey } from "../../lib/keys";
 import { useOverrides } from "../../lib/queries";
 import { Note } from "../../ui/Note";
+import { KeyId } from "../../ui/TypeName";
 import { BinaryDiff } from "./BinaryDiff";
 import { LinkButton } from "../../ui/LinkButton";
 
@@ -33,7 +33,7 @@ function SideName({ side }: { side: DiffSide }) {
           })
         }
       >
-        {bareKey(side.key)}
+        <KeyId id={side.key} />
       </LinkButton>
       <span className={styles.dim}>
         {copy ? place(copy) : ""}

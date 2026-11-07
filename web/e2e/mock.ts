@@ -35,6 +35,7 @@ import type { Status } from "../src/api/Status";
 import type { Syntax } from "../src/api/Syntax";
 import type { Texture } from "../src/api/Texture";
 import type { Tree } from "../src/api/Tree";
+import type { TypeSummary } from "../src/api/TypeSummary";
 
 const GLOBALS = "7F92832C";
 const TV = "7F2785FB";
@@ -372,6 +373,14 @@ function readOf(key: string, copy: string | null): ResourceText {
     return { ...text, key, form: "raw", text: null, note: null, size: 125 };
   return { ...text, key };
 }
+
+/** What the daemon says some resource types are. */
+const typeSummaries: TypeSummary[] = [
+  { type_name: "STR#", type_id: 0x53545223, summary: "Text strings" },
+  { type_name: "BCON", type_id: 0x42434f4e, summary: "SimAntics constants table" },
+  { type_name: "TXMT", type_id: 0x49596978, summary: "Material" },
+  { type_name: "ADEE8D84", type_id: 0xadee8d84, summary: "Lighting script" },
+];
 
 /** A material of 125 bytes whose copy of 138 differs in a span small enough to show. */
 export const MATERIAL = "plumb:TXMT/1C0532FA/FFFFAF94/1948A2C0";
@@ -1148,6 +1157,7 @@ export async function mockDaemon(page: Page) {
       "game-mods": gameMods,
       "mods/package": modDetail(url.searchParams.get("path") ?? ""),
       "compare/bytes": bytesDiff(url.searchParams.get("a") ?? ""),
+      "type-summaries": typeSummaries,
       "conflicts/groups": conflictGroups,
       "conflicts/duplicates": {
         total: duplicates.length,
