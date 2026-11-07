@@ -2,8 +2,9 @@
 //!
 //! ```toml
 //! [patches]
-//! alloc = "mimalloc"
-//! memory_log = 1   # minutes between memory log lines, 0 for none
+//! alloc = "off"     # mimalloc is on by default
+//! refpack = 1
+//! memory_log = 1    # minutes between memory log lines, 0 for none
 //! ```
 //!
 //! Each key is a patch variable's name without `PLUMB_PATCH_`, in lower case. A variable set in

@@ -1,4 +1,4 @@
-//! `PLUMB_PATCH_ALLOC=mimalloc`: the game allocator replaced by mimalloc.
+//! `PLUMB_PATCH_ALLOC`: the game allocator replaced by mimalloc. On unless set to `off` or `0`.
 //!
 //! The game allocates through one allocator object (`0x14786D0`) whose methods are thunks,
 //! `jmp [slot]`, into SecuROM-virtualized code: allocate `(size, flags)` at `0x41A02D`, free at
@@ -58,9 +58,9 @@ pub fn enabled() -> bool {
 
 pub fn install() -> Result<Option<String>, String> {
     match super::var(VARIABLE).as_deref() {
-        None | Some("0") => return Ok(None),
-        Some("mimalloc") | Some("1") => {}
-        Some(v) => return Err(format!("{VARIABLE}={v}: expected mimalloc")),
+        Some("off") | Some("0") => return Ok(None),
+        None | Some("mimalloc") | Some("on") | Some("1") => {}
+        Some(v) => return Err(format!("{VARIABLE}={v}: expected mimalloc or off")),
     }
     let mut thunk = [0xff, 0x25, 0, 0, 0, 0];
     thunk[2..].copy_from_slice(&(ALLOC_SLOT as u32).to_le_bytes());

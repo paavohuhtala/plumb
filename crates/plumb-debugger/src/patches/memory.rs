@@ -1,6 +1,5 @@
 //! `PLUMB_PATCH_MEMORY_LOG=<minutes>`: one line of memory figures every few minutes, appended to
-//! `plumb-memory.log` next to the plugin. On by default, every minute, when the allocator patch
-//! is on; `0` turns it off.
+//! `plumb-memory.log` next to the plugin. Off unless set; `0` is off.
 //!
 //! Each line has the local time, the game state, the process's private bytes and their peak, the
 //! address space in use against the total (2 GB, or 4 GB for a large-address-aware executable),
@@ -33,7 +32,6 @@ pub fn install() -> Result<Option<String>, String> {
         Some(v) => v
             .parse::<u32>()
             .map_err(|_| format!("{VARIABLE}={v}: expected minutes"))?,
-        None if super::alloc::enabled() => 1,
         None => 0,
     };
     if minutes == 0 {
