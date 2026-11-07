@@ -1411,4 +1411,20 @@ mod tests {
         let (status, _) = call(&app, get("/api/search/page?text=lot&kind=nonsense")).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
+
+    #[tokio::test]
+    async fn refuses_arguments_out_of_range_naming_them() {
+        let app = app("ranges");
+        let get = |uri: &str| get(uri, "127.0.0.1:4000", Some("secret"));
+        let (status, body) = call(&app, get("/api/search/page?text=lot&kind=lua&limit=1001")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let message = body["message"].as_str().unwrap();
+        assert!(message.contains("limit: 1001 is more than 1000"), "{message}");
+        let (status, _) = call(&app, get("/api/search/page?text=lot&kind=lua&offset=-1")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _) = call(&app, get("/api/search?text=lot&kind=lua")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _) = call(&app, get("/api/callers?key=BHAV/7FD46CD0/105&depth=0")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
 }
