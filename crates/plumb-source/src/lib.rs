@@ -24,7 +24,7 @@ pub use diag::{Diagnostic, Diagnostics, Location};
 pub use edit::{TextEdit, set_field};
 pub use fields::{FieldChange, diff_fields, fields, has_fields};
 pub use inherit::{ColourOptions, Inherit, Recolors};
-pub use naming::{group_toml, instance_token, raw_name, slug, text_file};
+pub use naming::{group_toml, instance_token, key_token, keyed_file, raw_name, slug, text_file};
 pub use symbols::{GLOBAL_GROUP, PackageSymbols, Resources, tree_name};
 pub use tree::{GROUP_FILE, LOCAL_GROUP, MANIFEST, Manifest, Names, SourceTree};
 pub use unpack::{

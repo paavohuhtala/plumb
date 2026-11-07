@@ -3,4 +3,4 @@
 /**
  * How `plumb unpack` writes a resource.
  */
-export type ResourceForm = "sasm" | "toml" | "group" | "raw";
+export type ResourceForm = "sasm" | "toml" | "text" | "group" | "raw";

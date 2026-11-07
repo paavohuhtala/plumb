@@ -12,6 +12,7 @@ use plumb_resources::str::StrFormat;
 use plumb_resources::tprp::TprpBody;
 use plumb_resources::trcn::TrcnBody;
 use plumb_resources::ttab::{Motives, TableName, TtabBody};
+use plumb_resources::txmt::Material;
 use plumb_resources::{Bcon, Cpf, Glob, Objd, Objf, StrTable, Tprp, Trcn, Ttab, bin};
 use rayon::prelude::*;
 
@@ -23,7 +24,7 @@ use crate::corpus::{self, PackageFile};
 const GZPS: TypeId = TypeId(0xEBCF_3E27);
 const VERS: TypeId = TypeId(0xEBFE_E342);
 
-const TYPES: [TypeId; 13] = [
+const TYPES: [TypeId; 15] = [
     TypeId::MMAT,
     GZPS,
     VERS,
@@ -37,6 +38,8 @@ const TYPES: [TypeId; 13] = [
     TypeId::GLOB,
     TypeId::TPRP,
     TypeId::TRCN,
+    TypeId::TXMT,
+    TypeId::LIGHTING_SCRIPT,
 ];
 
 const MAX_EXAMPLES: usize = 20;
@@ -220,9 +223,109 @@ fn examine(key: &ResourceKey, data: &[u8]) -> bin::Result<(Vec<u8>, Vec<String>)
             }
             t.to_bytes()
         }
+        TypeId::TXMT => {
+            let m = Material::parse(data)?;
+            txmt_tags(&m, &mut tags);
+            m.to_bytes()
+        }
+        TypeId::LIGHTING_SCRIPT => {
+            text_tags(data, &mut tags);
+            data.to_vec()
+        }
         _ => unreachable!("only surveyed types are examined"),
     };
     Ok((bytes, tags))
+}
+
+fn txmt_tags(m: &Material, tags: &mut Vec<String>) {
+    tags.push(format!("version {}", m.version));
+    tags.push(format!("block type {:08X}", m.block_type));
+    tags.push(format!("block id {:08X}", m.block_id));
+    tags.push(format!(
+        "cSGResource {}, id {:X}, v{}",
+        String::from_utf8_lossy(&m.resource_class),
+        m.resource_id,
+        m.resource_version
+    ));
+    tags.push(format!(
+        "{} links{}",
+        m.links.len(),
+        if m.extended_links { ", extended" } else { "" }
+    ));
+    tags.push(
+        match (&m.description, &m.kind, &m.properties, &m.textures) {
+            (None, ..) => "ends after the name",
+            (Some(_), None, ..) => "ends after the description",
+            (Some(_), Some(_), None, _) => "ends after the kind",
+            (Some(_), Some(_), Some(_), None) => "ends after the properties",
+            _ => "complete",
+        }
+        .into(),
+    );
+    trailing_tag(&m.trailing, tags);
+    let mut strings: Vec<&[u8]> = vec![&m.name];
+    strings.extend(m.description.as_deref());
+    strings.extend(m.kind.as_deref());
+    for (k, v) in m.properties.iter().flatten() {
+        strings.push(k);
+        strings.push(v);
+    }
+    strings.extend(m.textures.iter().flatten().map(Vec::as_slice));
+    if strings.iter().any(|s| std::str::from_utf8(s).is_err()) {
+        tags.push("non-UTF-8 strings".into());
+    }
+    if strings.iter().any(|s| s.iter().any(|&b| b < 0x20 || b == 0x7F)) {
+        tags.push("control characters in strings".into());
+    }
+    if m.description.as_ref().is_some_and(|d| *d != m.name) {
+        tags.push("description differs from name".into());
+    }
+}
+
+fn text_tags(data: &[u8], tags: &mut Vec<String>) {
+    let crlf = data.windows(2).filter(|w| w == b"\r\n").count();
+    let cr = data.iter().filter(|&&b| b == b'\r').count();
+    let lf = data.iter().filter(|&&b| b == b'\n').count();
+    tags.push(
+        match (crlf, cr - crlf, lf - crlf) {
+            (0, 0, 0) => "one line",
+            (_, 0, 0) => "CRLF",
+            (0, 0, _) => "LF",
+            (0, _, 0) => "CR",
+            _ => "mixed line endings",
+        }
+        .into(),
+    );
+    if data.ends_with(b"\n") {
+        tags.push("ends with a newline".into());
+    }
+    if data.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        tags.push("UTF-8 BOM".into());
+    }
+    if data.contains(&0) {
+        tags.push(
+            if data.ends_with(&[0]) {
+                "trailing NUL"
+            } else {
+                "NUL inside"
+            }
+            .into(),
+        );
+    }
+    if std::str::from_utf8(data).is_err() {
+        tags.push("not UTF-8".into());
+    } else if !data.is_ascii() {
+        tags.push("non-ASCII UTF-8".into());
+    }
+    if data
+        .iter()
+        .any(|&b| b < 0x20 && !matches!(b, b'\r' | b'\n' | b'\t' | 0))
+    {
+        tags.push("other control characters".into());
+    }
+    if data.is_empty() {
+        tags.push("empty".into());
+    }
 }
 
 fn ttab_tags(t: &Ttab, tags: &mut Vec<String>) {

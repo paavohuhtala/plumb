@@ -1,6 +1,6 @@
-# Scenegraph meshes: RCOL, CRES, SHPE, GMND, GMDC
+# Scenegraph resources: RCOL, CRES, SHPE, GMND, GMDC, TXMT
 
-An object's 3D model is a chain of scenegraph resources: the CRES (`cResourceNode`) is the node tree that places shapes, each SHPE (`cShape`) maps mesh groups to materials and names a GMND (`cGeometryNode`), and the GMND links to the GMDC (`cGeometryDataContainer`) that holds vertices and triangles. All four are RCOL containers. TXMT and TXTR, the materials and textures, are RCOL containers too ([txtr.md](txtr.md)).
+An object's 3D model is a chain of scenegraph resources: the CRES (`cResourceNode`) is the node tree that places shapes, each SHPE (`cShape`) maps mesh groups to materials and names a GMND (`cGeometryNode`), and the GMND links to the GMDC (`cGeometryDataContainer`) that holds vertices and triangles. All four are RCOL containers. TXMT, the materials ([below](#txmt-cmaterialdefinition)), and TXTR, the textures ([txtr.md](txtr.md)), are RCOL containers too.
 
 Integers are little-endian. Strings are .NET style: a 7-bit varint length, then that many bytes (Latin-1).
 
@@ -318,6 +318,23 @@ The bounding hull and the per-joint hulls are collision and bounds meshes, not r
 ### Coordinates
 
 GMDC space is Z-up, one unit per tile, with the origin at the centre of the lead tile at floor level; multi-tile objects extend along +X (UC, from bounds: the 1×2 loveseat spans x −0.42 to 1.41). UVs use the Direct3D convention, v growing downward. Stored vertices are the rest pose; morph deltas are zero at rest.
+
+## TXMT (cMaterialDefinition)
+
+A material: a shader type, string properties and the textures it uses. One block, `cMaterialDefinition` with ID `0x49596978`. Survey (UC and Downloads): 62,608 in the install and 5,199 in Downloads parse to their last byte and write back the same; all have one block and no bytes after it, and all but 298 install copies use the extended link form, with no links.
+
+| Field | Type | Notes |
+|---|---|---|
+| version | u32 | 11 in all but 307 install copies: 8 (269), 9 (25), 10 (13) |
+| cSGResource | | Name, ID and body ([above](#common-embedded-blocks)): the material's name, `chairdiningloftfork_seat_tan_txmt`, version 2 |
+| description | string | In Maxis materials, the name without `_txmt` |
+| type | string | The shader, such as `StandardMaterial` |
+| property count | u32 | |
+| properties | | `count` × `{string name, string value}`: every value is text, `stdMatDiffCoef` = `0.8,0.8,0.8` |
+| texture count | u32 | Version 9 and later (SimPE); none of the 269 version 8 copies has bytes after its properties |
+| textures | string[] | Texture names |
+
+Plumb's reader stops at the end of the data after any field from the description on, so a material that ends early still reads and writes back; none in the surveyed corpus does.
 
 ## Object to mesh
 

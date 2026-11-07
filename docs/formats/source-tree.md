@@ -78,6 +78,9 @@ Inside a group folder:
 - `bcon/<instance> <name>.toml`: constant tables with their TRCN labels ([below](#constant-tables)).
 - `str/`, `ttas/`, `ctss/<instance> <name>.toml`: string tables ([below](#string-tables)).
 - `mmat/<instance> <name>.toml` or `.xml`: material overrides, the object's colour options ([below](#material-overrides)).
+- `txmt/<key> <name>.toml`: materials ([below](#materials)).
+- `lighting/<key>.txt`: lighting scripts ([below](#lighting-scripts)).
+- `<key>` is the instance (4 hex digits up to `FFFF`, otherwise 8), then `-` and the resource word in 8 hex digits when that is non-zero.
 - In every TOML form the `instance` key inside the file decides which resource it is; the file name is informational.
 - `raw/<TYPE>-<INSTANCE>[-<RESOURCE>].bin`: any other resource, decompressed. `TYPE` is the FourCC when it is letters, digits, `#` and `_` only, otherwise 8 hex digits (also used when two FourCCs differ only in case). `INSTANCE` and `RESOURCE` are 8 hex digits; the resource word appears only when it is non-zero. Text forms for the coding resources will replace raw files type by type.
 
@@ -271,6 +274,36 @@ type = "modelMaterial"
 - A string is a TOML string, a bool a boolean, a float a float. A plain integer is a uint32, except `objectStateIndex`, which is an int32; a value of the other type is written `{ i32 = … }` or `{ u32 = … }`. The rest have typed tables too: `{ hex = "…" }` for a string that isn't UTF-8, `{ bool = N }` for a bool byte other than 0 or 1, `{ f32_bits = … }` for a float TOML can't hold exactly, `{ type = …, bytes = "…" }` for an unknown type code. `version` (when not 2) and `trailing` are top-level keys.
 - An XML MMAT (271 in the game, 770 in Downloads) is the XML verbatim in `mmat/<instance>.xml`. XML can't carry the instance, so for these the 8-digit hex at the start of the file name decides.
 - An MMAT with a non-zero resource word stays raw.
+
+## Materials
+
+A TXMT ([scenegraph.md](scenegraph.md#txmt-cmaterialdefinition)) is named after its material name without any `##0x…!` group prefix and the `_txmt` suffix, as in `txmt/FF003B4A-A755F04D chairdiningloftfork-seat-tan.toml`:
+
+```toml
+instance = 0xFF003B4A
+resource = 0xA755F04D
+name = "chairdiningloftfork_seat_tan_txmt"
+description = "chairdiningloftfork_seat_tan"
+type = "StandardMaterial"
+textures = ["chairdiningloft-seat-tan"]
+
+[properties]
+reflectivity = "0.2"
+stdMatAlphaBlendMode = "none"
+stdMatBaseTextureEnabled = "true"
+stdMatBaseTextureName = "chairdiningloft-seat-tan"
+stdMatDiffCoef = "0.8,0.8,0.8"
+stdMatSpecPower = "15"
+```
+
+- `resource` is the resource word, left out when it is 0. The keys inside the file decide; the file name is informational.
+- Properties are in stored order; a value that isn't UTF-8 is `{ hex = "…" }`, as are textures. `name_hex`, `description_hex` and `type_hex` hold names that aren't UTF-8.
+- A material that ends early leaves out the fields it lacks, from the last: `textures`, then `[properties]`, `type` and `description`.
+- Container fields every Maxis material shares are written only when they differ: `version` (11), `extended_links = false`, `links` (each `[group, instance, resource, type]`, or three words without the resource), `block_type` and `block_id` (`0x49596978`), `resource_class` (`cSGResource`), `resource_id` (0), `resource_version` (2) and `trailing` (hex).
+
+## Lighting scripts
+
+A lighting script ([small-resources.md](small-resources.md#lighting-scripts)) is its text in `lighting/<key>.txt` with LF line endings; build writes CRLF, whichever line endings the file has, so git's line-ending conversion can't change the resource. A script that isn't UTF-8 or has line endings other than CRLF stays raw (none in the game or the surveyed Downloads).
 
 ## Allocated instances
 

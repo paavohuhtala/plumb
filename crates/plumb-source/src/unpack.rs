@@ -14,7 +14,7 @@ use simantics_asm::{Context, assemble_with, disassemble, forms};
 
 use crate::build::build_resources_with;
 use crate::diag::Diagnostics;
-use crate::naming::{group_folder, group_toml, instance_token, raw_name, text_file};
+use crate::naming::{group_folder, group_toml, instance_token, keyed_file, raw_name, text_file};
 use crate::sima::Sima;
 use crate::symbols::{PackageSymbols, Resources, tree_name};
 use crate::tree::{GROUP_FILE, MANIFEST, Manifest, Names, SourceTree};
@@ -30,7 +30,7 @@ pub struct Unpacked {
     pub sima: usize,
     /// With Sima, the BHAVs kept as `.sasm`, with why.
     pub kept_sasm: Vec<(ResourceKey, String)>,
-    /// Resources written in a TOML form.
+    /// Resources written in a TOML form or as other text.
     pub toml: usize,
     /// Resources with a text form kept raw because their text didn't read back to the same
     /// bytes, with why.
@@ -99,7 +99,7 @@ pub fn unpack_with(
                     out.sasm += 1;
                     trees.push((file.holds[0], file.path.clone()));
                 }
-                Form::Toml => out.toml += 1,
+                Form::Toml | Form::Text => out.toml += 1,
                 Form::Raw(Some(why)) => out.kept_raw.push((file.holds[0], why)),
                 Form::Raw(None) | Form::Group => {}
             }
@@ -263,6 +263,8 @@ pub enum Form {
     Sasm,
     /// A TOML form, or a material override's XML.
     Toml,
+    /// Text kept as it is but for line endings: a lighting script.
+    Text,
     /// Under `raw/`, with why its text form didn't fit if it has one.
     Raw(Option<String>),
     /// A `group.toml`.
@@ -400,6 +402,21 @@ impl Layout {
         {
             return Some(file(path, text, Form::Toml, vec![key]));
         }
+        if key.type_id == TypeId::TXMT {
+            match txmt_file(&g.folder, key, &data) {
+                Some((path, text)) => return Some(file(path, text, Form::Toml, vec![key])),
+                None => why = Some("no exact TOML form".to_owned()),
+            }
+        }
+        if key.type_id == TypeId::LIGHTING_SCRIPT {
+            match forms::lighting::to_text(&data) {
+                Some(text) => {
+                    let path = keyed_file(&g.folder, "lighting", key, "", "txt");
+                    return Some(file(path, text.into_bytes(), Form::Text, vec![key]));
+                }
+                None => why = Some("not UTF-8 text with CRLF line endings".to_owned()),
+            }
+        }
         if let Some((_, dir)) = TOML_FORMS.iter().find(|(t, _)| *t == key.type_id)
             && key.resource == 0
         {
@@ -533,6 +550,24 @@ pub fn mmat_file(folder: &str, key: ResourceKey, data: &[u8]) -> Option<(String,
     xml.then(|| (text_file(folder, "mmat", key.instance, "", "xml"), data.to_vec()))
 }
 
+/// The `txmt/` file of a material: its TOML form, named after the material.
+pub fn txmt_file(folder: &str, key: ResourceKey, data: &[u8]) -> Option<(String, Vec<u8>)> {
+    let text = forms::txmt::to_toml(data)?;
+    let name = plumb_resources::txmt::Material::parse(data).ok()?.name;
+    // `chair_base_txmt` and `##0x1c050000!chair_base_txmt` are named `chair-base`.
+    let name = String::from_utf8_lossy(&name);
+    let name = name.rsplit('!').next().unwrap_or_default();
+    let name = name.strip_suffix("_txmt").unwrap_or(name);
+    let mut head = format!("instance = 0x{}\n", instance_token(key.instance));
+    if key.resource != 0 {
+        head += &format!("resource = 0x{:08X}\n", key.resource);
+    }
+    Some((
+        keyed_file(folder, "txmt", key, name, "toml"),
+        (head + &text).into_bytes(),
+    ))
+}
+
 /// A BHAV's name and `.sasm` text, if the text assembles back to the same bytes.
 fn bhav_text(symbols: &PackageSymbols, key: ResourceKey, data: &[u8]) -> Result<(Option<String>, String), String> {
     let bhav = Bhav::parse(data).map_err(|e| format!("doesn't parse: {e}"))?;
@@ -591,5 +626,37 @@ mod tests {
         assert_eq!(path(TypeId::TRCN), path(TypeId::BCON));
         assert!(unpacked.tree.files.contains_key(&path(TypeId::BCON)));
         assert_eq!(unpacked.toml, 2, "the OBJD and the BCON with its TRCN");
+    }
+
+    #[test]
+    fn materials_and_lighting_scripts_are_text() {
+        let material = "instance = 0x012E\nresource = 0x1C050000\nname = \"##0x1c050000!chair_base_txmt\"\n";
+        let script = "# lights\ncreate Five(objectlight_five)\n";
+        let mut tree = SourceTree::default();
+        for (path, text) in [
+            (MANIFEST, "index = \"long\"\nnames = \"package\"\n"),
+            ("m/group.toml", "group = 0x1C0532FA\n"),
+            ("m/txmt/0000012E-1C050000 chair-base.toml", material),
+            ("m/lighting/0001.txt", script),
+        ] {
+            tree.files.insert(path.to_owned(), text.as_bytes().to_vec());
+        }
+        let (writer, _) = build(&tree, None).unwrap();
+        let package = Package::parse(writer.write().unwrap()).unwrap();
+        let entry = package.entries_of_type(TypeId::LIGHTING_SCRIPT).next().unwrap();
+        assert_eq!(&*package.read(entry).unwrap(), script.replace('\n', "\r\n").as_bytes());
+        let unpacked = unpack(&package, None).unwrap();
+        let file = |dir: &str| {
+            let (path, data) = unpacked.tree.files.iter().find(|(p, _)| p.contains(dir)).unwrap();
+            (
+                path.rsplit('/').next().unwrap().to_owned(),
+                String::from_utf8(data.clone()).unwrap(),
+            )
+        };
+        assert_eq!(
+            file("/txmt/"),
+            ("0000012E-1C050000 chair-base.toml".to_owned(), material.to_owned())
+        );
+        assert_eq!(file("/lighting/"), ("0001.txt".to_owned(), script.to_owned()));
     }
 }

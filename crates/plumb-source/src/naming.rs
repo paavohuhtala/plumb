@@ -27,6 +27,39 @@ pub fn text_file(folder: &str, dir: &str, instance: u32, name: &str, ext: &str) 
     }
 }
 
+/// A resource's token in a file name: its instance, and its resource ID after a `-` when it
+/// has one.
+pub fn key_token(instance: u32, resource: u32) -> String {
+    match resource {
+        0 => instance_token(instance),
+        r => format!("{instance:08X}-{r:08X}"),
+    }
+}
+
+/// The instance and resource ID a file name starting with [`key_token`] gives.
+pub fn parse_key_token(file: &str) -> Option<(u32, u32)> {
+    let token = file.split([' ', '.']).next()?;
+    let hex = |s: &str| {
+        (matches!(s.len(), 4 | 8))
+            .then(|| u32::from_str_radix(s, 16).ok())
+            .flatten()
+    };
+    match token.split_once('-') {
+        Some((i, r)) if r.len() == 8 => Some((hex(i)?, hex(r)?)),
+        Some(_) => None,
+        None => Some((hex(token)?, 0)),
+    }
+}
+
+/// `<folder>/<dir>/<key token> <name>.<ext>`, without the name if it gives no slug.
+pub fn keyed_file(folder: &str, dir: &str, key: ResourceKey, name: &str, ext: &str) -> String {
+    let token = key_token(key.instance, key.resource);
+    match slug(name) {
+        s if s.is_empty() => format!("{folder}/{dir}/{token}.{ext}"),
+        s => format!("{folder}/{dir}/{token} {s}.{ext}"),
+    }
+}
+
 /// The folder a group unpacks into, and the name it was given for.
 pub(crate) fn group_folder(
     resources: &dyn Resources,
@@ -148,6 +181,16 @@ mod tests {
         assert_eq!(raw_name(keys[0], false), "STR#-0000012E.bin");
         assert_eq!(raw_name(keys[2], false), "4C697E5A-00000002.bin");
         assert_eq!(parse_raw_name("STR#-12E.bin", 0), None);
+    }
+
+    #[test]
+    fn key_tokens_round_trip() {
+        for (i, r) in [(0x12E, 0), (0x8000_0001, 0), (0x12E, 0x1C05_0000)] {
+            let file = format!("{} name.txt", key_token(i, r));
+            assert_eq!(parse_key_token(&file), Some((i, r)), "{file}");
+        }
+        assert_eq!(key_token(0x12E, 0x1C05_0000), "0000012E-1C050000");
+        assert_eq!(parse_key_token("12E.txt"), None);
     }
 
     #[test]

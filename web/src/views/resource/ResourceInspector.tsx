@@ -6,7 +6,13 @@ import { parseKey } from "../../lib/keys";
 import styles from "../../ui/Inspector.module.css";
 import { num } from "../../lib/format";
 
-const FORMS: Record<ResourceForm, string> = { sasm: ".sasm", toml: "TOML", group: "TOML (group)", raw: "None" };
+const FORMS: Record<ResourceForm, string> = {
+  sasm: ".sasm",
+  toml: "TOML",
+  text: "Text",
+  group: "TOML (group)",
+  raw: "None",
+};
 
 export function ResourceInspector({ resourceKey }: { resourceKey: string }) {
   const read = useRead(resourceKey);

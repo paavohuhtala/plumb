@@ -656,6 +656,8 @@ pub struct ResourceText {
 pub enum ResourceForm {
     Sasm,
     Toml,
+    /// Plain text: a lighting script.
+    Text,
     Group,
     Raw,
 }
@@ -663,6 +665,7 @@ pub enum ResourceForm {
 names!(ResourceForm "form" {
     Sasm => "sasm",
     Toml => "toml",
+    Text => "text",
     Group => "group",
     Raw => "raw",
 });

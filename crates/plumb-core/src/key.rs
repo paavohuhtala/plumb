@@ -72,6 +72,9 @@ impl TypeId {
     pub const LIFO: Self = Self(0xED53_4136);
     /// Material definition (RCOL `cMaterialDefinition`).
     pub const TXMT: Self = Self(0x4959_6978);
+    /// Lighting script: text lines such as `create Name(objectlight)` that the game runs at
+    /// load.
+    pub const LIGHTING_SCRIPT: Self = Self(0xADEE_8D84);
     /// Geometric data container (RCOL).
     pub const GMDC: Self = Self(0xAC4F_8687);
     /// Geometric node (RCOL).

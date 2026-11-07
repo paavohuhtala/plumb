@@ -1033,6 +1033,7 @@ pub fn read_copy(index: &Index, groups: &Groups, key: &str, copy: Option<&str>) 
     let (form, note) = match &file.form {
         plumb_source::Form::Sasm => (api::ResourceForm::Sasm, None),
         plumb_source::Form::Toml => (api::ResourceForm::Toml, None),
+        plumb_source::Form::Text => (api::ResourceForm::Text, None),
         plumb_source::Form::Group => (api::ResourceForm::Group, None),
         plumb_source::Form::Raw(why) => (api::ResourceForm::Raw, why.clone()),
     };

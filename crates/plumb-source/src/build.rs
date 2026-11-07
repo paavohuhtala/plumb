@@ -11,7 +11,7 @@ use simantics_asm::{Scope, assemble_allocated, declared_trees, forms};
 use crate::diag::{Diagnostic, Diagnostics};
 use crate::inherit::{self, ColourOptions, Inherit, RawInherit, Recolors, resource_token};
 use crate::meta;
-use crate::naming::{group_token, parse_raw_name};
+use crate::naming::{group_token, parse_key_token, parse_raw_name};
 use crate::sima::{Map, Sima, SimaFile};
 use crate::symbols::{GLOBAL_GROUP, PackageSymbols, Resources, tree_name};
 use crate::tree::{GROUP_FILE, MANIFEST, Manifest, Names, SourceTree};
@@ -291,6 +291,36 @@ impl<'t> Gathered<'t> {
             let key = ResourceKey::new(TypeId::MMAT, group, instance, 0);
             self.claim(key, path)?;
             self.source.resources.insert(key, Cow::Owned(data));
+        } else if let Some(file) = rest.strip_prefix("txmt/") {
+            if !file.ends_with(".toml") {
+                return Err(Diagnostic::file(path, "txmt/ holds .toml files"));
+            }
+            let (instance, mut table) = read_toml_form(path, data)?;
+            let resource = match table.remove("resource") {
+                None => 0,
+                Some(r) => r
+                    .as_integer()
+                    .and_then(|r| u32::try_from(r).ok())
+                    .ok_or_else(|| Diagnostic::file(path, "`resource` is a 32-bit number"))?,
+            };
+            let data = forms::txmt::from_table(table).map_err(|e| Diagnostic::form(path, text_of(data), &e))?;
+            let key = ResourceKey::new(TypeId::TXMT, group, instance, resource);
+            self.claim(key, path)?;
+            self.source.resources.insert(key, Cow::Owned(data));
+        } else if let Some(file) = rest.strip_prefix("lighting/") {
+            let (Some((instance, resource)), true) = (parse_key_token(file), file.ends_with(".txt")) else {
+                return Err(Diagnostic::file(
+                    path,
+                    "lighting/ holds .txt files named by their instance",
+                ));
+            };
+            let text =
+                std::str::from_utf8(data).map_err(|_| Diagnostic::file(path, "a lighting script is UTF-8 text"))?;
+            let key = ResourceKey::new(TypeId::LIGHTING_SCRIPT, group, instance, resource);
+            self.claim(key, path)?;
+            self.source
+                .resources
+                .insert(key, Cow::Owned(forms::lighting::from_text(text)));
         } else if let Some((type_id, _)) = TOML_FORMS
             .iter()
             .find(|(_, dir)| rest.strip_prefix(dir).is_some_and(|r| r.starts_with('/')))
@@ -310,7 +340,7 @@ impl<'t> Gathered<'t> {
         } else {
             return Err(Diagnostic::file(
                 path,
-                "unknown file; group folders hold bhav/*.sasm and *.sima, bcon/, fwav/, objd/, objf/, slot/, tprp/, ttab/, str/, ttas/ and ctss/*.toml, mmat/*.toml and *.xml, and raw/*.bin",
+                "unknown file; group folders hold bhav/*.sasm and *.sima, bcon/, fwav/, objd/, objf/, slot/, tprp/, ttab/, str/, ttas/ and ctss/*.toml, mmat/*.toml and *.xml, txmt/*.toml, lighting/*.txt, and raw/*.bin",
             ));
         }
         Ok(())

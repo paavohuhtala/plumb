@@ -45,7 +45,7 @@ impl Unpack {
             false => String::new(),
         };
         println!(
-            "wrote {} files to {}: {} BHAVs as .sasm{sima}, {} resources as TOML",
+            "wrote {} files to {}: {} BHAVs as .sasm{sima}, {} resources as TOML or text",
             unpacked.tree.files.len(),
             self.out.display(),
             unpacked.sasm,
