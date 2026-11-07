@@ -506,7 +506,7 @@ mod tests {
         std::fs::create_dir_all(package.parent().unwrap()).unwrap();
         std::fs::write(&package, writer.write().unwrap()).unwrap();
         let db = dir.join("game.db");
-        let mut index = plumb_db::Index::open(&db).unwrap();
+        let mut index = plumb_db::Index::open_writer(&db).unwrap();
         index
             .update(&[Found {
                 path: package,
