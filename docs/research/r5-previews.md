@@ -364,7 +364,7 @@ For previews:
     - It runs in a Web Worker on an `OffscreenCanvas`, with one WebGL context. Readback and image encoding (`convertToBlob`) are asynchronous, so the editor's main thread does no thumbnail work.
     - Jobs go through a queue: one render at a time, two to four asset fetches in flight. Items on screen go first, and jobs for items scrolled away are cancelled. The queue pauses while the interactive viewer is in use.
     - The daemon gives each missing thumbnail to one client at a time, so two open tabs don't render the same item.
-  - A server-side renderer is needed only if CLI or MCP clients need images without a browser. It would use `wgpu`, with the WGSL that TSL generates as the starting point for its shader.
+  - A server-side renderer is needed only if CLI or MCP clients need images without a browser. It would use `wgpu`, with the viewer's GLSL shader ported to WGSL.
 - **Order of work:**
   1. TXTR/LIFO decode and a 2D texture view, which already covers floor and wall previews.
   2. Static meshes with StandardMaterial and alpha modes.
