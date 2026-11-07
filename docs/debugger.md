@@ -90,7 +90,7 @@ The plugin serves `\\.\pipe\plumb-game-<process ID>`: local clients only, severa
 | `{"cmd":"objects"}`, `{"cmd":"run_test",…}` | | The lot's objects, and running a test tree on one: [in-game-tests.md](in-game-tests.md#control-channel) |
 | `{"cmd":"profile","files":N}` | `timeline`, `files`, `dirs`, `total_files`, `patches` | The load profile, when the game was started with `PLUMB_GAME_PROFILE=1`, and the counters of the load-time patches: [load-times.md](research/load-times.md#instruments) |
 
-The launcher sets `PLUMB_GAME_SKIP_INTRO=1` in the game's environment to skip the intro movies, since they play before any client can connect, and `PLUMB_GAME_SKIP_NOTICE=1` to skip the pack notice, which keeps the game paused ([game-automation.md](research/game-automation.md#pause-and-speed)).
+The launcher sets `PLUMB_GAME_SKIP_INTRO=1` in the game's environment to skip the intro movies, since they play before any client can connect, and `PLUMB_GAME_SKIP_NOTICE=1` to skip the pack notice. A game started without the launcher skips the intro when `plumb-debugger.toml` next to the plugin has `skip_intro = true` under `[patches]`, which keeps the game paused ([game-automation.md](research/game-automation.md#pause-and-speed)).
 
 ### In the daemon and clients
 

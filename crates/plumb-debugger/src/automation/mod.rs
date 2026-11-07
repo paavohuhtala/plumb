@@ -16,6 +16,9 @@ use crate::log;
 
 /// Set by the launcher (`plumb game run`): `1` skips the intro movies.
 const SKIP_INTRO_VARIABLE: &str = "PLUMB_GAME_SKIP_INTRO";
+/// The same for games started without the launcher: `skip_intro = true` in `plumb-debugger.toml`
+/// ([`crate::patches::config`]), or this variable.
+const SKIP_INTRO_SETTING: &str = "PLUMB_PATCH_SKIP_INTRO";
 /// Set by the launcher: `1` skips the notice about packs without a sub-neighbourhood, a modal
 /// dialog that keeps the game paused until it is closed.
 const SKIP_NOTICE_VARIABLE: &str = "PLUMB_GAME_SKIP_NOTICE";
@@ -38,7 +41,8 @@ type ModeSetFn = unsafe extern "thiscall" fn(usize, u32, u32) -> usize;
 pub fn install() -> Result<(), String> {
     engine::verify()?;
     SKIP_INTRO.store(
-        std::env::var(SKIP_INTRO_VARIABLE).is_ok_and(|v| v == "1"),
+        std::env::var(SKIP_INTRO_VARIABLE).is_ok_and(|v| v == "1")
+            || crate::patches::var(SKIP_INTRO_SETTING).is_some_and(|v| matches!(v.as_str(), "1" | "true" | "on")),
         Ordering::Relaxed,
     );
     SKIP_NOTICE.store(
