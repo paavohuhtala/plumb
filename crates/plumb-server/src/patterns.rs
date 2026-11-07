@@ -7,15 +7,18 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Result;
 use axum::Json;
 use axum::Router;
-use axum::extract::State;
+use axum::extract::{Query, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use plumb_api as api;
+use plumb_core::hash::{crc24, crc32_mpeg2};
 use plumb_core::install::find_uc_packs;
 use plumb_core::{Package, SCENEGRAPH_GROUP, TypeId};
 use plumb_db::{GroupQuery, Index, KeyQuery, Layer, Role, known_mod_of};
@@ -71,6 +74,67 @@ fn parse_script(text: &str, kind: &str) -> Vec<Script> {
             "notincatalog" => current.not_in_catalog = true,
             "deprecated" => current.deprecated = true,
             _ => {}
+        }
+    }
+    out
+}
+
+/// Every pattern, and where the game's seed thumbnail of each is.
+#[derive(Default)]
+pub struct Patterns {
+    pub items: Vec<api::PatternSummary>,
+    /// By pattern URI: the seed cache package and the entry in it.
+    seeds: HashMap<String, (PathBuf, usize)>,
+}
+
+/// Build mode thumbnails by (type, instance, resource); a cache of index version 7.1, the base
+/// game's and University's, has no resource word and is matched by instance alone.
+#[derive(Default)]
+struct Seeds {
+    by_key: HashMap<(u32, u32, u32), (PathBuf, usize)>,
+    by_instance: HashMap<(u32, u32), (PathBuf, usize)>,
+}
+
+impl Seeds {
+    /// The seed of a pattern: its thumbnail's instance is the CRC-32/MPEG-2 and its resource the
+    /// CRC-24 of the lower case XOBJ GUID in 8 hex digits, or of the script's pattern name.
+    fn of(&self, p: &api::PatternSummary) -> Option<&(PathBuf, usize)> {
+        let kind = match p.kind {
+            api::PatternKind::Floor => 0x8C31_1262,
+            api::PatternKind::Wall => 0x8C31_125E,
+        };
+        let names = p.guid.map(|g| format!("{g:08x}")).into_iter().chain(p.pattern.clone());
+        names.into_iter().find_map(|name| {
+            let name = name.to_ascii_lowercase();
+            let (instance, resource) = (crc32_mpeg2(name.as_bytes()), crc24(name.as_bytes()));
+            self.by_key
+                .get(&(kind, instance, resource))
+                .or_else(|| self.by_instance.get(&(kind, instance)))
+        })
+    }
+}
+
+/// The seed thumbnails of every installed pack, applied in load order.
+fn scan_seeds(game_dir: &Path) -> Seeds {
+    let mut out = Seeds::default();
+    for pack in find_uc_packs(game_dir) {
+        let path = pack
+            .data_dir
+            .join("Res/UserData/Thumbnails/BuildModeThumbnails.package");
+        let Ok(package) = crate::budget::open(&path) else {
+            continue;
+        };
+        for (i, e) in package.entries.iter().enumerate() {
+            let k = e.key;
+            if k.type_id.0 != 0x8C31_1262 && k.type_id.0 != 0x8C31_125E {
+                continue;
+            }
+            let at = (path.clone(), i);
+            if k.resource == 0 {
+                out.by_instance.insert((k.type_id.0, k.instance), at);
+            } else {
+                out.by_key.insert((k.type_id.0, k.instance, k.resource), at);
+            }
         }
     }
     out
@@ -156,7 +220,7 @@ fn yes(cpf: &Cpf, name: &str, default: bool) -> bool {
 
 /// Every floor and wall pattern the game and installed mods define, with its material resolved,
 /// by name.
-pub fn read(index: &Index, game_dir: &Path) -> Result<Vec<api::PatternSummary>> {
+pub fn read(index: &Index, game_dir: &Path) -> Result<Patterns> {
     let rows: HashMap<String, plumb_db::PackageRow> =
         index.packages()?.into_iter().map(|r| (r.path.clone(), r)).collect();
     let mut items: Vec<api::PatternSummary> = Vec::new();
@@ -212,6 +276,7 @@ pub fn read(index: &Index, game_dir: &Path) -> Result<Vec<api::PatternSummary>> 
             texture_name: None,
             scale_u: 1.0,
             scale_v: 1.0,
+            thumbnail: false,
             resource: Some(resource),
             pack: row.map_or_else(String::new, |r| r.pack.clone()),
             layer: crate::workspace::layer(c.layer),
@@ -278,6 +343,7 @@ pub fn read(index: &Index, game_dir: &Path) -> Result<Vec<api::PatternSummary>> 
             texture_name: None,
             scale_u: 1.0,
             scale_v: 1.0,
+            thumbnail: false,
             resource: None,
             pack,
             layer: api::Layer::Game,
@@ -306,7 +372,15 @@ pub fn read(index: &Index, game_dir: &Path) -> Result<Vec<api::PatternSummary>> 
     items.sort_by(|a, b| {
         (a.kind as u8, a.name.to_lowercase(), &a.uri).cmp(&(b.kind as u8, b.name.to_lowercase(), &b.uri))
     });
-    Ok(items)
+    let found = scan_seeds(game_dir);
+    let mut seeds = HashMap::new();
+    for item in &mut items {
+        if let Some(at) = found.of(item) {
+            item.thumbnail = true;
+            seeds.insert(item.uri.clone(), at.clone());
+        }
+    }
+    Ok(Patterns { items, seeds })
 }
 
 /// Whether `needle` (lowercased) is in the pattern's name, pattern name, material or GUID.
@@ -379,7 +453,7 @@ pub fn text(page: &api::Page<api::PatternSummary>) -> String {
 }
 
 /// Every pattern, read once per index update.
-pub fn all(ws: &Workspace) -> Result<Arc<Vec<api::PatternSummary>>> {
+pub fn all(ws: &Workspace) -> Result<Arc<Patterns>> {
     ws.patterns.get_or_try_init(ws.generation(), || {
         ws.with_index(|index| read(index, &ws.setup.game_dir))
     })
@@ -390,20 +464,100 @@ pub(crate) fn tools() -> Vec<Tool> {
         "patterns",
         Http::Query,
         "The floor and wall patterns Build mode offers, from the pattern scripts and XOBJ property sets of the game and installed mods, with each one's subsort, surface type, material, the texture the material draws, floor scale and the package it comes from. Deprecated and hidden ones only with hidden. Same as `plumb resource patterns`.",
-        |ws, a: api::PatternsRequest| Ok(text(&list(&all(ws)?, &a))),
+        |ws, a: api::PatternsRequest| Ok(text(&list(&all(ws)?.items, &a))),
     )]
 }
 
 pub(crate) fn routes() -> Router<Shared> {
-    Router::new().route("/api/patterns", get(patterns))
+    Router::new()
+        .route("/api/patterns", get(patterns))
+        .route("/api/pattern/thumbnail", get(thumbnail))
+        .route("/api/record", get(record_route))
 }
 
 async fn patterns(
     State(state): State<Shared>,
     Args(q): Args<api::PatternsRequest>,
 ) -> Result<Json<api::Page<api::PatternSummary>>, Failure> {
-    let page = blocking(&state, move |ws| Ok(list(&all(ws)?, &q))).await?;
+    let page = blocking(&state, move |ws| Ok(list(&all(ws)?.items, &q))).await?;
     Ok(Json(page))
+}
+
+#[derive(serde::Deserialize)]
+struct RecordQuery {
+    key: String,
+    /// A copy's content hash, to read it instead of the winning copy.
+    copy: Option<String>,
+}
+
+/// A catalog record as a table, with the pattern it defines.
+pub fn record(index: &Index, all: &Patterns, key: &str, copy: Option<&str>) -> Result<api::CatalogRecord> {
+    let query = crate::workspace::parse_key(key)?;
+    let data = crate::workspace::bytes(index, key, copy)?;
+    let cpf = Cpf::parse(&data)?;
+    let key = query.to_string();
+    Ok(api::CatalogRecord {
+        pattern: all
+            .items
+            .iter()
+            .find(|p| copy.is_none() && p.resource.as_deref() == Some(&key))
+            .cloned(),
+        properties: cpf
+            .properties()
+            .into_iter()
+            .map(|(name, kind, value)| api::RecordProperty {
+                name,
+                kind: kind.to_owned(),
+                value,
+            })
+            .collect(),
+        key,
+    })
+}
+
+async fn record_route(
+    State(state): State<Shared>,
+    Query(q): Query<RecordQuery>,
+) -> Result<Json<api::CatalogRecord>, Failure> {
+    let found = blocking(&state, move |ws| {
+        let all = all(ws)?;
+        ws.with_index(|index| record(index, &all, &q.key, q.copy.as_deref()))
+    })
+    .await?;
+    Ok(Json(found))
+}
+
+#[derive(serde::Deserialize)]
+struct ThumbnailQuery {
+    uri: String,
+}
+
+/// The game's seed thumbnail of a pattern, or 404 when no pack ships one.
+async fn thumbnail(State(state): State<Shared>, Query(q): Query<ThumbnailQuery>) -> Result<Response, Failure> {
+    let found = blocking(&state, move |ws| {
+        let all = all(ws)?;
+        let Some((path, idx)) = all.seeds.get(&q.uri) else {
+            return Ok(None);
+        };
+        let package = crate::budget::open(path)?;
+        let Some(entry) = package.entries.get(*idx) else {
+            return Ok(None);
+        };
+        let jpeg = package.read(entry)?.into_owned();
+        Ok(Some(match crate::thumbnail::with_alpha(&jpeg) {
+            Ok(Some(png)) => ("image/png", png),
+            _ => ("image/jpeg", jpeg),
+        }))
+    })
+    .await?;
+    Ok(match found {
+        Some((kind, image)) => ([(header::CONTENT_TYPE, kind)], image).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "message": "no thumbnail" })),
+        )
+            .into_response(),
+    })
 }
 
 #[cfg(test)]
@@ -434,6 +588,7 @@ mod tests {
             texture_name: None,
             scale_u: 1.0,
             scale_v: 1.0,
+            thumbnail: false,
             resource: None,
             pack: "Base".to_owned(),
             layer: api::Layer::Game,

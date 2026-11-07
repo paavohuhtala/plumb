@@ -129,6 +129,29 @@ impl Cpf {
         out
     }
 
+    /// Every property as text, in file order, from the binary or the XML form: its name, its type
+    /// (`string`, `uint32`, `int32`, `float32`, `bool`, or the type code in hex) and its value.
+    pub fn properties(&self) -> Vec<(String, &'static str, String)> {
+        match self {
+            Self::Binary(set) => set
+                .items
+                .iter()
+                .map(|p| {
+                    let (kind, value) = match &p.value {
+                        Value::String(s) => ("string", String::from_utf8_lossy(s).into_owned()),
+                        Value::U32(v) => ("uint32", v.to_string()),
+                        Value::I32(v) => ("int32", v.to_string()),
+                        Value::F32(v) => ("float32", f32::from_bits(*v).to_string()),
+                        Value::Bool(b) => ("bool", (*b != 0).to_string()),
+                        Value::Other { bytes, .. } => ("other", format!("{bytes:02X?}")),
+                    };
+                    (String::from_utf8_lossy(&p.name).into_owned(), kind, value)
+                })
+                .collect(),
+            Self::Opaque(bytes) => xml_properties(bytes),
+        }
+    }
+
     /// The first property with this name.
     pub fn get(&self, name: &str) -> Option<&Value> {
         match self {
@@ -284,6 +307,45 @@ fn xml_value(bytes: &[u8], name: &str) -> Option<XmlText> {
     Some(XmlText::Content(start..end))
 }
 
+/// The `<AnyString key="…">` style elements of an XML property set.
+fn xml_properties(bytes: &[u8]) -> Vec<(String, &'static str, String)> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut out = Vec::new();
+    let mut rest = &*text;
+    while let Some(at) = rest.find("<Any") {
+        rest = &rest[at + 1..];
+        let Some(tag_end) = rest.find('>') else { break };
+        let tag = &rest[..tag_end];
+        let element = tag
+            .split(|c: char| c.is_whitespace() || c == '/')
+            .next()
+            .unwrap_or_default();
+        let key = tag
+            .split_once("key=\"")
+            .and_then(|(_, r)| r.split_once('"'))
+            .map(|(k, _)| xml_unescape(k));
+        let kind = match element {
+            "AnyString" => "string",
+            "AnyUint32" => "uint32",
+            "AnyInt32" => "int32",
+            "AnyFloat32" => "float32",
+            "AnyBoolean" => "bool",
+            _ => "other",
+        };
+        let after = &rest[tag_end + 1..];
+        let value = if tag.ends_with('/') {
+            String::new()
+        } else {
+            xml_unescape(after.split('<').next().unwrap_or_default())
+        };
+        if let Some(key) = key {
+            out.push((key, kind, value));
+        }
+        rest = after;
+    }
+    out
+}
+
 fn xml_unescape(text: &str) -> String {
     text.replace("&lt;", "<")
         .replace("&gt;", ">")
@@ -433,6 +495,13 @@ mod tests {
 
         let xml = b"<cGZPropertySetString>\n  <AnyString key=\"family\" type=\"0x0b8bea18\">a</AnyString>\n  <AnyString key=\"name\" type=\"0x0b8bea18\" />\n</cGZPropertySetString>";
         let mut cpf = Cpf::parse(xml).unwrap();
+        assert_eq!(
+            cpf.properties(),
+            [
+                ("family".to_owned(), "string", "a".to_owned()),
+                ("name".to_owned(), "string", String::new()),
+            ]
+        );
         assert!(cpf.set_text("family", "b<c"));
         assert!(cpf.set_text("name", "n"));
         assert_eq!(cpf.get_text("family").as_deref(), Some("b<c"));

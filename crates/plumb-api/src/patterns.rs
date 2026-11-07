@@ -103,6 +103,8 @@ pub struct PatternSummary {
     /// How many tiles one repeat of the texture spans (`floorMaterialScaleU` and `V`); 1 for walls.
     pub scale_u: f32,
     pub scale_v: f32,
+    /// The game's own thumbnail of the pattern is in a pack's seed cache, at `/api/pattern/thumbnail`.
+    pub thumbnail: bool,
     /// The XOBJ's key.
     pub resource: Option<String>,
     /// Where the pattern comes from: a pack code, or `User` for user content.
@@ -114,4 +116,24 @@ pub struct PatternSummary {
     pub provenance: Option<Provenance>,
     /// The known mod a game package belongs to, e.g. Color Enable Package.
     pub mod_name: Option<String>,
+}
+
+/// One property of a catalog record (an XML or binary property set).
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RecordProperty {
+    pub name: String,
+    /// `string`, `uint32`, `int32`, `float32`, `bool` or `other`.
+    pub kind: String,
+    pub value: String,
+}
+
+/// A catalog record: an XOBJ property set, read as a table, with the floor or wall pattern it defines.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CatalogRecord {
+    pub key: String,
+    pub properties: Vec<RecordProperty>,
+    /// The pattern an XOBJ of type floor or wall defines, if it is the loaded copy.
+    pub pattern: Option<PatternSummary>,
 }

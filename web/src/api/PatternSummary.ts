@@ -49,6 +49,10 @@ texture_key: string | null, texture_name: string | null,
  */
 scale_u: number, scale_v: number, 
 /**
+ * The game's own thumbnail of the pattern is in a pack's seed cache, at `/api/pattern/thumbnail`.
+ */
+thumbnail: boolean, 
+/**
  * The XOBJ's key.
  */
 resource: string | null, 

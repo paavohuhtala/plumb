@@ -256,7 +256,10 @@ impl Command {
             Self::GameMods => out.print(&plumb_server::game_mods::game_mods(&index.packages()?), text::game_mods),
             Self::Patterns(a) => {
                 let all = plumb_server::patterns::read(&index, &cx.setup()?.game_dir)?;
-                out.print(&plumb_server::patterns::list(&all, &a), plumb_server::patterns::text)
+                out.print(
+                    &plumb_server::patterns::list(&all.items, &a),
+                    plumb_server::patterns::text,
+                )
             }
             Self::Objects(a) => {
                 let lang = language::parse(a.lang.as_deref())?;

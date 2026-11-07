@@ -58,7 +58,7 @@ pub struct Workspace {
     pub(crate) models: Cached<crate::model::Built>,
     pub(crate) mod_copies: Cached<crate::mods::Copies>,
     pub(crate) thumbnail_seeds: Cached<crate::thumbnail::Seeds>,
-    pub(crate) patterns: Cached<Vec<api::PatternSummary>>,
+    pub(crate) patterns: Cached<crate::patterns::Patterns>,
     /// The temps each shared tree returns results in, over the whole load order.
     results: Cached<sima_program::Results>,
     libraries: Cached<Vec<api::LibrarySummary>>,
