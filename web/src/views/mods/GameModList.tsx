@@ -38,7 +38,7 @@ export function GameModList({ groups }: { groups: GameModGroup[] }) {
                 )}
                 {g.packages.map((p) => (
                   <tr key={p.path}>
-                    <td>
+                    <td className={styles.package}>
                       <button
                         type="button"
                         className={styles.name}

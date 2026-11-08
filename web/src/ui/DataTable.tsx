@@ -1,7 +1,9 @@
 // A table of rows that scrolls in its own box and draws only the rows in view, so a list of thousands costs no more
 // than a screenful. With `selection` it is a grid that keeps the focus (see lib/grid.ts); without, a plain table.
-// Rows may differ in height: `rowHeight` is the estimate, and each row drawn is measured.
-import { useRef, type ReactNode } from "react";
+// Rows may differ in height: `rowHeight` is the estimate, and each row drawn is measured. With `scrollParent` it
+// scrolls with the view around it instead, so a page shows one scrollbar. When the columns don't fit, those with a
+// `drop` rank leave, lowest first; below the width of the rest the table scrolls sideways.
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useGridSelection } from "../lib/grid";
 import styles from "./DataTable.module.css";
@@ -17,6 +19,10 @@ export type Column<T> = {
   title?: string;
   /** Pixels; columns without one share the rest. */
   width?: number;
+  /** The least a column without a `width` takes, in pixels; 160 by default. */
+  minWidth?: number;
+  /** Leaves the table when it is too narrow for every column, lowest rank first. */
+  drop?: number;
   /** Right-aligned digits. */
   numeric?: boolean;
   /** Set on the columns of a sortable table, for assistive technology. */
@@ -54,12 +60,33 @@ type Props<T> = {
   wrap?: boolean;
   /** The table is no narrower than this, scrolling sideways below it. */
   minWidth?: number;
+  /** Scrolls with this element, a scrolling ancestor, instead of in a box of its own. */
+  scrollParent?: RefObject<HTMLElement | null>;
+  /** Where the header sticks in the scrolling element, below anything else stuck there. */
+  stickyTop?: number;
 };
+
+const FLEX_MIN = 160;
+
+const least = <T,>(c: Column<T>) => c.width ?? c.minWidth ?? FLEX_MIN;
+
+/** The columns that fit a width, dropping the ranked ones lowest first. */
+export function fitColumns<T>(columns: readonly Column<T>[], width: number): readonly Column<T>[] {
+  if (!width) return columns;
+  const ranked = columns.filter((c) => c.drop !== undefined).toSorted((a, b) => a.drop! - b.drop!);
+  const gone = new Set<string>();
+  let total = columns.reduce((w, c) => w + least(c), 0);
+  for (const c of ranked) {
+    if (total <= width) break;
+    gone.add(c.id);
+    total -= least(c);
+  }
+  return gone.size ? columns.filter((c) => !gone.has(c.id)) : columns;
+}
 
 export function DataTable<T>({
   label,
   rows,
-  columns,
   rowKey,
   rowHeight,
   rowProps,
@@ -67,19 +94,60 @@ export function DataTable<T>({
   maxHeight,
   wrap,
   minWidth,
+  scrollParent,
+  stickyTop,
+  columns: allColumns,
 }: Props<T>) {
   const scroller = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  // Where the table starts in the scrolling element, when that is an ancestor.
+  const [margin, setMargin] = useState(0);
+  useLayoutEffect(() => {
+    const own = scroller.current;
+    if (!own) return;
+    const seen = new ResizeObserver(() => setWidth(own.clientWidth));
+    seen.observe(own);
+    return () => seen.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const parent = scrollParent?.current;
+    const own = scroller.current;
+    if (!parent || !own) return;
+    const measure = () =>
+      setMargin(Math.round(own.getBoundingClientRect().top - parent.getBoundingClientRect().top + parent.scrollTop));
+    // What's above the table moves it: the view's parts resizing, or parts coming and going.
+    const resized = new ResizeObserver(measure);
+    const watch = () => {
+      resized.disconnect();
+      for (const part of parent.children) resized.observe(part);
+    };
+    const changed = new MutationObserver(() => {
+      watch();
+      measure();
+    });
+    watch();
+    changed.observe(parent, { childList: true });
+    measure();
+    return () => {
+      resized.disconnect();
+      changed.disconnect();
+    };
+  }, [scrollParent]);
+  const columns = fitColumns(allColumns, width);
   const virtual = useVirtualizer({
     count: rows.length,
-    getScrollElement: () => scroller.current,
+    getScrollElement: () => scrollParent?.current ?? scroller.current,
+    scrollMargin: scrollParent ? margin : 0,
     estimateSize: () => rowHeight,
     overscan: 12,
     // A stable id per row keeps measurements when rows are added at the end.
     getItemKey: (index) => rowKey(rows[index], index),
   });
   const items = virtual.getVirtualItems();
-  const top = items[0]?.start ?? 0;
-  const bottom = virtual.getTotalSize() - (items.at(-1)?.end ?? 0);
+  const shift = virtual.options.scrollMargin;
+  const top = items.length ? items[0].start - shift : 0;
+  const bottom = items.length ? virtual.getTotalSize() - (items.at(-1)!.end - shift) : 0;
+  const narrowest = columns.reduce((w, c) => w + least(c), 0);
 
   const grid = useGridSelection({
     id: selection?.id ?? label,
@@ -90,7 +158,8 @@ export function DataTable<T>({
       virtual.scrollToIndex(index);
     },
     open: (row) => selection?.open(row),
-    page: () => Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / rowHeight) - 1),
+    page: () =>
+      Math.max(1, Math.floor(((scrollParent?.current ?? scroller.current)?.clientHeight ?? 0) / rowHeight) - 1),
   });
 
   return (
@@ -98,12 +167,17 @@ export function DataTable<T>({
       ref={scroller}
       className={styles.scroller}
       data-bounded={maxHeight ? "" : undefined}
+      data-inline={scrollParent ? "" : undefined}
       style={maxHeight ? { maxHeight } : undefined}
     >
       <table
         className={styles.table}
         data-wrap={wrap || undefined}
-        style={{ minWidth, ["--row-height" as string]: `${rowHeight}px` }}
+        style={{
+          minWidth: Math.max(minWidth ?? 0, narrowest),
+          ["--row-height" as string]: `${rowHeight}px`,
+          ["--sticky-top" as string]: stickyTop ? `${stickyTop}px` : undefined,
+        }}
         aria-label={label}
         aria-rowcount={rows.length + 1}
         {...(selection ? grid.grid : {})}

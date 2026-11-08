@@ -1,6 +1,7 @@
 // The installed mods, toward the compatibility goal: the game folder's mods, then every user package in load order
 // with what it adds, what it overrides in the game and what it shares with other mods, and for one package each of
 // those keys, which copy the game uses and a comparison with the copy beneath.
+import { useRef } from "react";
 import { useGameMods, useMods } from "../../lib/queries";
 import { navigate } from "../../route";
 import { LocationBar } from "../../ui/LocationBar";
@@ -26,6 +27,7 @@ export function ModsPage({ path, show, group }: { path?: string; show?: "conflic
   const mod = path ? byPath.get(path) : undefined;
   const game = useGameMods().data?.groups ?? [];
   const list = !path && !show;
+  const scroller = useRef<HTMLDivElement>(null);
   return (
     <div className={styles.view}>
       <LocationBar
@@ -43,7 +45,7 @@ export function ModsPage({ path, show, group }: { path?: string; show?: "conflic
           />
         )}
       </LocationBar>
-      <div className={styles.scroller}>
+      <div ref={scroller} className={styles.scroller}>
         <QueryState query={mods} loading="Reading every mod" className={styles.note} />
         {list && game.length > 0 && <GameModList groups={game} />}
         {mods.data && !packages.length && (
@@ -52,10 +54,12 @@ export function ModsPage({ path, show, group }: { path?: string; show?: "conflic
         {mods.data && list && packages.length > 0 && game.length > 0 && (
           <section aria-label="In Downloads">
             <h2 className={styles.partHead}>In Downloads</h2>
-            <ModList packages={packages} />
+            <ModList packages={packages} scrollParent={scroller} />
           </section>
         )}
-        {mods.data && list && packages.length > 0 && !game.length && <ModList packages={packages} />}
+        {mods.data && list && packages.length > 0 && !game.length && (
+          <ModList packages={packages} scrollParent={scroller} />
+        )}
         {mods.data && !path && show === "conflicts" && <ConflictList nameOf={nameOf} group={group} />}
         {path && mods.data && !mod && <Note className={styles.note}>No mod at {path}</Note>}
         {mod && <ModDetailView mod={mod} nameOf={nameOf} />}

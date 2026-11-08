@@ -29,6 +29,17 @@
   font-size: var(--fs-md);
 }
 
+/* Stuck above a list's header while the list scrolls under it; ModList's CONTROLS_HEIGHT. */
+.controls[data-sticky] {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  height: 52px;
+  padding-block: 0;
+  background: var(--bg);
+}
+
 .controls > fieldset {
   margin-left: 0;
 }
@@ -62,6 +73,10 @@
 .table th:first-child,
 .table td:first-child {
   padding-left: 22px;
+}
+
+.package {
+  min-width: 200px;
 }
 
 .num {
