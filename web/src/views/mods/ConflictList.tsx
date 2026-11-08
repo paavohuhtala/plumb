@@ -197,7 +197,6 @@ function resourceColumns({
       id: "type",
       header: "Type",
       width: 70,
-      drop: 2,
       className: styles.type,
       cell: (k) => <TypeName name={k.type_name} />,
     },
@@ -207,7 +206,6 @@ function resourceColumns({
       id: "category",
       header: "Category",
       width: 90,
-      drop: 1,
       className: styles.dim,
       cell: (k) => categoryName(k.category),
     });
