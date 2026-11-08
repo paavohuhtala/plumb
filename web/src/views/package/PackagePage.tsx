@@ -97,7 +97,7 @@ function entryColumns(named: boolean, resources: boolean): Column<Entry>[] {
           },
         ]
       : []),
-    { id: "group", header: "Group", width: 110, className: styles.code, cell: (e) => hexDigits(e.group) },
+    { id: "group", header: "Group", width: 110, drop: 2, className: styles.code, cell: (e) => hexDigits(e.group) },
     { id: "instance", header: "Instance", width: 110, className: styles.code, cell: (e) => hexDigits(e.instance) },
     ...(resources
       ? [
@@ -105,6 +105,7 @@ function entryColumns(named: boolean, resources: boolean): Column<Entry>[] {
             id: "resource",
             header: "Resource",
             width: 110,
+            drop: 1,
             className: styles.code,
             cell: (e: Entry) => (e.resource ? hexDigits(e.resource) : ""),
           },
@@ -114,6 +115,7 @@ function entryColumns(named: boolean, resources: boolean): Column<Entry>[] {
       id: "size",
       header: "Size",
       width: 100,
+      drop: 3,
       numeric: true,
       cell: (e) => (e.size === null ? "Unreadable" : num(e.size)),
     },

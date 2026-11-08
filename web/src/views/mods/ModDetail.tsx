@@ -34,7 +34,14 @@ function keyColumns(title: string, nameOf: (p: string) => string): Column<ModKey
         </span>
       ),
     },
-    { id: "type", header: "Type", width: 80, className: styles.type, cell: (k) => <TypeName name={k.type_name} /> },
+    {
+      id: "type",
+      header: "Type",
+      width: 80,
+      drop: 1,
+      className: styles.type,
+      cell: (k) => <TypeName name={k.type_name} />,
+    },
     {
       id: "status",
       header: "Copy in use",
