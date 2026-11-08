@@ -156,9 +156,38 @@ Careers, outfits and save data each need format research before they get views.
 
 ### Web UI
 
-- **Shell**: fixed regions with resizable splitters, as in VS Code (mockup 02); tabs in the editor area drag to split it, and panel tabs move between the bottom panel and the inspector. Left: explorers for Project, Game and User content, search and bookmarks. Centre: tabs of entity views. Right: inspector (properties, override stack, annotations). Bottom: cross-references, problems, build output, agent activity (tools called and files touched by connected agents).
+- **Shell**: fixed regions with resizable splitters, as in VS Code (mockup 02); tabs in the editor area drag to split it, and panel tabs move between the bottom panel and the inspector. Left: the sidebar views of [Browsing](#browsing), search and bookmarks. Centre: tabs of entity views. Right: inspector (properties, override stack, annotations). Bottom: cross-references, problems, build output, agent activity (tools called and files touched by connected agents).
 - **Navigation** in the style of IDA and Binary Ninja: go to anything (`Ctrl+P` over names, hex instances, GUIDs and string text), back and forward history, bookmarks, cross-references of whatever is under the cursor, a command palette for every action.
 - **Building blocks**: React + Vite + TypeScript, TanStack Query for server state, Zustand for client state (layout, tabs, selection, navigation history), TanStack Virtual and Table for long lists, Base UI for popovers, menus, dialogs and form fields, cmdk for go to anything, react-resizable-panels for the splitters and the editor area's tabsets, three.js for models. Code views are Plumb's own: virtualized lines of tokens from the backend, read-only, so the decorations the tree view needs (jump arrows, inline values, comment rows) are plain components. Graphs are laid out by ELK in a worker and drawn as SVG. API types are defined in Rust and generated for TypeScript. Conventions are in [web/README.md](../web/README.md).
+
+#### Browsing
+
+Game data is seen three ways, and each has its own sidebar view and lists:
+
+| Axis | Levels | Examples |
+|---|---|---|
+| **Source**: where it comes from | origin, source, file | Maxis › Seasons › `objects.package`; Downloads › Hacks › `foo.package`; the project |
+| **Content**: what it means to the game | kind, entity | objects, libraries, floor and wall patterns, careers |
+| **Resources**: how it is stored | type, key | BHAV, OBJD, TXTR |
+
+Saves are a fourth world beside them: neighbourhoods with their lots, families and sims, the neighbourhood templates in the install, and sims saved from Create a Sim, none of them part of a source.
+
+- **Entities use resources**; they don't own them, since objects share textures, libraries and strings. An entity page lists the resources it uses, a resource page the entities using it (from the reference index), and both show each resource's source.
+- **A mod is a package.** People group packages into folders by mod and by theme alike, so nothing tells which packages ship together; a mod and its package are one source page. Its tabs: Overview (the entities it adds and changes), Resources (the Resources table for this source), Conflicts (what it overrides, who it collides with, its lints) and, for a folder or a known mod of several packages in the game folder, Files. A Maxis pack has the same page with Changes (its pack history) in place of Conflicts.
+- **Catalog is how the player sees things, Objects what they are.** Catalog groups Buy and Build mode as the game does, floors, walls and modular stairs included; Objects lists every object, those outside the catalog too.
+- **Filters show where they apply.** Content and Resources lists carry the same Source filter in their toolbar (everything, Maxis, mods, one pack or mod; `source=` in the route), and a source's page shows those lists with the source fixed.
+
+**Your game** is the workspace (the title bar's picker, which becomes the project picker), and its page the overview every view links back to: the install, the index, the packs, each opening its source page, and the places to start. With a project open it describes the project.
+
+Sidebar views, one activity bar icon each:
+
+1. **Content**: Catalog (Buy mode, Build mode), Objects (all, not in the catalog) and the semi-global libraries. Further kinds join as they get pages; what a kind such as Code offers over a list of its resources is decided per kind.
+2. **Resources**: All resources, then families (Code, Tuning, Strings, Objects, Models, Textures, Other), each expanding to its types with counts; every row opens the Resources table.
+3. **Sources**: Maxis (base game and each pack), Mods (all mods, conflicts, the mods in the game folder, then the Downloads folders as the user sorted them, each opening the mod list filtered to it) and the project. A toggle shows files instead: every package by folder.
+4. **Saves**: neighbourhoods, templates, saved sims.
+5. **Docs**: the language reference, guides, formats and the game's Lua API.
+
+**The Resources table** lists the winning copy of every key. Columns: Type (when more than one is shown), Group (with its object or library name), Instance, Name, Source (the pack for Maxis content, the mod for user content, linked), and size. Filtering, sorting and paging run in the daemon, and the filters are the route (`/resources?type=&group=&source=&q=`), so any list is a link: the type and group in a resource's location bar and inspector open the table of that type or group. Picking one type drops the Type column and adds that type's columns and filters, read from per-type fields the index stores per content: a BHAV's args, locals, nodes and callers, an OBJD's catalog name, price and kind, a string table's entries and first string, a texture's format, size and mips. The text filter takes names, keys and GUIDs, as go to anything does: a GUID lists the object's OBJD first, then the resources and entities that refer to it. A package page's resource list is this table with the package fixed.
 
 Views, in the order they are built:
 

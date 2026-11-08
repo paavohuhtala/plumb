@@ -1,0 +1,520 @@
+<title>PlumbEd Browsing</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Unbounded:wght@500;600&family=Martian+Mono:wght@400;500&display=swap">
+<style>
+/* Browsing: Content, Resources, Sources and Saves as sidebar views, Your game as their overview, a source page per pack or mod,
+   and the Resources table of every winning resource, specialised when one type is picked. Pearl tokens as in 02–05. */
+:root {
+  --bg: #f4f5f9; --chrome: #e3e5ee; --panel: #eceef5; --panel2: #e6e8f0; --line: #c6cada; --line-soft: #d8dbe6;
+  --text: #241f3a; --muted: #5e5878; --accent: #f2640f; --on-accent: #ffffff; --sel: rgba(242, 100, 15, .1); --sel-strong: rgba(242, 100, 15, .18);
+  --link: #4a3fc0; --ok: #4c8a00; --live: #7ac70c; --warn: #b26d00;
+  --gloss: rgba(255, 255, 255, .85); --shade: rgba(36, 31, 58, .12);
+  --page: #dfe2ec;
+  --ui: "Figtree", system-ui, sans-serif; --label: "Unbounded", "Figtree", sans-serif; --code: "Martian Mono", ui-monospace, monospace;
+  --r: 9px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1d1931; --chrome: #17142a; --panel: #252040; --panel2: #1a1630; --line: #3c3660; --line-soft: #302a50;
+    --text: #eeedf7; --muted: #a9a4c8; --accent: #ff8a3d; --on-accent: #1d1931; --sel: rgba(255, 138, 61, .13); --sel-strong: rgba(255, 138, 61, .22);
+    --link: #b6a8ff; --ok: #a6e22e; --live: #a6e22e; --warn: #ffc14d;
+    --gloss: rgba(255, 255, 255, .07); --shade: rgba(0, 0, 0, .4);
+    --page: #120f22; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1d1931; --chrome: #17142a; --panel: #252040; --panel2: #1a1630; --line: #3c3660; --line-soft: #302a50;
+  --text: #eeedf7; --muted: #a9a4c8; --accent: #ff8a3d; --on-accent: #1d1931; --sel: rgba(255, 138, 61, .13); --sel-strong: rgba(255, 138, 61, .22);
+  --link: #b6a8ff; --ok: #a6e22e; --live: #a6e22e; --warn: #ffc14d;
+  --gloss: rgba(255, 255, 255, .07); --shade: rgba(0, 0, 0, .4);
+  --page: #120f22; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font-family: var(--ui); font-size: 14px; line-height: 1.45; }
+.page { display: flex; flex-direction: column; gap: 18px; padding: 20px 16px 60px; }
+.page-head { max-width: 1600px; width: 100%; margin: 0 auto; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 10px 24px; }
+.page-head h1 { margin: 0; font-family: var(--label); font-size: 20px; font-weight: 600; }
+.page-head p { margin: 4px 0 0; color: var(--muted); max-width: 80ch; }
+.pbtn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--text); cursor: pointer; box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); }
+.scroller { overflow-x: auto; max-width: 1600px; width: 100%; margin: 0 auto; border-radius: 12px; }
+
+/* App frame */
+.app { min-width: 1120px; height: 740px; display: grid; grid-template-columns: 44px 260px 1fr 270px; grid-template-rows: 38px 1fr 26px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: 0 8px 30px var(--shade); }
+.titlebar { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 0 10px; background: var(--chrome); border-bottom: 1px solid var(--line); }
+.picker { all: unset; cursor: pointer; display: flex; gap: 6px; align-items: center; font-weight: 600; font-size: 13px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); }
+.picker[aria-current="true"] { border-color: var(--accent); }
+.goto { margin: 0 auto; width: 340px; padding: 4px 12px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); color: var(--muted); font-size: 12.5px; box-shadow: inset 0 1px 2px var(--shade); }
+.activity { background: var(--chrome); border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 6px; }
+.act { all: unset; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; cursor: pointer; color: var(--muted); }
+.act svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.act:hover { background: var(--sel); color: var(--text); }
+.act[aria-current="true"] { background: var(--bg); color: var(--accent); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 3px var(--shade); }
+.act.docs { margin-top: auto; margin-bottom: 8px; }
+.side { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding-bottom: 12px; }
+.side-title { display: flex; align-items: center; font-family: var(--label); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 10px 12px 6px; }
+.seg { margin-left: auto; display: flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; font-family: var(--ui); text-transform: none; letter-spacing: 0; }
+.seg button { all: unset; cursor: pointer; padding: 1px 8px; font-size: 11.5px; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.sec-h { all: unset; display: flex; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; padding: 6px 10px; font-weight: 600; font-size: 12.5px; cursor: pointer; border-top: 1px solid var(--line-soft); }
+.sec-h .n, .row .n { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 12px; font-variant-numeric: tabular-nums; }
+.tw { width: 12px; color: var(--muted); font-size: 10px; text-align: center; flex: none; }
+ul.tree { list-style: none; margin: 0; padding: 0 0 4px; }
+.row { all: unset; display: flex; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; padding: 3px 10px 3px calc(10px + var(--d, 0) * 14px); font-size: 13px; cursor: pointer; border-radius: 6px; }
+.row:hover { background: var(--sel); }
+.row[aria-current="true"] { background: var(--sel-strong); }
+.row .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.muted .t { color: var(--muted); }
+
+.main { display: flex; flex-direction: column; min-width: 0; }
+.tabs { display: flex; background: var(--chrome); border-bottom: 1px solid var(--line); height: 34px; flex: none; }
+.tab { display: flex; align-items: center; padding: 0 14px; font-size: 13px; border-right: 1px solid var(--line); font-style: italic; }
+.loc { display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--line-soft); font-size: 13px; flex-wrap: wrap; flex: none; }
+.loc .sep { color: var(--muted); }
+.lk { all: unset; color: var(--link); cursor: pointer; }
+.lk:hover { text-decoration: underline; }
+.mono { font-family: var(--code); font-size: 12px; }
+.ptabs { display: flex; gap: 2px; padding: 0 14px; border-bottom: 1px solid var(--line-soft); flex: none; }
+.ptabs button { all: unset; cursor: pointer; padding: 7px 12px; font-size: 13px; color: var(--muted); border-bottom: 2px solid transparent; }
+.ptabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+
+.tools { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line-soft); align-items: center; flex: none; }
+.field { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; background: var(--panel2); min-width: 240px; box-shadow: inset 0 1px 2px var(--shade); }
+.field input { all: unset; flex: 1; font-size: 13px; }
+select.sel { font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--text); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); }
+label.chk { display: flex; gap: 5px; align-items: center; font-size: 13px; }
+.count { margin-left: auto; color: var(--muted); font-size: 12.5px; }
+.fixed { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--sel); font-size: 13px; }
+
+.scrollpane { flex: 1; overflow: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th { position: sticky; top: 0; background: var(--panel); text-align: left; font-weight: 600; font-size: 12px; color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+td { padding: 4px 10px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+tr[data-row] { cursor: default; }
+tr:hover td { background: var(--sel); }
+tr[aria-selected="true"] td { background: var(--sel-strong); }
+.typ { font-family: var(--code); font-size: 11.5px; }
+.dim { color: var(--muted); }
+.why { color: var(--muted); font-size: 12px; }
+
+.pagebody { padding: 16px 20px; display: flex; flex-direction: column; gap: 18px; }
+.pagebody h2 { font-family: var(--label); font-size: 17px; margin: 0; }
+.pagebody h3 { font-family: var(--label); font-size: 12px; margin: 0 0 8px; letter-spacing: .02em; }
+.facts { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; }
+.facts div { display: flex; flex-direction: column; }
+.facts dt { color: var(--muted); font-size: 12px; }
+.facts dd { margin: 0; font-weight: 600; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.card { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 3px var(--shade); }
+.card:hover { border-color: var(--accent); }
+.card b { font-size: 13.5px; }
+.card span { color: var(--muted); font-size: 12.5px; }
+
+.insp { background: var(--panel); border-left: 1px solid var(--line); padding: 12px; overflow-y: auto; font-size: 13px; }
+.insp h3 { font-family: var(--label); font-size: 12px; margin: 0 0 8px; letter-spacing: .02em; }
+.kv { display: grid; grid-template-columns: 74px 1fr; gap: 4px 8px; margin: 0 0 14px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+.status { grid-column: 1 / -1; background: var(--chrome); border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 8px; padding: 0 12px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--live); }
+.empty { padding: 24px 20px; color: var(--muted); }
+
+.notes { max-width: 1600px; width: 100%; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.note { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; box-shadow: inset 0 1px 0 var(--gloss); }
+.note h2 { font-family: var(--label); font-size: 13px; margin: 0 0 6px; }
+.note ul { margin: 0; padding-left: 18px; }
+.note li { margin: 3px 0; }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-content" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-res" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="2.5"/><path d="M4 5.5v13c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5v-13"/><path d="M4 12c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5"/></symbol>
+  <symbol id="i-src" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8l9 5 9-5Z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></symbol>
+  <symbol id="i-saves" viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></symbol>
+  <symbol id="i-docs" viewBox="0 0 24 24"><path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H11v17H5.5A1.5 1.5 0 0 1 4 18.5Z"/><path d="M20 4.5A1.5 1.5 0 0 0 18.5 3H13v17h5.5a1.5 1.5 0 0 0 1.5-1.5Z"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+</svg>
+
+<div class="page">
+  <header class="page-head">
+    <div>
+      <h1>Browsing: content, resources, sources, saves</h1>
+      <p>Game data seen three ways, each a sidebar view: Content (what things are to the game), Resources (how they are stored) and Sources (where they come from), with Saves as a world of its own and Your game as the overview of them all. A mod and its package are one source page. Click the activity bar, sidebar rows, a mod in the Source column, the type picker, and try the GUID <span class="mono">0x6C2E91F0</span> in the Resources filter. Library and tree names are from the game; counts, folders and mods are illustrative.</p>
+    </div>
+    <button type="button" class="pbtn" id="theme">Dark mode</button>
+  </header>
+
+  <div class="scroller">
+    <div class="app">
+      <div class="titlebar">
+        <button type="button" class="picker" data-go='{"view":"home"}' id="picker"><svg class="ico" width="15" height="15" style="fill:none;stroke:currentColor;stroke-width:1.7"><use href="#i-home"/></svg>Your game</button>
+        <div class="goto">Go to anything (Ctrl P)</div>
+      </div>
+      <nav class="activity" id="activity" aria-label="Sidebar views"></nav>
+      <aside class="side" id="side" aria-label="Sidebar"></aside>
+      <section class="main" id="main"></section>
+      <aside class="insp" id="insp" aria-label="Inspector"></aside>
+      <div class="status"><span class="dot"></span>Game and 900 user packages indexed</div>
+    </div>
+  </div>
+
+  <section class="notes">
+    <article class="note"><h2>Three axes, five views</h2><ul>
+      <li>Content: Catalog as the game groups it (floors, walls and stairs under Build mode), Objects as what they are, libraries.</li>
+      <li>Resources: families expanding to types with counts; every row opens the one table.</li>
+      <li>Sources: Maxis packs, mods by Downloads folder, the project; or every package as files.</li>
+      <li>Saves: neighbourhoods, the install's templates, sims saved from Create a Sim.</li>
+      <li>Docs at the bottom, with the Lua API.</li>
+    </ul></article>
+    <article class="note"><h2>Your game</h2><ul>
+      <li>The title bar's picker is the workspace and opens its overview; with a project open it becomes the project.</li>
+      <li>The overview links into every view: packs to their source pages, places to start.</li>
+    </ul></article>
+    <article class="note"><h2>Source pages</h2><ul>
+      <li>A mod is its package: one page with Overview, Resources and Conflicts.</li>
+      <li>A Maxis pack has the same page with Changes in place of Conflicts, and Files for its packages.</li>
+      <li>Resources here is the Resources table with the source fixed.</li>
+    </ul></article>
+    <article class="note"><h2>Resources table</h2><ul>
+      <li>Type, Group, Instance, Name, Source, Bytes; one type picked adds its own columns and filters.</li>
+      <li>Source is the pack for Maxis content and the mod, linked, for user content. The Source filter is in the toolbar, where it applies.</li>
+      <li>A GUID in the filter lists the object's OBJD first, then everything referring to it.</li>
+      <li>Every filter is in the URL; the type and group in a resource's location bar link here.</li>
+    </ul></article>
+  </section>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fmt = n => n.toLocaleString("en");
+
+const LIBS = { "7F92832C": "TelevisionGlobals", "7F61CD20": "VideoGame_Globals", "7FAE06B0": "SofaGlobals", "7FD46CD0": "Global", "7F01EC29": "PersonGlobals", "7F4437F2": "BedGlobals" };
+const FAMILIES = [
+  ["code", "Code", ["BHAV", "objLua", "globalObjLua"]],
+  ["tuning", "Tuning", ["BCON", "TTAB", "OBJf", "GLOB", "TPRP", "TRCN"]],
+  ["strings", "Strings", ["STR#", "CTSS", "TTAs"]],
+  ["objects", "Objects", ["OBJD", "XOBJ", "OBJT"]],
+  ["models", "Models", ["CRES", "SHPE", "GMND", "GMDC", "ANIM"]],
+  ["textures", "Textures", ["TXTR", "TXMT", "LIFO", "IMG"]],
+];
+const TYPES = {
+  BHAV: [96412, "A SimAntics tree"], objLua: [212, "A compiled object Lua script"], globalObjLua: [61, "A compiled global Lua script"],
+  BCON: [14820, "A table of constants"], TTAB: [6210, "An object's interactions"], OBJf: [5730, "An object's event hooks"], GLOB: [5102, "A link to a semi-global library"], TPRP: [41110, "Names of a tree's parameters and locals"], TRCN: [9810, "Names of a constant table's entries"],
+  "STR#": [62340, "A string table"], CTSS: [6012, "Catalog strings"], TTAs: [5980, "Interaction names"],
+  OBJD: [11240, "An object definition"], XOBJ: [2810, "A catalog record for floors and walls"], OBJT: [180, "Object type info"],
+  CRES: [18920, "A scene graph resource node"], SHPE: [19110, "A shape"], GMND: [19200, "A geometry node"], GMDC: [19050, "A mesh"], ANIM: [41920, "An animation"],
+  TXTR: [58730, "A texture"], TXMT: [44120, "A material"], LIFO: [21400, "A large texture mip"], IMG: [3110, "An image"],
+  NREF: [5400, "A name reference"], SLOT: [4800, "Routing slots"], VERS: [1200, "A version"],
+};
+const famOf = t => (FAMILIES.find(f => f[2].includes(t)) || ["other"])[0];
+const famName = f => f === "other" ? "Other" : FAMILIES.find(x => x[0] === f)[1];
+const famTypes = f => f === "other" ? Object.keys(TYPES).filter(t => famOf(t) === "other") : FAMILIES.find(x => x[0] === f)[2];
+const ALL = Object.values(TYPES).reduce((n, t) => n + t[0], 0);
+
+// Sources: Maxis packs and mods (a mod is its package).
+const PACKS = ["Base game", "University", "Nightlife", "Open for Business", "Pets", "Seasons", "Bon Voyage", "FreeTime", "Apartment Life", "Mansion & Garden Stuff"];
+const MODS = {
+  "Hacks/better_tv_moods.package": { name: "better_tv_moods", folder: "Downloads/Hacks", adds: 3, over: 4, conflicts: 1 },
+  "Gameplay/Tweaks/console_price_fix.package": { name: "console_price_fix", folder: "Downloads/Gameplay/Tweaks", adds: 0, over: 1, conflicts: 0 },
+  "Decor/retro_tv_recolour.package": { name: "retro_tv_recolour", folder: "Downloads/Decor", adds: 6, over: 0, conflicts: 0 },
+};
+const src = s => MODS[s] ? { mod: s } : { pack: s };
+
+const TREES = [
+  ["7F92832C", "2019", "TV - Start Watching", 3, 6, 41, 12, "Hacks/better_tv_moods.package"], ["7F92832C", "201D", "TV - Change Channel - Tolerance", 1, 3, 18, 2, "Base game"],
+  ["7F92832C", "2024", "TV - Do Watch - Skill Mood Check", 0, 4, 26, 3, "Hacks/better_tv_moods.package"], ["7F92832C", "2025", "TV - Change Channel If Needed", 0, 2, 12, 5, "Nightlife"],
+  ["7F92832C", "202D", "TV - Channel Changed - Do Reaction", 1, 2, 22, 1, "Base game"], ["7F92832C", "202E", "TV - Channel Changed - Facial Expression", 1, 1, 9, 1, "Seasons"],
+  ["7F92832C", "2030", "TV - Route To Slot", 2, 3, 15, 7, "Base game"], ["7F92832C", "207E", "TV - Movie - Make Menu - TEST", 0, 1, 6, 0, "Apartment Life"],
+  ["7F92832C", "200D", "Function - Init - Television", 0, 2, 34, 18, "Hacks/better_tv_moods.package"], ["7F61CD20", "200C", "TV - Get Available", 0, 2, 11, 9, "Base game"],
+  ["7F61CD20", "200E", "TV - Use Rating", 1, 1, 7, 4, "University"], ["7F61CD20", "200F", "TV - Set In Use", 1, 0, 5, 6, "Base game"],
+  ["7F61CD20", "2012", "TV - Clear Use", 0, 0, 4, 6, "Base game"], ["7F61CD20", "2034", "TV - Find Place to Watch", 0, 5, 31, 3, "FreeTime"],
+  ["7FAE06B0", "204D", "CT - Sofa - Lounge - Watch TV - Start", 0, 3, 19, 2, "Base game"],
+];
+const rows = [];
+TREES.forEach(([g, i, n, a, l, nodes, callers, s]) => rows.push({ type: "BHAV", group: g, inst: i, name: n, src: s, size: 12 + nodes * 12, extra: { args: a, locals: l, nodes, callers }, refs: i === "2019" || i === "2030" ? "0x6C2E91F0" : null }));
+[["7F92832C", "1000", "TV tuning", 24, "Hacks/better_tv_moods.package"], ["7F92832C", "1001", "Channel motives", 8, "Base game"], ["7F61CD20", "1003", "Game tuning", 16, "Gameplay/Tweaks/console_price_fix.package"]].forEach(([g, i, n, e, s]) => rows.push({ type: "BCON", group: g, inst: i, name: n, src: s, size: 4 + e * 2, extra: { entries: e } }));
+[["7F92832C", "012D", "Television dialogs", 46, "Your Sim's TV is broken.", "Base game"], ["7F92832C", "0085", "Model names", 3, "tvconsole", "Base game"], ["7FD46CD0", "0136", "Global dialogs", 512, "Are you sure?", "Seasons"]].forEach(([g, i, n, e, f, s]) => rows.push({ type: "STR#", group: g, inst: i, name: n, src: s, size: e * 40, extra: { entries: e, first: f } }));
+[["7F92832C", "41A7", "Trottco 27\" MultiVid IV", "0x6C2E91F0", 85, "Base game"], ["7F92832C", "41A8", "SoMa Wall-Eye Flat Panel", "0x2B91A0C4", 2900, "Nightlife"], ["7F61CD20", "41B0", "Gametastic! Game Console", "0x7C1E6A02", 249, "Gameplay/Tweaks/console_price_fix.package"]].forEach(([g, i, n, guid, p, s]) => rows.push({ type: "OBJD", group: g, inst: i, name: n, src: s, size: 476, guid, extra: { price: p, otype: "Normal" } }));
+rows.push({ type: "TTAB", group: "7F92832C", inst: "1000", name: "Trottco 27\" MultiVid IV interactions", src: "Base game", size: 1880, refs: "0x6C2E91F0", extra: {} });
+[["1C0532FA", "FF4F5110", "tvconsole_screen_txtr", "DXT1", "256×256", 9, "Decor/retro_tv_recolour.package"], ["1C0532FA", "FF4F5111", "tvconsole_body_txtr", "DXT5", "512×512", 10, "Base game"]].forEach(([g, i, n, f, d, m, s]) => rows.push({ type: "TXTR", group: g, inst: i, name: n, src: s, size: f === "DXT1" ? 43704 : 349552, extra: { format: f, dims: d, mips: m } }));
+
+const TYPECOLS = {
+  BHAV: [["Args", r => r.extra.args, 1], ["Locals", r => r.extra.locals, 1], ["Nodes", r => r.extra.nodes, 1], ["Callers", r => r.extra.callers, 1]],
+  BCON: [["Entries", r => r.extra.entries, 1]],
+  "STR#": [["Entries", r => r.extra.entries, 1], ["First string", r => esc(r.extra.first), 0]],
+  OBJD: [["Price", r => "§" + fmt(r.extra.price), 1], ["Kind", r => r.extra.otype, 0]],
+  TXTR: [["Format", r => r.extra.format, 0], ["Size", r => r.extra.dims, 0], ["Mips", r => r.extra.mips, 1]],
+};
+const TYPEFILTERS = {
+  BHAV: `<label class="chk"><input type="checkbox">Never called</label>`,
+  OBJD: `<select class="sel" aria-label="Kind"><option>Any kind</option><option>Normal</option><option>Person</option><option>Door</option><option>Window</option></select>`,
+  TXTR: `<select class="sel" aria-label="Format"><option>Any format</option><option>DXT1</option><option>DXT3</option><option>DXT5</option><option>Raw</option></select>`,
+  "STR#": `<label class="chk"><input type="checkbox">Has translations</label>`,
+};
+
+const S = {
+  side: "resources", files: false,
+  route: { view: "resources", family: "", type: "BHAV", group: "", source: "" },
+  tab: "overview", sel: 0, q: "",
+  open: { catalog: true, buy: true, build: false, objects: true, maxis: true, mods: true, downloads: true, "Downloads/Gameplay": false, hoods: true },
+};
+const RES_DEFAULT = { view: "resources", family: "", type: "", group: "", source: "" };
+function go(r) { S.route = r.view === "resources" ? { ...RES_DEFAULT, ...r } : r; S.sel = 0; if (r.view === "source") S.tab = r.tab ?? "overview"; render(); }
+
+// ---------- Activity bar ----------
+const VIEWS = [["content", "Content", "i-content"], ["resources", "Resources", "i-res"], ["sources", "Sources", "i-src"], ["saves", "Saves", "i-saves"]];
+function activityHtml() {
+  return VIEWS.map(([k, n, i]) => `<button type="button" class="act" data-side="${k}" aria-label="${n}" title="${n}" aria-current="${S.side === k}"><svg><use href="#${i}"/></svg></button>`).join("")
+    + `<button type="button" class="act docs" data-side="docs" aria-label="Docs" title="Docs" aria-current="${S.side === "docs"}"><svg><use href="#i-docs"/></svg></button>`;
+}
+
+// ---------- Sidebars ----------
+const row = (d, label, n, go, cur, opts = {}) => `<li><button type="button" class="row ${opts.muted ? "muted" : ""}" style="--d:${d}" ${go ? `data-go='${JSON.stringify(go)}'` : ""} ${opts.title ? `title="${esc(opts.title)}"` : ""} aria-current="${!!cur}">${opts.tw !== undefined ? `<span class="tw" data-tog="${opts.tw}">${S.open[opts.tw] ? "▾" : "▸"}</span>` : `<span class="tw"></span>`}<span class="t">${esc(label)}</span>${n !== "" ? `<span class="n">${typeof n === "number" ? fmt(n) : n}</span>` : ""}</button></li>`;
+const sec = (k, t, n) => `<button type="button" class="sec-h" data-tog="${k}"><span class="tw">${S.open[k] ? "▾" : "▸"}</span>${t}<span class="n">${n}</span></button>`;
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function contentSide() {
+  const R = S.route, isObj = c => R.view === "objects" && R.cat === c;
+  return `<div class="side-title">Content</div>
+  ${sec("catalog", "Catalog", "")}
+  ${S.open.catalog ? `<ul class="tree">
+    ${row(0, "Buy mode", 3912, { view: "objects", cat: "Buy mode" }, isObj("Buy mode"), { tw: "buy" })}
+    ${S.open.buy ? ["Seating", "Surfaces", "Decorative", "Electronics", "Appliances", "Plumbing", "Lighting", "Hobbies", "Miscellaneous"].map((c, i) => row(1, c, [612, 498, 1204, 412, 303, 221, 340, 188, 134][i], { view: "objects", cat: c }, isObj(c))).join("") : ""}
+    ${row(0, "Build mode", 2730, { view: "objects", cat: "Build mode" }, isObj("Build mode"), { tw: "build" })}
+    ${S.open.build ? [["Doors and windows", 412], ["Floors", 520], ["Walls", 610], ["Stairs", 88], ["Garden", 210], ["Fireplaces", 41]].map(([c, n]) => row(1, c, n, { view: "objects", cat: c }, isObj(c))).join("") : ""}
+  </ul>` : ""}
+  ${sec("objects", "Objects", "11,240")}
+  ${S.open.objects ? `<ul class="tree">
+    ${row(0, "All objects", 11240, { view: "objects", cat: "All objects" }, isObj("All objects"))}
+    ${row(0, "Not in the catalog", 5488, { view: "objects", cat: "Not in the catalog" }, isObj("Not in the catalog"))}
+  </ul>` : ""}
+  ${sec("libs", "Libraries", "186")}
+  ${S.open.libs ? `<ul class="tree">${Object.entries(LIBS).map(([g, n]) => row(0, n, "", { view: "resources", group: g }, false)).join("")}</ul>` : ""}`;
+}
+
+function resourcesSide() {
+  const R = S.route, here = R.view === "resources" && !R.group && !R.source;
+  return `<div class="side-title">Resources</div><ul class="tree">
+    ${row(0, "All resources", ALL, { view: "resources" }, here && !R.family && !R.type)}
+    ${[...FAMILIES.map(f => f[0]), "other"].map(f => {
+      const types = famTypes(f), n = types.reduce((s, t) => s + TYPES[t][0], 0);
+      return row(0, famName(f), n, { view: "resources", family: f }, here && R.family === f && !R.type, { tw: "f-" + f, title: types.join(", ") })
+        + (S.open["f-" + f] ? types.toSorted((a, b) => TYPES[b][0] - TYPES[a][0]).map(t => row(1, t, TYPES[t][0], { view: "resources", type: t }, here && R.type === t, { title: TYPES[t][1] })).join("") : "");
+    }).join("")}
+  </ul>`;
+}
+
+function sourcesSide() {
+  const R = S.route, isMods = f => R.view === "mods" && R.folder === f, isSrc = s => R.view === "source" && R.source === s;
+  const head = `<div class="side-title">Sources<span class="seg"><button data-files="0" aria-pressed="${!S.files}">Sources</button><button data-files="1" aria-pressed="${S.files}">Files</button></span></div>`;
+  if (S.files) return head + `<ul class="tree">
+    ${row(0, "Install", 6402, null, false, { tw: "fi" })}
+    ${row(1, "TSData/Res/Objects", 1, null, false)}
+    ${row(1, "Fun with Pets/SP9/TSData/Res/Objects", 1, null, false)}
+    ${row(0, "Downloads", 896, null, false, { tw: "fd" })}
+    ${Object.keys(MODS).map(m => row(1, m, "", { view: "source", source: m }, isSrc(m))).join("")}
+  </ul>`;
+  return head + `
+  ${sec("maxis", "Maxis", PACKS.length + 15)}
+  ${S.open.maxis ? `<ul class="tree">${PACKS.map(p => row(0, p, "", { view: "source", source: p }, isSrc(p))).join("")}${row(0, "15 more", "", null, false, { muted: true })}</ul>` : ""}
+  ${sec("mods", "Mods", "900")}
+  ${S.open.mods ? `<ul class="tree">
+    ${row(0, "All mods", 900, { view: "mods", folder: "" }, isMods(""))}
+    ${row(0, "Conflicts", 37, { view: "mods", folder: "#conflicts" }, isMods("#conflicts"))}
+    ${row(0, "In the game folder", 4, { view: "mods", folder: "#game" }, isMods("#game"))}
+    ${row(0, "Downloads", 896, { view: "mods", folder: "Downloads" }, isMods("Downloads"), { tw: "downloads" })}
+    ${S.open.downloads ? [["Build", 212], ["CAS", 318], ["Decor", 141], ["Gameplay", 96, true], ["Hacks", 74], ["Lighting", 12], ["zz_overrides", 9]].map(([f, n, sub]) => row(1, f, n, { view: "mods", folder: "Downloads/" + f }, isMods("Downloads/" + f), sub ? { tw: "Downloads/" + f } : {})
+      + (sub && S.open["Downloads/" + f] ? [["Careers", 22], ["Social", 41], ["Tweaks", 33]].map(([s, m]) => row(2, s, m, { view: "mods", folder: `Downloads/${f}/${s}` }, isMods(`Downloads/${f}/${s}`))).join("") : "")).join("")
+      + row(1, "Not in a folder", 34, { view: "mods", folder: "Downloads/." }, isMods("Downloads/."), { muted: true }) : ""}
+  </ul>` : ""}
+  ${sec("proj", "Project", "")}
+  ${S.open.proj ? `<ul class="tree">${row(0, "No project open", "", null, false, { muted: true })}</ul>` : ""}`;
+}
+
+function savesSide() {
+  return `<div class="side-title">Saves</div>
+  ${sec("hoods", "Neighbourhoods", "4")}
+  ${S.open.hoods ? `<ul class="tree">${[["Pleasantview", "N001"], ["Strangetown", "N002"], ["Veronaville", "N003"], ["Testilaakso", "N004"]].map(([n, id]) => row(0, n, id, { view: "stub", title: n, text: "The neighbourhood: its lots, families and sims, from the user's save." }, false, { tw: "h" + id })).join("")}</ul>` : ""}
+  ${sec("tmpl", "Templates", "")}
+  ${S.open.tmpl ? `<ul class="tree">${row(0, "Neighbourhood templates", 9, { view: "stub", title: "Neighbourhood templates", text: "The neighbourhoods the install ships, which a new game copies." }, false)}</ul>` : ""}
+  ${sec("cas", "Saved sims", "")}
+  ${S.open.cas ? `<ul class="tree">${row(0, "From Create a Sim", 12, { view: "stub", title: "Saved sims", text: "Sims saved from Create a Sim, outside any neighbourhood." }, false)}</ul>` : ""}`;
+}
+
+function docsSide() {
+  return `<div class="side-title">Docs</div>${sec("d1", "Language", "")}${sec("d2", "Guides", "")}${sec("d3", "Formats", "")}${sec("d4", "Lua API", "1,214")}`;
+}
+
+// ---------- Resources table ----------
+const isGuid = q => /^0x[0-9a-f]{8}$/i.test(q.trim());
+function filtered(fixed) {
+  const R = S.route, q = S.q.trim();
+  const source = fixed ?? R.source;
+  let list = rows.filter(r =>
+    (!R.type || fixed || r.type === R.type) &&
+    (!R.family || fixed || famOf(r.type) === R.family) &&
+    (!R.group || fixed || r.group === R.group) &&
+    (!source || (source === "#maxis" ? !MODS[r.src] : source === "#mods" ? !!MODS[r.src] : r.src === source)));
+  if (isGuid(q)) {
+    list = list.filter(r => r.guid?.toLowerCase() === q.toLowerCase() || r.refs?.toLowerCase() === q.toLowerCase());
+    list.sort((a, b) => (b.guid ? 1 : 0) - (a.guid ? 1 : 0));
+  } else if (q) list = list.filter(r => (r.name + r.inst + r.group + r.type).toLowerCase().includes(q.toLowerCase()));
+  return list;
+}
+function sourceCell(r) {
+  return MODS[r.src] ? `<button class="lk" data-go='${JSON.stringify({ view: "source", source: r.src, tab: "overview" })}' title="Downloads/${esc(r.src)}">${esc(MODS[r.src].name)}</button>` : esc(r.src);
+}
+function sourceSelect() {
+  const v = S.route.source;
+  return `<select class="sel" id="source" aria-label="Source"><option value="">Every source</option><option value="#maxis" ${v === "#maxis" ? "selected" : ""}>Maxis</option><option value="#mods" ${v === "#mods" ? "selected" : ""}>Mods</option><optgroup label="Packs">${PACKS.map(p => `<option ${v === p ? "selected" : ""}>${p}</option>`).join("")}</optgroup><optgroup label="Mods">${Object.entries(MODS).map(([k, m]) => `<option value="${k}" ${v === k ? "selected" : ""}>${m.name}</option>`).join("")}</optgroup></select>`;
+}
+function typeOptions() {
+  const R = S.route;
+  const types = R.family ? famTypes(R.family) : Object.keys(TYPES);
+  const total = types.reduce((n, t) => n + TYPES[t][0], 0);
+  return `<option value="">${R.family ? "Every type here" : "Every type"} (${fmt(total)})</option>` +
+    types.toSorted((a, b) => TYPES[b][0] - TYPES[a][0]).map(t => `<option value="${t}" title="${esc(TYPES[t][1])}" ${R.type === t ? "selected" : ""}>${esc(t)}  ${fmt(TYPES[t][0])}</option>`).join("");
+}
+function tableHtml(fixed) {
+  const R = S.route, list = filtered(fixed), one = !fixed && !!R.type, guid = isGuid(S.q);
+  const cols = [
+    ...(one ? [] : [["Type", r => `<span class="typ" title="${esc(TYPES[r.type][1])}">${esc(r.type)}</span>`, 0]]),
+    ["Group", r => `<span class="dim">${LIBS[r.group] ?? `<span class="mono">${r.group}</span>`}</span>`, 0],
+    ["Instance", r => `<span class="mono">${r.inst}</span>`, 0],
+    ["Name", r => esc(r.name) + (guid ? ` <span class="why">${r.guid ? "the object" : "refers to it"}</span>` : ""), 0],
+    ...(one && TYPECOLS[R.type] ? TYPECOLS[R.type] : []),
+    ...(fixed ? [] : [["Source", sourceCell, 0]]),
+    ["Bytes", r => fmt(r.size), 1],
+  ];
+  const total = one ? TYPES[R.type][0] : 0;
+  return `<div class="tools">
+    <label class="field">⌕<input id="q" placeholder="Name, key or GUID" value="${esc(S.q)}"></label>
+    ${fixed ? "" : `<select class="sel" id="type" aria-label="Type">${typeOptions()}</select>`}
+    ${one && TYPEFILTERS[R.type] ? TYPEFILTERS[R.type] : ""}
+    ${fixed ? "" : sourceSelect()}
+    <span class="count">${list.length ? `${list.length} shown${total ? ` of ${fmt(total)}` : ""}` : ""}</span>
+  </div>
+  <div class="scrollpane">
+    ${list.length ? `<table><thead><tr>${cols.map(([h, , n]) => `<th class="${n ? "num" : ""}">${h}</th>`).join("")}</tr></thead>
+    <tbody>${list.map((r, i) => `<tr data-row="${i}" aria-selected="${S.sel === i}">${cols.map(([, f, n]) => `<td class="${n ? "num" : ""}">${f(r)}</td>`).join("")}</tr>`).join("")}</tbody></table>`
+      : `<div class="empty">No resources match.</div>`}
+  </div>`;
+}
+function resourcesMain() {
+  const R = S.route;
+  const crumbs = [];
+  const deeper = R.family || R.type || R.group;
+  crumbs.push(deeper ? `<button class="lk" data-go='{"view":"resources"}'>All resources</button>` : `<strong>All resources</strong>`);
+  if (R.type) crumbs.push(`<button class="lk" data-go='${JSON.stringify({ view: "resources", family: famOf(R.type) })}'>${famName(famOf(R.type))}</button>`, `<strong title="${esc(TYPES[R.type][1])}">${esc(R.type)}</strong>`);
+  else if (R.family) crumbs.push(`<strong>${famName(R.family)}</strong>`);
+  if (R.group) crumbs.push(`<strong>${LIBS[R.group] ?? R.group}</strong>`);
+  const title = R.group ? LIBS[R.group] : R.type || (R.family ? famName(R.family) : "All resources");
+  return `<div class="tabs"><div class="tab">${esc(title)}</div></div>
+  <div class="loc">${crumbs.join(`<span class="sep">›</span>`)}</div>${tableHtml()}`;
+}
+
+// ---------- Source page ----------
+function sourceMain() {
+  const s = S.route.source, mod = MODS[s], tabs = mod ? ["overview", "resources", "conflicts"] : ["overview", "resources", "changes", "files"];
+  const label = { overview: "Overview", resources: "Resources", conflicts: "Conflicts", changes: "Changes", files: "Files" };
+  const name = mod ? mod.name : s;
+  const own = rows.filter(r => r.src === s);
+  let body;
+  if (S.tab === "resources") body = tableHtml(s);
+  else if (S.tab === "overview") body = `<div class="scrollpane"><div class="pagebody">
+    <dl class="facts">${mod ? `<div><dt>Folder</dt><dd>${esc(mod.folder)}</dd></div><div><dt>Adds</dt><dd>${mod.adds}</dd></div><div><dt>Overrides the game</dt><dd>${mod.over}</dd></div><div><dt>Shared with other mods</dt><dd>${mod.conflicts}</dd></div>`
+      : `<div><dt>Packages</dt><dd>${s === "Base game" ? 214 : 38}</dd></div><div><dt>Resources</dt><dd>${s === "Base game" ? "412,880" : "61,204"}</dd></div><div><dt>Objects</dt><dd>${s === "Base game" ? "3,102" : "418"}</dd></div>`}</dl>
+    <section><h3>${mod ? "What it changes" : "What it adds"}</h3><div class="cards">
+      ${(mod ? [["TelevisionGlobals", `${own.filter(r => r.type === "BHAV").length} trees overridden`, { view: "resources", group: "7F92832C", source: s }], ["Trottco 27\" MultiVid IV", "Uses the overridden trees", { view: "stub", title: "Trottco 27\" MultiVid IV", text: "The object page." }]]
+        : [["Objects", "418 objects", { view: "objects", cat: "All objects" }], ["Floors and walls", "96 patterns", { view: "objects", cat: "Floors" }], ["Libraries", "12 new", { view: "resources", family: "code", source: s }], ["Resources", "61,204", { view: "source", source: s, tab: "resources" }]])
+        .map(([b, t, g]) => `<button class="card" data-go='${JSON.stringify(g)}'><b>${esc(b)}</b><span>${esc(t)}</span></button>`).join("")}
+    </div></section>
+  </div></div>`;
+  else body = `<div class="empty">${{ conflicts: "What it overrides, which mods carry the same keys and which copy wins, and its lints: the mod page as it is today.", changes: "What this pack changed in the packs before it: the pack history, by entity and field.", files: "The pack's packages, by folder." }[S.tab]}</div>`;
+  return `<div class="tabs"><div class="tab">${esc(name)}</div></div>
+  <div class="loc">${mod ? `<button class="lk" data-go='{"view":"mods","folder":""}'>Mods</button><span class="sep">›</span><button class="lk" data-go='${JSON.stringify({ view: "mods", folder: mod.folder })}'>${esc(mod.folder)}</button>` : `<span>Maxis</span>`}<span class="sep">›</span><strong>${esc(name)}</strong></div>
+  <div class="ptabs" role="tablist">${tabs.map(t => `<button role="tab" data-tab="${t}" aria-selected="${S.tab === t}">${label[t]}</button>`).join("")}</div>${body}`;
+}
+
+function homeMain() {
+  return `<div class="tabs"><div class="tab">Your game</div></div><div class="scrollpane"><div class="pagebody">
+    <div><h2>Your game</h2><div class="dim">The Sims 2 Ultimate Collection</div></div>
+    <dl class="facts"><div><dt>Packs</dt><dd>25</dd></div><div><dt>Game</dt><dd>6,402 packages</dd></div><div><dt>Mods</dt><dd>900</dd></div><div><dt>Index</dt><dd>Up to date</dd></div></dl>
+    <section><h3>Start here</h3><div class="cards">
+      ${[["Catalog", "Buy and Build mode as the game groups them", { view: "objects", cat: "Buy mode" }, "content"], ["All resources", fmt(ALL), { view: "resources" }, "resources"], ["Mods", "900 installed, 4 in the game folder", { view: "mods", folder: "" }, "sources"], ["Conflicts", "37", { view: "mods", folder: "#conflicts" }, "sources"], ["Neighbourhoods", "4", { view: "stub", title: "Neighbourhoods", text: "The user's neighbourhoods." }, "saves"]]
+        .map(([b, t, g, side]) => `<button class="card" data-go='${JSON.stringify(g)}' data-side-too="${side}"><b>${b}</b><span>${t}</span></button>`).join("")}
+    </div></section>
+    <section><h3>Packs</h3><div class="cards">${PACKS.slice(0, 6).map(p => `<button class="card" data-go='${JSON.stringify({ view: "source", source: p })}' data-side-too="sources"><b>${p}</b><span>Source page</span></button>`).join("")}</div></section>
+  </div></div>`;
+}
+
+function stubMain() {
+  const R = S.route;
+  const t = R.view === "mods" ? (R.folder === "" ? "Mods" : R.folder === "#conflicts" ? "Conflicts" : R.folder === "#game" ? "Mods in the game folder" : R.folder.replace("/.", ""))
+    : R.view === "objects" ? R.cat : R.title;
+  const d = R.view === "mods" ? (R.folder.startsWith("Downloads") ? `The mod list filtered to ${esc(R.folder.replace("/.", ""))}${R.folder.endsWith("/.") ? ", only the packages in no subfolder" : ""}. A mod opens its source page.` : "The mod list. A mod opens its source page.")
+    : R.view === "objects" ? "The object list for this category, as today, with the Source filter in its toolbar." : esc(R.text);
+  return `<div class="tabs"><div class="tab">${esc(t)}</div></div><div class="loc"><strong>${esc(t)}</strong></div><div class="empty">${d}</div>`;
+}
+
+function inspectorHtml() {
+  const R = S.route;
+  const fixed = R.view === "source" && S.tab === "resources" ? R.source : null;
+  if (R.view !== "resources" && !fixed) return "";
+  const r = filtered(fixed)[S.sel];
+  if (!r) return `<div class="empty">Nothing selected</div>`;
+  const key = `plumb:${r.type}/${r.group}/${r.inst}`;
+  return `<h3>${esc(r.name)}</h3>
+  <dl class="kv">
+    <dt>Type</dt><dd><button class="lk" data-go='${JSON.stringify({ view: "resources", type: r.type })}' title="Every ${esc(r.type)}">${esc(r.type)}</button> <span class="dim">${esc(TYPES[r.type][1])}</span></dd>
+    <dt>Group</dt><dd><button class="lk" data-go='${JSON.stringify({ view: "resources", group: r.group })}'>${LIBS[r.group] ?? r.group}</button></dd>
+    <dt>Key</dt><dd class="mono">${key}</dd>
+    ${r.guid ? `<dt>GUID</dt><dd class="mono">${r.guid}</dd>` : ""}
+    <dt>Source</dt><dd>${sourceCell(r)}</dd>
+    ${MODS[r.src] ? `<dt>File</dt><dd class="mono">Downloads/${esc(r.src)}</dd>` : ""}
+  </dl>
+  <h3>Used by</h3>
+  <p class="dim" style="margin:0">${r.group === "7F92832C" ? "Trottco 27\" MultiVid IV, SoMa Wall-Eye Flat Panel and 16 more objects" : "2 objects"}</p>`;
+}
+
+function render() {
+  $("#activity").innerHTML = activityHtml();
+  $("#side").innerHTML = { content: contentSide, resources: resourcesSide, sources: sourcesSide, saves: savesSide, docs: docsSide }[S.side]();
+  const v = S.route.view;
+  $("#main").innerHTML = v === "resources" ? resourcesMain() : v === "source" ? sourceMain() : v === "home" ? homeMain() : stubMain();
+  $("#insp").innerHTML = inspectorHtml();
+  $("#picker").setAttribute("aria-current", String(v === "home"));
+}
+
+document.addEventListener("click", e => {
+  const side = e.target.closest("[data-side]");
+  if (side) { S.side = side.dataset.side; render(); return; }
+  const files = e.target.closest("[data-files]");
+  if (files) { S.files = files.dataset.files === "1"; render(); return; }
+  const tog = e.target.closest("[data-tog]");
+  if (tog) { const k = tog.dataset.tog; S.open[k] = !S.open[k]; render(); return; }
+  const tab = e.target.closest("[data-tab]");
+  if (tab) { S.tab = tab.dataset.tab; S.sel = 0; render(); return; }
+  const g = e.target.closest("[data-go]");
+  if (g) { if (g.dataset.sideToo) S.side = g.dataset.sideToo; go(JSON.parse(g.dataset.go)); return; }
+  const tr = e.target.closest("tr[data-row]");
+  if (tr) { S.sel = +tr.dataset.row; render(); }
+});
+document.addEventListener("change", e => {
+  if (e.target.id === "type") { const t = e.target.value; go({ ...S.route, type: t, family: t ? "" : S.route.family }); }
+  if (e.target.id === "source") { go({ ...S.route, source: e.target.value }); }
+});
+document.addEventListener("input", e => {
+  if (e.target.id === "q") { S.q = e.target.value; S.sel = 0; const pos = e.target.selectionStart; render(); const q = $("#q"); q.focus(); q.setSelectionRange(pos, pos); }
+});
+$("#theme").addEventListener("click", () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme !== "dark" : !matchMedia("(prefers-color-scheme: dark)").matches;
+  root.dataset.theme = dark ? "dark" : "light";
+  $("#theme").textContent = dark ? "Light mode" : "Dark mode";
+});
+render();
+</script>
