@@ -209,11 +209,18 @@ test("an object from a mod names its package, which opens in the Mods tab", asyn
   await expect(page).toHaveURL(/\/mods\?path=.*tv-fix\.package$/);
 });
 
-test("the Browser lists the mods that lose keys to others", async ({ page, visit }) => {
+test("Sources lists the Downloads folders, and a folder opens the mods in it", async ({ page, visit }) => {
   await visit({ view: "home" });
-  const browser = page.getByRole("group", { name: "Mods" });
-  await browser.getByRole("treeitem", { name: /^tv-fix/ }).click();
-  await expect(page).toHaveURL(/\/mods\?path=.*tv-fix\.package$/);
-  await browser.getByRole("treeitem", { name: /^All mods/ }).click();
+  await page.getByRole("navigation", { name: "Sidebar views" }).getByRole("button", { name: "Sources" }).click();
+  const mods = page.getByRole("group", { name: "Mods" });
+  // A folder's subfolders open from the keyboard; its row opens the list.
+  await mods.getByRole("treeitem", { name: /^Downloads/ }).focus();
+  await page.keyboard.press("ArrowRight");
+  await mods.getByRole("treeitem", { name: /^Fixes/ }).click();
+  await expect(page).toHaveURL(/\/mods\?folder=Downloads%2FFixes$/);
+  const table = page.getByRole("region", { name: "Editors" }).getByRole("table", { name: "Mods" });
+  await expect(table.getByRole("row", { name: /tv-fix/ })).toBeVisible();
+  await expect(table.getByRole("row", { name: /tv-set/ })).toHaveCount(0);
+  await mods.getByRole("treeitem", { name: /^All mods/ }).click();
   await expect(page).toHaveURL(/\/mods$/);
 });

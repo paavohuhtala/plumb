@@ -6,11 +6,12 @@ import { SidePanel } from "../ui/SidePanel";
 import { CatalogTree } from "./CatalogTree";
 import { DocsTree } from "./DocsTree";
 import { LuaTree } from "./LuaTree";
-import { ModsRow } from "./ModsRow";
 import { PackageBrowser } from "./PackageBrowser";
+import { SourcesTree } from "./SourcesTree";
 
 const titles = {
   browser: "Browser",
+  sources: "Sources",
   docs: "Documentation",
   search: "Search",
   project: "Project",
@@ -19,21 +20,28 @@ const titles = {
 
 function Browser() {
   const catalog = useCatalog();
-  // The package list loads when the section opens; the indexes count its packages.
-  const status = useStatus().data;
-  const packages = status && status.game_index.packages + (status.user_index?.packages ?? 0);
   const objects = catalog.data?.reduce((n, c) => n + c.count, 0);
-  const mods = useMods();
   return (
     <>
       <Section title="Catalog" count={objects === undefined ? undefined : num(objects)}>
         <CatalogTree />
       </Section>
+    </>
+  );
+}
+
+/** Where content comes from: the mods by the folders they are in, and every package by folder. */
+function Sources() {
+  const mods = useMods();
+  const status = useStatus().data;
+  const packages = status && status.game_index.packages + (status.user_index?.packages ?? 0);
+  return (
+    <>
+      <Section title="Mods" count={mods.data && num(mods.data.packages.length)}>
+        <SourcesTree />
+      </Section>
       <Section title="Packages" count={packages === undefined ? undefined : num(packages)} defaultOpen={false}>
         <PackageBrowser />
-      </Section>
-      <Section title="Mods" count={mods.data && num(mods.data.packages.length)}>
-        <ModsRow />
       </Section>
     </>
   );
@@ -66,6 +74,7 @@ export function Sidebar() {
   return (
     <SidePanel title={titles[view]} side="left">
       {view === "browser" && <Browser />}
+      {view === "sources" && <Sources />}
       {view === "docs" && <Docs />}
     </SidePanel>
   );

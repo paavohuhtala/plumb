@@ -18,6 +18,38 @@ export function sharedText(p: ModPackage): string {
   return d ? `${num(p.conflicts)} shared, ${num(d)} differ` : `${num(p.conflicts)} shared`;
 }
 
+/** The folder of packages that sit outside any folder. */
+export const LOOSE = ".";
+
+/** Whether a package is in a folder, at any depth; `LOOSE` is the packages outside every folder. */
+export const inFolder = (p: ModPackage, folder: string) =>
+  folder === LOOSE ? !p.rel.includes("/") : p.rel.startsWith(`${folder}/`);
+
+export type FolderNode = { path: string; name: string; count: number; children: FolderNode[] };
+
+/** The folders the packages are in, as the user sorted them: each with the packages under it and its subfolders,
+ *  biggest first. Packages outside any folder are not in the tree. */
+export function folderTree(packages: ModPackage[]): FolderNode[] {
+  const top: FolderNode[] = [];
+  for (const p of packages) {
+    const dirs = p.rel.split("/").slice(0, -1);
+    let level = top;
+    dirs.forEach((name, i) => {
+      const path = dirs.slice(0, i + 1).join("/");
+      let node = level.find((n) => n.path === path);
+      if (!node) level.push((node = { path, name, count: 0, children: [] }));
+      node.count += 1;
+      level = node.children;
+    });
+  }
+  const order = (nodes: FolderNode[]) => {
+    nodes.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    nodes.forEach((n) => order(n.children));
+  };
+  order(top);
+  return top;
+}
+
 export type ModFilter = "all" | "conflicts" | "overrides";
 
 /** The packages whose name or folder contains `text`, ignoring case, and that do what `filter` asks. */

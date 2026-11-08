@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { ModKey } from "../../api/ModKey";
 import type { ModPackage } from "../../api/ModPackage";
-import { filterMods, keyStatus, modFolder, modName, sharedText } from "./mods";
+import { filterMods, folderTree, inFolder, keyStatus, LOOSE, modFolder, modName, sharedText } from "./mods";
 
 const mod = (rel: string, over: Partial<ModPackage> = {}): ModPackage => ({
   path: `C:/Downloads/${rel}`,
@@ -20,6 +20,32 @@ test("a package reads as its file name, in its folder", () => {
   expect(modName("Downloads/Hair/longhair.package")).toBe("longhair");
   expect(modFolder("Downloads/Hair/longhair.package")).toBe("Downloads/Hair");
   expect(modFolder("fix.package")).toBe("");
+});
+
+test("folders nest with the packages under each, biggest first, and loose packages are in none", () => {
+  const packages = [
+    mod("Hair/Long/a.package"),
+    mod("Hair/Long/b.package"),
+    mod("Hair/c.package"),
+    mod("Zed/d.package"),
+    mod("Zed/e.package"),
+    mod("Zed/f.package"),
+    mod("Zed/g.package"),
+    mod("loose.package"),
+  ];
+  expect(folderTree(packages)).toEqual([
+    { path: "Zed", name: "Zed", count: 4, children: [] },
+    {
+      path: "Hair",
+      name: "Hair",
+      count: 3,
+      children: [{ path: "Hair/Long", name: "Long", count: 2, children: [] }],
+    },
+  ]);
+  expect(packages.filter((p) => inFolder(p, "Hair")).length).toBe(3);
+  expect(packages.filter((p) => inFolder(p, "Hair/Long")).length).toBe(2);
+  expect(packages.filter((p) => inFolder(p, "Hai")).length).toBe(0);
+  expect(packages.filter((p) => inFolder(p, LOOSE)).map((p) => p.rel)).toEqual(["loose.package"]);
 });
 
 test("the filter narrows by name and by what a package does", () => {

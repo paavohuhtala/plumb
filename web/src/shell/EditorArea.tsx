@@ -17,6 +17,7 @@ import {
 import { categoryName } from "../lib/catalog";
 import { useCatalog, useObject, useTree } from "../lib/queries";
 import { href, isObjectPart, isResourcePart, isTreePart, type Route } from "../route";
+import { LOOSE } from "../views/mods/mods";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { Note } from "../ui/Note";
 import { Icon, type IconName } from "../ui/Icon";
@@ -60,7 +61,14 @@ function useTitle(route: Route): { title: string; icon: IconName } {
     case "diff":
       return { title: "Compare", icon: "diff" };
     case "mods":
-      return { title: "Mods", icon: "box" };
+      return {
+        title: route.folder
+          ? route.folder === LOOSE
+            ? "Mods outside folders"
+            : (route.folder.split("/").pop() ?? "Mods")
+          : "Mods",
+        icon: "box",
+      };
     case "viewer":
       return { title: `${viewed.data?.name ?? viewed.data?.definition ?? keyTitle(route.key)} in 3D`, icon: "view3d" };
     case "resource":
@@ -154,7 +162,9 @@ function TabView({ tab }: { tab: EditorTab }) {
       {route.view === "docs" && <DocsPage route={route} />}
       {route.view === "lua" && <LuaPage tabId={tab.id} at={route.at} />}
       {route.view === "diff" && <DiffPage key={href(route)} a={route.a} b={route.b} />}
-      {route.view === "mods" && <ModsPage path={route.path} show={route.show} group={route.group} />}
+      {route.view === "mods" && (
+        <ModsPage path={route.path} show={route.show} group={route.group} folder={route.folder} only={route.only} />
+      )}
       {route.view === "home" && <HomePage />}
       {route.view === "viewer" && <ViewerPage key={route.key} uri={route.key} />}
       {route.view === "resource" && !page && (
