@@ -57,3 +57,17 @@ core crates → analysis database → CLI / daemon (HTTP API, MCP, LSP) → web 
 - `tools/gate.ps1` runs the default gates (fmt, clippy, tests, generated API types, web checks; `-E2e` adds Playwright); work merges only when it passes.
 - A running daemon locks `target/release/plumb.exe`: `plumb daemon stop` before `cargo build --release`.
 - `external/` (gitignored) holds reference sources such as SimPE and PJSE (the primary source for primitive operand layouts).
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues on `paavohuhtala/plumb`, via `gh`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default roles: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root, created when needed. See `docs/agents/domain.md`.
