@@ -1,7 +1,7 @@
 import { expect, test } from "./fixtures";
 import { FIX, object } from "./mock";
 
-test("mods list in load order, and a mod shows what it shares and which copy wins", async ({ page, visit }) => {
+test("mods list in load order, and a mod's page shows what it shares and which copy wins", async ({ page, visit }) => {
   await visit({ view: "mods" });
   const editors = page.getByRole("region", { name: "Editors" });
   const table = editors.getByRole("table", { name: "Mods" });
@@ -10,7 +10,9 @@ test("mods list in load order, and a mod shows what it shares and which copy win
   await editors.getByRole("button", { name: "Over the game" }).click();
   await expect(table.getByRole("row")).toHaveCount(2);
   await table.getByRole("button", { name: "tv-fix" }).click();
-  await expect(page).toHaveURL(/\/mods\?path=.*tv-fix\.package$/);
+  await expect(page).toHaveURL(/\/package\?path=.*tv-fix\.package$/);
+  const view = editors.getByRole("group", { name: "View" });
+  await view.getByRole("button", { name: "Conflicts" }).click();
 
   await expect(editors.getByRole("region", { name: "Shares keys with" })).toContainText("tv-set1 key, wins 0");
   const shared = editors.getByRole("region", { name: "Shared with other mods" });
@@ -23,6 +25,7 @@ test("mods list in load order, and a mod shows what it shares and which copy win
   await expect(page.getByRole("list", { name: "Problems" })).toContainText(
     "tv-fix and tv-set2 resources, Behaviour 1, Text 1",
   );
+  await view.getByRole("button", { name: "Overview" }).click();
   await expect(editors.getByRole("region", { name: "Over the game" })).toContainText("in use");
   await expect(editors.getByRole("region", { name: "Adds" })).toContainText("Fix strings");
 
@@ -192,7 +195,7 @@ test("the conflicts view and a mod's shared resources lead to the guide", async 
   await expect(editors.getByRole("heading", { name: "Mod conflicts", level: 1 })).toBeVisible();
   await expect(editors.getByRole("heading", { name: "Load order", level: 2 })).toBeVisible();
 
-  await visit({ view: "mods", path: FIX });
+  await visit({ view: "package", path: FIX, tab: "conflicts" });
   await editors
     .getByRole("region", { name: "Shared with other mods" })
     .getByRole("button", { name: "About conflicts" })
@@ -200,13 +203,13 @@ test("the conflicts view and a mod's shared resources lead to the guide", async 
   await expect(page).toHaveURL(/\/docs\?page=mod-conflicts$/);
 });
 
-test("an object from a mod names its package, which opens in the Mods tab", async ({ page, visit }) => {
+test("an object from a mod names its package, which opens the mod's page", async ({ page, visit }) => {
   await page.route("**/api/object?*", (route) =>
     route.fulfill({ json: { ...object, layer: "user", pack: "", package: FIX } }),
   );
   await visit({ view: "resource", key: object.uri });
   await page.getByRole("region", { name: "Identity" }).getByRole("button", { name: "tv-fix" }).click();
-  await expect(page).toHaveURL(/\/mods\?path=.*tv-fix\.package$/);
+  await expect(page).toHaveURL(/\/package\?path=.*tv-fix\.package$/);
 });
 
 test("Sources lists the Downloads folders, and a folder opens the mods in it", async ({ page, visit }) => {
@@ -235,4 +238,28 @@ test("Sources keeps the game's own data apart from the mods", async ({ page, vis
   await data.getByRole("treeitem", { name: /Husky/ }).click();
   await expect(page).toHaveURL(/\/package\?path=.*Husky\.package$/);
   await expect(page.getByText("Game data, changed by the game.")).toBeVisible();
+});
+
+test("Sources lists the Maxis packs, and a pack's page lists its files", async ({ page, visit }) => {
+  await visit({ view: "home" });
+  await page.getByRole("navigation", { name: "Sidebar views" }).getByRole("button", { name: "Sources" }).click();
+  await page
+    .getByRole("group", { name: "Maxis" })
+    .getByRole("treeitem", { name: /^Mansion & Garden Stuff/ })
+    .click();
+  await expect(page).toHaveURL(/\/pack\?code=SP9$/);
+  const editors = page.getByRole("region", { name: "Editors" });
+  await expect(editors.getByRole("heading", { name: "Mansion & Garden Stuff" })).toBeVisible();
+  await editors.getByRole("group", { name: "View" }).getByRole("button", { name: "Files" }).click();
+  await expect(page).toHaveURL(/\/pack\?code=SP9&tab=files$/);
+  await editors.getByRole("button", { name: "Res/Objects/objects.package" }).click();
+  await expect(page).toHaveURL(/\/package\?path=/);
+  await editors.getByRole("button", { name: "Mansion & Garden Stuff" }).click();
+  await expect(page).toHaveURL(/\/pack\?code=SP9$/);
+
+  // Files shows every package by folder instead.
+  const sidebar = page.getByRole("complementary", { name: "Sources" });
+  await sidebar.getByRole("group", { name: "Show" }).getByRole("button", { name: "Files" }).click();
+  await expect(sidebar.getByRole("tree", { name: "Packages" })).toBeVisible();
+  await expect(sidebar.getByRole("group", { name: "Maxis" })).toHaveCount(0);
 });

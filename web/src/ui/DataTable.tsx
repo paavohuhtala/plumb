@@ -190,14 +190,8 @@ export function DataTable<T>({
         <thead>
           <tr aria-rowindex={1}>
             {columns.map((c) => (
-              <th
-                key={c.id}
-                className={c.numeric ? styles.num : undefined}
-                aria-sort={c.sort}
-                aria-label={c.ariaLabel}
-                title={c.title}
-              >
-                {c.header}
+              <th key={c.id} className={c.numeric ? styles.num : undefined} aria-sort={c.sort} title={c.title}>
+                {c.header ?? (c.ariaLabel && <span className={styles.hidden}>{c.ariaLabel}</span>)}
               </th>
             ))}
           </tr>

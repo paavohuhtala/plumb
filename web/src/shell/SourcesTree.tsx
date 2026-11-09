@@ -34,7 +34,7 @@ export function SourcesTree() {
     if (!mods.data) return [];
     const packages = mods.data.packages;
     const loose = packages.filter((p) => !p.rel.includes("/")).length;
-    const plain = !at?.path && !at?.show && !at?.folder && !at?.only;
+    const plain = !!at && !at.show && !at.folder && !at.only;
     const gameCount = game?.filter((g) => g.kind !== "neighbourhoods").reduce((n, g) => n + g.packages.length, 0);
     const nodes: TreeNode[] = [
       {
@@ -69,7 +69,7 @@ export function SourcesTree() {
         onActivate: () => navigate({ view: "mods", folder: LOOSE }),
       });
     return nodes;
-  }, [mods.data, game, at?.path, at?.show, at?.folder, at?.only]);
+  }, [mods.data, game, at]);
   if (mods.isPending || mods.error)
     return <QueryState query={mods} loading="Reading every mod" className={styles.note} />;
   return <Tree label="Mods" nodes={items} />;

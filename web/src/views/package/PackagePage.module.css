@@ -87,3 +87,32 @@
   width: 260px;
   max-width: 100%;
 }
+
+.scroller {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 12px 20px;
+  margin: 12px 0 0;
+}
+
+.facts div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.facts dt {
+  color: var(--muted);
+  font-size: var(--fs-md);
+}
+
+.facts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}

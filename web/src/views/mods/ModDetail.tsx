@@ -1,4 +1,5 @@
-// One mod: what it adds, what it overrides and what it shares, each key with the copy the game uses.
+// One mod, as parts of its package page: what it adds and puts over the game (the overview), and what it shares
+// with other mods (its conflicts), each key with the copy the game uses.
 import { ObjectMark } from "../../ui/ObjectMark";
 import { useState } from "react";
 import type { ModKey } from "../../api/ModKey";
@@ -6,7 +7,7 @@ import type { ModPackage } from "../../api/ModPackage";
 import { useModDetail } from "../../lib/queries";
 import { navigate } from "../../route";
 import { Label } from "../../ui/Label";
-import { keyStatus, modFolder, modName, sharedText } from "./mods";
+import { keyStatus, sharedText } from "./mods";
 import styles from "./ModsPage.module.css";
 import { bareKey } from "../../lib/keys";
 import { count, num } from "../../lib/format";
@@ -18,7 +19,7 @@ import { openConflictsDoc } from "./ConflictList";
 import { TypeName } from "../../ui/TypeName";
 import { ShowMore } from "../../ui/ShowMore";
 
-const openMod = (path: string) => navigate({ view: "mods", path });
+const openMod = (path: string) => navigate({ view: "package", path, tab: "conflicts" });
 
 function keyColumns(title: string, nameOf: (p: string) => string): Column<ModKey>[] {
   return [
@@ -37,7 +38,7 @@ function keyColumns(title: string, nameOf: (p: string) => string): Column<ModKey
     {
       id: "type",
       header: "Type",
-      width: 80,
+      width: 96,
       drop: 1,
       className: styles.type,
       cell: (k) => <TypeName name={k.type_name} />,
@@ -133,20 +134,12 @@ function Keys({
 /** How many of the mods a package shares keys with show before a button shows the rest. */
 const WITH_SHOWN = 10;
 
-export function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: string) => string }) {
+/** What a mod does: its counts, its types, and the keys it puts over the game's and adds. */
+export function ModOverview({ mod, nameOf }: { mod: ModPackage; nameOf: (p: string) => string }) {
   const detail = useModDetail(mod.path);
   const d = detail.data;
-  const [allWith, setAllWith] = useState(false);
-  const withMods = d?.with ?? [];
-  const withShown = allWith ? withMods : withMods.slice(0, WITH_SHOWN);
   return (
     <div className={styles.detail}>
-      <header className={styles.hero}>
-        <h2>{modName(mod.rel)}</h2>
-        <div className={styles.dim}>
-          {modFolder(mod.rel) || "User folder"}, load order {mod.position + 1}
-        </div>
-      </header>
       <dl className={styles.facts}>
         <div>
           <dt>Resources</dt>
@@ -178,6 +171,37 @@ export function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: st
           ))}
         </p>
       )}
+      {detail.error && (
+        <Note kind="error" className={styles.note}>
+          {detail.error.message}
+        </Note>
+      )}
+      {d && (
+        <>
+          <Keys
+            title="Over the game"
+            keys={d.overrides_game}
+            more={d.more.overrides_game}
+            identical={d.identical.overrides_game}
+            nameOf={nameOf}
+          />
+          <Keys title="Adds" keys={d.adds} more={d.more.adds} identical={d.identical.adds} nameOf={nameOf} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Where a mod meets other mods: the mods it shares keys with, and each shared key with the copy the game uses. */
+export function ModConflicts({ mod, nameOf }: { mod: ModPackage; nameOf: (p: string) => string }) {
+  const detail = useModDetail(mod.path);
+  const d = detail.data;
+  const [allWith, setAllWith] = useState(false);
+  const withMods = d?.with ?? [];
+  const withShown = allWith ? withMods : withMods.slice(0, WITH_SHOWN);
+  return (
+    <div className={styles.detail}>
+      {mod.conflicts === 0 && <p className={styles.dim}>Shares no keys with other mods.</p>}
       {withMods.length > 0 && (
         <section className={styles.sect} aria-label="Shares keys with">
           <Label as="h3">Shares keys with</Label>
@@ -208,23 +232,13 @@ export function ModDetailView({ mod, nameOf }: { mod: ModPackage; nameOf: (p: st
         </Note>
       )}
       {d && (
-        <>
-          <Keys
-            title="Shared with other mods"
-            keys={d.conflicts}
-            more={d.more.conflicts}
-            identical={d.identical.conflicts}
-            nameOf={nameOf}
-          />
-          <Keys
-            title="Over the game"
-            keys={d.overrides_game}
-            more={d.more.overrides_game}
-            identical={d.identical.overrides_game}
-            nameOf={nameOf}
-          />
-          <Keys title="Adds" keys={d.adds} more={d.more.adds} identical={d.identical.adds} nameOf={nameOf} />
-        </>
+        <Keys
+          title="Shared with other mods"
+          keys={d.conflicts}
+          more={d.more.conflicts}
+          identical={d.identical.conflicts}
+          nameOf={nameOf}
+        />
       )}
     </div>
   );

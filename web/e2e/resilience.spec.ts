@@ -5,7 +5,7 @@ import { FIX, modDetail, referencesOf, tree } from "./mock";
 test("a view that throws is replaced in its tab only, and retried", async ({ page, visit }) => {
   // A resource list with a hole in it breaks the package view while it renders.
   await page.route("**/api/entries?*", (route) => route.fulfill({ json: { total: 1, offset: 0, items: [null] } }));
-  await visit({ view: "package", path: FIX });
+  await visit({ view: "package", path: FIX, tab: "resources" });
   const editors = page.getByRole("region", { name: "Editors" });
   await expect(editors.getByRole("alert")).toContainText("This tab stopped working");
   // The rest of the IDE is still there.
@@ -32,7 +32,7 @@ test("a mod's keys cut short by the daemon aren't called identical", async ({ pa
       },
     }),
   );
-  await visit({ view: "mods", path: FIX });
+  await visit({ view: "package", path: FIX, tab: "conflicts" });
   const shared = page.getByRole("region", { name: "Editors" }).getByRole("region", { name: "Shared with other mods" });
   await expect(shared.getByText("First 0 of 4")).toBeVisible();
   await expect(shared.getByText("Every copy is identical")).toHaveCount(0);
@@ -46,14 +46,14 @@ test("a mod whose keys all came back and are all identical is said to be", async
   await page.route("**/api/mods/package?*", (route) =>
     route.fulfill({ json: { ...detail, conflicts: [same], identical: { ...detail.identical, conflicts: 1 } } }),
   );
-  await visit({ view: "mods", path: FIX });
+  await visit({ view: "package", path: FIX, tab: "conflicts" });
   const shared = page.getByRole("region", { name: "Editors" }).getByRole("region", { name: "Shared with other mods" });
   await expect(shared.getByText("Every copy is identical to the one beneath.")).toBeVisible();
 });
 
 test("a list the daemon cut short says how much of it is shown", async ({ page, visit }) => {
   await page.route("**/api/entries?*", (route) => route.fulfill({ json: { total: 12345, offset: 0, items: [] } }));
-  await visit({ view: "package", path: FIX });
+  await visit({ view: "package", path: FIX, tab: "resources" });
   await expect(page.getByText("First 0 of 12,345 resources")).toBeVisible();
 });
 

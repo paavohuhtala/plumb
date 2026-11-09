@@ -2,7 +2,7 @@ import { expect, test } from "./fixtures";
 import { FIX } from "./mock";
 
 test("a resource type says what it is on hover, and to assistive technology", async ({ page, visit }) => {
-  await visit({ view: "package", path: FIX });
+  await visit({ view: "package", path: FIX, tab: "resources" });
   const grid = page.getByRole("grid", { name: "Resources" });
   const bcon = grid.getByText("BCON", { exact: true });
   await expect(bcon).toHaveAttribute("aria-description", "SimAntics constants table");
@@ -34,7 +34,7 @@ test("the type filter and a palette row without a name carry the summary too", a
       ],
     }),
   );
-  await visit({ view: "package", path: FIX });
+  await visit({ view: "package", path: FIX, tab: "resources" });
   const editors = page.getByRole("region", { name: "Editors" });
   await expect(editors.getByRole("combobox", { name: "Type" }).getByRole("option", { name: /^BCON/ })).toHaveAttribute(
     "title",
@@ -49,7 +49,7 @@ test("the type filter and a palette row without a name carry the summary too", a
 
 test("a type the daemon has no summary for reads as plain text", async ({ page, visit }) => {
   await page.route("**/api/type-summaries", (route) => route.fulfill({ json: [] }));
-  await visit({ view: "package", path: FIX });
+  await visit({ view: "package", path: FIX, tab: "resources" });
   const bcon = page.getByRole("grid", { name: "Resources" }).getByText("BCON", { exact: true });
   await expect(bcon).toBeVisible();
   await expect(bcon).not.toHaveAttribute("aria-description");

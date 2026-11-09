@@ -1,7 +1,7 @@
 import { useDaemonEvents } from "../lib/events";
 import { useEditors } from "../lib/editors";
 import { useLayout } from "../lib/layout";
-import { useGraph, useStatus } from "../lib/queries";
+import { useGraph, useMods, useStatus } from "../lib/queries";
 import { entityKind } from "../lib/keys";
 import { useSelectedNodes } from "../lib/selection";
 import { treeRef } from "../lib/tree";
@@ -37,7 +37,10 @@ export function StatusBar() {
   const s = status.data;
   const problems = useFocusedProblems();
   const conflicts = useConflictSummary();
-  const onMods = useEditors((e) => e.focused?.route.view === "mods");
+  const route = useEditors((e) => e.focused?.route);
+  const mods = useMods();
+  const onMods =
+    route?.view === "mods" || (route?.view === "package" && !!mods.data?.packages.some((p) => p.path === route.path));
   return (
     <footer className={styles.status}>
       <span className={connected ? styles.live : undefined}>
@@ -54,7 +57,7 @@ export function StatusBar() {
         </button>
       )}
       {conflicts && (
-        // The Problems panel lists them for a Mods tab; anywhere else the button goes to the Conflicts view.
+        // The Problems panel lists them for a Mods tab or a mod's page; anywhere else the button goes to the Conflicts view.
         <button
           type="button"
           onClick={() =>

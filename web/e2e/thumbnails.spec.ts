@@ -32,13 +32,13 @@ test("a package's object definitions and a mod's objects show their thumbnails",
     });
   });
 
-  await visit({ view: "package", path: FIX });
+  await visit({ view: "package", path: FIX, tab: "resources" });
   const grid = page.getByRole("grid", { name: "Resources" });
   await expect(grid.getByRole("row").filter({ hasText: "OBJD" }).locator("img")).toHaveCount(1);
   // Only the object definition asks for a thumbnail.
   expect(asked).toEqual([object.key]);
 
-  await visit({ view: "mods", path: FIX });
+  await visit({ view: "package", path: FIX });
   const adds = page.getByRole("region", { name: "Adds" });
   const row = adds.getByRole("row").filter({ hasText: object.name! });
   // Thumbnails load as their rows come into view.

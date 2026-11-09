@@ -173,8 +173,12 @@ pub enum Role {
 #[ts(export)]
 pub struct Pack {
     pub code: String,
+    /// The pack's name, `The Sims 2` for the base game; the code for packs Plumb doesn't know.
+    pub name: String,
     pub layer: Layer,
     pub live: u32,
+    /// The resources in its live packages.
+    pub entries: u32,
     pub history: u32,
     pub locale: u32,
     pub template: u32,

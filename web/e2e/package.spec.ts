@@ -9,18 +9,22 @@ test("a package of thousands of resources draws only the rows in view", async ({
     instance: i + 1,
   }));
   await page.route("**/api/entries?*", (route) => route.fulfill({ json: { total: 5000, offset: 0, items } }));
-  await visit({ view: "package", path: FIX });
+  await visit({ view: "package", path: FIX, tab: "resources" });
   const grid = page.getByRole("grid", { name: "Resources" });
   await expect(grid.getByRole("row").first()).toBeVisible();
   expect(await grid.getByRole("row").count()).toBeLessThan(120);
   await expect(page.getByText("5,000 resources")).toBeVisible();
 });
 
-test("a mod's package lists its resources by type, and says what the mod does", async ({ page, visit }) => {
+test("a mod's page says what it does, lists its resources by type, and its conflicts", async ({ page, visit }) => {
   await visit({ view: "package", path: FIX });
   const editors = page.getByRole("region", { name: "Editors" });
   await expect(editors.getByRole("heading", { name: "tv-fix" })).toBeVisible();
-  await expect(editors).toContainText("Mod, load order 1: adds 1, over the game 1, 1 shared, 1 differ.");
+  await expect(editors).toContainText("Downloads/Fixes, load order 1");
+  await expect(editors.getByRole("region", { name: "Adds" })).toBeVisible();
+  const view = editors.getByRole("group", { name: "View" });
+  await view.getByRole("button", { name: "Resources" }).click();
+  await expect(page).toHaveURL(/tab=resources/);
   const grid = editors.getByRole("grid", { name: "Resources" });
   await expect(grid.getByRole("row")).toHaveCount(4);
 
@@ -37,12 +41,15 @@ test("a mod's package lists its resources by type, and says what the mod does", 
   await expect(page).toHaveURL(/key=plumb%3ASTR%23%2F7F2785FB%2F200/);
 
   await page.getByRole("button", { name: "Back (Alt+Left)" }).click();
-  await editors.getByRole("button", { name: "Open in Mods" }).click();
-  await expect(page).toHaveURL(/\/mods\?path=.*tv-fix\.package$/);
+  await view.getByRole("button", { name: "Conflicts" }).click();
+  await expect(page).toHaveURL(/tab=conflicts/);
+  await expect(editors.getByRole("region", { name: "Shared with other mods" })).toBeVisible();
+  await editors.getByRole("button", { name: "Fixes" }).click();
+  await expect(page).toHaveURL(/\/mods\?folder=Downloads%2FFixes$/);
 });
 
 test("resources show their names, and the filter finds them by name", async ({ page, visit }) => {
-  await visit({ view: "package", path: FIX });
+  await visit({ view: "package", path: FIX, tab: "resources" });
   const editors = page.getByRole("region", { name: "Editors" });
   const grid = editors.getByRole("grid", { name: "Resources" });
   await editors.getByRole("searchbox", { name: "Filter by name, type or key" }).fill("television");

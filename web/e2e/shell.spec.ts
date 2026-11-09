@@ -77,8 +77,8 @@ test("the bottom panel's tabs move with the arrow keys and name their panels", a
 test("the package filter opens the folders with matches and keeps the focus while typing", async ({ page, visit }) => {
   await visit({ view: "home" });
   await page.getByRole("navigation", { name: "Sidebar views" }).getByRole("button", { name: "Sources" }).click();
+  await page.getByRole("group", { name: "Show" }).getByRole("button", { name: "Files" }).click();
   const packages = page.getByRole("group", { name: "Packages" });
-  await packages.getByRole("button", { name: /Packages/ }).click();
   const list = packages.getByRole("tree", { name: "Packages" });
   await expect(list.getByRole("treeitem", { name: /^objects\.package/ })).toBeHidden();
 

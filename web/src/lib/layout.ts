@@ -15,12 +15,15 @@ type Layout = {
   bottomTab: BottomTab;
   /** Unset follows the system. */
   theme: Theme | undefined;
+  /** The Sources view shows every package by folder rather than the packs and mods. */
+  sourceFiles: boolean;
   setOpen: (region: Region, open: boolean) => void;
   toggle: (region: Region) => void;
   /** Shows a sidebar view; picking the one already shown closes the sidebar. */
   showSidebar: (view: SidebarView) => void;
   setBottomTab: (tab: BottomTab) => void;
   setTheme: (theme: Theme) => void;
+  setSourceFiles: (files: boolean) => void;
 };
 
 export const useLayout = create<Layout>()(
@@ -32,12 +35,14 @@ export const useLayout = create<Layout>()(
       sidebar: "browser",
       bottomTab: "output",
       theme: undefined,
+      sourceFiles: false,
       setOpen: (region, open) => set({ [region]: open }),
       toggle: (region) => set({ [region]: !get()[region] }),
       showSidebar: (view) =>
         set(get().left && get().sidebar === view ? { left: false } : { left: true, sidebar: view }),
       setBottomTab: (bottomTab) => set({ bottomTab, bottom: true }),
       setTheme: (theme) => set({ theme }),
+      setSourceFiles: (sourceFiles) => set({ sourceFiles }),
     }),
     { name: "plumbed-layout", version: 1 },
   ),

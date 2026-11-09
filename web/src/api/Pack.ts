@@ -5,4 +5,12 @@ import type { Layer } from "./Layer";
  * A pack of the install (`Base`, `EP1`, …) or the user folder (`User`), and how many of its
  * packages have each role.
  */
-export type Pack = { code: string, layer: Layer, live: number, history: number, locale: number, template: number, save: number, };
+export type Pack = { code: string, 
+/**
+ * The pack's name, `The Sims 2` for the base game; the code for packs Plumb doesn't know.
+ */
+name: string, layer: Layer, live: number, 
+/**
+ * The resources in its live packages.
+ */
+entries: number, history: number, locale: number, template: number, save: number, };

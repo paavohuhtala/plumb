@@ -1,5 +1,5 @@
-// Problems for a focused Mods tab: each group of mods that conflict, and each patch whose base loads after it, so it
-// has no effect. For one mod, the groups it is in; across all of them, every group. A row opens its group in the
+// Problems for a focused Mods tab or mod page: each group of mods that conflict, and each patch whose base loads after
+// it, so it has no effect. For one mod, the groups it is in; across all of them, every group. A row opens its group in the
 // Conflicts view. A patch that works is intended and isn't a problem.
 import type { ConflictGroup } from "../../api/ConflictGroup";
 import { count } from "../../lib/format";
@@ -31,11 +31,11 @@ const inConflicts = (group: string): Route => ({ view: "mods", show: "conflicts"
 /** The groups that are problems: conflicts, and patches that have no effect. */
 const isProblem = (g: ConflictGroup) => !g.patch || !g.patch.applies;
 
-/** The problems of the mod at `path`, or of all mods without one; none while `route` isn't a Mods tab. */
+/** The problems of the mod whose page `route` is, or of all mods for a Mods tab; none for other routes. */
 export function useModProblems(route: Route | undefined): ModProblemState | undefined {
-  const mods = route?.view === "mods";
-  const path = mods ? route.path : undefined;
   const all = useMods();
+  const path = route?.view === "package" ? route.path : undefined;
+  const mods = route?.view === "mods" || (!!path && !!all.data?.packages.some((p) => p.path === path));
   const groups = useConflictGroups(mods);
   if (!mods) return undefined;
   const byPath = new Map(all.data?.packages.map((p) => [p.path, p]) ?? []);

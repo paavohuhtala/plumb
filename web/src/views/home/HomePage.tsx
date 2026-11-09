@@ -2,6 +2,8 @@
 // there are and how many conflicts they have, where to start, and a way into the documentation.
 import { useConflictGroups, useGameMods, useMods, usePacks, useStatus } from "../../lib/queries";
 import { tally } from "../mods/conflicts";
+import { LinkButton } from "../../ui/LinkButton";
+import { navigate } from "../../route";
 import { Label } from "../../ui/Label";
 import { Places, type Place } from "../../ui/Places";
 import { DOCS } from "../docs/docs";
@@ -99,7 +101,9 @@ export function HomePage() {
               <tbody>
                 {game.map((p) => (
                   <tr key={p.code}>
-                    <td>{p.code}</td>
+                    <td>
+                      <LinkButton onClick={() => navigate({ view: "pack", code: p.code })}>{p.name}</LinkButton>
+                    </td>
                     <td className={styles.num}>{num(p.live)}</td>
                     <td className={`${styles.num} ${styles.dim}`}>{p.history ? num(p.history) : ""}</td>
                   </tr>

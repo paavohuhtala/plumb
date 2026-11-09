@@ -15,7 +15,7 @@ const FILTERS = [
   ["overrides", "Over the game"],
 ] as const;
 
-const openMod = (path: string) => navigate({ view: "mods", path });
+const openMod = (path: string) => navigate({ view: "package", path });
 
 const COLUMNS: Column<ModPackage>[] = [
   {

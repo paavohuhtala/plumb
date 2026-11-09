@@ -15,7 +15,7 @@ import {
   type TabData,
 } from "../lib/editors";
 import { categoryName } from "../lib/catalog";
-import { useCatalog, useObject, useTree } from "../lib/queries";
+import { useCatalog, useObject, usePacks, useTree } from "../lib/queries";
 import { href, isObjectPart, isResourcePart, isTreePart, type Route } from "../route";
 import { LOOSE } from "../views/mods/mods";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
@@ -33,6 +33,7 @@ const CatalogView = lazy(() => import("../views/catalog/CatalogView").then((m) =
 const DiffPage = lazy(() => import("../views/diff/DiffPage").then((m) => ({ default: m.DiffPage })));
 const DocsPage = lazy(() => import("../views/docs/DocsPage").then((m) => ({ default: m.DocsPage })));
 const LuaPage = lazy(() => import("../views/lua/LuaPage").then((m) => ({ default: m.LuaPage })));
+const PackPage = lazy(() => import("../views/pack/PackPage").then((m) => ({ default: m.PackPage })));
 const ModsPage = lazy(() => import("../views/mods/ModsPage").then((m) => ({ default: m.ModsPage })));
 const ViewerPage = lazy(() => import("../views/viewer/ViewerPage").then((m) => ({ default: m.ViewerPage })));
 const ObjectPage = lazy(() => import("../views/object/ObjectPage").then((m) => ({ default: m.ObjectPage })));
@@ -47,6 +48,7 @@ function useTitle(route: Route): { title: string; icon: IconName } {
   const tree = useTree(key, kind === "tree");
   const catalog = useCatalog(route.view === "catalog");
   const docs = useDocs(route.view === "docs" && !!route.page);
+  const packs = usePacks();
   switch (route.view) {
     case "home":
       return { title: "Your game", icon: "folder" };
@@ -56,6 +58,8 @@ function useTitle(route: Route): { title: string; icon: IconName } {
       return { title: categoryName(catalog.data, route.path), icon: "grid" };
     case "package":
       return { title: route.path.split("/").pop() ?? route.path, icon: "file" };
+    case "pack":
+      return { title: packs.data?.find((p) => p.code === route.code)?.name ?? route.code, icon: "box" };
     case "lua":
       return { title: "Lua API", icon: "cmd" };
     case "diff":
@@ -163,7 +167,7 @@ function TabView({ tab }: { tab: EditorTab }) {
       {route.view === "lua" && <LuaPage tabId={tab.id} at={route.at} />}
       {route.view === "diff" && <DiffPage key={href(route)} a={route.a} b={route.b} />}
       {route.view === "mods" && (
-        <ModsPage path={route.path} show={route.show} group={route.group} folder={route.folder} only={route.only} />
+        <ModsPage show={route.show} group={route.group} folder={route.folder} only={route.only} />
       )}
       {route.view === "home" && <HomePage />}
       {route.view === "viewer" && <ViewerPage key={route.key} uri={route.key} />}
@@ -174,7 +178,8 @@ function TabView({ tab }: { tab: EditorTab }) {
           part={isResourcePart(route.part) ? route.part : undefined}
         />
       )}
-      {route.view === "package" && <PackagePage key={route.path} tabId={tab.id} path={route.path} />}
+      {route.view === "package" && <PackagePage key={route.path} tabId={tab.id} path={route.path} tab={route.tab} />}
+      {route.view === "pack" && <PackPage key={route.code} code={route.code} tab={route.tab} />}
     </>
   );
 }

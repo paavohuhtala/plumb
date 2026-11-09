@@ -582,10 +582,16 @@ pub fn packs(rows: &[PackageRow]) -> Vec<api::Pack> {
         let pack = match packs.iter_mut().find(|p| p.code == row.pack && p.layer == l) {
             Some(pack) => pack,
             None => {
+                let name = plumb_core::install::UC_PACKS
+                    .iter()
+                    .find(|p| p.code == row.pack)
+                    .map_or(row.pack.as_str(), |p| p.name);
                 packs.push(api::Pack {
                     code: row.pack.clone(),
+                    name: name.to_owned(),
                     layer: l,
                     live: 0,
+                    entries: 0,
                     history: 0,
                     locale: 0,
                     template: 0,
@@ -595,7 +601,10 @@ pub fn packs(rows: &[PackageRow]) -> Vec<api::Pack> {
             }
         };
         match row.role {
-            Role::Live => pack.live += 1,
+            Role::Live => {
+                pack.live += 1;
+                pack.entries += row.entries as u32;
+            }
             Role::History => pack.history += 1,
             Role::Locale => pack.locale += 1,
             Role::Template => pack.template += 1,

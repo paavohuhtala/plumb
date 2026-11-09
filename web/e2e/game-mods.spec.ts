@@ -26,6 +26,6 @@ test("a known mod's package names the mod", async ({ page, visit }) => {
   await visit({ view: "package", path: CEP.path });
   const editors = page.getByRole("region", { name: "Editors" });
   await expect(editors).toContainText("Added, part of Color Enable Package: dated unlike the rest of its pack.");
-  await editors.getByRole("button", { name: "Open in Mods" }).click();
-  await expect(page).toHaveURL(/\/mods$/);
+  await editors.getByRole("button", { name: "Mods in the game folder" }).click();
+  await expect(page).toHaveURL(/\/mods\?only=game$/);
 });

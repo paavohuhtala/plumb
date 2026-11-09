@@ -44,7 +44,11 @@ function ModLinks({ packages, nameOf }: { packages: string[]; nameOf: (p: string
   return packages.map((p, i) => (
     <span key={p}>
       {i > 0 && ", "}
-      <button type="button" className={styles.name} onClick={() => navigate({ view: "mods", path: p })}>
+      <button
+        type="button"
+        className={styles.name}
+        onClick={() => navigate({ view: "package", path: p, tab: "conflicts" })}
+      >
         {nameOf(p)}
       </button>
     </span>

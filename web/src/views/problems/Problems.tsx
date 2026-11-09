@@ -84,7 +84,7 @@ export function Problems() {
   const sima = useFocusedSima();
   const modItems = useModProblems(route);
   const diagnostics = sima?.diagnostics;
-  if (route?.view === "mods") return <ModProblems state={modItems} />;
+  if (modItems) return <ModProblems state={modItems} />;
   if (!tree || !diagnostics)
     return <Note className={styles.empty}>Problems show for the tree or the mods in the focused editor.</Note>;
   if (!diagnostics.length) return <Note className={styles.empty}>No problems</Note>;
