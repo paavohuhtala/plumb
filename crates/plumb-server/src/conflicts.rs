@@ -642,7 +642,8 @@ mod tests {
         let entry = |(t, s, n): (TypeId, i64, u32), content| (t, s, n, content, false);
         i.package("Downloads/A.package", &[entry(tree, 1), entry(texture, 1)])
             .package("Downloads/B.package", &[entry(tree, 2), entry(texture, 2)])
-            .package("Downloads/C.package", &[entry(texture, 3)]);
+            .package("Downloads/C.package", &[entry(texture, 3)])
+            .package("PetBreeds/D.package", &[entry((TypeId::STR, 0x7F00_0001, 9), 4)]);
         // B's tree and C's texture are unreadable.
         for e in &mut i.entries {
             if (e.package.ends_with("B.package") && e.type_id == TypeId::BHAV) || e.package.ends_with("C.package") {
@@ -698,6 +699,8 @@ mod tests {
         assert_eq!((row("A.package").conflicts, row("A.package").wins), (1, 0));
         assert_eq!((row("B.package").conflicts, row("B.package").wins), (1, 1));
         assert_eq!((row("C.package").conflicts, row("C.package").wins), (0, 0));
+        // The game's own pet breeds are layers, not mods.
+        assert!(!mods.packages.iter().any(|p| p.path.ends_with("D.package")));
         let b = crate::mods::package(&index, &scan, "U:/user/Downloads/B.package", 10).unwrap();
         assert!(!b.adds[0].wins);
         assert_eq!(b.adds[0].winner.as_deref(), Some("U:/user/Downloads/A.package"));

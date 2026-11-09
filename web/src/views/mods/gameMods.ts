@@ -1,5 +1,6 @@
 // How a mod in the game folder reads: what it is to the game, "probably" unless the index is sure, the signals
-// behind that in words, and the premade neighbourhoods as a count per pack.
+// behind that in words, and the premade neighbourhoods as a count per pack. Also what the game's own data in the user
+// folder (collections, pet breeds and coats) is.
 import type { Package } from "../../api/Package";
 
 const ORIGIN = {
@@ -32,6 +33,26 @@ export function evidenceText(p: Package, known = true): string {
     })
     .join(", ");
 }
+
+/** The user folder's folders the game fills from its templates, in the order the game reads them, with their names. */
+export const GAME_DATA = [
+  ["Collections", "Collections"],
+  ["PetBreeds", "Pet breeds"],
+  ["PetCoats", "Pet coats"],
+] as const;
+
+/** Whether a package is the game's own data in the user folder, which the index judges like game packages. */
+export const isGameData = (p: Package) => p.layer === "user" && p.provenance !== null;
+
+const KEPT = {
+  maxis: "as the game ships it",
+  maxis_replaced: "changed by the game",
+  added: "yours",
+  unknown: "yours",
+} as const;
+
+/** What a package of the game's own data in the user folder is, lower case. */
+export const gameDataText = (p: Package): string => KEPT[p.provenance ?? "added"];
 
 export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 

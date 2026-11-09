@@ -5,6 +5,7 @@ import { Section } from "../ui/Section";
 import { SidePanel } from "../ui/SidePanel";
 import { CatalogTree } from "./CatalogTree";
 import { DocsTree } from "./DocsTree";
+import { GameDataTree } from "./GameDataTree";
 import { LuaTree } from "./LuaTree";
 import { PackageBrowser } from "./PackageBrowser";
 import { SourcesTree } from "./SourcesTree";
@@ -30,7 +31,8 @@ function Browser() {
   );
 }
 
-/** Where content comes from: the mods by the folders they are in, and every package by folder. */
+/** Where content comes from: the mods by the folders they are in, the game's own data in the user folder, and every
+ * package by folder. */
 function Sources() {
   const mods = useMods();
   const status = useStatus().data;
@@ -39,6 +41,9 @@ function Sources() {
     <>
       <Section title="Mods" count={mods.data && num(mods.data.packages.length)}>
         <SourcesTree />
+      </Section>
+      <Section title="Game data">
+        <GameDataTree />
       </Section>
       <Section title="Packages" count={packages === undefined ? undefined : num(packages)} defaultOpen={false}>
         <PackageBrowser />

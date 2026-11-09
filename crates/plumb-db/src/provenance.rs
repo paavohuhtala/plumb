@@ -3,7 +3,7 @@
 //! comes from the signals in `docs/research/r2-game-folder-mods.md#detection-design`: known mods
 //! by name, sibling copies, the pack's dominant file date, file names and the DBPF created date.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
 use rusqlite::params;
@@ -269,6 +269,31 @@ fn sibling_mismatch(copies: &[(usize, [u8; 16])], order: usize, hash: [u8; 16]) 
         && hash != common
         && counts[&hash] == 1
         && copies.iter().any(|&(o, h)| o < order && h == common)
+}
+
+/// The install's templates for the [`USER_GAME_DATA`](crate::scan::USER_GAME_DATA) folders: the
+/// paths under `Res/UserData`, lower case, and the files' hashes.
+#[derive(Debug, Default)]
+pub(crate) struct Templates {
+    pub paths: HashSet<String>,
+    pub hashes: HashSet<[u8; 16]>,
+}
+
+/// Where a package in one of the user-data root's game folders comes from, by the install's
+/// templates: a template's bytes are Maxis's, a template's path with other bytes was rewritten by
+/// the game (pet breeds are, as they are played), and any other file is the player's.
+pub(crate) fn classify_user_game_data(rel: &str, file_hash: Option<[u8; 16]>, templates: &Templates) -> Verdict {
+    if file_hash.is_some_and(|h| templates.hashes.contains(&h)) {
+        verdict(Provenance::Maxis, Confidence::High, vec!["template_match".into()])
+    } else if templates.paths.contains(&rel.to_ascii_lowercase()) {
+        verdict(
+            Provenance::MaxisReplaced,
+            Confidence::High,
+            vec!["template_changed".into()],
+        )
+    } else {
+        verdict(Provenance::Added, Confidence::High, vec!["no_template".into()])
+    }
 }
 
 fn verdict(provenance: Provenance, confidence: Confidence, evidence: Vec<String>) -> Verdict {

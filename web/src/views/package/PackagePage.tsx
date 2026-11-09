@@ -8,7 +8,7 @@ import type { Entry } from "../../api/Entry";
 import { useEditors, usePicked } from "../../lib/editors";
 import { useEntries, useGameMods, useMods, usePackages, useTypeSummary } from "../../lib/queries";
 import type { Package } from "../../api/Package";
-import { capital, evidenceText, originText } from "../mods/gameMods";
+import { capital, evidenceText, gameDataText, isGameData, originText } from "../mods/gameMods";
 import { navigate, type Route } from "../../route";
 import { LocationBar } from "../../ui/LocationBar";
 import { SearchField } from "../../ui/SearchField";
@@ -62,6 +62,11 @@ function Provenance({ pkg }: { pkg: Package }) {
       {why && `: ${why}`}. <LinkButton onClick={() => navigate({ view: "mods" })}>Open in Mods</LinkButton>
     </p>
   );
+}
+
+/** What a package of the game's own data in the user folder is. */
+function GameData({ pkg }: { pkg: Package }) {
+  return <p className={styles.mod}>Game data, {gameDataText(pkg)}.</p>;
 }
 
 /** A type in the filter. A native option can't hold the hover label, so it is the option's title. */
@@ -162,7 +167,7 @@ export function PackagePage({ tabId, path }: { tabId: string; path: string }) {
             {pkg.error}
           </Note>
         )}
-        {pkg?.layer === "user" && <ModSummary path={path} />}
+        {pkg?.layer === "user" && (isGameData(pkg) ? <GameData pkg={pkg} /> : <ModSummary path={path} />)}
         {pkg?.layer === "game" && <Provenance pkg={pkg} />}
       </div>
       <div className={styles.toolbar}>

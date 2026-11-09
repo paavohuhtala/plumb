@@ -1015,9 +1015,25 @@ const gameMods: GameMods = {
   ],
 };
 
-/** The game's objects package, the game folder's mods and the fix mod. */
+/** A pet breed in the user folder, as the game ships it or as the game rewrote it. */
+const breed = (file: string, provenance: "maxis" | "maxis_replaced"): Package => ({
+  path: `C:/Users/Sim/Documents/EA Games/The Sims 2/PetBreeds/${file}`,
+  layer: "user",
+  pack: "",
+  rel: `PetBreeds/${file}`,
+  role: "live",
+  position: 1,
+  size: 7000,
+  entries: 4,
+  error: null,
+  provenance,
+  confidence: "high",
+  evidence: [provenance === "maxis" ? "template_match" : "template_changed"],
+});
+
+/** The game's objects package, the game folder's mods, the fix mod and two pet breeds. */
 const packageList: ApiPage<Package> = {
-  total: 4,
+  total: 6,
   offset: 0,
   items: [
     CEP,
@@ -1050,6 +1066,8 @@ const packageList: ApiPage<Package> = {
       confidence: null,
       evidence: [],
     },
+    breed("0x11ba7964_Collie.package", "maxis"),
+    breed("0x11de4c87_Husky.package", "maxis_replaced"),
   ],
 };
 

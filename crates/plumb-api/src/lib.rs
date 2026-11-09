@@ -197,11 +197,13 @@ pub struct Package {
     pub entries: u32,
     /// Why it couldn't be read.
     pub error: Option<String>,
-    /// Where a game package comes from; `None` for user content.
+    /// Where a game package comes from, or a user package in the folders the game fills from its
+    /// templates and writes itself (`Collections`, `PetBreeds`, `PetCoats`); `None` for mods.
     pub provenance: Option<Provenance>,
     pub confidence: Option<Confidence>,
     /// The signals behind the provenance: `known_mod:<id>`, `sibling_mismatch`, `date_outlier`,
-    /// `maxis_path`, `name_pattern`, `writer_created_date`.
+    /// `maxis_path`, `name_pattern`, `writer_created_date`; for user packages `template_match`,
+    /// `template_changed` (written by the game over its template) or `no_template` (the player's).
     pub evidence: Vec<String>,
 }
 
@@ -1014,7 +1016,7 @@ pub struct Size {
     pub height: u32,
 }
 
-/// The installed mods: every user-content package, in load order.
+/// The installed mods: every user-content package outside the game's own folders, in load order.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Mods {

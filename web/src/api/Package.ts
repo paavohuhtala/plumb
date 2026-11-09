@@ -22,11 +22,13 @@ position: number | null, size: number, entries: number,
  */
 error: string | null, 
 /**
- * Where a game package comes from; `None` for user content.
+ * Where a game package comes from, or a user package in the folders the game fills from its
+ * templates and writes itself (`Collections`, `PetBreeds`, `PetCoats`); `None` for mods.
  */
 provenance: Provenance | null, confidence: Confidence | null, 
 /**
  * The signals behind the provenance: `known_mod:<id>`, `sibling_mismatch`, `date_outlier`,
- * `maxis_path`, `name_pattern`, `writer_created_date`.
+ * `maxis_path`, `name_pattern`, `writer_created_date`; for user packages `template_match`,
+ * `template_changed` (written by the game over its template) or `no_template` (the player's).
  */
 evidence: Array<string>, };

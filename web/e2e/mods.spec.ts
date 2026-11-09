@@ -224,3 +224,15 @@ test("Sources lists the Downloads folders, and a folder opens the mods in it", a
   await mods.getByRole("treeitem", { name: /^All mods/ }).click();
   await expect(page).toHaveURL(/\/mods$/);
 });
+
+test("Sources keeps the game's own data apart from the mods", async ({ page, visit }) => {
+  await visit({ view: "home" });
+  await page.getByRole("navigation", { name: "Sidebar views" }).getByRole("button", { name: "Sources" }).click();
+  await expect(page.getByRole("group", { name: "Mods" }).getByRole("treeitem", { name: /PetBreeds/ })).toHaveCount(0);
+  const data = page.getByRole("group", { name: "Game data" });
+  await data.getByRole("treeitem", { name: /^Pet breeds/ }).click();
+  await expect(data.getByRole("treeitem", { name: /1 as the game ships them/ })).toBeVisible();
+  await data.getByRole("treeitem", { name: /Husky/ }).click();
+  await expect(page).toHaveURL(/\/package\?path=.*Husky\.package$/);
+  await expect(page.getByText("Game data, changed by the game.")).toBeVisible();
+});

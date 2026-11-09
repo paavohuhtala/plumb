@@ -90,6 +90,17 @@ const LOAD_SEQUENCE: [&str; 14] = [
 /// Folders the game skips anywhere under the user-data root.
 const USER_SKIPPED: [&str; 3] = ["characters", "lots", "lotcatalog"];
 
+/// Folders of the user-data root the game fills from the install's `Res/UserData` templates and
+/// writes itself: Maxis content, the game's changes to it and the player's own collections and
+/// pets, not mods. They are layers like the rest of user content.
+pub const USER_GAME_DATA: [&str; 3] = ["Collections", "PetBreeds", "PetCoats"];
+
+/// Whether the path under the user-data root is in one of the [`USER_GAME_DATA`] folders.
+pub fn is_user_game_data(rel: &str) -> bool {
+    rel.split_once('/')
+        .is_some_and(|(top, _)| USER_GAME_DATA.iter().any(|f| f.eq_ignore_ascii_case(top)))
+}
+
 /// Every package under the user-data root `user_dir` (the Sims 2 folder in Documents), in the
 /// order the game registers them, all after the game's. `Neighborhoods` holds save data, not
 /// layers.

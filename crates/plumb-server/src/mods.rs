@@ -5,6 +5,7 @@ use std::sync::{Arc, OnceLock};
 
 use anyhow::{Result, bail};
 use plumb_api as api;
+use plumb_db::scan::is_user_game_data;
 use plumb_db::{Index, Layer, UserEntry};
 
 use crate::cache::At;
@@ -148,7 +149,8 @@ impl Copies {
     }
 }
 
-/// One row per user package, in load order. It is made once per index generation.
+/// One row per mod, in load order: every user package outside the game's own folders of the
+/// user-data root ([`is_user_game_data`]). It is made once per index generation.
 pub fn mods(index: &Index, scan: &At<Copies>) -> Result<api::Mods> {
     let c = Copies::at(index, scan)?;
     Ok(c.list.get_or_init(|| c.mod_rows()).clone())
@@ -160,6 +162,9 @@ impl Copies {
         let mut order: Vec<String> = Vec::new();
         let mut rows: HashMap<String, api::ModPackage> = HashMap::new();
         for (i, e) in c.entries.iter().enumerate() {
+            if is_user_game_data(&e.rel) {
+                continue;
+            }
             let row = rows.entry(e.package.clone()).or_insert_with(|| {
                 order.push(e.package.clone());
                 api::ModPackage {

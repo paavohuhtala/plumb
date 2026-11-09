@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Package } from "../../api/Package";
-import { evidenceText, originText, packCounts } from "./gameMods";
+import { evidenceText, gameDataText, isGameData, originText, packCounts } from "./gameMods";
 
 const pkg = (over: Partial<Package>): Package => ({
   path: "G:/TS2/TSData/Res/UI/Fix.package",
@@ -39,4 +39,14 @@ test("packs count in the order they first appear", () => {
     ["Base", 2],
     ["EP2", 1],
   ]);
+});
+
+test("the game's own data in the user folder reads by its template", () => {
+  const data = (provenance: Package["provenance"]) => pkg({ layer: "user", rel: "PetBreeds/a.package", provenance });
+  expect(isGameData(data("maxis"))).toBe(true);
+  expect(isGameData(data(null))).toBe(false);
+  expect(isGameData(pkg({}))).toBe(false);
+  expect(gameDataText(data("maxis"))).toBe("as the game ships it");
+  expect(gameDataText(data("maxis_replaced"))).toBe("changed by the game");
+  expect(gameDataText(data("added"))).toBe("yours");
 });

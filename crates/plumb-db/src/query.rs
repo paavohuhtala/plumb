@@ -7,8 +7,8 @@ use plumb_core::TypeId;
 use rusqlite::{OptionalExtension, params};
 
 use crate::index::{Index, local_scope};
-use crate::provenance::{Confidence, Provenance};
-use crate::scan::Role;
+use crate::provenance::{Confidence, Provenance, Templates, classify_user_game_data};
+use crate::scan::{Role, is_user_game_data};
 
 /// A key to look up: `BHAV/7FD46CD0/2042`, optionally with a resource word
 /// (`…/2042/1C050000`), `plumb:` in front, and `local:<file stem>` for the group of a package's
@@ -151,7 +151,8 @@ pub struct PackageRow {
     pub mtime: i64,
     /// The DBPF header's created-date field: 0 in Maxis packages, set by some tools.
     pub created: Option<u32>,
-    /// Where a game package comes from; `None` for user content.
+    /// Where a game package comes from, or a user package in the game's own folders of the
+    /// user-data root ([`USER_GAME_DATA`](crate::scan::USER_GAME_DATA)); `None` for other user content.
     pub provenance: Option<Provenance>,
     pub confidence: Option<Confidence>,
     /// The signals behind the provenance (`known_mod:cep`, `sibling_mismatch`, `date_outlier`,
@@ -301,12 +302,12 @@ impl Index {
         for &(schema, layer) in schemas {
             let mut stmt = self.conn.prepare_cached(&format!(
                 "SELECT p.path, p.pack, p.pack_order, p.rel, p.role, p.position, p.size, p.error, p.entries,
-                        p.mtime_ns / 1000000000, p.created, p.provenance, p.confidence, p.evidence
+                        p.mtime_ns / 1000000000, p.created, p.provenance, p.confidence, p.evidence, p.file_hash
                  FROM {schema}.package p
                  ORDER BY p.pack_order, p.rel"
             ))?;
             let rows = stmt.query_map([], |r| {
-                Ok(PackageRow {
+                let row = PackageRow {
                     layer,
                     path: r.get(0)?,
                     pack: r.get(1)?,
@@ -327,9 +328,47 @@ impl Index {
                         .split_whitespace()
                         .map(str::to_owned)
                         .collect(),
-                })
+                };
+                Ok((row, r.get::<_, Option<[u8; 16]>>(14)?))
             })?;
-            out.extend(rows.collect::<rusqlite::Result<Vec<_>>>()?);
+            let rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+            let templates = if layer == Layer::User && rows.iter().any(|(p, _)| is_user_game_data(&p.rel)) {
+                self.user_game_data_templates()?
+            } else {
+                Templates::default()
+            };
+            out.extend(rows.into_iter().map(|(mut p, hash)| {
+                if layer == Layer::User && is_user_game_data(&p.rel) {
+                    let v = classify_user_game_data(&p.rel, hash, &templates);
+                    p.provenance = Some(v.provenance);
+                    p.confidence = Some(v.confidence);
+                    p.evidence = v.evidence;
+                }
+                p
+            }));
+        }
+        Ok(out)
+    }
+
+    /// The game index's templates for the user-data root's game folders.
+    fn user_game_data_templates(&self) -> Result<Templates> {
+        let mut out = Templates::default();
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT rel, file_hash FROM game.package WHERE role = 'template' AND rel LIKE 'Res/UserData/%'",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<[u8; 16]>>(1)?)))?;
+        for row in rows {
+            let (rel, hash) = row?;
+            let Some(under) = rel.get("Res/UserData/".len()..) else {
+                continue;
+            };
+            if !is_user_game_data(under) {
+                continue;
+            }
+            out.paths.insert(under.to_ascii_lowercase());
+            if let Some(hash) = hash {
+                out.hashes.insert(hash);
+            }
         }
         Ok(out)
     }
@@ -443,5 +482,117 @@ mod tests {
         ] {
             assert_eq!(uri.parse::<KeyQuery>().unwrap().to_string(), uri);
         }
+    }
+
+    /// A package in the user folder's pet and collection folders is Maxis's when it is a template
+    /// of the install byte for byte, rewritten by the game at a template's path, and otherwise the
+    /// player's; other user packages have no provenance.
+    #[test]
+    fn user_game_data_by_templates() {
+        use crate::scan::{Found, USER_PACK};
+        use crate::testing::{key, package, scratch, strings};
+        let dir = scratch("user-game-data");
+        let table = |text: &str| vec![(key(TypeId::STR, 0x7F00_0001, 1), strings(&[(1, text)]))];
+        let template = dir.join("game/Res/UserData/PetBreeds/0x1_Collie.package");
+        package(&template, &table("collie"));
+        let husky = dir.join("game/Res/UserData/PetBreeds/0x2_Husky.package");
+        package(&husky, &table("husky"));
+        let found =
+            |path: std::path::PathBuf, rel: &str, pack: &'static str, role: Role, position: Option<usize>| Found {
+                path,
+                pack,
+                pack_order: if pack == USER_PACK { 1000 } else { 0 },
+                rel: rel.to_owned(),
+                role,
+                position,
+            };
+        let game_db = dir.join("game.db");
+        let mut game = Index::open_writer(&game_db).unwrap();
+        let shipped = found(
+            template.clone(),
+            "Res/UserData/PetBreeds/0x1_Collie.package",
+            "Base",
+            Role::Template,
+            None,
+        );
+        let husky = found(
+            husky,
+            "Res/UserData/PetBreeds/0x2_Husky.package",
+            "Base",
+            Role::Template,
+            None,
+        );
+        game.update(&[shipped, husky]).unwrap();
+
+        let user_dir = dir.join("user");
+        let same = user_dir.join("PetBreeds/0x1_Collie.package");
+        std::fs::create_dir_all(same.parent().unwrap()).unwrap();
+        std::fs::copy(&template, &same).unwrap();
+        let rewritten = user_dir.join("PetBreeds/0x2_husky.package");
+        let own = user_dir.join("Collections/CustomCollections.package");
+        let downloaded = user_dir.join("Downloads/mod.package");
+        package(&rewritten, &table("husky, played"));
+        package(&own, &table("mine"));
+        package(&downloaded, &table("mod"));
+        let user_db = dir.join("user.db");
+        let mut user = Index::open_writer(&user_db).unwrap();
+        user.attach_game(&game_db).unwrap();
+        let rows = [
+            (same, "PetBreeds/0x1_Collie.package"),
+            (rewritten, "PetBreeds/0x2_husky.package"),
+            (own, "Collections/CustomCollections.package"),
+            (downloaded, "Downloads/mod.package"),
+        ];
+        let founds: Vec<Found> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, (path, rel))| found(path.clone(), rel, USER_PACK, Role::Live, Some(i)))
+            .collect();
+        user.update(&founds).unwrap();
+        drop((game, user));
+
+        let reader = crate::IndexPaths {
+            game: game_db,
+            user: Some(user_db),
+        }
+        .open()
+        .unwrap();
+        let verdicts: Vec<_> = reader
+            .packages()
+            .unwrap()
+            .into_iter()
+            .filter(|p| p.layer == Layer::User)
+            .map(|p| (p.rel, p.provenance, p.evidence))
+            .collect();
+        let expect = |rel: &str, provenance: Option<Provenance>, evidence: &[&str]| {
+            (
+                rel.to_owned(),
+                provenance,
+                evidence.iter().map(|e| (*e).to_owned()).collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(
+            verdicts,
+            [
+                expect(
+                    "Collections/CustomCollections.package",
+                    Some(Provenance::Added),
+                    &["no_template"]
+                ),
+                expect("Downloads/mod.package", None, &[]),
+                expect(
+                    "PetBreeds/0x1_Collie.package",
+                    Some(Provenance::Maxis),
+                    &["template_match"]
+                ),
+                expect(
+                    "PetBreeds/0x2_husky.package",
+                    Some(Provenance::MaxisReplaced),
+                    &["template_changed"]
+                ),
+            ]
+        );
+        drop(reader);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

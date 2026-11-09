@@ -2,6 +2,6 @@
 import type { ModPackage } from "./ModPackage";
 
 /**
- * The installed mods: every user-content package, in load order.
+ * The installed mods: every user-content package outside the game's own folders, in load order.
  */
 export type Mods = { packages: Array<ModPackage>, };

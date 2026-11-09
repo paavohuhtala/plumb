@@ -48,7 +48,7 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 -- file_hash: the whole file's xxh3-128. entries: how many entries it has. error: why the
 -- package couldn't be read, its entries then left out; the next update reads it again.
 -- provenance, confidence, evidence (signal names, space-separated): where a game package comes
--- from (provenance.rs); NULL for user content.
+-- from (provenance.rs); NULL for user content, whose game folders are judged when read (query.rs).
 CREATE TABLE package (
     id INTEGER PRIMARY KEY,
     path TEXT NOT NULL UNIQUE,
