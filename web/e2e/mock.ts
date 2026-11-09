@@ -1015,7 +1015,7 @@ const gameMods: GameMods = {
   ],
 };
 
-/** A pet breed in the user folder, as the game ships it or as the game rewrote it. */
+/** A pet breed in the user folder, unchanged or rewritten by the game. */
 const breed = (file: string, provenance: "maxis" | "maxis_replaced"): Package => ({
   path: `C:/Users/Sim/Documents/EA Games/The Sims 2/PetBreeds/${file}`,
   layer: "user",

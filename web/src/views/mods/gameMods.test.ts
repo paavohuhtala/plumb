@@ -46,7 +46,7 @@ test("the game's own data in the user folder reads by its template", () => {
   expect(isGameData(data("maxis"))).toBe(true);
   expect(isGameData(data(null))).toBe(false);
   expect(isGameData(pkg({}))).toBe(false);
-  expect(gameDataText(data("maxis"))).toBe("as the game ships it");
+  expect(gameDataText(data("maxis"))).toBe("unchanged");
   expect(gameDataText(data("maxis_replaced"))).toBe("changed by the game");
   expect(gameDataText(data("added"))).toBe("yours");
 });

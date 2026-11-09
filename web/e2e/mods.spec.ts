@@ -231,7 +231,7 @@ test("Sources keeps the game's own data apart from the mods", async ({ page, vis
   await expect(page.getByRole("group", { name: "Mods" }).getByRole("treeitem", { name: /PetBreeds/ })).toHaveCount(0);
   const data = page.getByRole("group", { name: "Game data" });
   await data.getByRole("treeitem", { name: /^Pet breeds/ }).click();
-  await expect(data.getByRole("treeitem", { name: /1 as the game ships them/ })).toBeVisible();
+  await expect(data.getByRole("treeitem", { name: /1 unchanged/ })).toBeVisible();
   await data.getByRole("treeitem", { name: /Husky/ }).click();
   await expect(page).toHaveURL(/\/package\?path=.*Husky\.package$/);
   await expect(page.getByText("Game data, changed by the game.")).toBeVisible();

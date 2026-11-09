@@ -1,5 +1,5 @@
 // The Sources sidebar's game data in the user folder: collections, pet breeds and coats, which the game copies from
-// its templates and writes itself. A folder lists the packages that aren't as the game ships them.
+// its templates and writes itself. A folder lists the packages that differ from Maxis's.
 import { useMemo } from "react";
 import type { Package } from "../api/Package";
 import { useEditors } from "../lib/editors";
@@ -23,7 +23,7 @@ export function GameDataTree() {
     return GAME_DATA.flatMap(([folder, name]): TreeNode[] => {
       const inFolder = data.filter((p) => topFolder(p) === folder.toLowerCase());
       if (!inFolder.length) return [];
-      const shipped = inFolder.filter((p) => p.provenance === "maxis").length;
+      const unchanged = inFolder.filter((p) => p.provenance === "maxis").length;
       const changed = inFolder.filter((p) => p.provenance !== "maxis");
       return [
         {
@@ -40,9 +40,7 @@ export function GameDataTree() {
               current: p.path === selected,
               onActivate: () => navigate({ view: "package", path: p.path }),
             })),
-            ...(shipped
-              ? [{ id: `${folder}:shipped`, label: `${num(shipped)} as the game ships them`, muted: true }]
-              : []),
+            ...(unchanged ? [{ id: `${folder}:unchanged`, label: `${num(unchanged)} unchanged`, muted: true }] : []),
           ],
         },
       ];

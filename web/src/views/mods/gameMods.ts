@@ -45,7 +45,7 @@ export const GAME_DATA = [
 export const isGameData = (p: Package) => p.layer === "user" && p.provenance !== null;
 
 const KEPT = {
-  maxis: "as the game ships it",
+  maxis: "unchanged",
   maxis_replaced: "changed by the game",
   added: "yours",
   unknown: "yours",
