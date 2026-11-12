@@ -5,10 +5,16 @@ export class BottomPanelModel {
   readonly locator: Locator;
   /** The Problems tab's list of diagnostics. */
   readonly problems: Locator;
+  /** The References tab's list of what uses the shown name. */
+  readonly usedBy: Locator;
+  /** The References tab's list of what the shown name uses. */
+  readonly uses: Locator;
 
   constructor(page: Page) {
     this.locator = page.getByRole("region", { name: "Bottom panel" });
     this.problems = this.locator.getByRole("list", { name: "Problems" });
+    this.usedBy = this.locator.getByRole("region", { name: "Used by" });
+    this.uses = this.locator.getByRole("region", { name: "Uses" });
   }
 
   tab(name: string, selected?: boolean): Locator {

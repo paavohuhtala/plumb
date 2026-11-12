@@ -46,6 +46,11 @@ export class ResourcePageModel {
     await this.button(view, true).click();
   }
 
+  /** The button in the Interactions grid that opens an interaction's tree, named by the tree. */
+  interactionTree(name: string): Locator {
+    return this.interactions.locator.getByRole("button", { name, exact: true });
+  }
+
   region(name: string): Locator {
     return this.locator.getByRole("region", { name });
   }

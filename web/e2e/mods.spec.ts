@@ -228,8 +228,7 @@ test("Sources lists the Downloads folders, and a folder opens the mods in it", a
   await sidebar.show("Sources");
   const mods = sidebar.tree("Sources", "Mods");
   // A folder's subfolders open from the keyboard; its row opens the list.
-  await mods.item("Downloads").focus();
-  await page.keyboard.press("ArrowRight");
+  await mods.expand("Downloads");
   await mods.item("Fixes").click();
   await expect(page).toHaveURL(/\/mods\?folder=Downloads%2FFixes$/);
   await expect(modList.mod("tv-fix")).toBeVisible();
@@ -238,7 +237,7 @@ test("Sources lists the Downloads folders, and a folder opens the mods in it", a
   await expect(page).toHaveURL(/\/mods$/);
 });
 
-test("Sources keeps the game's own data apart from the mods", async ({ page, visit, sidebar }) => {
+test("Sources keeps the game's own data apart from the mods", async ({ page, visit, sidebar, editors }) => {
   await visit({ view: "home" });
   await sidebar.show("Sources");
   await expect(sidebar.tree("Sources", "Mods").item(/PetBreeds/)).toHaveCount(0);
@@ -247,7 +246,7 @@ test("Sources keeps the game's own data apart from the mods", async ({ page, vis
   await expect(data.item(/1 unchanged/)).toBeVisible();
   await data.item(/Husky/).click();
   await expect(page).toHaveURL(/\/package\?path=.*Husky\.package$/);
-  await expect(page.getByText("Game data, changed by the game.")).toBeVisible();
+  await expect(editors.locator.getByText("Game data, changed by the game.")).toBeVisible();
 });
 
 test("Sources lists the Maxis packs, and a pack's page lists its files", async ({ page, visit, sidebar, editors }) => {

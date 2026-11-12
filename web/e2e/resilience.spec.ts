@@ -57,10 +57,10 @@ test("a mod whose keys all came back and are all identical is said to be", async
   await expect(shared.getByText("Every copy is identical to the one beneath.")).toBeVisible();
 });
 
-test("a list the daemon cut short says how much of it is shown", async ({ page, visit }) => {
+test("a list the daemon cut short says how much of it is shown", async ({ page, visit, editors }) => {
   await page.route("**/api/entries?*", (route) => route.fulfill({ json: { total: 12345, offset: 0, items: [] } }));
   await visit({ view: "package", path: FIX, tab: "resources" });
-  await expect(page.getByText("First 0 of 12,345 resources")).toBeVisible();
+  await expect(editors.locator.getByText("First 0 of 12,345 resources")).toBeVisible();
 });
 
 test("a lost session is said so once, not retried for ever", async ({ page, visit }) => {
@@ -93,13 +93,13 @@ test("the token is encoded in the event stream's address", async ({ page }) => {
   expect(urls[0]).toContain("token=a%20b%26c");
 });
 
-test("references the daemon cut short say how many there are", async ({ page, visit }) => {
+test("references the daemon cut short say how many there are", async ({ page, visit, bottomPanel, resourcePage }) => {
   await page.route("**/api/references?*", (route) =>
     route.fulfill({ json: { ...referencesOf(tree.key), more_incoming: 1201 } }),
   );
   await visit({ view: "resource", key: tree.uri });
-  await page.getByRole("button", { name: "1 caller" }).click();
-  const used = page.getByRole("region", { name: "Used by" });
+  await resourcePage.button("1 caller").click();
+  const used = bottomPanel.usedBy;
   await expect(used.getByRole("heading", { name: "Used by 1,203" })).toBeVisible();
   await expect(used.getByText("First 2 of 1,203 references")).toBeVisible();
 });

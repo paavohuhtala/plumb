@@ -1,17 +1,15 @@
 import type { Locator, Page } from "@playwright/test";
 import { CommandPaletteModel } from "./CommandPaletteModel";
 
-/** The title bar: back and forward, the palette's search button, and the toggles for the regions and the theme.
+/** The title bar: back, the palette's search button, and the toggles for the regions and the theme.
  *  Its buttons are named by their labels, shortcuts included. */
 export class TitleBarModel {
   readonly back: Locator;
-  readonly forward: Locator;
   readonly search: Locator;
   readonly theme: Locator;
 
   constructor(readonly page: Page) {
     this.back = page.getByRole("button", { name: "Back (Alt+Left)" });
-    this.forward = page.getByRole("button", { name: "Forward (Alt+Right)" });
     this.search = page.getByRole("button", { name: /Go to object, tree, string or GUID/ });
     this.theme = page.getByRole("button", { name: "Switch light and dark" });
   }

@@ -119,6 +119,7 @@ test("a split shows two views that share the selection, and Space switches assem
 test("X lists a name's references, and a call opens its tree at the calling node", async ({
   page,
   visit,
+  bottomPanel,
   resourcePage,
 }) => {
   await visit({ view: "resource", key: `${tree.key}?owner=7F2785FB` });
@@ -126,10 +127,10 @@ test("X lists a name's references, and a call opens its tree at the calling node
   const asked = page.waitForRequest((r) => r.url().includes("/api/references?"));
   await page.keyboard.press("x");
   expect(new URL((await asked).url()).searchParams.get("key")).toBe("plumb:BHAV/7FD46CD0/118");
-  const used = page.getByRole("region", { name: "Used by" });
+  const used = bottomPanel.usedBy;
   await expect(used).toContainText("call at node 1");
   await expect(used).toContainText("action of interaction 0");
-  await expect(page.getByRole("region", { name: "Uses" })).toContainText("Idle");
+  await expect(bottomPanel.uses).toContainText("Idle");
 
   await used.getByRole("button", { name: "Interaction - Watch" }).click();
   await expect(page).toHaveURL(/key=plumb%3ABHAV%2F7F92832C%2F2010$/);
@@ -159,7 +160,6 @@ test("the arrow keys step through the graph, and ; comments on the selected node
 });
 
 test("the inspector and status bar show the selected node, and the code strip counts its callers", async ({
-  page,
   visit,
   inspector,
   statusBar,
@@ -179,7 +179,7 @@ test("the inspector and status bar show the selected node, and the code strip co
   await expect(statusBar.locator).toContainText("Node 1, Function - Channel Get");
 
   await resourcePage.button("Sima").click();
-  await page.getByRole("button", { name: "1 caller" }).click();
+  await resourcePage.button("1 caller").click();
   await expect(bottomPanel.tab("References", true)).toBeVisible();
 });
 

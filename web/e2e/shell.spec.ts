@@ -6,21 +6,22 @@ test("a link replaces the preview tab, and Back returns to what it showed", asyn
   visit,
   titleBar,
   editors,
+  resourcePage,
 }) => {
   await visit({ view: "resource", key: object.uri, part: "interactions" });
   await expect(editors.tab(object.name!)).toBeVisible();
-  await page.getByRole("button", { name: "Interaction - Watch", exact: true }).click();
+  await resourcePage.interactionTree("Interaction - Watch").click();
   await expect(editors.tabs).toHaveCount(1);
   await expect(editors.tab(tree.name!)).toBeVisible();
   await titleBar.back.click();
-  await expect(editors.locator.getByRole("grid", { name: "Interactions" })).toBeVisible();
+  await expect(resourcePage.interactions.locator).toBeVisible();
   await expect(page).toHaveURL(/object%2F3738A2E9/);
 });
 
-test("a kept tab stays when the next link opens", async ({ page, visit, editors }) => {
+test("a kept tab stays when the next link opens", async ({ page, visit, editors, resourcePage }) => {
   await visit({ view: "resource", key: object.uri, part: "interactions" });
   await editors.tab(object.name!).dblclick();
-  await page.getByRole("button", { name: "Interaction - Watch", exact: true }).click();
+  await resourcePage.interactionTree("Interaction - Watch").click();
   await expect(editors.tabs).toHaveCount(2);
   await editors.tab(object.name!).click();
   await expect(page).toHaveURL(/object%2F3738A2E9/);
@@ -48,10 +49,10 @@ test("the status bar shows the connection and the index", async ({ visit, status
   await expect(statusBar.locator).toContainText("1 package, 26 resources");
 });
 
-test("a middle click closes a tab", async ({ page, visit, editors }) => {
+test("a middle click closes a tab", async ({ page, visit, editors, resourcePage }) => {
   await visit({ view: "resource", key: object.uri, part: "interactions" });
   await editors.tabs.first().dblclick();
-  await page.getByRole("button", { name: "Interaction - Watch", exact: true }).click();
+  await resourcePage.interactionTree("Interaction - Watch").click();
   await expect(editors.tabs).toHaveCount(2);
   await editors.tabs.filter({ hasText: tree.name! }).click({ button: "middle" });
   await expect(editors.tabs).toHaveCount(1);

@@ -9,9 +9,9 @@ test("a category in the browser opens everything under it", async ({ page, visit
   await electronics.click();
   await expect(page).toHaveURL(/\/catalog\?path=buy%2Felectronics/);
   await expect(editors.tab("Electronics")).toBeVisible();
-  await expect(catalog.rows).toHaveCount(3);
+  await expect(catalog.objects.rows).toHaveCount(3);
   // The list spans two categories, so it has a Category column.
-  await expect(catalog.columnHeader("Category")).toBeVisible();
+  await expect(catalog.objects.columnHeader("Category")).toBeVisible();
 
   // Opening the list doesn't expand the category; the arrow keys do, and walk the tree.
   const audio = tree.item("Audio");
@@ -47,23 +47,23 @@ test("rows show the game's thumbnail where it has one, asking once for each obje
     if (key) asked.set(key, (asked.get(key) ?? 0) + 1);
   });
   await visit({ view: "catalog", path: "buy/electronics" });
-  await expect(catalog.rows).toHaveCount(3);
-  await expect(catalog.row(object.name!).locator("img")).toHaveCount(1);
-  await expect(catalog.grid.locator("img")).toHaveCount(1);
+  await expect(catalog.objects.rows).toHaveCount(3);
+  await expect(catalog.objects.row(object.name!).locator("img")).toHaveCount(1);
+  await expect(catalog.objects.locator.locator("img")).toHaveCount(1);
   await expect.poll(() => asked.size).toBe(3);
   expect([...asked.values()].every((n) => n === 1)).toBe(true);
 
-  await expectImageLoaded(catalog.grid.locator("img"));
+  await expectImageLoaded(catalog.objects.locator.locator("img"));
 
   // Rows filtered away and back mount again, and an object without a thumbnail isn't asked about twice.
   await catalog.filter.fill("nothing matches this");
-  await expect(catalog.rows).toHaveCount(0);
+  await expect(catalog.objects.rows).toHaveCount(0);
   await catalog.filter.fill("");
-  await expect(catalog.rows).toHaveCount(3);
-  await expect(catalog.grid.locator("img")).toHaveCount(1);
+  await expect(catalog.objects.rows).toHaveCount(3);
+  await expect(catalog.objects.locator.locator("img")).toHaveCount(1);
   expect([...asked.values()].every((n) => n === 1)).toBe(true);
 
-  await catalog.row(object.name!).dblclick();
+  await catalog.objects.row(object.name!).dblclick();
   const hero = editors.locator.locator("header img");
   await expect(hero).toHaveCount(1);
   await expectImageLoaded(hero);
@@ -77,34 +77,34 @@ test("a list narrows to one pack, and shows as a grid of pictures the arrow keys
 }) => {
   await visit({ view: "catalog", path: "buy/electronics" });
   await catalog.pack.selectOption("EP2");
-  await expect(catalog.rows).toHaveCount(1);
+  await expect(catalog.objects.rows).toHaveCount(1);
   await catalog.pack.selectOption("");
-  await expect(catalog.rows).toHaveCount(3);
+  await expect(catalog.objects.rows).toHaveCount(3);
 
   await catalog.layout("Grid");
-  await expect(catalog.cells).toHaveCount(3);
-  await catalog.cells.filter({ hasText: object.name! }).click();
+  await expect(catalog.objects.cells).toHaveCount(3);
+  await catalog.objects.cells.filter({ hasText: object.name! }).click();
   await expect(inspector.heading(object.name!)).toBeVisible();
   // The picked object's picture heads the inspector.
   await expectImageLoaded(inspector.locator.locator("img"));
   await page.keyboard.press("ArrowRight");
-  await expect(catalog.grid.getByRole("gridcell", { selected: true })).toContainText("Zimmerform");
+  await expect(catalog.objects.selectedCell).toContainText("Zimmerform");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/resource\?key=plumb%3Aobject/);
 });
 
-test("columns sort, and the filter narrows the list", async ({ page, visit, catalog }) => {
+test("columns sort, and the filter narrows the list", async ({ visit, catalog }) => {
   await visit({ view: "catalog", path: "buy" });
-  await expect(catalog.rows.first()).toContainText("SoMa Wall-Eye");
-  await catalog.sortBy("Price");
-  await expect(catalog.rows.first()).toContainText("SoMa Wall-Eye");
-  await expect(catalog.columnHeader("Price")).toHaveAttribute("aria-sort", "descending");
-  await catalog.sortBy("Price");
-  await expect(catalog.rows.first()).toContainText("Zimmerform Stereo");
+  await expect(catalog.objects.rows.first()).toContainText("SoMa Wall-Eye");
+  await catalog.objects.sortBy("Price");
+  await expect(catalog.objects.rows.first()).toContainText("SoMa Wall-Eye");
+  await expect(catalog.objects.columnHeader("Price")).toHaveAttribute("aria-sort", "descending");
+  await catalog.objects.sortBy("Price");
+  await expect(catalog.objects.rows.first()).toContainText("Zimmerform Stereo");
 
   await catalog.filter.fill("television");
-  await expect(catalog.rows).toHaveCount(2);
-  await expect(page.getByText("2 of 3 objects")).toBeVisible();
+  await expect(catalog.objects.rows).toHaveCount(2);
+  await expect(catalog.locator.getByText("2 of 3 objects")).toBeVisible();
 });
 
 test("a click shows an object in the inspector, and a double click opens it", async ({
@@ -135,5 +135,5 @@ test("a breadcrumb widens the list and keeps the filter", async ({ page, visit, 
   await location.crumb("Buy mode").click();
   await expect(page).toHaveURL(/\/catalog\?path=buy$/);
   await expect(catalog.filter).toHaveValue("o");
-  await expect(catalog.rows).toHaveCount(3);
+  await expect(catalog.objects.rows).toHaveCount(3);
 });

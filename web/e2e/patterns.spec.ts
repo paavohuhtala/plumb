@@ -9,7 +9,7 @@ test("Build mode lists floors and walls in the catalog tree, counted as the cata
 }) => {
   await visit({ view: "home" });
   const tree = sidebar.tree("Browser", "Catalog");
-  await tree.item("Build mode").press("ArrowRight");
+  await tree.expand("Build mode");
   await expect(tree.item("Floors")).toContainText("4");
   await expect(tree.item("Walls")).toContainText("2");
   await tree.item("Floors").click();
@@ -17,7 +17,7 @@ test("Build mode lists floors and walls in the catalog tree, counted as the cata
   await expect(editors.tab("Floors")).toBeVisible();
   await expect(patterns.grid("Floors").cells).toHaveCount(4);
   // The subsorts are its categories, as Buy mode's are; the arrow keys open them.
-  await tree.item("Floors").press("ArrowRight");
+  await tree.expand("Floors");
   await expect(tree.item("Carpet")).toContainText("2");
   await expect(tree.item("Stone")).toContainText("1");
   await tree.item("Carpet").click();

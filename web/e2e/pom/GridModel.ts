@@ -7,9 +7,8 @@ export class GridModel {
   readonly rows: Locator;
   readonly cells: Locator;
   readonly rowHeaders: Locator;
-  /** The cell or row the grid's selection is on. */
+  /** The cell the grid's selection is on. */
   readonly selectedCell: Locator;
-  readonly selectedRow: Locator;
 
   constructor(name: string | RegExp, scope: Locator, role: "grid" | "table" = "grid") {
     this.locator = scope.getByRole(role, { name });
@@ -18,7 +17,6 @@ export class GridModel {
     this.cells = this.locator.getByRole(role === "grid" ? "gridcell" : "cell");
     this.rowHeaders = this.locator.getByRole("rowheader");
     this.selectedCell = this.locator.getByRole("gridcell", { selected: true });
-    this.selectedRow = this.locator.getByRole("row", { selected: true });
   }
 
   row(text: string | RegExp): Locator {

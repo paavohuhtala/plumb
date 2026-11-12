@@ -13,12 +13,13 @@ test("a package of thousands of resources draws only the rows in view", async ({
   const grid = packagePage.resources;
   await expect(grid.rows.first()).toBeVisible();
   expect(await grid.rows.count()).toBeLessThan(120);
-  await expect(page.getByText("5,000 resources")).toBeVisible();
+  await expect(packagePage.locator.getByText("5,000 resources")).toBeVisible();
 });
 
 test("a mod's page says what it does, lists its resources by type, and its conflicts", async ({
   page,
   visit,
+  titleBar,
   editors,
   inspector,
   packagePage,
@@ -43,7 +44,7 @@ test("a mod's page says what it does, lists its resources by type, and its confl
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/key=plumb%3ASTR%23%2F7F2785FB%2F200/);
 
-  await page.getByRole("button", { name: "Back (Alt+Left)" }).click();
+  await titleBar.back.click();
   await packagePage.show("Conflicts");
   await expect(page).toHaveURL(/tab=conflicts/);
   await expect(editors.region("Shared with other mods")).toBeVisible();

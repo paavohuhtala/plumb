@@ -58,7 +58,7 @@ test("an interaction shows in the inspector, and its trees open", async ({ page,
   await row.getByText("50").click();
   await expect(inspector.heading("Watch")).toBeVisible();
   await expect(inspector.locator).toContainText("Fun +30, min 0");
-  await grid.locator.getByRole("button", { name: "Interaction - Watch", exact: true }).click();
+  await resourcePage.interactionTree("Interaction - Watch").click();
   await expect(page).toHaveURL(/BHAV%2F7F92832C%2F2010/);
   await expect(page.getByRole("heading", { name: tree.name! })).toBeVisible();
 });

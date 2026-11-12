@@ -10,7 +10,7 @@ test("game text starts in the game's language, and the status bar switches it", 
 }) => {
   await visit({ view: "catalog", path: "buy/electronics" });
   // The game is in Finnish, which the television has no name in.
-  await expect(catalog.grid.getByRole("gridcell", { name: object.name! })).toBeVisible();
+  await expect(catalog.objects.locator.getByRole("gridcell", { name: object.name! })).toBeVisible();
 
   await expect(statusBar.languagePicker("Suomi")).toHaveText("Suomi");
   const menu = await statusBar.openLanguageMenu("Suomi");
@@ -18,7 +18,7 @@ test("game text starts in the game's language, and the status bar switches it", 
   await expect(menu.locator.getByText("Search stays in English")).toBeVisible();
   await menu.choose("Deutsch");
   // The English name shows under the German one.
-  await expect(catalog.grid.getByRole("gridcell", { name: GERMAN_NAME })).toContainText(object.name!);
+  await expect(catalog.objects.locator.getByRole("gridcell", { name: GERMAN_NAME })).toContainText(object.name!);
 
   // The choice is kept across a reload, and the palette switches back.
   await page.reload();
@@ -26,7 +26,7 @@ test("game text starts in the game's language, and the status bar switches it", 
   const palette = await titleBar.ensureCommandPaletteOpen();
   await palette.option("Game language: Suomi").click();
   await expect(statusBar.languagePicker("Suomi")).toBeVisible();
-  await expect(catalog.grid.getByText(GERMAN_NAME)).toHaveCount(0);
+  await expect(catalog.objects.locator.getByText(GERMAN_NAME)).toHaveCount(0);
 });
 
 test("an object page shows its name and pie menu in the chosen language, with the English", async ({

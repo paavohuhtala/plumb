@@ -17,7 +17,12 @@ test("a resource type says what it is on hover, and to assistive technology", as
   await expect(tip).toHaveCount(0);
 });
 
-test("the type filter and a palette row without a name carry the summary too", async ({ page, visit, packagePage }) => {
+test("the type filter and a palette row without a name carry the summary too", async ({
+  page,
+  visit,
+  titleBar,
+  packagePage,
+}) => {
   await page.route("**/api/search?*", (route) =>
     route.fulfill({
       json: [
@@ -40,9 +45,9 @@ test("the type filter and a palette row without a name carry the summary too", a
     "SimAntics constants table",
   );
 
-  await page.keyboard.press("Control+p");
-  await page.keyboard.type("1001");
-  const hit = page.getByRole("dialog", { name: "Go to anything" }).getByRole("option");
+  const palette = await titleBar.ensureCommandPaletteOpen();
+  await palette.search("1001");
+  const hit = palette.options;
   await expect(hit.getByText("BCON", { exact: true })).toHaveAttribute("aria-description", "SimAntics constants table");
 });
 
