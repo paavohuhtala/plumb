@@ -76,6 +76,9 @@ pub struct Outgoing {
     /// Whether the target depends on the object running the tree: a private or semi-global
     /// reference from shared code.
     pub depends_on_object: bool,
+    /// What is named rather than numbered: a Lua script, global or engine function, or the
+    /// global an inline script runs under.
+    pub symbol: Option<String>,
 }
 
 /// A loaded resource referring to a key.
@@ -90,6 +93,8 @@ pub struct Incoming {
     pub via: String,
     pub sub: Option<u32>,
     pub name: Option<String>,
+    /// The Lua global the reference is made through.
+    pub symbol: Option<String>,
 }
 
 /// The key with these parts, a local group named by `stem`, the file stem its scope stands for.
@@ -340,6 +345,9 @@ impl Index {
 
     /// [`Self::references_from`] with the library map read once by the caller.
     pub fn references_from_in(&self, key: &KeyQuery, groups: &Groups) -> Result<Vec<Outgoing>> {
+        if crate::lua::is_script(key.type_id) {
+            return self.lua_references_from(key);
+        }
         let Some(w) = self.winner_of(key)? else {
             return Ok(Vec::new());
         };
@@ -375,7 +383,7 @@ impl Index {
                 },
                 _ => Vec::new(),
             };
-            out.push(Outgoing {
+            let mut outgoing = Outgoing {
                 site,
                 via,
                 type_id,
@@ -384,7 +392,15 @@ impl Index {
                 sub,
                 targets,
                 depends_on_object,
-            });
+                symbol: None,
+            };
+            let script = if outgoing.via.starts_with("lua") {
+                self.lua_ref_outgoing(&mut outgoing, group)?
+            } else {
+                None
+            };
+            out.push(outgoing);
+            out.extend(script);
         }
         Ok(out)
     }
@@ -398,6 +414,9 @@ impl Index {
 
     /// [`Self::references_to`] with the library map read once by the caller.
     pub fn references_to_in(&self, key: &KeyQuery, groups: &Groups) -> Result<Vec<Incoming>> {
+        if crate::lua::is_script(key.type_id) {
+            return self.lua_references_to(key, groups);
+        }
         let target = group_scope(&key.group);
         // (stored scope, stored instance, referring groups; None for any)
         let mut wanted: Vec<(u8, u32, Option<Vec<i64>>)> = Vec::new();
@@ -471,6 +490,7 @@ impl Index {
                         via,
                         sub: r.get(7)?,
                         name: r.get(11)?,
+                        symbol: None,
                     });
                 }
             }

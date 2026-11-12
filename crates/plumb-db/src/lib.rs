@@ -8,6 +8,7 @@ mod facets;
 mod guids;
 mod index;
 mod live;
+mod lua;
 mod mods;
 mod packs;
 mod paths;
