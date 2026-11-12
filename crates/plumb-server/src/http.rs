@@ -33,6 +33,7 @@ pub fn router(state: Shared) -> Router {
     Router::new()
         .route("/api/status", get(status))
         .route("/api/packs", get(packs))
+        .route("/api/packs/changes", get(crate::packs::pack_changes))
         .route("/api/packages", get(packages))
         .route("/api/entries", get(entries))
         .route("/api/overrides", get(overrides))
