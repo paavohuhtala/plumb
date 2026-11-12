@@ -158,6 +158,11 @@ const TYPES: &[(u16, &str)] = &[
     (19, "tiles"),
 ];
 
+/// The name of object type `value` as the TOML form writes it.
+pub fn object_type_name(value: u16) -> Option<&'static str> {
+    TYPES.iter().find(|(v, _)| *v == value).map(|(_, t)| *t)
+}
+
 /// Fields written even when zero.
 fn always_written(index: usize) -> bool {
     matches!(index, 0x00 | 0x09 | 0x0E)

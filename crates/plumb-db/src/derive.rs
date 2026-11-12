@@ -12,6 +12,7 @@ use plumb_core::TypeId;
 use plumb_resources::bin::filename_text;
 use plumb_resources::str::{DEFAULT_LANGUAGE, TRANSLATED};
 use plumb_resources::ttab::TtabBody;
+use plumb_resources::txtr::Txtr;
 use plumb_resources::{Bcon, Bhav, Glob, Objd, Objf, StrTable, Ttab, objd};
 use rayon::prelude::*;
 use rusqlite::{Connection, params};
@@ -23,7 +24,7 @@ use crate::index::Index;
 
 /// Bump when what is derived changes: the derived tables are then rebuilt from the contents,
 /// without reindexing packages.
-const DERIVED_VERSION: i64 = 5;
+const DERIVED_VERSION: i64 = 6;
 
 const SCHEMA: &str = "
 -- Contents examined.
@@ -63,9 +64,15 @@ CREATE TABLE catalog (hash BLOB NOT NULL, lang INTEGER NOT NULL, name TEXT, desc
 -- Strings of STR#, CTSS and TTAs tables in the indexed languages: US English, and the others
 -- where they differ from US English. `idx` is the string's index.
 CREATE VIRTUAL TABLE string_search USING fts5 (text, hash UNINDEXED, idx UNINDEXED, lang UNINDEXED, tokenize = 'unicode61 remove_diacritics 2');
+-- A tree's argument, local and node counts.
+CREATE TABLE bhav_facet (hash BLOB PRIMARY KEY, args INTEGER NOT NULL, locals INTEGER NOT NULL, nodes INTEGER NOT NULL) WITHOUT ROWID;
+-- A string table's US English string count and first string.
+CREATE TABLE strings_facet (hash BLOB PRIMARY KEY, entries INTEGER NOT NULL, first TEXT) WITHOUT ROWID;
+-- A texture's pixel format, size and mip levels of its first image.
+CREATE TABLE txtr_facet (hash BLOB PRIMARY KEY, format INTEGER NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, mips INTEGER NOT NULL) WITHOUT ROWID;
 ";
 
-const TABLES: [&str; 9] = [
+const TABLES: [&str; 12] = [
     "derived",
     "objd",
     "catalog",
@@ -75,10 +82,13 @@ const TABLES: [&str; 9] = [
     "guid",
     "semiglobal",
     "string_search",
+    "bhav_facet",
+    "strings_facet",
+    "txtr_facet",
 ];
 
 /// The types anything is derived from.
-const TYPES: [TypeId; 9] = [
+const TYPES: [TypeId; 10] = [
     TypeId::BHAV,
     TypeId::BCON,
     TypeId::TTAB,
@@ -88,6 +98,7 @@ const TYPES: [TypeId; 9] = [
     TypeId::STR,
     TypeId::CTSS,
     TypeId::TTAS,
+    TypeId::TXTR,
 ];
 
 /// Whether the derived tables of the index in `schema` are of this version.
@@ -130,7 +141,28 @@ pub struct Derived {
     pub fields: Option<Vec<u16>>,
     /// A CTSS table's catalog name and description by language.
     pub catalog: Vec<(u8, Option<String>, Option<String>)>,
+    /// What the type's listings show of the content.
+    pub facet: Option<Facet>,
 }
+
+/// What a listing of a type shows of each of its resources besides their keys.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Facet {
+    /// A tree's argument and local counts and its nodes.
+    Tree { args: u8, locals: u8, nodes: u32 },
+    /// A string table's US English strings and the first, cut to [`FIRST_STRING_CHARS`].
+    Strings { entries: u32, first: Option<String> },
+    /// A texture's pixel format code and its first image's size and mip levels.
+    Texture {
+        format: u32,
+        width: u32,
+        height: u32,
+        mips: u32,
+    },
+}
+
+/// The longest first string a facet keeps.
+const FIRST_STRING_CHARS: usize = 120;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ref {
@@ -182,6 +214,11 @@ pub fn derive(type_id: TypeId, data: &[u8], languages: &[u8]) -> Derived {
         TypeId::BHAV => {
             let Ok(bhav) = Bhav::parse(data) else { return out };
             out.names.push(("tree", filename_text(&bhav.filename)));
+            out.facet = Some(Facet::Tree {
+                args: bhav.arg_count,
+                locals: bhav.local_count,
+                nodes: bhav.nodes.len() as u32,
+            });
             for r in references(&bhav) {
                 let site = u32::from(r.node);
                 let reference = match r.target {
@@ -276,6 +313,13 @@ pub fn derive(type_id: TypeId, data: &[u8], languages: &[u8]) -> Derived {
                     .collect()
             };
             let english = strings(DEFAULT_LANGUAGE);
+            out.facet = Some(Facet::Strings {
+                entries: english.len() as u32,
+                first: english
+                    .first()
+                    .filter(|t| !t.is_empty())
+                    .map(|t| t.chars().take(FIRST_STRING_CHARS).collect()),
+            });
             if type_id == TypeId::CTSS {
                 let pick = |list: &[String], i: usize| list.get(i).filter(|t| !t.is_empty()).cloned();
                 let en = (pick(&english, 0), pick(&english, 1));
@@ -307,6 +351,15 @@ pub fn derive(type_id: TypeId, data: &[u8], languages: &[u8]) -> Derived {
                 }
             }
         }
+        TypeId::TXTR => {
+            let Ok(txtr) = Txtr::parse(data) else { return out };
+            out.facet = Some(Facet::Texture {
+                format: txtr.format,
+                width: txtr.width,
+                height: txtr.height,
+                mips: txtr.textures.first().map_or(0, Vec::len) as u32,
+            });
+        }
         _ => {}
     }
     out.names.retain(|(_, n)| !n.is_empty());
@@ -319,6 +372,8 @@ pub struct Derivation {
     pub contents: usize,
     pub refs: usize,
     pub texts: usize,
+    /// Per-type facets stored.
+    pub facets: usize,
     pub seconds: f64,
 }
 
@@ -412,6 +467,13 @@ impl Index {
             let mut add_objd = tx.prepare("INSERT OR REPLACE INTO objd (hash, fields) VALUES (?1, ?2)")?;
             let mut add_catalog =
                 tx.prepare("INSERT OR REPLACE INTO catalog (hash, lang, name, description) VALUES (?1, ?2, ?3, ?4)")?;
+            let mut add_tree_facet =
+                tx.prepare("INSERT OR REPLACE INTO bhav_facet (hash, args, locals, nodes) VALUES (?1, ?2, ?3, ?4)")?;
+            let mut add_strings_facet =
+                tx.prepare("INSERT OR REPLACE INTO strings_facet (hash, entries, first) VALUES (?1, ?2, ?3)")?;
+            let mut add_texture_facet = tx.prepare(
+                "INSERT OR REPLACE INTO txtr_facet (hash, format, width, height, mips) VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?;
             for (hash, d) in receive {
                 if add_derived.execute([&hash])? == 0 {
                     continue;
@@ -442,6 +504,24 @@ impl Index {
                     add_catalog.execute(params![hash, lang, name, description])?;
                 }
                 out.texts += d.texts.len();
+                match &d.facet {
+                    Some(Facet::Tree { args, locals, nodes }) => {
+                        add_tree_facet.execute(params![hash, args, locals, nodes])?;
+                    }
+                    Some(Facet::Strings { entries, first }) => {
+                        add_strings_facet.execute(params![hash, entries, first])?;
+                    }
+                    Some(Facet::Texture {
+                        format,
+                        width,
+                        height,
+                        mips,
+                    }) => {
+                        add_texture_facet.execute(params![hash, format, width, height, mips])?;
+                    }
+                    None => continue,
+                }
+                out.facets += 1;
             }
             Ok(())
         })?;
