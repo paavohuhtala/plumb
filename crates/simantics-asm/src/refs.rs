@@ -28,6 +28,14 @@ pub enum Target {
     },
     /// An object by GUID.
     Object { guid: u32 },
+    /// The STR# `instance` read by primitive 0x7E, in `scope`: the 0-based entry's description
+    /// is Lua source run inline, or with `objlua` its string names an objLua script.
+    Lua {
+        scope: Scope,
+        instance: u16,
+        index: Option<u16>,
+        objlua: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -139,6 +147,24 @@ fn prim_targets(p: &Prim) -> Vec<Target> {
                 }
             }
         }
+        // Lua: STR# `table`, entry `script`, in the group the flags name.
+        0x7E => {
+            if let Some(table) = num("table").and_then(|t| u16::try_from(t).ok()) {
+                let scope = if flag("private_strings") {
+                    Scope::Private
+                } else if flag("semiglobal_strings") {
+                    Scope::Semiglobal
+                } else {
+                    Scope::Global
+                };
+                out.push(Target::Lua {
+                    scope,
+                    instance: table,
+                    index: one_based("script").and_then(|i| u16::try_from(i).ok()),
+                    objlua: flag("in_objlua"),
+                });
+            }
+        }
         _ => {}
     }
     if let Some(t) = num("event_tree").filter(|&t| t >= 0x100) {
@@ -192,6 +218,32 @@ mod tests {
                         entry: None
                     }
                 },
+            ]
+        );
+    }
+
+    #[test]
+    fn finds_the_strings_lua_reads() {
+        let b = bhav(
+            r#"bhav 0x1001 "Test" {
+    lua(script: 2, table: 0x130, in_objlua, private_strings)
+    lua(script: 0, table: 0x130, semiglobal_strings)
+    lua(script: none, table: 0x130) -> true
+}"#,
+        );
+        let lua = |scope, index, objlua| Target::Lua {
+            scope,
+            instance: 0x130,
+            index,
+            objlua,
+        };
+        let targets: Vec<Target> = references(&b).into_iter().map(|r| r.target).collect();
+        assert_eq!(
+            targets,
+            [
+                lua(Scope::Private, Some(2), true),
+                lua(Scope::Semiglobal, Some(0), false),
+                lua(Scope::Global, None, false),
             ]
         );
     }
