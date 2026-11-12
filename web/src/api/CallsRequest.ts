@@ -5,7 +5,8 @@
  */
 export type CallsRequest = { 
 /**
- * A BHAV key or plumb:tree/<GROUP>/<INSTANCE>, e.g. plumb:BHAV/7FD46CD0/105.
+ * A BHAV key, plumb:tree/<GROUP>/<INSTANCE> (e.g. plumb:BHAV/7FD46CD0/105) or a Lua script,
+ * plumb:lua/<script name>.
  */
 key: string, 
 /**

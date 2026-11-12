@@ -5,8 +5,8 @@
  */
 export type ResolveRequest = { 
 /**
- * plumb:object/<GUID>, plumb:tree/<GROUP>/<INSTANCE>, plumb:library/<GROUP> or a key URI,
- * e.g. plumb:OBJD/7F03B3AF/41A7.
+ * plumb:object/<GUID>, plumb:tree/<GROUP>/<INSTANCE>, plumb:library/<GROUP>, plumb:lua/<script name>
+ * or a key URI, e.g. plumb:OBJD/7F03B3AF/41A7.
  */
 key: string, 
 /**

@@ -209,7 +209,7 @@ pub fn references(refs: &api::References) -> String {
             (api::Scope::Guid, _) => format!("object 0x{:08X}", r.instance),
             (api::Scope::Name, "slot") => format!("{symbol} slot {}", r.sub.unwrap_or(0)),
             (api::Scope::Name, "call") => format!("engine {symbol}"),
-            (api::Scope::Name, _) => format!("{} {symbol}", r.type_name),
+            (api::Scope::Name, _) => symbol.to_owned(),
             (scope, _) => {
                 let symbol = if symbol.is_empty() {
                     String::new()
@@ -221,6 +221,7 @@ pub fn references(refs: &api::References) -> String {
         };
         let at = match r.via.as_str() {
             "interactions" | "catalog" | "slots" => r.via.clone(),
+            "call" if r.scope == api::Scope::Name => format!("function {} call", r.site),
             via => format!("{} {via}", site(via, r.site)),
         };
         // An engine function or a slot is no resource to load.

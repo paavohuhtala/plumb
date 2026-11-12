@@ -5,7 +5,8 @@
  */
 export type ReferencesRequest = { 
 /**
- * Key URI or TYPE/GROUP/INSTANCE[/RESOURCE] in hex, e.g. plumb:BHAV/7FD46CD0/105.
+ * Key URI or TYPE/GROUP/INSTANCE[/RESOURCE] in hex, e.g. plumb:BHAV/7FD46CD0/105, or a Lua
+ * script, plumb:lua/<script name>.
  */
 key: string, 
 /**

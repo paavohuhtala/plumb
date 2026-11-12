@@ -141,7 +141,8 @@ pub struct HistoryRequest {
 #[cfg_attr(feature = "clap", derive(clap::Args))]
 #[ts(export)]
 pub struct ReferencesRequest {
-    /// Key URI or TYPE/GROUP/INSTANCE[/RESOURCE] in hex, e.g. plumb:BHAV/7FD46CD0/105.
+    /// Key URI or TYPE/GROUP/INSTANCE[/RESOURCE] in hex, e.g. plumb:BHAV/7FD46CD0/105, or a Lua
+    /// script, plumb:lua/<script name>.
     pub key: String,
     /// Most referrers to list (default 200, at most 10000).
     #[serde(default)]
@@ -211,8 +212,8 @@ pub struct ReadRequest {
 #[cfg_attr(feature = "clap", derive(clap::Args))]
 #[ts(export, optional_fields)]
 pub struct ResolveRequest {
-    /// plumb:object/<GUID>, plumb:tree/<GROUP>/<INSTANCE>, plumb:library/<GROUP> or a key URI,
-    /// e.g. plumb:OBJD/7F03B3AF/41A7.
+    /// plumb:object/<GUID>, plumb:tree/<GROUP>/<INSTANCE>, plumb:library/<GROUP>, plumb:lua/<script name>
+    /// or a key URI, e.g. plumb:OBJD/7F03B3AF/41A7.
     pub key: String,
     /// Most callers and runs of a tree to list (default 200, at most 10000).
     #[serde(default)]
@@ -239,7 +240,8 @@ impl ResolveRequest {
 #[cfg_attr(feature = "clap", derive(clap::Args))]
 #[ts(export, optional_fields)]
 pub struct CallsRequest {
-    /// A BHAV key or plumb:tree/<GROUP>/<INSTANCE>, e.g. plumb:BHAV/7FD46CD0/105.
+    /// A BHAV key, plumb:tree/<GROUP>/<INSTANCE> (e.g. plumb:BHAV/7FD46CD0/105) or a Lua script,
+    /// plumb:lua/<script name>.
     pub key: String,
     /// Levels to follow (default 3, 1 to 10).
     #[serde(default)]

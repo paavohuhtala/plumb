@@ -864,13 +864,18 @@ fn ref_scope(scope: u8) -> Option<api::Scope> {
         .copied()
 }
 
+/// The key a key URI names, or for `plumb:lua/<script name>` the script of that name.
+fn key_or_script(index: &Index, key: &str) -> Result<KeyQuery> {
+    match crate::entity::Address::parse(key)? {
+        crate::entity::Address::Lua(address) => crate::entity::script_key(index, address),
+        _ => parse_key(key),
+    }
+}
+
 /// What the winning copy of `key` refers to, and at most `limit` of the winning copies that
 /// refer to it. `key` may be `plumb:lua/<script name>`.
 pub fn references(index: &Index, groups: &Groups, key: &str, limit: usize) -> Result<api::References> {
-    let query = match crate::entity::Address::parse(key)? {
-        crate::entity::Address::Lua(address) => crate::entity::script_key(index, address)?,
-        _ => parse_key(key)?,
-    };
+    let query = key_or_script(index, key)?;
     let note = match index.winner_of(&query)? {
         Some(w) => crate::lua::no_effect(query.type_id, layer(w.layer)).map(str::to_owned),
         None => None,
@@ -1152,7 +1157,7 @@ pub fn read(index: &Index, key: &str) -> Result<api::ResourceText> {
 
 /// [`read`], or of the copy whose content hash is `copy`.
 pub fn read_copy(index: &Index, groups: &Groups, key: &str, copy: Option<&str>) -> Result<api::ResourceText> {
-    let query = parse_key(key)?;
+    let query = key_or_script(index, key)?;
     let Some(winner) = index.winner_of(&query)? else {
         bail!(NotFound(format!("{query} is not loaded")));
     };
@@ -1208,6 +1213,9 @@ pub fn read_copy(index: &Index, groups: &Groups, key: &str, copy: Option<&str>) 
             }
             Err(e) => note = Some(format!("The Lua chunk can't be read: {e}")),
         }
+    }
+    if let Some(why) = crate::lua::no_effect(query.type_id, layer(winner.layer)) {
+        note = Some(note.map_or_else(|| why.to_owned(), |n| format!("{n}. {why}")));
     }
     Ok(api::ResourceText {
         key: query.to_string(),

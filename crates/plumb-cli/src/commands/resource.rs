@@ -66,9 +66,11 @@ pub enum Command {
     History(api::HistoryRequest),
     /// A summary of an object, a tree, a library or any other resource.
     Resolve(api::ResolveRequest),
-    /// The trees calling a tree, and theirs, with the interactions and hooks running each.
+    /// The trees calling a tree, and theirs, with the interactions and hooks running each; for a
+    /// Lua script, the scripts reading what it defines and the trees running it.
     Callers(api::CallsRequest),
-    /// The trees a tree calls, and theirs.
+    /// The trees a tree calls, and theirs; for a Lua script, the scripts it uses and the engine
+    /// functions it calls.
     Callees(api::CallsRequest),
     /// The Buy and Build mode categories with their object counts and paths.
     Catalog,

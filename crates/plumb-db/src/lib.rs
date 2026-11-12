@@ -1,5 +1,9 @@
 //! The analysis database: every package of an install, what it is to the game, its entries and
 //! a hash of every entry's decompressed contents. Design: `docs/ide-design.md#index-and-queries`.
+//!
+//! Lua scripts (OLUA, GLUA) are indexed by name and by what their functions touch, and the
+//! references between trees, string tables and scripts resolve in both directions: see
+//! `docs/formats/objlua.md#in-the-index`.
 
 mod catalog;
 mod derive;

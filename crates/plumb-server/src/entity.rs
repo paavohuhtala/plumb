@@ -1580,6 +1580,15 @@ fi = [\"Käytä\"]",
         assert_eq!(refs.incoming.len(), 1);
         assert_eq!(refs.incoming[0].symbol.as_deref(), Some("Tuning"));
         assert!(crate::text::references(&refs).contains("Referred to by 1:"));
+        let lot_refs = crate::workspace::references(&index, &groups, "plumb:lua/LotValue", 10).unwrap();
+        let text = crate::text::references(&lot_refs);
+        assert!(
+            text.contains("Tuning → plumb:GLUA/local:objectscripts/FF000001"),
+            "{text}"
+        );
+        assert!(text.contains("engine GetTemp"), "{text}");
+        assert!(text.contains("GetTemp slot 3"), "{text}");
+        assert!(text.contains("\"Price\" node 0 lua [0]"), "{text}");
         let Resolved::Resource(summary) = resolve(&index, &groups, "plumb:lua/LotValue", 10, 1, None).unwrap() else {
             panic!("a script resolves to a resource summary")
         };
@@ -1620,6 +1629,11 @@ fi = [\"Käytä\"]",
         );
         let refs = crate::workspace::references(&user, &groups, "plumb:OLUA/local:mod/FF000002", 10).unwrap();
         assert_eq!(refs.note.as_deref(), Some(crate::lua::NO_EFFECT_NOTE));
+        let read = crate::workspace::read_copy(&user, &groups, "plumb:OLUA/local:mod/FF000002", None).unwrap();
+        assert!(read.note.unwrap().ends_with(crate::lua::NO_EFFECT_NOTE));
+        let read = crate::workspace::read_copy(&user, &groups, "plumb:lua/LotValue", None).unwrap();
+        assert_eq!(read.key, "plumb:OLUA/local:objectscripts/FF000002");
+        assert!(read.text.unwrap().starts_with("OLUA LotValue"));
         drop(user);
         std::fs::remove_dir_all(&dir).unwrap();
     }
