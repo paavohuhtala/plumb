@@ -111,6 +111,19 @@ pub fn frame_position(frame: usize) -> Option<(u16, u16)> {
     }
 }
 
+/// Number of frames on a thread the step function was just called with, read without a system
+/// call, as [`thread_depth`] reads it.
+pub fn step_depth(thread: usize) -> u32 {
+    // SAFETY: the step function reads the thread's frame vector itself.
+    let (begin, end) = unsafe {
+        (
+            ((thread + 0x1c) as *const u32).read_unaligned(),
+            ((thread + 0x20) as *const u32).read_unaligned(),
+        )
+    };
+    end.saturating_sub(begin) / 4
+}
+
 /// The thread's last result byte (inferred: the boolean a node left), after a step that finished.
 pub fn thread_last_result(thread: usize) -> Option<bool> {
     // SAFETY: the step function has just run on this thread.

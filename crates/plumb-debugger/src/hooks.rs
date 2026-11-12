@@ -183,7 +183,7 @@ fn before_step(thread: usize, frame: usize) -> Before {
     if HISTORY.entries() != 0 && os_thread == SIM_THREAD_ID.load(Ordering::Relaxed) {
         guarded(|| {
             if let Some((tree, node)) = game::frame_position(frame) {
-                let depth = game::thread_depth(thread).unwrap_or(0);
+                let depth = game::step_depth(thread);
                 ticket = HISTORY.record(thread, tree, node, depth);
             }
         });
