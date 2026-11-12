@@ -15,6 +15,10 @@ seq: number,
  */
 code: number, 
 /**
+ * The code's message in the game's error dialog; none for a code the game has no message for.
+ */
+message: string | null, 
+/**
  * How many more times the same error followed at once, on the same thread and node.
  */
 repeats: number, 

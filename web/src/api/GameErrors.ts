@@ -6,6 +6,12 @@ import type { GameError } from "./GameError";
  */
 export type GameErrors = { 
 /**
+ * A game with the plugin answered. False when none runs (or none with the requested
+ * `process`): `next` is 0 and `errors` empty, so a client that kept a `since` starts over
+ * when a game comes back, whose errors count from 0 again.
+ */
+running: boolean, 
+/**
  * The `since` for the next request.
  */
 next: number, 

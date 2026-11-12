@@ -4,4 +4,4 @@ import type { Layer } from "./Layer";
 /**
  * What the daemon pushes over `/api/events`.
  */
-export type Event = { "type": "hello", version: string, } | { "type": "indexing", layer: Layer, } | { "type": "indexed", layer: Layer, read: number, removed: number, } | { "type": "index_failed", layer: Layer, message: string, } | { "type": "annotated", tree: string, } | { "type": "resync" };
+export type Event = { "type": "hello", version: string, } | { "type": "indexing", layer: Layer, } | { "type": "indexed", layer: Layer, read: number, removed: number, } | { "type": "index_failed", layer: Layer, message: string, } | { "type": "annotated", tree: string, } | { "type": "game_changed", processes: Array<number>, } | { "type": "resync" };
