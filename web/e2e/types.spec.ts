@@ -1,10 +1,10 @@
 import { expect, test } from "./fixtures";
 import { FIX } from "./mock";
+import { GridModel } from "./pom/GridModel";
 
-test("a resource type says what it is on hover, and to assistive technology", async ({ page, visit }) => {
+test("a resource type says what it is on hover, and to assistive technology", async ({ page, visit, packagePage }) => {
   await visit({ view: "package", path: FIX, tab: "resources" });
-  const grid = page.getByRole("grid", { name: "Resources" });
-  const bcon = grid.getByText("BCON", { exact: true });
+  const bcon = packagePage.resources.locator.getByText("BCON", { exact: true });
   await expect(bcon).toHaveAttribute("aria-description", "SimAntics constants table");
   const tip = page.getByText("SimAntics constants table", { exact: true });
   await expect(tip).toHaveCount(0);
@@ -17,7 +17,7 @@ test("a resource type says what it is on hover, and to assistive technology", as
   await expect(tip).toHaveCount(0);
 });
 
-test("the type filter and a palette row without a name carry the summary too", async ({ page, visit }) => {
+test("the type filter and a palette row without a name carry the summary too", async ({ page, visit, packagePage }) => {
   await page.route("**/api/search?*", (route) =>
     route.fulfill({
       json: [
@@ -35,8 +35,7 @@ test("the type filter and a palette row without a name carry the summary too", a
     }),
   );
   await visit({ view: "package", path: FIX, tab: "resources" });
-  const editors = page.getByRole("region", { name: "Editors" });
-  await expect(editors.getByRole("combobox", { name: "Type" }).getByRole("option", { name: /^BCON/ })).toHaveAttribute(
+  await expect(packagePage.type.getByRole("option", { name: /^BCON/ })).toHaveAttribute(
     "title",
     "SimAntics constants table",
   );
@@ -47,28 +46,23 @@ test("the type filter and a palette row without a name carry the summary too", a
   await expect(hit.getByText("BCON", { exact: true })).toHaveAttribute("aria-description", "SimAntics constants table");
 });
 
-test("a type the daemon has no summary for reads as plain text", async ({ page, visit }) => {
+test("a type the daemon has no summary for reads as plain text", async ({ page, visit, packagePage }) => {
   await page.route("**/api/type-summaries", (route) => route.fulfill({ json: [] }));
   await visit({ view: "package", path: FIX, tab: "resources" });
-  const bcon = page.getByRole("grid", { name: "Resources" }).getByText("BCON", { exact: true });
+  const bcon = packagePage.resources.locator.getByText("BCON", { exact: true });
   await expect(bcon).toBeVisible();
   await expect(bcon).not.toHaveAttribute("aria-description");
 });
 
-test("types show their summary in the conflicts tables and the inspector", async ({ page, visit }) => {
+test("types show their summary in the conflicts tables and the inspector", async ({ visit, editors, inspector }) => {
   await visit({ view: "mods", show: "conflicts" });
-  const editors = page.getByRole("region", { name: "Editors" });
-  await editors.getByRole("button", { name: /^tv-fix and tv-set/ }).click();
-  const table = editors.getByRole("table", { name: /^Conflicts of tv-fix/ });
-  await expect(table.getByText("BCON", { exact: true })).toHaveAttribute(
+  await editors.locator.getByRole("button", { name: /^tv-fix and tv-set/ }).click();
+  const table = new GridModel(/^Conflicts of tv-fix/, editors.locator, "table");
+  await expect(table.locator.getByText("BCON", { exact: true })).toHaveAttribute(
     "aria-description",
     "SimAntics constants table",
   );
 
   await visit({ view: "resource", key: "plumb:TXMT/1C0532FA/FFFFAF94/1948A2C0" });
-  const inspector = page.getByRole("complementary", { name: "Inspector" });
-  await expect(inspector.getByRole("heading", { name: "TXMT" }).getByText("TXMT")).toHaveAttribute(
-    "aria-description",
-    "Material",
-  );
+  await expect(inspector.heading("TXMT").getByText("TXMT")).toHaveAttribute("aria-description", "Material");
 });

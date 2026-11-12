@@ -5,7 +5,7 @@ import { expectImageLoaded } from "./pom/images";
 test("a category in the browser opens everything under it", async ({ page, visit, sidebar, editors, catalog }) => {
   await visit({ view: "home" });
   const tree = sidebar.tree("Browser", "Catalog");
-  const electronics = tree.getByRole("treeitem", { name: /^Electronics/ });
+  const electronics = tree.item("Electronics");
   await electronics.click();
   await expect(page).toHaveURL(/\/catalog\?path=buy%2Felectronics/);
   await expect(editors.tab("Electronics")).toBeVisible();
@@ -14,13 +14,13 @@ test("a category in the browser opens everything under it", async ({ page, visit
   await expect(catalog.columnHeader("Category")).toBeVisible();
 
   // Opening the list doesn't expand the category; the arrow keys do, and walk the tree.
-  const audio = tree.getByRole("treeitem", { name: /^Audio/ });
+  const audio = tree.item("Audio");
   await expect(audio).toBeHidden();
   await expect(electronics).toHaveAttribute("aria-expanded", "false");
   await electronics.press("ArrowRight");
   await expect(audio).toBeVisible();
   await electronics.press("ArrowRight");
-  const tvs = tree.getByRole("treeitem", { name: /^TVs and computers/ });
+  const tvs = tree.item("TVs and computers");
   await expect(tvs).toBeFocused();
   await tvs.press("ArrowDown");
   await expect(audio).toBeFocused();
@@ -30,9 +30,9 @@ test("a category in the browser opens everything under it", async ({ page, visit
   await expect(audio).toBeHidden();
   await expect(electronics).toHaveAttribute("aria-expanded", "false");
   await electronics.press("ArrowDown");
-  await expect(tree.getByRole("treeitem").nth(2)).toBeFocused();
+  await expect(tree.items.nth(2)).toBeFocused();
   await electronics.press("Home");
-  await expect(tree.getByRole("treeitem").first()).toBeFocused();
+  await expect(tree.items.first()).toBeFocused();
 });
 
 test("rows show the game's thumbnail where it has one, asking once for each object", async ({
