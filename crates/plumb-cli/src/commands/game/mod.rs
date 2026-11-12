@@ -16,6 +16,7 @@ use crate::context::Context;
 mod client;
 mod control;
 mod differential;
+mod errors;
 mod harness;
 mod install;
 mod profile;
@@ -52,6 +53,9 @@ pub enum Command {
     Test(test::Test),
     /// Quit the running game without saving.
     Stop,
+    /// The VM errors the running game has raised, with the stack of each and the nodes the thread
+    /// ran up to it.
+    Errors(errors::Errors),
 }
 
 impl Command {
@@ -68,6 +72,17 @@ impl Command {
             Self::Screenshot { out } => screenshot::run(cx, &out),
             Self::Test(test) => test.run(cx),
             Self::Stop => stop::run(Client::connect_running()?),
+            Self::Errors(errors) => errors.run(cx),
+        }
+    }
+
+    /// The arguments of the MCP tool this command is, as JSON with every default filled in;
+    /// `None` for a command that is no tool.
+    #[cfg(test)]
+    pub fn arguments(&self) -> Option<serde_json::Value> {
+        match self {
+            Self::Errors(errors) => errors.arguments(),
+            _ => None,
         }
     }
 }

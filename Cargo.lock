@@ -980,6 +980,7 @@ dependencies = [
  "plumb-api",
  "plumb-core",
  "plumb-db",
+ "plumb-debugger-protocol",
  "plumb-resources",
  "plumb-save",
  "plumb-server",
@@ -1039,11 +1040,21 @@ dependencies = [
  "libmimalloc-sys",
  "minhook",
  "plumb-core",
+ "plumb-debugger-protocol",
  "png",
  "serde",
  "serde_json",
  "toml",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "plumb-debugger-protocol"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]
@@ -1099,6 +1110,7 @@ dependencies = [
  "plumb-api",
  "plumb-core",
  "plumb-db",
+ "plumb-debugger-protocol",
  "plumb-lsp",
  "plumb-resources",
  "plumb-save",

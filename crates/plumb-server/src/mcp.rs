@@ -277,6 +277,7 @@ fn tools() -> Vec<Tool> {
     tools.extend(crate::saves::mcp::tools());
     tools.extend(crate::cloning::mcp::tools());
     tools.extend(crate::patterns::tools());
+    tools.extend(crate::game::tools());
     tools
 }
 

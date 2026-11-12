@@ -9,6 +9,7 @@ license.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
+plumb-debugger-protocol.workspace = true
 toml.workspace = true
 
 [dev-dependencies]

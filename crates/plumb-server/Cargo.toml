@@ -9,6 +9,7 @@ license.workspace = true
 plumb-api.workspace = true
 plumb-core.workspace = true
 plumb-db.workspace = true
+plumb-debugger-protocol.workspace = true
 plumb-lsp.workspace = true
 lua50.workspace = true
 plumb-resources.workspace = true

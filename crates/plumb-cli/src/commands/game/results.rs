@@ -3,8 +3,9 @@
 
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use plumb_api::{GameTestResult, TestOutcome, TestResultKind};
+use plumb_debugger_protocol::ErrorsReply;
 use serde_json::{Value, json};
 
 use super::{Client, Suite, SuiteTest, differential, harness};
@@ -59,6 +60,11 @@ fn run_one(
     clock: &mut harness::Clock,
 ) -> Result<GameTestResult> {
     let mut request = json!({ "cmd": "run_test", "tree": test.tree, "args": test.args });
+    // Where the plugin's error store stands, so the test's own errors can be told apart.
+    let errors_from = match test.snapshot {
+        Some(_) => Some(errors_reply(client, 0, 1, 0)?.next),
+        None => None,
+    };
     if test.controller {
         request["me"] = json!(harness::controller(client, controller)?);
     } else if let Some(guid) = test.guid {
@@ -74,7 +80,25 @@ fn run_one(
     if outcome["result"] == "aborted" {
         outcome["result"] = json!("timeout");
     }
-    Ok(result_of(test, &outcome, minutes))
+    let mut result = result_of(test, &outcome, minutes);
+    if let (Some(spec), Some(from)) = (&test.snapshot, errors_from) {
+        let error = errors_reply(client, from, 8, 1024)?.errors.into_iter().next();
+        let problem = match error {
+            Some(error) => spec.check(&error).err(),
+            None => Some("the plugin kept no error".to_owned()),
+        };
+        if let Some(problem) = problem {
+            result.passed = false;
+            result.outcome.message = Some(format!("snapshot: {problem}"));
+        }
+    }
+    Ok(result)
+}
+
+/// The plugin's error store from `since` on.
+fn errors_reply(client: &mut Client, since: u64, limit: u8, history: u16) -> Result<ErrorsReply> {
+    let reply = client.request(json!({ "cmd": "errors", "since": since, "limit": limit, "history": history }))?;
+    serde_json::from_value(reply).context("reading the plugin's errors")
 }
 
 /// The outcome the plugin (or the interpreter) replied with, typed; a reply that doesn't read as
@@ -136,8 +160,13 @@ pub(super) fn describe(result: &GameTestResult) -> String {
         .filter(|r| r.actual != r.expected)
         .map(|r| format!("check {}: {} (expected {})", r.check, r.actual, r.expected))
         .collect();
+    // What a passing kind has to say besides: a snapshot that didn't match.
+    let note = match outcome.result {
+        TestResultKind::Failed | TestResultKind::Unmodelled | TestResultKind::Skipped => String::new(),
+        _ => outcome.message.as_deref().map(|m| format!("; {m}")).unwrap_or_default(),
+    };
     format!(
-        "{} 0x{:04X} {} ({got}, {} checks{}{})",
+        "{} 0x{:04X} {} ({got}, {} checks{}{}{note})",
         match (result.passed, outcome.result) {
             (_, TestResultKind::Skipped) => "skip",
             (true, _) => "pass",

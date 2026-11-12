@@ -13,6 +13,7 @@ jpeg-decoder = { version = "0.3", default-features = false }
 lua50 = { path = "crates/lua50" }
 plumb-api = { path = "crates/plumb-api" }
 plumb-core = { path = "crates/plumb-core" }
+plumb-debugger-protocol = { path = "crates/plumb-debugger-protocol" }
 plumb-db = { path = "crates/plumb-db" }
 plumb-resources = { path = "crates/plumb-resources" }
 plumb-save = { path = "crates/plumb-save" }

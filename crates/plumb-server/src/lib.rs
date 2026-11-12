@@ -13,6 +13,7 @@ pub mod colours;
 pub mod conflicts;
 pub mod daemon;
 pub mod entity;
+pub mod game;
 pub mod game_mods;
 pub mod glb;
 pub mod graph;

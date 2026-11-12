@@ -10,13 +10,19 @@
 //! the debugger's VM hooks do.
 //!
 //! The plugin builds only for `i686-pc-windows-msvc` (`cfg(plugin)`); on other targets the crate
-//! holds just the code that can be tested on the host: the RefPack decoder, settings and the log
-//! throttle.
+//! holds just the code that can be tested on the host: the RefPack decoder, settings, the log
+//! throttle and the execution history.
 
 #[cfg_attr(not(plugin), allow(dead_code))]
 mod decode;
 #[cfg_attr(not(plugin), allow(dead_code))]
+mod errors;
+#[cfg_attr(not(plugin), allow(dead_code))]
+mod history;
+#[cfg_attr(not(plugin), allow(dead_code))]
 mod settings;
+#[cfg_attr(not(plugin), allow(dead_code))]
+mod snapshot;
 #[cfg_attr(not(plugin), allow(dead_code))]
 mod throttle;
 

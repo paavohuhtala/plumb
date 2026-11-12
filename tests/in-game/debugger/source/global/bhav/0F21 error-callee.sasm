@@ -1,0 +1,7 @@
+bhav 0x0F21 "Plumb Test - Error Callee" {
+    args a, b
+    locals 1
+    local[0] = 3
+    temp[1] = 9
+    local[0] /= 0                                -> true
+}

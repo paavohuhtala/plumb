@@ -421,6 +421,7 @@ mod tests {
         ("catalog", &[]),
         ("objects", &[]),
         ("patterns", &[]),
+        ("game_errors", &[]),
         ("libraries", &[]),
         ("lua", &[("query", "Lot")]),
         (
@@ -478,8 +479,22 @@ mod tests {
         (Value::Object(json), query.join("&"), argv)
     }
 
-    /// What `plumb resource <tool> <argv>` reads, as the tool's arguments.
+    /// What `plumb resource <tool> <argv>` reads, as the tool's arguments; for a tool of the
+    /// running game, `plumb game <verb> <argv>`.
     fn command_arguments(tool: &str, argv: &[String]) -> Result<Value, String> {
+        if let Some((_, verb)) = plumb_server::game::GAME_TOOLS.iter().find(|(t, _)| *t == tool) {
+            #[derive(Parser)]
+            struct GameCli {
+                #[command(subcommand)]
+                command: crate::commands::game::Command,
+            }
+            let argv = ["game", verb].into_iter().map(String::from).chain(argv.iter().cloned());
+            let parsed = GameCli::try_parse_from(argv).map_err(|e| e.to_string())?;
+            return Ok(parsed
+                .command
+                .arguments()
+                .unwrap_or_else(|| panic!("`plumb game {verb}` is no tool")));
+        }
         let argv = ["resource", tool]
             .into_iter()
             .map(String::from)

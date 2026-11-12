@@ -134,6 +134,14 @@ mod tests {
                 );
                 continue;
             }
+            if let Some((_, verb)) = plumb_server::game::GAME_TOOLS.iter().find(|(t, _)| *t == tool) {
+                let game = cli.find_subcommand("game").unwrap();
+                assert!(
+                    game.find_subcommand(verb).is_some(),
+                    "MCP tool {tool} has no `plumb game {verb}`"
+                );
+                continue;
+            }
             match plumb_server::saves::WRITE_TOOLS.iter().find(|(t, _)| *t == tool) {
                 Some((_, verb)) => assert!(
                     save.find_subcommand(verb).is_some(),

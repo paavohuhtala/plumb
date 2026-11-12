@@ -61,6 +61,7 @@ The interpreter stays useful next to this: it runs without the game, on a mocked
 - **Stale builds.** On the first stop in a tree, the plugin reports the loaded tree's node count and opcodes. The daemon compares them with the project's build and with the resource the game index resolves, and warns when the deployed package is older than the files, since the game reads packages only at startup.
 - **Stepping** is per node, on the stopped thread: *step in* stops at the next node of that thread, *step over* at the next one at the same or a shallower frame depth, *step out* at a shallower one. A call pushes the callee inside the step, so the callee's node 0 is the next step; synchronous runs push onto the same thread, so stepping into a check tree works. Sima stepping works by statement through the source map.
 - **Conditions and filters**: hit counts, a condition as an (owner, value) comparison evaluated through the game's reader, and a filter to one object or one object definition, since many objects share semi-global trees.
+- **Errors without a session.** The exception handler keeps a snapshot of every VM error in a store of 32, whether or not a client is attached (`errors` setting): the code, the game state and time, the thread's frames top first (at most 64, each with its tree, node, state word, stack object, object IDs, tree table owner GUID, params and locals), the 8 temps, the iteration counter and the thread's history. An error that repeats at once (same code, thread and top node) counts in the newest snapshot's `repeats`. Clients read the store with a cursor ([Control channel](#control-channel)); the daemon stores nothing. The snapshot is built inside the handler, on the throwing thread, before any catch has run.
 - **Break on VM error**, first-chance from the exception handler, with the stack and values as they were at the throw. Filter by code; by default only errors the game would report, not ones a catch site swallows (to map: which catch sites swallow). Continue lets the game handle the error as usual.
 - **Break Point nodes** stop in the debugger while a session is attached and return true; without one they keep the game's behaviour.
 
@@ -69,7 +70,7 @@ The interpreter stays useful next to this: it runs without the game, on a mocked
 - **Threads**: the objects on the lot, each with its stack. Enumerating objects needs the object manager the Lua `ObjectManager` class wraps; not mapped yet.
 - **A frame**: tree, node, state word, stack object, params, locals; the thread's temps; Me and the stack object with their names and object definitions.
 - **Any value** through the game's reader: attributes, semi-attributes, object data, person data, motives, globals, constants and arrays, with the game's errors shown as errors.
-- **Execution history.** While attached, the step hook appends (tree, node, result) to a ring buffer per thread. On a stop or an error the IDE shows the last few hundred nodes that thread ran: how it got here, not only where it is.
+- **Execution history.** With `history` on ([Settings](#settings)), the step hook appends (tree, node, frame depth) to a ring buffer per thread before each node and completes the entry with the step's outcome and the node's result after it returns. The result is the thread's last result byte (thread word `0x2C`): **confirmed** for Expression nodes (an assignment leaves true, a false comparison false) and unchanged by a call node; other primitives aren't checked. A node that throws never completes, so its entry stays an error: the last entry marks the node that threw. The rings are 256 slots found by the thread's address, and a thread that finds its place taken replaces another's ring; they are cleared whenever the game state changes, since threads go with their objects. Only the simulation thread's nodes are recorded. The IDE shows the last few hundred nodes a thread ran on a stop or an error: how it got here, not only where it is.
 - **Edits**, only on explicit commands: params, locals and temps written directly; other owners through the game's writer (to find); set next node; force return true or false from the current frame.
 
 ### Protocol
@@ -92,13 +93,15 @@ Only the user the game runs as and the system can open the pipe, and only from t
 | `{"cmd":"post","type":N,"data1":N,"data2":N}` | | Posts a framework message, as the UI's key bindings do |
 | `{"cmd":"screenshot","name":"…"}` | `width`, `height`, `path` | Writes the next frame as a PNG to `path`, in `plumb-captures` in the temporary folder; the plugin writes screenshots nowhere else. The file name comes from `name` (letters, digits, `-` and `_`; anything else becomes `_`), or the plugin makes one up. `plumb game screenshot` moves the file where it was asked to. The plugin hooks `Direct3DCreate9`, the device's creation and its `Present`, and copies the back buffer just before the frame is presented, so the image is exactly what the game shows, UI included. It works while the window is covered or unfocused |
 | `{"cmd":"objects"}`, `{"cmd":"run_test",…}` | | The lot's objects, and running a test tree on one: [in-game-tests.md](in-game-tests.md#control-channel) |
+| `{"cmd":"errors","since":S,"limit":8,"history":64}` | `next`, `errors`, `dropped` | The snapshots from sequence number `S` on (default 0), at most the newest `limit` of them, oldest first, each with at most `history` steps (the `ErrorSnapshot` type of `plumb-debugger-protocol`). `next` is the `since` for the next request; `dropped` counts the snapshots from `S` on that are neither in the reply nor still kept. Served by the control thread, without the main thread |
+| `{"cmd":"debug","history":N}` | `history` | Sets the history length per thread: rounded up to a power of two, at most 4096, 0 for off. Reallocates the rings on the main thread, dropping what the old ones held |
 | `{"cmd":"profile","files":N}` | `timeline`, `files`, `dirs`, `total_files`, `patches` | The load profile, when the game was started with `plumb game run --profile`, and the counters of the load-time patches: [load-times.md](research/load-times.md#instruments) |
 
 The launcher skips the intro movies, since they play before any client can connect, and the pack notice, which keeps the game paused ([game-automation.md](research/game-automation.md#pause-and-speed)).
 
 ### Settings
 
-`plumb-debugger.toml` next to the plugin holds its settings, and an environment variable overrides each one: `PLUMB_GAME_<KEY>` for `[automation]`, `PLUMB_PATCH_<KEY>` for `[patches]`. `plumb game run` sets the variables for what it needs, so its choices win over the file. A setting that is missing, empty or doesn't parse keeps its default, and every problem goes to the log.
+`plumb-debugger.toml` next to the plugin holds its settings, and an environment variable overrides each one: `PLUMB_GAME_<KEY>` for `[automation]`, `PLUMB_PATCH_<KEY>` for `[patches]`, `PLUMB_DEBUG_<KEY>` for `[debugger]`. `plumb game run` sets the variables for what it needs, so its choices win over the file. A setting that is missing, empty or doesn't parse keeps its default, and every problem goes to the log.
 
 ```toml
 [automation]
@@ -111,6 +114,10 @@ alloc = "off"         # mimalloc; on
 loadscreen = 32       # the loading screens' speed-up, 2 to 1000; off
 refpack = "verify"    # the RefPack decoder, "on" or "verify"; off
 memory_log = 1        # minutes between memory log lines; off
+
+[debugger]
+errors = false        # snapshots of VM errors; on
+history = 256         # nodes of history per thread, rounded to a power of two, up to 4096; off
 ```
 
 | Setting | `plumb game run` |
@@ -118,6 +125,7 @@ memory_log = 1        # minutes between memory log lines; off
 | `control` | On |
 | `skip_intro`, `skip_notice` | On, unless `--intro` or `--notice` |
 | `profile`, `profile_functions` | `--profile`, `--profile-function`: the load profile and the functions it times |
+| `history` | 256 nodes per thread, or `--history <n>`, so `plumb game errors` shows how a thread got to the error |
 
 The patches are in [load-times.md](research/load-times.md#load-time-patches). They use only the plugin's shared layer (settings, log, code writes and the main thread's pump) and install even when the debugger's hooks don't, so they can move to a plugin of their own.
 

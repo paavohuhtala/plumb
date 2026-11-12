@@ -10,6 +10,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use plumb_debugger_protocol::{DebugReply, DebugRequest, ErrorsRequest};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use windows_sys::Win32::Foundation::{
@@ -30,7 +31,8 @@ use windows_sys::Win32::System::Pipes::{
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId, OpenProcessToken};
 
-use crate::{automation, capture, config, detour, log, profile, testing};
+use crate::settings::{MAX_HISTORY, round_history};
+use crate::{automation, capture, config, detour, errors, hooks, log, profile, testing};
 
 const BUFFER: u32 = 64 * 1024;
 /// The longest request line, in bytes.
@@ -275,6 +277,10 @@ enum Request {
         #[serde(default = "default_profile_files")]
         files: usize,
     },
+    /// The VM errors the plugin kept, from `since` on, with each one's stack and recent history.
+    Errors(ErrorsRequest),
+    /// Sets how many nodes of history the plugin keeps per thread.
+    Debug(DebugRequest),
 }
 
 fn default_profile_files() -> usize {
@@ -319,6 +325,21 @@ fn handle(line: &str) -> Value {
                 .map(|me| json!({ "me": me }))
         }
         Request::Profile { files } => profile::report(files),
+        Request::Errors(request) => {
+            let store = errors::STORE.lock().unwrap_or_else(|e| e.into_inner());
+            let reply = store.reply(request.since, request.limit as usize, request.history as usize);
+            drop(store);
+            Ok(serde_json::to_value(reply).unwrap_or(Value::Null))
+        }
+        Request::Debug(DebugRequest { history }) => {
+            let entries = round_history((history as u32).min(MAX_HISTORY));
+            automation::on_main_thread(move || hooks::HISTORY.configure(entries)).map(|()| {
+                serde_json::to_value(DebugReply {
+                    history: entries as u16,
+                })
+                .unwrap_or(Value::Null)
+            })
+        }
         Request::TimedStatus { abort } => automation::on_main_thread(move || testing::timed_status(abort))
             .and_then(|status| status)
             .map(|status| serde_json::to_value(status).unwrap_or(Value::Null)),
