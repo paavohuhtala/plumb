@@ -7,7 +7,7 @@ Two resource types, introduced with Nightlife:
 | `0x9012468B` | OLUA | `.objLua` | Object script: a named chunk run on demand (e.g. by primitive 0x7E) |
 | `0x9012468A` | GLUA | `.globalObjLua` | Global script: loaded once into the shared Lua state, defines libraries/classes (e.g. `GlobalObjManager`, `Neighbor`, `Motives`) |
 
-The payload is a standard **Lua 5.0** precompiled chunk. The toolchain does not need to decompile it (Lua is handled via externs and `.lua` sources), but it must read the container, list script names for cross-referencing, and round-trip the bytes.
+The payload is a standard **Lua 5.0** precompiled chunk. The `lua50` crate reads and writes it byte-exact and disassembles it; `plumb_resources::Olua` is the container. `plumb resource read` shows an OLUA or GLUA resource as that disassembly (listing format in the `lua50::disasm` module docs), while `plumb unpack` still writes the resource raw. The toolchain does not decompile chunks (Lua is handled via externs and `.lua` sources).
 
 Sources: SimPE `external/SimPE/fullsimpe/SimPe Extended Filehandlers/OLuaWrapper.cs` (container + a full Lua 5.0 chunk parser/disassembler), `ObjLuaLoader.cs` (loose-file loader), `OLuaOperators.cs` (opcode table), and the expansion flags in `fullsimpe/__Data/expansions.xreg`. **UC** marks facts from a spot check of the Ultimate Collection install (3,995 OLUA and 646 GLUA resources in the `ObjectScripts.package` files, plus the loose files in Nightlife).
 
@@ -55,10 +55,19 @@ Then the main function prototype, recursively: source name (size_t length includ
 
 UC observations:
 
-- The source name of the loose Nightlife chunks is `=(none)`, so Maxis compiled from strings rather than files. In the chunk inspected (`AttractionScore.objLua`) the main function has empty line-info and local-variable arrays, i.e. debug info is stripped. Whether that holds for every script is unchecked.
+- Every chunk is stripped the way `luac -s` strips: the main function's source name is `=(none)` (Maxis compiled from strings rather than files), nested functions carry no source of their own, and no function has line-info, local-variable or upvalue-name entries. `plumb survey lua` over all 4,641 package resources and 37 loose files finds 645 distinct chunks (70 to 25,770 bytes), 1,089 functions nested at most 3 deep, and no vararg function. They use 32 of the 35 opcodes; `SETUPVAL`, `POW` and `CLOSE` never occur. Container version is 0 in every package resource.
 - Instructions are 32-bit: opcode in the low 6 bits, then C (9 bits), B (9 bits), A (8 bits) from low to high; `Bx` = B:C (18 bits), `sBx` = `Bx − 131071` (SimPE's `Bias`).
 
-SimPE writes every string with length `len + 1` and a NUL, even an empty or absent one. Lua 5.0 writes length 0 for an absent string, so SimPE is not byte-exact for stripped chunks. We should treat the chunk as an opaque blob and parse it only for analysis.
+SimPE writes every string with length `len + 1` and a NUL, even an empty or absent one. Lua 5.0 writes length 0 for an absent string, so SimPE is not byte-exact for stripped chunks. `lua50` keeps an absent string and an empty one apart, so a chunk reads and writes to the same bytes.
+
+### The `lua50` reader
+
+- It accepts exactly the 22-byte header above, and rejects anything else (another version, byte order or number format) as a bad header.
+- A function is the fields of `ldump.c` in order: source, line defined, upvalue count, parameter count, vararg flag (0 or 1), stack size, line info, locals, upvalue names, constants, nested functions, code. Counts are non-negative `i32`s and are checked against the bytes left before anything is allocated; nesting is limited to 200 levels.
+- A nested function's source is stored absent when it equals its parent's.
+- Instruction words with an opcode of 35 or more are kept as raw words.
+- Stripping (`Chunk::strip`) is `luac -s`: sources become `=(none)` and debug arrays are emptied.
+- Constant operands (RK) of 250 and above index the constant table at `x - 250`, so a function with more than 250 constants loads the rest with `LOADK`; `SETLIST` stores 32 items per instruction.
 
 ## Keys and naming
 

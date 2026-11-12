@@ -976,6 +976,7 @@ dependencies = [
  "clap",
  "dirs",
  "futures-util",
+ "lua50",
  "plumb-api",
  "plumb-core",
  "plumb-db",
@@ -999,6 +1000,7 @@ dependencies = [
  "toml",
  "walkdir",
  "windows-sys 0.61.2",
+ "xxhash-rust",
 ]
 
 [[package]]
