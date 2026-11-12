@@ -10,6 +10,7 @@ license = "GPL-2.0-or-later"
 [workspace.dependencies]
 png = "0.17"
 jpeg-decoder = { version = "0.3", default-features = false }
+lua50 = { path = "crates/lua50" }
 plumb-api = { path = "crates/plumb-api" }
 plumb-core = { path = "crates/plumb-core" }
 plumb-db = { path = "crates/plumb-db" }
