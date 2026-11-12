@@ -12,6 +12,10 @@ export class BottomPanelModel {
     return this.locator.getByRole("tab", selected === undefined ? { name } : { name, selected });
   }
 
+  tabPanel(name: string): Locator {
+    return this.locator.getByRole("tabpanel", { name });
+  }
+
   /** Shows a tab and waits until it is the selected one. */
   async show(name: string): Promise<void> {
     await this.tab(name).click();

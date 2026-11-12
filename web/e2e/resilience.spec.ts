@@ -2,23 +2,29 @@
 import { expect, test } from "./fixtures";
 import { FIX, modDetail, referencesOf, tree } from "./mock";
 
-test("a view that throws is replaced in its tab only, and retried", async ({ page, visit }) => {
+test("a view that throws is replaced in its tab only, and retried", async ({
+  page,
+  visit,
+  sidebar,
+  editors,
+  inspector,
+  packagePage,
+}) => {
   // A resource list with a hole in it breaks the package view while it renders.
   await page.route("**/api/entries?*", (route) => route.fulfill({ json: { total: 1, offset: 0, items: [null] } }));
   await visit({ view: "package", path: FIX, tab: "resources" });
-  const editors = page.getByRole("region", { name: "Editors" });
-  await expect(editors.getByRole("alert")).toContainText("This tab stopped working");
+  await expect(editors.alert).toContainText("This tab stopped working");
   // The rest of the IDE is still there.
-  await expect(page.getByRole("complementary", { name: "Inspector" })).toBeVisible();
-  await expect(page.getByRole("complementary", { name: "Browser" })).toBeVisible();
+  await expect(inspector.locator).toBeVisible();
+  await expect(sidebar.view("Browser")).toBeVisible();
 
   await page.unroute("**/api/entries?*");
-  await editors.getByRole("button", { name: "Retry" }).click();
-  await expect(editors.getByRole("alert")).toHaveCount(0);
-  await expect(editors.getByRole("grid", { name: "Resources" })).toBeVisible();
+  await editors.locator.getByRole("button", { name: "Retry" }).click();
+  await expect(editors.alert).toHaveCount(0);
+  await expect(packagePage.resources.locator).toBeVisible();
 });
 
-test("a mod's keys cut short by the daemon aren't called identical", async ({ page, visit }) => {
+test("a mod's keys cut short by the daemon aren't called identical", async ({ page, visit, editors }) => {
   const detail = modDetail(FIX);
   const same = { ...detail.conflicts[1], same_as_beneath: true };
   // Four keys differ and one is identical, but only the identical one came back.
@@ -33,21 +39,21 @@ test("a mod's keys cut short by the daemon aren't called identical", async ({ pa
     }),
   );
   await visit({ view: "package", path: FIX, tab: "conflicts" });
-  const shared = page.getByRole("region", { name: "Editors" }).getByRole("region", { name: "Shared with other mods" });
+  const shared = editors.region("Shared with other mods");
   await expect(shared.getByText("First 0 of 4")).toBeVisible();
   await expect(shared.getByText("Every copy is identical")).toHaveCount(0);
   await shared.getByRole("checkbox", { name: "Show 1 identical to the copy beneath" }).check();
   await expect(shared.getByText("First 1 of 5")).toBeVisible();
 });
 
-test("a mod whose keys all came back and are all identical is said to be", async ({ page, visit }) => {
+test("a mod whose keys all came back and are all identical is said to be", async ({ page, visit, editors }) => {
   const detail = modDetail(FIX);
   const same = { ...detail.conflicts[1], same_as_beneath: true };
   await page.route("**/api/mods/package?*", (route) =>
     route.fulfill({ json: { ...detail, conflicts: [same], identical: { ...detail.identical, conflicts: 1 } } }),
   );
   await visit({ view: "package", path: FIX, tab: "conflicts" });
-  const shared = page.getByRole("region", { name: "Editors" }).getByRole("region", { name: "Shared with other mods" });
+  const shared = editors.region("Shared with other mods");
   await expect(shared.getByText("Every copy is identical to the one beneath.")).toBeVisible();
 });
 
@@ -98,16 +104,15 @@ test("references the daemon cut short say how many there are", async ({ page, vi
   await expect(used.getByText("First 2 of 1,203 references")).toBeVisible();
 });
 
-test("a tree's callers and runs cut short say so in the calls list", async ({ page, visit }) => {
+test("a tree's callers and runs cut short say so in the calls list", async ({ page, visit, editors }) => {
   await page.route("**/api/tree?*", (route) => route.fulfill({ json: { ...tree, more: 7 } }));
   await visit({ view: "resource", key: tree.uri });
-  const editors = page.getByRole("region", { name: "Editors" });
-  await editors.getByRole("button", { name: "Calls" }).click();
-  await editors.getByRole("button", { name: "List" }).click();
-  await expect(editors.getByRole("region", { name: "Run by" }).getByText("And 7 more callers and runs")).toBeVisible();
+  await editors.locator.getByRole("button", { name: "Calls" }).click();
+  await editors.locator.getByRole("button", { name: "List" }).click();
+  await expect(editors.region("Run by").getByText("And 7 more callers and runs")).toBeVisible();
 });
 
-test("a search that fills the palette says it may have more", async ({ page, visit }) => {
+test("a search that fills the palette says it may have more", async ({ page, visit, titleBar }) => {
   const hits = Array.from({ length: 40 }, (_, i) => ({
     key: `plumb:BCON/7F2785FB/${1000 + i}`,
     kind: "key",
@@ -120,15 +125,15 @@ test("a search that fills the palette says it may have more", async ({ page, vis
   }));
   await page.route("**/api/search?*", (route) => route.fulfill({ json: hits }));
   await visit({ view: "home" });
-  await page.keyboard.press("Control+p");
-  await page.keyboard.type("constants");
-  const palette = page.getByRole("dialog", { name: "Go to anything" });
-  await expect(palette.getByText("First 40 matches. Type more to narrow them.")).toBeVisible();
+  const palette = await titleBar.ensureCommandPaletteOpen();
+  await palette.search("constants");
+  await expect(palette.locator.getByText("First 40 matches. Type more to narrow them.")).toBeVisible();
 });
 
 test("an index update that changed nothing leaves the page's data alone, and one that did refetches it", async ({
   page,
   visit,
+  editors,
 }) => {
   let socket: { send: (message: string) => void } | undefined;
   await page.routeWebSocket(/\/api\/events/, (ws) => {
@@ -140,7 +145,7 @@ test("an index update that changed nothing leaves the page's data alone, and one
     if (new URL(r.url()).pathname === "/api/mods") requests++;
   });
   await visit({ view: "mods" });
-  await expect(page.getByRole("region", { name: "Editors" }).getByText("tv-fix").first()).toBeVisible();
+  await expect(editors.locator.getByText("tv-fix").first()).toBeVisible();
   expect(requests).toBe(1);
 
   socket!.send(JSON.stringify({ type: "indexed", layer: "user", read: 0, removed: 0 }));

@@ -28,6 +28,11 @@ export class SidebarModel {
     return panel;
   }
 
+  /** A section of a view's panel, such as Catalog or Formats. */
+  section(title: string, name: string): Locator {
+    return this.view(title).getByRole("group", { name });
+  }
+
   /** A tree in the panel of the view with this title. */
   tree(title: string, tree: string): TreeModel {
     return new TreeModel(tree, this.view(title));

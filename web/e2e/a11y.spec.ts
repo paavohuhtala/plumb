@@ -57,13 +57,12 @@ for (const scheme of ["light", "dark"] as const) {
       });
     }
 
-    test("the palette has no accessibility violations", async ({ page, visit }) => {
+    test("the palette has no accessibility violations", async ({ page, visit, titleBar }) => {
       await visit({ view: "home" });
-      await page.keyboard.press("Control+p");
-      const palette = page.getByRole("dialog", { name: "Go to anything" });
-      await expect(palette).toBeVisible();
-      await page.keyboard.type("watch");
-      await expect(palette.getByRole("option").filter({ hasText: "Interaction - Watch" })).toBeVisible();
+      const palette = await titleBar.ensureCommandPaletteOpen();
+      await expect(palette.locator).toBeVisible();
+      await palette.search("watch");
+      await expect(palette.result("Interaction - Watch")).toBeVisible();
       expect(await violations(page)).toEqual([]);
     });
   });

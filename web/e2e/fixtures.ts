@@ -5,16 +5,20 @@ import { href, type Route } from "../src/route";
 import { mockDaemon } from "./mock";
 import { BottomPanelModel } from "./pom/BottomPanelModel";
 import { CatalogModel } from "./pom/CatalogModel";
+import { DocsModel } from "./pom/DocsModel";
 import { EditorsModel } from "./pom/EditorsModel";
+import { HomeModel } from "./pom/HomeModel";
 import { InspectorModel } from "./pom/InspectorModel";
 import { LocationModel } from "./pom/LocationModel";
 import { PackageModel } from "./pom/PackageModel";
 import { PatternsModel } from "./pom/PatternsModel";
 import { SidebarModel } from "./pom/SidebarModel";
 import { StatusBarModel } from "./pom/StatusBarModel";
+import { TitleBarModel } from "./pom/TitleBarModel";
 
 type Fixtures = {
   visit: (route: Route) => Promise<void>;
+  titleBar: TitleBarModel;
   sidebar: SidebarModel;
   editors: EditorsModel;
   inspector: InspectorModel;
@@ -24,6 +28,8 @@ type Fixtures = {
   catalog: CatalogModel;
   patterns: PatternsModel;
   packagePage: PackageModel;
+  home: HomeModel;
+  docs: DocsModel;
 };
 
 export const test = base.extend<Fixtures>({
@@ -36,6 +42,7 @@ export const test = base.extend<Fixtures>({
       await page.goto(`${href(route)}#token=test`);
     });
   },
+  titleBar: async ({ page }, use) => use(new TitleBarModel(page)),
   sidebar: async ({ page }, use) => use(new SidebarModel(page)),
   editors: async ({ page }, use) => use(new EditorsModel(page)),
   inspector: async ({ page }, use) => use(new InspectorModel(page)),
@@ -45,6 +52,8 @@ export const test = base.extend<Fixtures>({
   catalog: async ({ editors, inspector }, use) => use(new CatalogModel(editors, inspector)),
   patterns: async ({ editors, inspector }, use) => use(new PatternsModel(editors, inspector)),
   packagePage: async ({ editors }, use) => use(new PackageModel(editors)),
+  home: async ({ editors }, use) => use(new HomeModel(editors)),
+  docs: async ({ editors }, use) => use(new DocsModel(editors)),
 });
 
 export { expect } from "@playwright/test";

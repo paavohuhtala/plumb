@@ -1,44 +1,52 @@
 import { expect, test } from "./fixtures";
 import { GERMAN_MENU, GERMAN_NAME, object } from "./mock";
 
-test("game text starts in the game's language, and the status bar switches it", async ({ page, visit }) => {
+test("game text starts in the game's language, and the status bar switches it", async ({
+  page,
+  visit,
+  titleBar,
+  statusBar,
+  catalog,
+}) => {
   await visit({ view: "catalog", path: "buy/electronics" });
-  const grid = page.getByRole("grid", { name: "Objects" });
   // The game is in Finnish, which the television has no name in.
-  await expect(grid.getByRole("gridcell", { name: object.name! })).toBeVisible();
+  await expect(catalog.grid.getByRole("gridcell", { name: object.name! })).toBeVisible();
 
-  const picker = page.getByRole("button", { name: "Game language: Suomi" });
-  await expect(picker).toHaveText("Suomi");
-  await picker.click();
-  const menu = page.getByRole("menu");
+  await expect(statusBar.languagePicker("Suomi")).toHaveText("Suomi");
+  const menu = await statusBar.openLanguageMenu("Suomi");
   // German has catalog names but no search index.
-  await expect(menu.getByText("Search stays in English")).toBeVisible();
-  await menu.getByRole("menuitemradio", { name: /^Deutsch/ }).click();
+  await expect(menu.locator.getByText("Search stays in English")).toBeVisible();
+  await menu.choose("Deutsch");
   // The English name shows under the German one.
-  await expect(grid.getByRole("gridcell", { name: GERMAN_NAME })).toContainText(object.name!);
+  await expect(catalog.grid.getByRole("gridcell", { name: GERMAN_NAME })).toContainText(object.name!);
 
   // The choice is kept across a reload, and the palette switches back.
   await page.reload();
-  await expect(page.getByRole("button", { name: "Game language: Deutsch" })).toBeVisible();
-  await page.keyboard.press("Control+p");
-  await page.getByRole("option", { name: "Game language: Suomi" }).click();
-  await expect(page.getByRole("button", { name: "Game language: Suomi" })).toBeVisible();
-  await expect(grid.getByText(GERMAN_NAME)).toHaveCount(0);
+  await expect(statusBar.languagePicker("Deutsch")).toBeVisible();
+  const palette = await titleBar.ensureCommandPaletteOpen();
+  await palette.option("Game language: Suomi").click();
+  await expect(statusBar.languagePicker("Suomi")).toBeVisible();
+  await expect(catalog.grid.getByText(GERMAN_NAME)).toHaveCount(0);
 });
 
-test("an object page shows its name and pie menu in the chosen language, with the English", async ({ page, visit }) => {
+test("an object page shows its name and pie menu in the chosen language, with the English", async ({
+  page,
+  visit,
+  editors,
+  inspector,
+}) => {
   await page.addInitScript(() =>
     localStorage.setItem("plumbed-language", JSON.stringify({ state: { chosen: "de" }, version: 1 })),
   );
   await visit({ view: "resource", key: object.uri, part: "interactions" });
-  await expect(page.getByRole("tab", { name: GERMAN_NAME })).toBeVisible();
-  const row = page.getByRole("grid", { name: "Interactions" }).getByRole("row", { name: new RegExp(GERMAN_MENU) });
+  await expect(editors.tab(GERMAN_NAME)).toBeVisible();
+  const row = editors.locator
+    .getByRole("grid", { name: "Interactions" })
+    .getByRole("row", { name: new RegExp(GERMAN_MENU) });
   await row.getByText("50").click();
-  const inspector = page.getByRole("complementary", { name: "Inspector" });
-  await expect(inspector.getByRole("heading", { name: GERMAN_MENU })).toBeVisible();
-  await expect(inspector.getByRole("definition").filter({ hasText: /^Watch$/ })).toBeVisible();
-  await page.getByRole("button", { name: "Overview" }).click();
-  const editors = page.getByRole("region", { name: "Editors" });
-  await expect(editors.getByRole("heading", { name: GERMAN_NAME })).toBeVisible();
-  await expect(editors.getByText(object.name!, { exact: true })).toBeVisible();
+  await expect(inspector.heading(GERMAN_MENU)).toBeVisible();
+  await expect(inspector.locator.getByRole("definition").filter({ hasText: /^Watch$/ })).toBeVisible();
+  await editors.locator.getByRole("button", { name: "Overview" }).click();
+  await expect(editors.heading(GERMAN_NAME)).toBeVisible();
+  await expect(editors.locator.getByText(object.name!, { exact: true })).toBeVisible();
 });

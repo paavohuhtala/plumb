@@ -5,10 +5,16 @@ export class EditorsModel {
   readonly locator: Locator;
   /** Every editor tab, in every group. */
   readonly tabs: Locator;
+  /** The tab strips, one per editor group. */
+  readonly tabLists: Locator;
+  /** An error a view shows in place of its contents. */
+  readonly alert: Locator;
 
   constructor(page: Page) {
     this.locator = page.getByRole("region", { name: "Editors" });
     this.tabs = this.locator.getByRole("tab");
+    this.tabLists = this.locator.getByRole("tablist");
+    this.alert = this.locator.getByRole("alert");
   }
 
   tab(name: string | RegExp): Locator {

@@ -1,94 +1,94 @@
-import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { object, tree } from "./mock";
 
-const tabs = (page: Page) => page.getByRole("region", { name: "Editors" }).getByRole("tab");
-
-test("a link replaces the preview tab, and Back returns to what it showed", async ({ page, visit }) => {
+test("a link replaces the preview tab, and Back returns to what it showed", async ({
+  page,
+  visit,
+  titleBar,
+  editors,
+}) => {
   await visit({ view: "resource", key: object.uri, part: "interactions" });
-  await expect(page.getByRole("tab", { name: object.name! })).toBeVisible();
+  await expect(editors.tab(object.name!)).toBeVisible();
   await page.getByRole("button", { name: "Interaction - Watch", exact: true }).click();
-  await expect(tabs(page)).toHaveCount(1);
-  await expect(page.getByRole("tab", { name: tree.name! })).toBeVisible();
-  await page.getByRole("button", { name: "Back (Alt+Left)" }).click();
-  await expect(page.getByRole("grid", { name: "Interactions" })).toBeVisible();
+  await expect(editors.tabs).toHaveCount(1);
+  await expect(editors.tab(tree.name!)).toBeVisible();
+  await titleBar.back.click();
+  await expect(editors.locator.getByRole("grid", { name: "Interactions" })).toBeVisible();
   await expect(page).toHaveURL(/object%2F3738A2E9/);
 });
 
-test("a kept tab stays when the next link opens", async ({ page, visit }) => {
+test("a kept tab stays when the next link opens", async ({ page, visit, editors }) => {
   await visit({ view: "resource", key: object.uri, part: "interactions" });
-  await page.getByRole("tab", { name: object.name! }).dblclick();
+  await editors.tab(object.name!).dblclick();
   await page.getByRole("button", { name: "Interaction - Watch", exact: true }).click();
-  await expect(tabs(page)).toHaveCount(2);
-  await page.getByRole("tab", { name: object.name! }).click();
+  await expect(editors.tabs).toHaveCount(2);
+  await editors.tab(object.name!).click();
   await expect(page).toHaveURL(/object%2F3738A2E9/);
 });
 
-test("the title bar toggles the regions and the theme", async ({ page, visit }) => {
+test("the title bar toggles the regions and the theme", async ({ page, visit, titleBar, inspector }) => {
   await visit({ view: "resource", key: object.uri });
-  const inspector = page.getByRole("complementary", { name: "Inspector" });
-  await expect(inspector).toBeVisible();
-  await page.getByRole("button", { name: "Toggle inspector" }).click();
-  await expect(inspector).toBeHidden();
-  await page.getByRole("button", { name: "Toggle inspector" }).click();
-  await expect(inspector).toBeVisible();
+  await expect(inspector.locator).toBeVisible();
+  await titleBar.toggle("inspector").click();
+  await expect(inspector.locator).toBeHidden();
+  await titleBar.toggle("inspector").click();
+  await expect(inspector.locator).toBeVisible();
 
   const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
   await page.emulateMedia({ colorScheme: "light" });
-  await page.getByRole("button", { name: "Switch light and dark" }).click();
+  await titleBar.theme.click();
   expect(await theme()).toBe("dark");
-  await page.getByRole("button", { name: "Switch light and dark" }).click();
+  await titleBar.theme.click();
   expect(await theme()).toBe("light");
 });
 
-test("the status bar shows the connection and the index", async ({ page, visit }) => {
+test("the status bar shows the connection and the index", async ({ visit, statusBar }) => {
   await visit({ view: "resource", key: object.uri });
-  const status = page.getByRole("contentinfo");
-  await expect(status).toContainText("Connected");
-  await expect(status).toContainText("1 package, 26 resources");
+  await expect(statusBar.locator).toContainText("Connected");
+  await expect(statusBar.locator).toContainText("1 package, 26 resources");
 });
 
-test("a middle click closes a tab", async ({ page, visit }) => {
+test("a middle click closes a tab", async ({ page, visit, editors }) => {
   await visit({ view: "resource", key: object.uri, part: "interactions" });
-  await tabs(page).first().dblclick();
+  await editors.tabs.first().dblclick();
   await page.getByRole("button", { name: "Interaction - Watch", exact: true }).click();
-  await expect(tabs(page)).toHaveCount(2);
-  await tabs(page).filter({ hasText: tree.name! }).click({ button: "middle" });
-  await expect(tabs(page)).toHaveCount(1);
+  await expect(editors.tabs).toHaveCount(2);
+  await editors.tabs.filter({ hasText: tree.name! }).click({ button: "middle" });
+  await expect(editors.tabs).toHaveCount(1);
   await expect(page).toHaveURL(/object%2F3738A2E9/);
 });
 
-test("the bottom panel's tabs move with the arrow keys and name their panels", async ({ page, visit }) => {
+test("the bottom panel's tabs move with the arrow keys and name their panels", async ({ page, visit, bottomPanel }) => {
   await visit({ view: "home" });
-  const panel = page.getByRole("region", { name: "Bottom panel" });
-  const output = panel.getByRole("tab", { name: "Output" });
+  const output = bottomPanel.tab("Output");
   await expect(output).toHaveAttribute("aria-selected", "true");
-  await expect(panel.getByRole("tabpanel", { name: "Output" })).toHaveAttribute(
-    "id",
-    (await output.getAttribute("aria-controls"))!,
-  );
+  await expect(bottomPanel.tabPanel("Output")).toHaveAttribute("id", (await output.getAttribute("aria-controls"))!);
   await output.focus();
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Enter");
-  await expect(panel.getByRole("tab", { name: "References" })).toHaveAttribute("aria-selected", "true");
-  await expect(panel.getByRole("tabpanel", { name: "References" })).toContainText("Press X on a name");
+  await expect(bottomPanel.tab("References")).toHaveAttribute("aria-selected", "true");
+  await expect(bottomPanel.tabPanel("References")).toContainText("Press X on a name");
 });
 
-test("the package filter opens the folders with matches and keeps the focus while typing", async ({ page, visit }) => {
+test("the package filter opens the folders with matches and keeps the focus while typing", async ({
+  page,
+  visit,
+  sidebar,
+}) => {
   await visit({ view: "home" });
-  await page.getByRole("navigation", { name: "Sidebar views" }).getByRole("button", { name: "Sources" }).click();
-  await page.getByRole("group", { name: "Show" }).getByRole("button", { name: "Files" }).click();
-  const packages = page.getByRole("group", { name: "Packages" });
-  const list = packages.getByRole("tree", { name: "Packages" });
-  await expect(list.getByRole("treeitem", { name: /^objects\.package/ })).toBeHidden();
+  const panel = await sidebar.show("Sources");
+  await panel.getByRole("group", { name: "Show" }).getByRole("button", { name: "Files" }).click();
+  const packages = sidebar.section("Sources", "Packages");
+  const list = sidebar.tree("Sources", "Packages");
+  await expect(list.item(/^objects\.package/)).toBeHidden();
 
   const filter = packages.getByRole("searchbox", { name: "Filter packages" });
   await filter.click();
   await page.keyboard.type("objects");
   // Every folder above a match is open, and typing never left the field.
-  await expect(list.getByRole("treeitem", { name: /^objects\.package/ })).toBeVisible();
+  await expect(list.item(/^objects\.package/)).toBeVisible();
   await expect(filter).toBeFocused();
   await page.keyboard.type(".pack");
   await expect(filter).toBeFocused();
-  await expect(list.getByRole("treeitem", { name: /^objects\.package/ })).toBeVisible();
+  await expect(list.item(/^objects\.package/)).toBeVisible();
 });

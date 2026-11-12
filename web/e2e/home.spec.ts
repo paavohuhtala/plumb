@@ -1,14 +1,12 @@
 import { expect, test } from "./fixtures";
 
-test("the first tab sums up the install and leads to its parts", async ({ page, visit }) => {
+test("the first tab sums up the install and leads to its parts", async ({ page, visit, home }) => {
   await visit({ view: "home" });
-  const editors = page.getByRole("region", { name: "Editors" });
-  await expect(editors.getByRole("heading", { name: "Your game" })).toBeVisible();
-  await expect(editors).toContainText("1 package, 26 resources");
-  await expect(editors.getByRole("region", { name: "Packs" }).getByRole("row")).toHaveCount(3);
-  const start = editors.getByRole("region", { name: "Start here" });
-  await expect(start.getByRole("button", { name: /^Mods/ })).toContainText("2 installed, 2 in the game folder");
-  await expect(start.getByRole("button", { name: /^Conflicts/ })).toContainText("1 conflict");
-  await start.getByRole("button", { name: /^Conflicts/ }).click();
+  await expect(home.heading).toBeVisible();
+  await expect(home.locator).toContainText("1 package, 26 resources");
+  await expect(home.packs.getByRole("row")).toHaveCount(3);
+  await expect(home.card("Mods")).toContainText("2 installed, 2 in the game folder");
+  await expect(home.card("Conflicts")).toContainText("1 conflict");
+  await home.card("Conflicts").click();
   await expect(page).toHaveURL(/\/mods\?show=conflicts$/);
 });
