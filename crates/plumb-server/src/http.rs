@@ -1131,6 +1131,43 @@ mod tests {
         assert_eq!(next_type(&mut socket).await, "annotated");
     }
 
+    #[tokio::test]
+    async fn games_coming_and_going_are_announced() {
+        let state = serve("game-presence").await;
+        let mut socket = connect(&state, "/api/events?token=secret", &[]).await.unwrap();
+        assert_eq!(next_type(&mut socket).await, "hello");
+        let app = router(state.clone());
+        let host = format!("127.0.0.1:{}", state.port);
+        let games = || get("/api/game", &host, Some("secret"));
+        assert_eq!(
+            call(&app, games()).await,
+            (StatusCode::OK, serde_json::json!({ "processes": [] }))
+        );
+
+        let pipes =
+            |names: &[&str]| -> std::io::Result<Vec<String>> { Ok(names.iter().map(|n| n.to_string()).collect()) };
+        let ws = state.ws.clone();
+        crate::game::watch_once(&ws, || pipes(&["plumb-game-300", "other-pipe", "plumb-game-42"]));
+        let message = futures_util::StreamExt::next(&mut socket).await.unwrap().unwrap();
+        let event: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+        assert_eq!(
+            event,
+            serde_json::json!({ "type": "game_changed", "processes": [42, 300] })
+        );
+        assert_eq!(
+            call(&app, games()).await.1,
+            serde_json::json!({ "processes": [42, 300] })
+        );
+
+        // The same games again say nothing; the listing failing counts as them gone.
+        crate::game::watch_once(&ws, || pipes(&["plumb-game-42", "plumb-game-300"]));
+        crate::game::watch_once(&ws, || Err(std::io::ErrorKind::NotFound.into()));
+        let message = futures_util::StreamExt::next(&mut socket).await.unwrap().unwrap();
+        let event: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+        assert_eq!(event, serde_json::json!({ "type": "game_changed", "processes": [] }));
+        assert_eq!(call(&app, games()).await.1, serde_json::json!({ "processes": [] }));
+    }
+
     async fn call(app: &Router, request: Request<Body>) -> (StatusCode, Value) {
         let response = app.clone().oneshot(request).await.unwrap();
         let status = response.status();

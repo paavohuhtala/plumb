@@ -36,10 +36,23 @@ pub struct GameErrorsRequest {
     pub process: Option<u32>,
 }
 
+/// The running games with the debugger plugin: `GET /api/game`, and what the `game_changed`
+/// event carries.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct GameProcesses {
+    /// Process IDs, ascending; empty while no game runs.
+    pub processes: Vec<u32>,
+}
+
 /// The errors a game kept.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct GameErrors {
+    /// A game with the plugin answered. False when none runs (or none with the requested
+    /// `process`): `next` is 0 and `errors` empty, so a client that kept a `since` starts over
+    /// when a game comes back, whose errors count from 0 again.
+    pub running: bool,
     /// The `since` for the next request.
     #[ts(type = "number")]
     pub next: u64,
@@ -60,6 +73,8 @@ pub struct GameError {
     pub seq: u64,
     /// The error code (`docs/research/vm-errors.md`).
     pub code: u16,
+    /// The code's message in the game's error dialog; none for a code the game has no message for.
+    pub message: Option<String>,
     /// How many more times the same error followed at once, on the same thread and node.
     pub repeats: u32,
     /// When it was thrown, in milliseconds since the Unix epoch.
@@ -141,6 +156,10 @@ pub struct GameLocation {
     pub key: Option<String>,
     /// The tree's name, when the index has the resource.
     pub tree_name: Option<String>,
+    /// The group of the object definition whose tree table the tree was placed through, in hex as
+    /// the tree route's `owner` takes it: set for a private or semi-global tree whose object is
+    /// loaded, so that frame opens as that object's tree.
+    pub owner: Option<String>,
     pub node: u16,
     /// The node's 0-based line in the tree's disassembled `.sasm`.
     pub line: Option<u32>,

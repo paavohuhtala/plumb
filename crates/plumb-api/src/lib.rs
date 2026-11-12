@@ -447,6 +447,10 @@ pub enum Event {
     Annotated {
         tree: String,
     },
+    /// A game with the debugger plugin started or stopped; `processes` are all that run now.
+    GameChanged {
+        processes: Vec<u32>,
+    },
     /// The connection fell behind and events were dropped: anything may have changed.
     Resync,
 }
