@@ -5,6 +5,7 @@ import { href, type Route } from "../src/route";
 import { mockDaemon } from "./mock";
 import { BottomPanelModel } from "./pom/BottomPanelModel";
 import { CatalogModel } from "./pom/CatalogModel";
+import { DiffModel } from "./pom/DiffModel";
 import { DocsModel } from "./pom/DocsModel";
 import { EditorsModel } from "./pom/EditorsModel";
 import { HomeModel } from "./pom/HomeModel";
@@ -17,6 +18,7 @@ import { ResourcePageModel } from "./pom/ResourcePageModel";
 import { SidebarModel } from "./pom/SidebarModel";
 import { StatusBarModel } from "./pom/StatusBarModel";
 import { TitleBarModel } from "./pom/TitleBarModel";
+import { ViewerModel } from "./pom/ViewerModel";
 
 type Fixtures = {
   visit: (route: Route) => Promise<void>;
@@ -34,6 +36,8 @@ type Fixtures = {
   docs: DocsModel;
   resourcePage: ResourcePageModel;
   lua: LuaModel;
+  diff: DiffModel;
+  viewer: ViewerModel;
 };
 
 export const test = base.extend<Fixtures>({
@@ -60,6 +64,8 @@ export const test = base.extend<Fixtures>({
   docs: async ({ editors }, use) => use(new DocsModel(editors)),
   resourcePage: async ({ editors }, use) => use(new ResourcePageModel(editors)),
   lua: async ({ editors }, use) => use(new LuaModel(editors)),
+  diff: async ({ editors }, use) => use(new DiffModel(editors)),
+  viewer: async ({ editors }, use) => use(new ViewerModel(editors)),
 });
 
 export { expect } from "@playwright/test";
