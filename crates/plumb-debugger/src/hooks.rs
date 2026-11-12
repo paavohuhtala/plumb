@@ -11,11 +11,15 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use minhook::MinHook;
+use plumb_debugger_protocol::{ErrorSnapshot, StepOutcome};
 use windows_sys::Win32::System::Diagnostics::Debug::{AddVectoredExceptionHandler, EXCEPTION_POINTERS};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 
-use crate::game::{self, Frame};
+use crate::errors::{self, KEPT_HISTORY};
+use crate::game::{self, Frame, ProcessMemory};
+use crate::history::{self, Ticket};
 use crate::log;
+use crate::snapshot;
 use crate::throttle::{Throttle, Verdict};
 
 type StepFn = unsafe extern "thiscall-unwind" fn(thread: usize, frame: usize, arg: i32) -> i32;
@@ -33,6 +37,10 @@ static OTHER_THREAD_ID: AtomicU32 = AtomicU32::new(0);
 /// The VM thread of the node running now, for the exception handler.
 static CURRENT_THREAD: AtomicUsize = AtomicUsize::new(0);
 static SAMPLES_LEFT: AtomicU32 = AtomicU32::new(0);
+/// The last nodes of each thread, when history is on.
+pub static HISTORY: history::Shared = history::Shared::new();
+/// The game state the history was kept in.
+static HISTORY_STATE: AtomicU32 = AtomicU32::new(0);
 /// VM error lines: a run of the same error is logged once, and at most 20 per statistics line.
 static VM_ERROR_LINES: Throttle = Throttle::new(20);
 
@@ -79,13 +87,14 @@ pub fn log_stats(elapsed: Duration) {
         errors.push_str(&format!("; {} more VM errors not logged", unlogged.suppressed));
     }
     log::line(format_args!(
-        "{delta} nodes in {:.1}s ({:.0}/s); VM errors {}{errors}; sim thread {}; nodes on other threads {} (last {}){}",
+        "{delta} nodes in {:.1}s ({:.0}/s); VM errors {}{errors}; sim thread {}; nodes on other threads {} (last {}); history {}{}",
         elapsed.as_secs_f32(),
         delta as f32 / elapsed.as_secs_f32(),
         VM_ERRORS.load(Ordering::Relaxed),
         SIM_THREAD_ID.load(Ordering::Relaxed),
         OTHER_THREAD_NODES.load(Ordering::Relaxed),
         OTHER_THREAD_ID.load(Ordering::Relaxed),
+        HISTORY.entries(),
         if DISABLED.load(Ordering::Relaxed) {
             "; DISABLED after a panic"
         } else {
@@ -95,7 +104,10 @@ pub fn log_stats(elapsed: Duration) {
 }
 
 unsafe extern "thiscall-unwind" fn step_hook(thread: usize, frame: usize, arg: i32) -> i32 {
-    let sampled = before_step(thread, frame);
+    // A synchronous run nests steps of another thread inside this one; the VM error handler
+    // must see this thread again once they return.
+    let previous = CURRENT_THREAD.load(Ordering::Relaxed);
+    let Before { sampled, ticket } = before_step(thread, frame);
     let original = ORIGINAL_STEP.load(Ordering::Relaxed);
     let result = if crate::testing::is_timed_step(thread) {
         // A timed test's errors are caught here, so they never reach the game's tick loop.
@@ -109,16 +121,46 @@ unsafe extern "thiscall-unwind" fn step_hook(thread: usize, frame: usize, arg: i
         let original: StepFn = unsafe { std::mem::transmute(original) };
         unsafe { original(thread, frame, arg) }
     };
+    CURRENT_THREAD.store(previous, Ordering::Relaxed);
+    if let Some(ticket) = ticket {
+        guarded(|| complete_step(ticket, thread, result));
+    }
     if sampled {
         guarded(|| log::line(format_args!("  -> {result}")));
     }
     result
 }
 
-/// Bookkeeping before a node runs. Returns whether this node is sampled.
-fn before_step(thread: usize, frame: usize) -> bool {
+/// Finishes a node's history entry with what the step function returned (0 done, 1 yielded, 2
+/// invalid primitive result) and, for a finished node, the thread's last result byte.
+fn complete_step(ticket: Ticket, thread: usize, step: i32) {
+    let outcome = match step {
+        0 => StepOutcome::Done,
+        1 => StepOutcome::Yielded,
+        _ => StepOutcome::Invalid,
+    };
+    let result = (outcome == StepOutcome::Done)
+        .then(|| game::thread_last_result(thread))
+        .flatten();
+    HISTORY.complete(ticket, outcome, result);
+}
+
+/// What `before_step` leaves for after the node.
+struct Before {
+    /// Whether the node is logged.
+    sampled: bool,
+    /// The node's history entry, to finish once it returns.
+    ticket: Option<Ticket>,
+}
+
+/// Bookkeeping before a node runs.
+fn before_step(thread: usize, frame: usize) -> Before {
+    let none = Before {
+        sampled: false,
+        ticket: None,
+    };
     if DISABLED.load(Ordering::Relaxed) {
-        return false;
+        return none;
     }
     NODES.fetch_add(1, Ordering::Relaxed);
     CURRENT_THREAD.store(thread, Ordering::Relaxed);
@@ -136,8 +178,19 @@ fn before_step(thread: usize, frame: usize) -> bool {
         }
     }
 
+    // Only the simulation thread's nodes have history: they are the ones that run in order.
+    let mut ticket = None;
+    if HISTORY.entries() != 0 && os_thread == SIM_THREAD_ID.load(Ordering::Relaxed) {
+        guarded(|| {
+            if let Some((tree, node)) = game::frame_position(frame) {
+                let depth = game::thread_depth(thread).unwrap_or(0);
+                ticket = HISTORY.record(thread, tree, node, depth);
+            }
+        });
+    }
+
     if SAMPLES_LEFT.load(Ordering::Relaxed) == 0 {
-        return false;
+        return Before { sampled: false, ticket };
     }
     SAMPLES_LEFT.fetch_sub(1, Ordering::Relaxed);
     guarded(|| {
@@ -149,7 +202,7 @@ fn before_step(thread: usize, frame: usize) -> bool {
             )),
         }
     });
-    true
+    Before { sampled: true, ticket }
 }
 
 unsafe extern "system" fn vm_error_handler(info: *mut EXCEPTION_POINTERS) -> i32 {
@@ -174,6 +227,7 @@ unsafe extern "system" fn vm_error_handler(info: *mut EXCEPTION_POINTERS) -> i32
         let depth = game::thread_depth(thread).unwrap_or(0);
         let top = game::thread_top_frame(thread).and_then(Frame::read);
         crate::testing::on_vm_error(thread, code, top.as_ref());
+        keep_snapshot(code as u16, thread, depth, top.as_ref());
         let (tree, node) = top.as_ref().map_or((0, 0), |f| (f.tree, f.node));
         let key = (code as u64) << 48 | (tree as u64) << 32 | (node as u64) << 16 | (thread as u64 >> 2 & 0xffff);
         let Verdict::Write { previous_repeats } = VM_ERROR_LINES.check(key) else {
@@ -195,6 +249,60 @@ unsafe extern "system" fn vm_error_handler(info: *mut EXCEPTION_POINTERS) -> i32
         }
     });
     EXCEPTION_CONTINUE_SEARCH
+}
+
+/// Keeps a snapshot of the thread that threw, unless the error repeats the newest one or snapshots
+/// are off. Runs inside the exception handler, on the throwing thread, before any catch.
+fn keep_snapshot(code: u16, thread: usize, depth: u32, top: Option<&Frame>) {
+    if !crate::config::get().debugger.errors || thread == 0 {
+        return;
+    }
+    let thread_id = thread as u32;
+    let top_position = top.map(|f| (f.tree, f.node));
+    if errors::STORE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .note_repeat(code, thread_id, top_position)
+    {
+        return;
+    }
+    let captured = snapshot::capture(&ProcessMemory, thread_id);
+    // The history belongs to the simulation thread, which is the one that threw if it ran a node.
+    let on_sim_thread = unsafe { GetCurrentThreadId() } == SIM_THREAD_ID.load(Ordering::Relaxed);
+    let history = if on_sim_thread {
+        HISTORY.snapshot(thread, KEPT_HISTORY)
+    } else {
+        Vec::new()
+    };
+    let at_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    errors::STORE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(ErrorSnapshot {
+            seq: 0,
+            code,
+            repeats: 0,
+            at_ms,
+            game_state: crate::main_thread::state(),
+            in_test: crate::testing::in_test(),
+            thread: thread_id,
+            depth: captured.depth.max(depth),
+            iterations: captured.iterations,
+            temps: captured.temps,
+            frames: captured.frames,
+            frames_truncated: captured.frames_truncated,
+            history,
+        });
+}
+
+/// Called on the main thread on every pump: a change of game state may free the VM threads the
+/// history knows by address, so it starts over.
+pub fn on_pump(state: u32) {
+    if HISTORY_STATE.swap(state, Ordering::Relaxed) != state {
+        HISTORY.clear();
+    }
 }
 
 /// Runs plugin code that must not unwind into the game.

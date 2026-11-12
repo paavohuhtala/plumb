@@ -16,6 +16,8 @@
 #[cfg_attr(not(plugin), allow(dead_code))]
 mod decode;
 #[cfg_attr(not(plugin), allow(dead_code))]
+mod errors;
+#[cfg_attr(not(plugin), allow(dead_code))]
 mod history;
 #[cfg_attr(not(plugin), allow(dead_code))]
 mod settings;

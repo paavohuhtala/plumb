@@ -109,6 +109,7 @@ fn run() {
 /// The debugger: tests, screenshots, the load profile, the control channel and the VM hooks.
 fn install_debugger() -> Result<(), String> {
     game::check_vm()?;
+    hooks::HISTORY.configure(config::get().debugger.history);
     if let Err(problem) = testing::verify() {
         log::line(format_args!("tests unavailable: {problem}"));
     }
@@ -117,6 +118,7 @@ fn install_debugger() -> Result<(), String> {
     }
     if PUMP.load(Ordering::Relaxed) {
         main_thread::on_pump(testing::on_pump);
+        main_thread::on_pump(hooks::on_pump);
         main_thread::on_pump(|_| profile::on_pump());
         if let Err(problem) = profile::install(main_thread::id()) {
             log::line(format_args!("load profile unavailable: {problem}"));

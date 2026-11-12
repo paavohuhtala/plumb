@@ -96,6 +96,28 @@ pub fn thread_depth(thread: usize) -> Option<u32> {
     snapshot::depth(&ProcessMemory, thread as u32)
 }
 
+/// The tree ID (without the flag bit) and node of a frame the step function was just called with.
+/// The step function reads the frame itself, so the pointer is good for the call; this does the
+/// two reads without a system call.
+pub fn frame_position(frame: usize) -> Option<(u16, u16)> {
+    if frame == 0 {
+        return None;
+    }
+    // SAFETY: see above.
+    unsafe {
+        let tree = ((frame + 0x08) as *const u16).read_unaligned();
+        let node = ((frame + 0x0c) as *const u16).read_unaligned();
+        Some((tree & 0x7fff, node))
+    }
+}
+
+/// The thread's last result byte (inferred: the boolean a node left), after a step that finished.
+pub fn thread_last_result(thread: usize) -> Option<bool> {
+    // SAFETY: the step function has just run on this thread.
+    let byte = unsafe { ((thread + THREAD_LAST_RESULT) as *const u8).read() };
+    (byte <= 1).then_some(byte == 1)
+}
+
 /// The top frame of a thread. The vector holds frame pointers (a frame's slot 0xA4 returns itself).
 pub fn thread_top_frame(thread: usize) -> Option<usize> {
     snapshot::top_frame(&ProcessMemory, thread as u32).map(|frame| frame as usize)
@@ -106,6 +128,8 @@ impl Frame {
         snapshot::read_frame(&ProcessMemory, frame as u32)
     }
 }
+
+const THREAD_LAST_RESULT: usize = 0x2c;
 
 /// `vt_TreeTable`, the vtable of the tree tables the frames hold.
 const TREE_TABLE_VTABLE: u32 = 0x0122_36a8;

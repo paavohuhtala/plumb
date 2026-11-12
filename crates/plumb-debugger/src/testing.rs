@@ -192,6 +192,11 @@ pub fn on_pump(state: u32) {
     }
 }
 
+/// Whether a test is running: a synchronous one, or a timed one with a thread.
+pub fn in_test() -> bool {
+    ACTIVE.load(Ordering::Relaxed) || TIMED_THREAD.load(Ordering::Relaxed) != 0
+}
+
 fn on_lot() -> Result<(), String> {
     if STATE.load(Ordering::Relaxed) != STATE_LOT {
         return Err("the game isn't on a lot".into());
