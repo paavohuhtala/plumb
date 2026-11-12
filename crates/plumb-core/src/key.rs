@@ -174,6 +174,8 @@ const KNOWN: &[(TypeId, &str)] = &[
     (TypeId::AGED, "AGED"),
     (TypeId::BINX, "BINX"),
     (TypeId::MMAT, "MMAT"),
+    (TypeId::OLUA, "OLUA"),
+    (TypeId::GLUA, "GLUA"),
 ];
 
 /// Plain-language summaries for the types modders meet, as the editor shows them on hover.
@@ -281,6 +283,9 @@ mod tests {
             assert_eq!(TypeId::from_name(name), Some(id));
         }
         assert_eq!(TypeId::from_name("3idr"), Some(TypeId::THREE_IDR));
+        assert_eq!(TypeId::OLUA.name(), "OLUA");
+        assert_eq!(TypeId::from_name("glua"), Some(TypeId::GLUA));
+        assert_eq!(TypeId::from_name("9012468B"), Some(TypeId::OLUA));
         assert_eq!(TypeId::TXMT.0, 0x4959_6978);
         assert_eq!(TypeId::GZPS.0, 0xEBCF_3E27);
     }

@@ -1063,6 +1063,7 @@ dependencies = [
 name = "plumb-resources"
 version = "0.1.0"
 dependencies = [
+ "lua50",
  "plumb-core",
  "serde",
  "thiserror",
