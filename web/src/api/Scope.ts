@@ -3,4 +3,4 @@
 /**
  * Where a reference finds its target. A tree's is private, semi-global or global.
  */
-export type Scope = "private" | "semiglobal" | "global" | "own" | "guid";
+export type Scope = "private" | "semiglobal" | "global" | "own" | "guid" | "name";

@@ -128,6 +128,10 @@ pub fn overrides(stack: &api::OverrideStack) -> String {
             changes(&mut out, c);
         }
     }
+    let script = stack.key.starts_with("plumb:OLUA/") || stack.key.starts_with("plumb:GLUA/");
+    if script && stack.copies.iter().any(|c| c.layer == api::Layer::User) {
+        let _ = writeln!(out, "{}", crate::lua::NO_EFFECT_NOTE);
+    }
     if stack.others > 0 {
         let _ = writeln!(
             out,
@@ -173,7 +177,8 @@ fn named(n: &api::Named) -> String {
 
 fn site(via: &str, site: u32) -> String {
     match via {
-        "call" | "const" | "strings" | "object" => format!("node {site}"),
+        "call" | "const" | "strings" | "object" | "lua" | "lua inline" | "script" => format!("node {site}"),
+        "global" | "slot" => format!("function {site}"),
         "action" | "guard" => format!("interaction {site}"),
         "hook" | "hook guard" => format!("hook {site}"),
         _ => String::new(),
@@ -190,26 +195,45 @@ pub fn references(refs: &api::References) -> String {
             name: refs.name.clone()
         })
     );
+    if let Some(note) = &refs.note {
+        let _ = writeln!(out, "{note}");
+    }
     out.push_str("Refers to:\n");
     if refs.outgoing.is_empty() {
         out.push_str("  nothing\n");
     }
     for r in &refs.outgoing {
         let sub = r.sub.map(|s| format!("[{s}]")).unwrap_or_default();
-        let what = match r.scope {
-            api::Scope::Guid => format!("object 0x{:08X}", r.instance),
-            scope => format!("{} {scope} 0x{:04X}{sub}", r.type_name, r.instance),
+        let symbol = r.symbol.as_deref().unwrap_or_default();
+        let what = match (r.scope, r.via.as_str()) {
+            (api::Scope::Guid, _) => format!("object 0x{:08X}", r.instance),
+            (api::Scope::Name, "slot") => format!("{symbol} slot {}", r.sub.unwrap_or(0)),
+            (api::Scope::Name, "call") => format!("engine {symbol}"),
+            (api::Scope::Name, _) => format!("{} {symbol}", r.type_name),
+            (scope, _) => {
+                let symbol = if symbol.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({symbol})")
+                };
+                format!("{} {scope} 0x{:04X}{sub}{symbol}", r.type_name, r.instance)
+            }
         };
+        let at = match r.via.as_str() {
+            "interactions" | "catalog" | "slots" => r.via.clone(),
+            via => format!("{} {via}", site(via, r.site)),
+        };
+        // An engine function or a slot is no resource to load.
+        if r.scope == api::Scope::Name && matches!(r.via.as_str(), "call" | "slot") {
+            let _ = writeln!(out, "  {at:<16} {what}");
+            continue;
+        }
         let target = if r.depends_on_object {
             "the running object's".to_owned()
         } else if r.targets.is_empty() {
             "not loaded".to_owned()
         } else {
             r.targets.iter().map(named).collect::<Vec<_>>().join(", ")
-        };
-        let at = match r.via.as_str() {
-            "interactions" | "catalog" | "slots" => r.via.clone(),
-            via => format!("{} {via}", site(via, r.site)),
         };
         let _ = writeln!(out, "  {at:<16} {what} → {target}");
     }
@@ -221,9 +245,10 @@ pub fn references(refs: &api::References) -> String {
             api::Layer::User => r.rel.clone(),
         };
         let sub = r.sub.map(|s| format!(" [{s}]")).unwrap_or_default();
+        let symbol = r.symbol.as_ref().map(|s| format!(" {s}")).unwrap_or_default();
         let _ = writeln!(
             out,
-            "  {} {} {}{sub}  ({place})",
+            "  {} {} {}{symbol}{sub}  ({place})",
             named(&api::Named {
                 key: r.key.clone(),
                 name: r.name.clone()
@@ -573,8 +598,12 @@ pub fn summary(s: &api::Summary) -> String {
         0 | 1 => String::new(),
         n => format!(", {n} live copies"),
     };
+    let note = match (s.type_name.as_str(), s.layer) {
+        ("OLUA" | "GLUA", api::Layer::User) => format!("{}\n", crate::lua::NO_EFFECT_NOTE),
+        _ => String::new(),
+    };
     format!(
-        "{}{name}\n{} in {}{copies}\nRefers to {}, referred to by {}: plumb resource references\n",
+        "{}{name}\n{} in {}{copies}\n{note}Refers to {}, referred to by {}: plumb resource references\n",
         s.key,
         s.type_name,
         place(s.layer, &s.pack, &s.package),

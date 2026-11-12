@@ -219,6 +219,7 @@ pub fn package(index: &Index, scan: &At<Copies>, path: &str, limit: usize) -> Re
         identical: api::ModMore::default(),
         types: Vec::new(),
         with: Vec::new(),
+        lua_no_effect: 0,
     };
     let mut types: BTreeMap<String, u32> = BTreeMap::new();
     let mut with: BTreeMap<String, (u32, u32)> = BTreeMap::new();
@@ -231,6 +232,7 @@ pub fn package(index: &Index, scan: &At<Copies>, path: &str, limit: usize) -> Re
         }
         found = true;
         *types.entry(e.type_id.name()).or_default() += 1;
+        out.lua_no_effect += u32::from(matches!(e.type_id, plumb_core::TypeId::OLUA | plumb_core::TypeId::GLUA));
         if c.shared(e) {
             let wins = c.winner(e) == Some(i);
             for &j in c.live(e).iter().filter(|&&j| j != i) {

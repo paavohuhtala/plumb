@@ -23,7 +23,7 @@ const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-
 
 const INSTRUCTIONS: &str = "Plumb reads The Sims 2's game data and installed mods. Resources are \
 addressed by key URIs, plumb:TYPE/GROUP/INSTANCE in hex (plumb:BHAV/7FD46CD0/2042), with \
-local:<file stem> as the group of a package's local resources.";
+local:<file stem> as the group of a package's local resources. A Lua script (OLUA or GLUA) is plumb:lua/<script name> (plumb:lua/Shop2Tuning), the name the game's Lua state knows it by.";
 
 /// How a tool's HTTP route takes its arguments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,7 +157,7 @@ fn tools() -> Vec<Tool> {
         tool(
             "references",
             Http::Query,
-            "What a resource refers to (trees it calls, constants and strings it reads, objects it names) and the loaded resources referring to it (callers, interactions and hooks running a tree, readers of a table, trees naming an object's GUID). Same as `plumb resource references`.",
+            "What a resource refers to (trees it calls, constants and strings it reads, objects it names) and the loaded resources referring to it (callers, interactions and hooks running a tree, readers of a table, trees naming an object's GUID, for a Lua script the scripts using it and the trees running it). Same as `plumb resource references`.",
             |ws, a: api::ReferencesRequest| {
                 ws.with_groups(|index, groups| {
                     let refs = workspace::references(index, groups, &a.key, a.limit.as_usize())?;
@@ -192,13 +192,13 @@ fn tools() -> Vec<Tool> {
         tool(
             "callers",
             Http::Query,
-            "The trees calling a tree, and theirs, to a depth, with the interactions and event hooks running each as leaves. Same as `plumb resource callers`.",
+            "The trees calling a tree, and theirs, to a depth, with the interactions and event hooks running each as leaves. For a Lua script (plumb:lua/<name>), the scripts reading what it defines, then the trees running it. Same as `plumb resource callers`.",
             |ws, a| calls(ws, a, Direction::Callers),
         ),
         tool(
             "callees",
             Http::Query,
-            "The trees a tree calls, and theirs, to a depth; calls that depend on the running object are marked. Same as `plumb resource callees`.",
+            "The trees a tree calls, and theirs, to a depth; calls that depend on the running object are marked. A tree lists the Lua scripts it runs, and a script (plumb:lua/<name>) the scripts it uses and the engine functions it calls. Same as `plumb resource callees`.",
             |ws, a| calls(ws, a, Direction::Callees),
         ),
         tool(

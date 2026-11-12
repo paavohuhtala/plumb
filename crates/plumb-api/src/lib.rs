@@ -549,6 +549,10 @@ pub struct Named {
 pub struct References {
     pub key: String,
     pub name: Option<String>,
+    /// What to know about the resource when reading its references: a Lua script of the user
+    /// layer never loads.
+    #[serde(default)]
+    pub note: Option<String>,
     pub outgoing: Vec<OutgoingRef>,
     pub incoming: Vec<IncomingRef>,
     /// Incoming references left out of `incoming`.
@@ -561,7 +565,9 @@ pub struct OutgoingRef {
     /// The node, interaction or hook it is made at; 0 for a field.
     pub site: u32,
     /// `call`, `const`, `strings`, `object`, `action`, `guard`, `hook`, `hook guard`,
-    /// `interactions`, `catalog` or `slots`.
+    /// `interactions`, `catalog`, `slots`, `lua`, `lua inline`, `script` (the script a Lua
+    /// primitive names), or from a Lua script `global` (a script defining a global it reads),
+    /// `call` (an engine function) or `slot`.
     pub via: String,
     pub type_name: String,
     pub scope: Scope,
@@ -572,6 +578,10 @@ pub struct OutgoingRef {
     pub targets: Vec<Named>,
     /// The target is the running object's: a private or semi-global reference from shared code.
     pub depends_on_object: bool,
+    /// What is named rather than numbered: a Lua script, a global, an engine function (`Owner.f`),
+    /// or for inline Lua the global it runs under.
+    #[serde(default)]
+    pub symbol: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -586,6 +596,9 @@ pub struct IncomingRef {
     pub site: u32,
     pub via: String,
     pub sub: Option<u32>,
+    /// The Lua global a script reads that the key defines.
+    #[serde(default)]
+    pub symbol: Option<String>,
 }
 
 /// A search result: a key whose name or string matched.
@@ -631,7 +644,8 @@ pub enum SearchKind {
     /// An object whose catalog name matched, in `language`.
     Catalog,
     String,
-    /// A Lua engine function, keyed by its `plumb:lua/…` id, with no layer, pack or package.
+    /// A Lua engine function, with no layer, pack or package, or a script, both keyed by their
+    /// `plumb:lua/…` id.
     Lua,
 }
 
@@ -1092,6 +1106,9 @@ pub struct ModDetail {
     pub types: Vec<TypeCount>,
     /// The mods it shares keys with, the most shared first.
     pub with: Vec<ModOverlap>,
+    /// Its Lua scripts (OLUA, GLUA), which never load: only the newest pack's `ObjectScripts.package` does.
+    #[serde(default)]
+    pub lua_no_effect: u32,
 }
 
 /// A count for each of a mod's key lists.
@@ -1586,6 +1603,8 @@ pub enum Scope {
     Own,
     /// An object, by GUID.
     Guid,
+    /// A Lua script, by name.
+    Name,
 }
 
 names!(Scope "scope" {
@@ -1594,6 +1613,7 @@ names!(Scope "scope" {
     Global => "global",
     Own => "own",
     Guid => "guid",
+    Name => "name",
 });
 
 /// An interaction or OBJf hook running a tree.
