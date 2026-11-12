@@ -1,0 +1,11 @@
+[package]
+name = "plumb-debugger-protocol"
+description = "The debugger plugin's control channel messages, and a blocking client for its named pipe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
