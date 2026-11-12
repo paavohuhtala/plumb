@@ -11,6 +11,7 @@ The in-game tests override the catalogue name of a base-game object with package
 - Registration order, oldest first: game content (base game, then packs in internal pack order), then everything under the user-data root, each folder in file-system order with subfolders read depth-first where they appear. **Confirmed**, with the details below.
 - Downloads is not special. The whole user-data root is scanned recursively with **no depth limit**, skipping only folders named `Characters`, `Lots` and `LotCatalog`. **Confirmed**, and **tested**: a package eight folders deep in Downloads loads, and a package in a root folder named after `Downloads` (`zz_…`) overrides one in Downloads.
 - When one package lists the same key twice, the **first** index entry wins. **Tested.**
+- Lua scripts are the exception to all of this: they load only from the newest pack's `ObjectScripts.package`, once per game start ([Lua scripts](#lua-scripts-olua-glua)). **Confirmed.**
 - Every package's local-group (`0xFFFFFFFF`) resources are moved to a group derived from the package's **file name**, bonus bundles included, so packages with the same file name share it. **Confirmed.**
 
 ## Roots and folders
@@ -114,6 +115,14 @@ So every `.package` anywhere under the user-data root loads: `Downloads`, `Colle
   - UC: Mansion & Garden's `Overrides.package` holds 82 OBJDs (with their BHAVs, strings, TTABs and so on), each replacing an existing object: IKEA Home (36), Teen Style (26), Kitchen & Bath Interior Design (10), Celebration! (8) and H&M Fashion (1), plus the teen computer (in a CEP package in the base game folder) and the New Year's party phone from a holiday bundle. Older packs' `Overrides/` folders, like their `Objects/`, are not read.
   - It runs right after the main definition pass, which loads every OBJD in the effective view, Downloads included. So an override replaces whatever definition the main pass built for that object, a Downloads mod's too; which copy of each of its resources then wins is the resource manager's usual rule. **Verified** for the order (`objdef_LoadAll`).
 - Before that pass the loader scans the registered packages that carry a custom-content mark (a package interface query, **inferred** to mean user-data packages) for object resources: GLOB, OBJD, OBJf, TTAB, TTAs, BHAV, BCON, TPRP, SLOT, TREE and two more types. It indexes what it finds, per package, for the game's custom-content listing. With the config switch `disableCustomObjects` on, it also unregisters every such package, so no custom object or tree loads (**verified** in `objdef_ScanCustomContent`, apart from what the mark means). `customObjectsDisabled` and `displayCustomObjectInfo` were not traced.
+
+## Lua scripts (OLUA, GLUA)
+
+- Object Lua scripts (OLUA `0x9012468B`) and global Lua scripts (GLUA `0x9012468A`) don't load through the resource manager. The script manager opens `ObjectScripts.package` from the newest pack's `Res/ObjectScripts/` as a standalone segment, lists that package's OLUA and GLUA keys in index order and reads each one from the package. If the folder has no package, it reads loose `*.globalObjLua` and `*.objLua` files there instead. **Confirmed** (`lua_LoadObjectScripts`, `lua_LoadScriptsFromSegment`).
+- So a Lua script in Downloads, or anywhere outside that package, never runs, even with the shipped key. Changing a script means replacing the newest pack's `ObjectScripts.package`. **Confirmed**; the in-game check is still to do.
+- Keys only list the scripts. Each GLUA runs (under `pcall`) when it is read. Each OLUA is stored as a Lua global named by the script name inside the resource, and primitive `0x7E` calls it by that name. Of two scripts with the same name in the package, the later one in index order wins. **Confirmed.**
+- Loading happens once per game start. The simulator service creates the Lua state at startup, and the scripts load when the startup sequence reaches the point where the neighbourhood manager exists (message `0xCD`). Loading a lot or neighbourhood doesn't reload them, so a changed script needs a restart. **Confirmed** for the trigger; **inferred** that nothing reloads them later, so globals a script changes keep their values until the game exits.
+- Primitive `0x7E` with inline source (operand bit `0x01` clear) runs an STR# entry's description as Lua, under the global name `<entry string>_0x<group>`. The group is the one the operand resolved to: the object's private group, its semiglobal group, or `0x7FD46CD0`. **Confirmed** (`lua_ScriptManager_RunPrim7E`).
 
 ## Open questions
 
