@@ -296,7 +296,15 @@ pub fn libraries(libraries: &[api::LibrarySummary]) -> String {
 pub fn resource_text(r: &api::ResourceText) -> String {
     let mut out = format!("{} ({})\n{}\n\n", r.key, r.package, r.path);
     match &r.text {
-        Some(text) => out.push_str(text),
+        Some(text) => {
+            // A raw resource with text has a read-only view; the note says what it is.
+            if r.form == api::ResourceForm::Raw
+                && let Some(note) = &r.note
+            {
+                let _ = writeln!(out, "{note}\n");
+            }
+            out.push_str(text);
+        }
         None => {
             let _ = writeln!(out, "raw, {} bytes", r.size);
             if let Some(note) = &r.note {

@@ -23,6 +23,7 @@ core crates → analysis database → CLI / daemon (HTTP API, MCP, LSP) → web 
 |---|---|
 | `plumb-core` | RefPack, DBPF read/write, install locator, load-order emulation, resource keys |
 | `plumb-resources` | Typed parse/serialize for coding resources (BHAV, OBJD, TTAB, STR#, …); unknown types pass through raw |
+| `lua50` | Lua 5.0 precompiled chunks (the game's objLua/globalObjLua scripts): byte-exact read/write, instruction encoding, disassembler |
 | `simantics-asm` | `.sasm` assembler/disassembler, TOML text forms for supporting resources, refs |
 | `simantics-ir` | Node IR, primitive semantics table, CFG, dataflow, effect summaries |
 | `simantics-vm` | SimAntics interpreter over a data-only world, engine primitives behind stubs |

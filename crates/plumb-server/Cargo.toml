@@ -10,6 +10,7 @@ plumb-api.workspace = true
 plumb-core.workspace = true
 plumb-db.workspace = true
 plumb-lsp.workspace = true
+lua50.workspace = true
 plumb-resources.workspace = true
 plumb-save.workspace = true
 plumb-source.workspace = true

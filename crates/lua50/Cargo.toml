@@ -1,0 +1,9 @@
+[package]
+name = "lua50"
+description = "Lua 5.0 precompiled chunks as the game uses them: byte-exact read and write, and a disassembler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true

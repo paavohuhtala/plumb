@@ -342,12 +342,17 @@ fn read_package(path: &Path, key: &str) -> Result<()> {
         .with_context(|| format!("{query} can't be read"))?;
     let mut out = format!("{query} ({})\n{}\n\n", path.display(), file.path);
     match &file.form {
-        Form::Raw(note) => {
-            out.push_str(&format!("raw, {} bytes\n", file.data.len()));
-            if let Some(note) = note {
-                out.push_str(&format!("{note}\n"));
+        Form::Raw(note) => match plumb_server::lua::disassembly(entry.key.type_id, &file.data) {
+            Some(Ok(listing)) => out.push_str(&format!("{}\n\n{listing}", plumb_server::lua::DISASSEMBLY_NOTE)),
+            other => {
+                out.push_str(&format!("raw, {} bytes\n", file.data.len()));
+                match (other, note) {
+                    (Some(Err(e)), _) => out.push_str(&format!("The Lua chunk can't be read: {e}\n")),
+                    (_, Some(note)) => out.push_str(&format!("{note}\n")),
+                    _ => {}
+                }
             }
-        }
+        },
         _ => out.push_str(&String::from_utf8_lossy(&file.data)),
     }
     if !out.ends_with('\n') {
