@@ -12,10 +12,14 @@
 //! refpack = "verify"  # PLUMB_PATCH_REFPACK: off, on or verify
 //! loadscreen = 32     # PLUMB_PATCH_LOADSCREEN: the loading screens' speed-up, 0 or 2 to 1000
 //! memory_log = 1      # PLUMB_PATCH_MEMORY_LOG: minutes between memory log lines, 0 for none
+//!
+//! [debugger]
+//! errors = false      # PLUMB_DEBUG_ERRORS: snapshots of VM errors, on by default
+//! history = 256       # PLUMB_DEBUG_HISTORY: nodes of history per thread, 0 for none
 //! ```
 //!
-//! A setting's variable is `PLUMB_GAME_<KEY>` for `[automation]` and `PLUMB_PATCH_<KEY>` for
-//! `[patches]`. `[automation]` also has `profile` and `profile_functions`, which `plumb game run`
+//! A setting's variable is `PLUMB_GAME_<KEY>` for `[automation]`, `PLUMB_PATCH_<KEY>` for
+//! `[patches]` and `PLUMB_DEBUG_<KEY>` for `[debugger]`. `[automation]` also has `profile` and `profile_functions`, which `plumb game run`
 //! sets for a load profile. A value that doesn't parse leaves the setting at its default.
 
 use std::fmt;
@@ -26,6 +30,7 @@ pub const FILE: &str = "plumb-debugger.toml";
 pub struct Settings {
     pub automation: Automation,
     pub patches: Patches,
+    pub debugger: Debugger,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -48,6 +53,22 @@ pub struct Patches {
     pub loadscreen: u32,
     /// Minutes between memory log lines; 0 is off.
     pub memory_log: u32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Debugger {
+    /// Whether a VM error keeps a snapshot of its thread. Free until one is thrown.
+    pub errors: bool,
+    /// Nodes of history kept per thread, a power of two up to [`MAX_HISTORY`]; 0 is off.
+    pub history: u32,
+}
+
+/// The most history entries per thread.
+pub const MAX_HISTORY: u32 = 4096;
+
+/// A requested history length as the length the plugin keeps: 0, or the next power of two.
+pub fn round_history(entries: u32) -> u32 {
+    if entries == 0 { 0 } else { entries.next_power_of_two() }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,12 +95,17 @@ impl Default for Settings {
                 loadscreen: 0,
                 memory_log: 0,
             },
+            debugger: Debugger {
+                errors: true,
+                history: 0,
+            },
         }
     }
 }
 
 const AUTOMATION: &str = "automation";
 const PATCHES: &str = "patches";
+const DEBUGGER: &str = "debugger";
 
 struct Setting {
     table: &'static str,
@@ -162,14 +188,32 @@ const SETTINGS: &[Setting] = &[
             Ok(())
         },
     },
+    Setting {
+        table: DEBUGGER,
+        key: "errors",
+        apply: |s, v| flag(v).map(|on| s.debugger.errors = on),
+    },
+    Setting {
+        table: DEBUGGER,
+        key: "history",
+        apply: |s, v| {
+            let entries = v
+                .parse::<u32>()
+                .ok()
+                .filter(|n| *n <= MAX_HISTORY)
+                .ok_or_else(|| format!("expected 0 to {MAX_HISTORY}"))?;
+            s.debugger.history = round_history(entries);
+            Ok(())
+        },
+    },
 ];
 
 /// A setting's environment variable.
 pub fn variable(table: &str, key: &str) -> String {
-    let prefix = if table == PATCHES {
-        "PLUMB_PATCH_"
-    } else {
-        "PLUMB_GAME_"
+    let prefix = match table {
+        PATCHES => "PLUMB_PATCH_",
+        DEBUGGER => "PLUMB_DEBUG_",
+        _ => "PLUMB_GAME_",
     };
     format!("{prefix}{}", key.to_ascii_uppercase())
 }
@@ -307,8 +351,9 @@ mod tests {
     fn variables() {
         assert_eq!(variable("automation", "skip_intro"), "PLUMB_GAME_SKIP_INTRO");
         assert_eq!(variable("patches", "memory_log"), "PLUMB_PATCH_MEMORY_LOG");
+        assert_eq!(variable("debugger", "history"), "PLUMB_DEBUG_HISTORY");
         for setting in SETTINGS {
-            assert!([AUTOMATION, PATCHES].contains(&setting.table));
+            assert!([AUTOMATION, PATCHES, DEBUGGER].contains(&setting.table));
         }
     }
 
@@ -343,6 +388,93 @@ mod tests {
         let (settings, problems) = file("[patches\nalloc = 1");
         assert_eq!(settings, Settings::default());
         assert_eq!(problems.len(), 1);
+    }
+
+    #[test]
+    fn debugger_settings_default_to_snapshots_without_history() {
+        let (settings, problems) = resolve(None, |_| None);
+        assert!(problems.is_empty());
+        assert!(settings.debugger.errors);
+        assert_eq!(settings.debugger.history, 0);
+        // The play settings file predates them and still resolves to the defaults.
+        let (settings, problems) = file(
+            "[patches]
+alloc = \"mimalloc\"
+memory_log = 1
+[automation]
+skip_intro = true
+",
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(settings.debugger, Settings::default().debugger);
+    }
+
+    #[test]
+    fn history_is_rounded_to_a_power_of_two() {
+        let history = |text: &str| {
+            file(&format!(
+                "[debugger]
+history = {text}
+"
+            ))
+        };
+        for (given, kept) in [
+            ("0", 0),
+            ("1", 1),
+            ("100", 128),
+            ("256", 256),
+            ("257", 512),
+            ("4096", 4096),
+        ] {
+            let (settings, problems) = history(given);
+            assert!(problems.is_empty(), "{given}: {problems:?}");
+            assert_eq!(settings.debugger.history, kept, "{given}");
+        }
+        for bad in ["4097", "-1", "\"many\""] {
+            let (settings, problems) = history(bad);
+            assert_eq!(problems.len(), 1, "{bad}");
+            assert_eq!(settings.debugger.history, 0);
+        }
+        let env = |name: &str| (name == "PLUMB_DEBUG_HISTORY").then(|| "200".to_owned());
+        assert_eq!(
+            resolve(
+                Some(
+                    "[debugger]
+history = 8
+"
+                ),
+                env
+            )
+            .0
+            .debugger
+            .history,
+            256
+        );
+    }
+
+    #[test]
+    fn errors_can_be_turned_off() {
+        let (settings, problems) = file(
+            "[debugger]
+errors = false
+",
+        );
+        assert!(problems.is_empty());
+        assert!(!settings.debugger.errors);
+        let env = |name: &str| (name == "PLUMB_DEBUG_ERRORS").then(|| "1".to_owned());
+        assert!(
+            resolve(
+                Some(
+                    "[debugger]
+errors = false
+"
+                ),
+                env
+            )
+            .0
+            .debugger
+            .errors
+        );
     }
 
     #[test]
