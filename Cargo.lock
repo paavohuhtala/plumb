@@ -1098,6 +1098,7 @@ dependencies = [
  "plumb-api",
  "plumb-core",
  "plumb-db",
+ "plumb-debugger-protocol",
  "plumb-lsp",
  "plumb-resources",
  "plumb-save",
