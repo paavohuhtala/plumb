@@ -1,11 +1,12 @@
 import type { Locator } from "@playwright/test";
 import type { EditorsModel } from "./EditorsModel";
+import { GridModel } from "./GridModel";
 import type { InspectorModel } from "./InspectorModel";
 
-/** The catalog's list of objects, as a table or a grid of pictures, in the editor area. Its rows are the grid rows
- *  that hold cells, leaving out the header row. */
+/** The catalog's list of objects, as a table or a grid of pictures, in the editor area. */
 export class CatalogModel {
   readonly locator: Locator;
+  readonly objects: GridModel;
   readonly grid: Locator;
   readonly rows: Locator;
   readonly cells: Locator;
@@ -17,24 +18,25 @@ export class CatalogModel {
     private readonly inspector: InspectorModel,
   ) {
     this.locator = editors.locator;
-    this.grid = this.locator.getByRole("grid", { name: "Objects" });
-    this.rows = this.grid.getByRole("row").filter({ has: this.locator.page().getByRole("gridcell") });
-    this.cells = this.grid.getByRole("gridcell");
+    this.objects = new GridModel("Objects", this.locator);
+    this.grid = this.objects.locator;
+    this.rows = this.objects.rows;
+    this.cells = this.objects.cells;
     this.filter = this.locator.getByRole("searchbox", { name: "Filter by name, GUID or library" });
     this.pack = this.locator.getByRole("combobox", { name: "Pack" });
   }
 
   row(text: string | RegExp): Locator {
-    return this.rows.filter({ hasText: text });
+    return this.objects.row(text);
   }
 
   columnHeader(name: string): Locator {
-    return this.grid.getByRole("columnheader", { name });
+    return this.objects.columnHeader(name);
   }
 
   /** Sorts by a column, or flips its order if it is already the sort. */
   async sortBy(name: string): Promise<void> {
-    await this.grid.getByRole("button", { name }).click();
+    await this.objects.sortBy(name);
   }
 
   /** Shows the list as a table or as a grid of pictures. */

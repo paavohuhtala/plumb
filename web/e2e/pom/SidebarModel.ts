@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { TreeModel } from "./TreeModel";
 
 /** The left sidebar: the activity bar's views and the panel that shows one. The panel is a `complementary` landmark
  *  named by its view's title, so it is asked for by that title. */
@@ -28,7 +29,7 @@ export class SidebarModel {
   }
 
   /** A tree in the panel of the view with this title. */
-  tree(title: string, tree: string): Locator {
-    return this.view(title).getByRole("tree", { name: tree });
+  tree(title: string, tree: string): TreeModel {
+    return new TreeModel(tree, this.view(title));
   }
 }

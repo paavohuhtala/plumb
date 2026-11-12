@@ -8,6 +8,8 @@ import { CatalogModel } from "./pom/CatalogModel";
 import { EditorsModel } from "./pom/EditorsModel";
 import { InspectorModel } from "./pom/InspectorModel";
 import { LocationModel } from "./pom/LocationModel";
+import { PackageModel } from "./pom/PackageModel";
+import { PatternsModel } from "./pom/PatternsModel";
 import { SidebarModel } from "./pom/SidebarModel";
 import { StatusBarModel } from "./pom/StatusBarModel";
 
@@ -20,6 +22,8 @@ type Fixtures = {
   bottomPanel: BottomPanelModel;
   location: LocationModel;
   catalog: CatalogModel;
+  patterns: PatternsModel;
+  packagePage: PackageModel;
 };
 
 export const test = base.extend<Fixtures>({
@@ -39,6 +43,8 @@ export const test = base.extend<Fixtures>({
   bottomPanel: async ({ page }, use) => use(new BottomPanelModel(page)),
   location: async ({ page }, use) => use(new LocationModel(page)),
   catalog: async ({ editors, inspector }, use) => use(new CatalogModel(editors, inspector)),
+  patterns: async ({ editors, inspector }, use) => use(new PatternsModel(editors, inspector)),
+  packagePage: async ({ editors }, use) => use(new PackageModel(editors)),
 });
 
 export { expect } from "@playwright/test";
