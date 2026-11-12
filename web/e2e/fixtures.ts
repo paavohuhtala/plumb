@@ -5,13 +5,17 @@ import { href, type Route } from "../src/route";
 import { mockDaemon } from "./mock";
 import { BottomPanelModel } from "./pom/BottomPanelModel";
 import { CatalogModel } from "./pom/CatalogModel";
+import { ConflictsModel } from "./pom/ConflictsModel";
 import { DiffModel } from "./pom/DiffModel";
 import { DocsModel } from "./pom/DocsModel";
 import { EditorsModel } from "./pom/EditorsModel";
+import { GameModsModel } from "./pom/GameModsModel";
 import { HomeModel } from "./pom/HomeModel";
 import { InspectorModel } from "./pom/InspectorModel";
 import { LocationModel } from "./pom/LocationModel";
 import { LuaModel } from "./pom/LuaModel";
+import { ModDetailModel } from "./pom/ModDetailModel";
+import { ModListModel } from "./pom/ModListModel";
 import { PackageModel } from "./pom/PackageModel";
 import { PatternsModel } from "./pom/PatternsModel";
 import { ResourcePageModel } from "./pom/ResourcePageModel";
@@ -38,6 +42,10 @@ type Fixtures = {
   lua: LuaModel;
   diff: DiffModel;
   viewer: ViewerModel;
+  modList: ModListModel;
+  modDetail: ModDetailModel;
+  conflicts: ConflictsModel;
+  gameMods: GameModsModel;
 };
 
 export const test = base.extend<Fixtures>({
@@ -66,6 +74,10 @@ export const test = base.extend<Fixtures>({
   lua: async ({ editors }, use) => use(new LuaModel(editors)),
   diff: async ({ editors }, use) => use(new DiffModel(editors)),
   viewer: async ({ editors }, use) => use(new ViewerModel(editors)),
+  modList: async ({ editors }, use) => use(new ModListModel(editors)),
+  modDetail: async ({ editors }, use) => use(new ModDetailModel(editors)),
+  conflicts: async ({ editors }, use) => use(new ConflictsModel(editors)),
+  gameMods: async ({ editors }, use) => use(new GameModsModel(editors)),
 });
 
 export { expect } from "@playwright/test";
