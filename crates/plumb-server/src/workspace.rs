@@ -1177,7 +1177,19 @@ pub fn read_copy(index: &Index, groups: &Groups, key: &str, copy: Option<&str>) 
         plumb_source::Form::Group => (api::ResourceForm::Group, None),
         plumb_source::Form::Raw(why) => (api::ResourceForm::Raw, why.clone()),
     };
-    let text = (form != api::ResourceForm::Raw).then(|| String::from_utf8_lossy(&file.data).into_owned());
+    let mut text = (form != api::ResourceForm::Raw).then(|| String::from_utf8_lossy(&file.data).into_owned());
+    let mut note = note;
+    if form == api::ResourceForm::Raw
+        && let Some(disassembly) = crate::lua::disassembly(query.type_id, &file.data)
+    {
+        match disassembly {
+            Ok(listing) => {
+                text = Some(listing);
+                note = Some(crate::lua::DISASSEMBLY_NOTE.to_owned());
+            }
+            Err(e) => note = Some(format!("The Lua chunk can't be read: {e}")),
+        }
+    }
     Ok(api::ResourceText {
         key: query.to_string(),
         path: file.path,

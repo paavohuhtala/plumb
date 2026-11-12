@@ -261,6 +261,29 @@ fn matches(owner: &api::LuaOwner, f: &api::LuaFunction, query: &str) -> bool {
     f.name.to_lowercase().contains(query) || owner.name.to_lowercase().contains(query)
 }
 
+/// Why `resource read` shows an OLUA or GLUA resource as text although it is raw.
+pub const DISASSEMBLY_NOTE: &str = "Lua 5.0 bytecode, shown disassembled; unpack writes it raw";
+
+/// The read-only view of an OLUA or GLUA resource: a title line and the chunk's listing. `None`
+/// for other types; an error when the container or chunk can't be read.
+pub fn disassembly(type_id: plumb_core::TypeId, data: &[u8]) -> Option<anyhow::Result<String>> {
+    if type_id != plumb_core::TypeId::OLUA && type_id != plumb_core::TypeId::GLUA {
+        return None;
+    }
+    Some(disassemble(type_id, data))
+}
+
+fn disassemble(type_id: plumb_core::TypeId, data: &[u8]) -> anyhow::Result<String> {
+    let olua = plumb_resources::Olua::parse(data)?;
+    let chunk = olua.chunk()?;
+    Ok(format!(
+        "{type_id} {}, version {}\n\n{}",
+        olua.name_lossy(),
+        olua.version,
+        lua50::listing(&chunk)
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -296,5 +319,27 @@ mod tests {
         let inventory = api.owners.iter().find(|o| o.name == "Inventory").unwrap();
         assert!(inventory.constants.iter().any(|c| c.name == "kTypeGlobal"));
         assert!(search("GetString", 5).contains("GetString(p1: integer, p2: integer, p3: integer) -> string"));
+    }
+
+    #[test]
+    fn disassembles_lua_resources() {
+        let chunk = include_bytes!("../../lua50/tests/fixtures/closures.luac");
+        let mut data = vec![0, 0, 0, 0, 5, 0, 0, 0];
+        data.extend_from_slice(b"Outer");
+        data.extend_from_slice(chunk);
+        let text = disassembly(plumb_core::TypeId::OLUA, &data).unwrap().unwrap();
+        assert!(
+            text.starts_with("OLUA Outer, version 0\n\nfunction main (params 0, "),
+            "{text}"
+        );
+        assert!(text.contains("function main.0.0.0"));
+        let global = disassembly(plumb_core::TypeId::GLUA, &data).unwrap().unwrap();
+        assert!(global.starts_with("GLUA Outer, "));
+        assert!(disassembly(plumb_core::TypeId::BHAV, &data).is_none());
+        let err = disassembly(plumb_core::TypeId::OLUA, &data[..data.len() - 1])
+            .unwrap()
+            .unwrap_err();
+        assert!(err.to_string().contains("ends early"), "{err}");
+        assert!(disassembly(plumb_core::TypeId::OLUA, &[1]).unwrap().is_err());
     }
 }

@@ -702,9 +702,9 @@ pub struct ResourceText {
     /// Its path in a source tree of its group.
     pub path: String,
     pub form: ResourceForm,
-    /// `None` for a raw resource.
+    /// `None` for a raw resource, unless it has a read-only view (a Lua script's disassembly).
     pub text: Option<String>,
-    /// Why a resource with a text form is raw.
+    /// Why a resource with a text form is raw, or what a raw resource's text is.
     pub note: Option<String>,
     pub size: u32,
     pub layer: Layer,
