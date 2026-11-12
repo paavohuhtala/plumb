@@ -84,6 +84,11 @@ plumb [--config <file>] [--db <file>] <command>
   live                               to come: the in-game debugger plugin
     install, uninstall, status
 
+  game                               the running game, through the debugger plugin
+    run, test, state, cheat, mode, speed, screenshot, stop
+    errors [--since --limit --history --process --json]
+                                     the game's VM errors with each stack placed in the index (resource, node, line, name), values, temps and the nodes run before; the MCP tool game_errors
+
   survey <kind>                      corpus-wide checks and statistics (--out)
     bhav, resources, sasm, flow, packages, unpack, clone, inventory, decompile, saves
 
@@ -107,7 +112,7 @@ plumb [--config <file>] [--db <file>] <command>
 - **No paths relative to the working directory as defaults.** Report output (`survey`) defaults to `docs/local/<name>` next to the config file (`Config::local_dir`), so it lands in the same place from any working directory.
 - **Nothing is written to the user's game folder in Documents.** Every command that writes or deletes files passes each output path through `Context::check_output` first, which resolves it (following `..` and links) and refuses it inside the config's `user_dir` or any `EA Games\The Sims 2…` folder in Documents.
 - **Surveys are gates.** A survey lists the packages and resources it couldn't read in its report and exits non-zero when it skipped any or found a mismatch, after writing the report.
-- **Machine-readable output** comes as `--json` on query commands, writing the `plumb-api` types the web UI reads, when scripts need it. Under `resource` it is one flag for the group (`plumb resource read <key> --json`), and each read prints the type its daemon route returns; `decompile`, `image` and `read --package` have no JSON form. `game state` prints `GameState`, and `game test --json` a `GameTestReport`.
+- **Machine-readable output** comes as `--json` on query commands, writing the `plumb-api` types the web UI reads, when scripts need it. Under `resource` it is one flag for the group (`plumb resource read <key> --json`), and each read prints the type its daemon route returns; `decompile`, `image` and `read --package` have no JSON form. `game state` prints `GameState`, `game test --json` a `GameTestReport` and `game errors --json` the `GameErrors` of `GET /api/game/errors`.
 - **Save entities have their own URIs** (`plumb:sim/N001/0x0012`, [save-editing.md](save-editing.md#addresses)). The save reads take them with or without `plumb:` and their kind (`plumb resource sim N001/0x12`), and print from `plumb_server::saves::text`. They read the user's neighbourhoods in place and never write them.
 
 ## Code layout

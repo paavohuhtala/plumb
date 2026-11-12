@@ -182,6 +182,7 @@ impl Test {
             timeout: self.timeout,
             profile: None,
             profile_functions: Vec::new(),
+            history: super::run::DEFAULT_HISTORY,
         };
         let options = RunOptions {
             filter: self.filter.as_deref(),

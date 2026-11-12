@@ -17,6 +17,9 @@ use super::user_data::{prepare_user_data, write_startup_cheats};
 use super::{Client, Mode, Speed, control, profile, running_pipes};
 use crate::context::Context;
 
+/// Nodes of history per thread a run keeps; the plugin's own default for play is none.
+pub(super) const DEFAULT_HISTORY: u32 = 256;
+
 /// `loadLot` is registered only with testing cheats on.
 const TESTING_CHEATS: &str = "boolProp testingCheatsEnabled true";
 
@@ -61,6 +64,10 @@ pub struct Run {
     /// With `--profile`, also time this game function: `<hex address>[=name]`; repeatable.
     #[arg(long = "profile-function", requires = "profile")]
     pub(super) profile_functions: Vec<String>,
+    /// Nodes of execution history the plugin keeps per thread, for the stacks `plumb game errors`
+    /// shows; 0 for none.
+    #[arg(long, value_parser = clap::value_parser!(u32).range(0..=4096), default_value_t = DEFAULT_HISTORY)]
+    pub(super) history: u32,
 }
 
 impl Run {
@@ -137,6 +144,7 @@ impl Run {
         ]);
         // The control channel even when the plugin's settings file turns it off for play.
         launch.env("PLUMB_GAME_CONTROL", "1");
+        launch.env("PLUMB_DEBUG_HISTORY", self.history.to_string());
         if !self.intro {
             launch.env("PLUMB_GAME_SKIP_INTRO", "1");
         }
@@ -237,6 +245,23 @@ mod tests {
         assert_eq!(env("PLUMB_GAME_SKIP_NOTICE"), Some(OsStr::new("1")));
         assert_eq!(env("PLUMB_GAME_PROFILE"), Some(OsStr::new("1")));
         assert_eq!(env("PLUMB_GAME_PROFILE_FUNCTIONS"), Some(OsStr::new("0x401000=main")));
+    }
+
+    #[test]
+    fn a_run_keeps_history_unless_told_otherwise() {
+        let history = |args: &[&str]| {
+            let mut launch = Process::new("Sims2RPC.exe");
+            parse(args).configure(&mut launch, Path::new(r"C:\scratch\game\N004"), Path::new(r"C:\TSBin"));
+            launch
+                .get_envs()
+                .find(|(k, _)| *k == "PLUMB_DEBUG_HISTORY")
+                .and_then(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()))
+        };
+        assert_eq!(history(&["--hood", "N004"]).as_deref(), Some("256"));
+        assert_eq!(history(&["--hood", "N004", "--history", "64"]).as_deref(), Some("64"));
+        assert_eq!(history(&["--hood", "N004", "--history", "0"]).as_deref(), Some("0"));
+        let cli = |args: &[&str]| Cli::try_parse_from(std::iter::once("run").chain(args.iter().copied()));
+        assert!(cli(&["--hood", "N004", "--history", "4097"]).is_err());
     }
 
     #[test]

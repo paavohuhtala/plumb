@@ -107,6 +107,7 @@ plumb game state | cheat "<line>" | mode <mode> | speed <speed>    # against the
 plumb game screenshot <out.png>                                    # the next frame, as the game shows it
 plumb game test <suite> --hood N004 --lot "Alue 52"                 # an in-game test suite (../in-game-tests.md)
 plumb game run … --profile <out.json> [--profile-function <addr>[=name]]…   # a load profile (load-times.md)
+plumb game errors [--since N] [--limit N] [--history N] [--process N] [--json]   # the VM errors raised so far, with stacks (../debugger.md)
 plumb game stop
 ```
 

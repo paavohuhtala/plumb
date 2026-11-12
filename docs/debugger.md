@@ -125,6 +125,7 @@ history = 256         # nodes of history per thread, rounded to a power of two, 
 | `control` | On |
 | `skip_intro`, `skip_notice` | On, unless `--intro` or `--notice` |
 | `profile`, `profile_functions` | `--profile`, `--profile-function`: the load profile and the functions it times |
+| `history` | 256 nodes per thread, or `--history <n>`, so `plumb game errors` shows how a thread got to the error |
 
 The patches are in [load-times.md](research/load-times.md#load-time-patches). They use only the plugin's shared layer (settings, log, code writes and the main thread's pump) and install even when the debugger's hooks don't, so they can move to a plugin of their own.
 
