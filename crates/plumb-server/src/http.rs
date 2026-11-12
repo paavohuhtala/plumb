@@ -33,6 +33,7 @@ pub fn router(state: Shared) -> Router {
     Router::new()
         .route("/api/status", get(status))
         .route("/api/packs", get(packs))
+        .route("/api/packs/changes", get(crate::packs::pack_changes))
         .route("/api/packages", get(packages))
         .route("/api/entries", get(entries))
         .route("/api/overrides", get(overrides))
@@ -1458,6 +1459,36 @@ mod tests {
                 "{message}"
             );
         }
+    }
+
+    /// A raw OLUA resource reads as its disassembly, with the note saying so.
+    #[tokio::test]
+    async fn reads_a_lua_script_as_its_disassembly() {
+        use plumb_core::dbpf::{Compression, IndexFormat, PackageWriter};
+        use plumb_core::{ResourceKey, TypeId};
+        let mut script = vec![0, 0, 0, 0, 5, 0, 0, 0];
+        script.extend_from_slice(b"Outer");
+        script.extend_from_slice(include_bytes!("../../lua50/tests/fixtures/closures.luac"));
+        let key = ResourceKey::new(TypeId::OLUA, 0xFFFF_FFFF, 0xFF00_0001, 0);
+        let mut writer = PackageWriter::new(IndexFormat::Long);
+        writer.add(key, &script, Compression::None).unwrap();
+        let path = scratch("lua-read").join("Double Deluxe/Base/TSData/Res/Objects/ObjectScripts.package");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, writer.write().unwrap()).unwrap();
+
+        let app = app("lua-read");
+        assert_eq!(call(&app, post("/api/refresh", Some("secret"))).await.0, StatusCode::OK);
+        let uri = "/api/read?key=plumb:OLUA/local:objectscripts/FF000001";
+        let (status, body) = call(&app, get(uri, "127.0.0.1:4000", Some("secret"))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["form"], "raw");
+        assert_eq!(body["note"], crate::lua::DISASSEMBLY_NOTE);
+        assert_eq!(body["size"], script.len());
+        let text = body["text"].as_str().unwrap();
+        assert!(
+            text.starts_with("OLUA Outer, version 0\n\nfunction main (params 0, "),
+            "{text}"
+        );
     }
 
     #[tokio::test]

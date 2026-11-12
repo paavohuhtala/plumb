@@ -11,10 +11,10 @@ export type ResourceText = { key: string,
  */
 path: string, form: ResourceForm, 
 /**
- * `None` for a raw resource.
+ * `None` for a raw resource, unless it has a read-only view (a Lua script's disassembly).
  */
 text: string | null, 
 /**
- * Why a resource with a text form is raw.
+ * Why a resource with a text form is raw, or what a raw resource's text is.
  */
 note: string | null, size: number, layer: Layer, package: string, };

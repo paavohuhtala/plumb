@@ -474,10 +474,17 @@ mod tests {
             (k.type_id, k.group, k.resource),
             (TypeId::MMAT, GroupQuery::Local("foo".into()), Some(0x1C05_0000))
         );
+        let k: KeyQuery = "plumb:9012468B/FFFFFFFF/FF0012AB".parse().unwrap();
+        assert_eq!(
+            (k.type_id, k.to_string()),
+            (TypeId::OLUA, "plumb:OLUA/FFFFFFFF/FF0012AB".to_owned())
+        );
         assert!("BHAV/1".parse::<KeyQuery>().is_err());
         for uri in [
             "plumb:BHAV/7FD46CD0/2042",
             "plumb:MMAT/local:foo/1/1C050000",
+            "plumb:OLUA/FFFFFFFF/FF0012AB",
+            "plumb:GLUA/FFFFFFFF/FF0012AC",
             "plumb:00000001/00000001/0",
         ] {
             assert_eq!(uri.parse::<KeyQuery>().unwrap().to_string(), uri);

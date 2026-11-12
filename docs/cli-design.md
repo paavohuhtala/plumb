@@ -20,7 +20,7 @@ plumb [--config <file>] [--db <file>] <command>
   new, deploy, test                  to come, with mod.toml
 
   resource (res) [--json]            one resource in the effective view; --json: the plumb-api type
-    read <key>                       its text form (--package <file>: from that file; --copy; --syntax, --owner for trees)
+    read <key>                       its text form (--package <file>: from that file; --copy; --syntax, --owner for trees); a Lua script (OLUA, GLUA) as its Lua 5.0 disassembly
     decompile <key>                  a BHAV as Sima (--package <file>, --level <n>)
     lineage <folder>                 what a clone or override inherits, forks and adds, and where its base moved
     references (refs) <key>          what it refers to and what refers to it
@@ -85,7 +85,7 @@ plumb [--config <file>] [--db <file>] <command>
     install, uninstall, status
 
   survey <kind>                      corpus-wide checks and statistics (--out)
-    bhav, resources, sasm, flow, packages, unpack, clone, inventory, decompile, saves
+    bhav, resources, sasm, flow, packages, unpack, clone, inventory, decompile, saves, lua
 
   stdlib dump                        to come
   lua stubs                          LuaLS definitions for the engine API (--state vm|ui, -o)

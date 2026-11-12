@@ -818,6 +818,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "lua50"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "matchit"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -969,6 +976,7 @@ dependencies = [
  "clap",
  "dirs",
  "futures-util",
+ "lua50",
  "plumb-api",
  "plumb-core",
  "plumb-db",
@@ -992,6 +1000,7 @@ dependencies = [
  "toml",
  "walkdir",
  "windows-sys 0.61.2",
+ "xxhash-rust",
 ]
 
 [[package]]
@@ -1056,6 +1065,7 @@ dependencies = [
 name = "plumb-resources"
 version = "0.1.0"
 dependencies = [
+ "lua50",
  "plumb-core",
  "serde",
  "thiserror",
@@ -1085,6 +1095,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.3.4",
  "jpeg-decoder",
+ "lua50",
  "plumb-api",
  "plumb-core",
  "plumb-db",

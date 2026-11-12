@@ -26,6 +26,7 @@ mod mcp;
 pub mod model;
 pub mod mods;
 pub mod open;
+pub mod packs;
 pub mod patterns;
 pub mod saves;
 pub mod source;
