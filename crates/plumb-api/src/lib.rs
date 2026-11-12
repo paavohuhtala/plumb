@@ -87,6 +87,9 @@ pub use patterns::*;
 mod model;
 pub use model::*;
 
+mod facets;
+pub use facets::*;
+
 /// What the daemon serves.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
