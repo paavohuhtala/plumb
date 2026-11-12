@@ -4,6 +4,7 @@
 mod catalog;
 mod derive;
 mod diff;
+mod facets;
 mod guids;
 mod index;
 mod live;
@@ -21,6 +22,7 @@ mod xref;
 pub use catalog::ObjectRow;
 pub use derive::{Derivation, Derived, Ref, derive};
 pub use diff::Diffed;
+pub use facets::{FacetColumn, FacetKind, FacetRow, FacetValue, Facets, facet_columns};
 pub use index::{Index, IndexNeedsRebuild, Updated, is_local};
 pub use mods::{LiveCopy, UserEntry, read_per_package};
 pub use paths::IndexPaths;
