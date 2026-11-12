@@ -1,0 +1,30 @@
+# What the debugger plugin keeps of a VM error: the stack, the temps and the nodes run before it.
+# `snapshot` is checked against the first error the test raises; the interpreter ignores it.
+#   frames: top first, the first ones of the stack; tree and node, and params and locals when given
+#   temps: the thread's temps by index
+#   history_tail: the last nodes the thread ran, [tree, node], [tree, node, outcome] or
+#     [tree, node, outcome, result]; outcome is done, yielded, invalid or error (the node that threw)
+name = "debugger"
+
+[[test]]
+tree = 0x0F20
+name = "A snapshot has the stack, temps and history"
+expect = { error = 38 }
+snapshot = { frames = [
+    { tree = 0x0F21, node = 2, params = [11, 22], locals = [3] },
+    { tree = 0x0F20, node = 3, locals = [5] },
+], temps = { 0 = 7, 1 = 9 }, history_tail = [
+    [0x0F20, 0],
+    [0x0F20, 1],
+    [0x0F20, 2, "done", false],
+    [0x0F20, 3],
+    [0x0F21, 0],
+    [0x0F21, 1],
+    [0x0F21, 2, "error"],
+] }
+
+[[test]]
+tree = 0x0F22
+name = "Force Error raises 91 at node 0"
+expect = { error = 91 }
+snapshot = { frames = [{ tree = 0x0F22, node = 0 }], history_tail = [[0x0F22, 0, "error"]] }

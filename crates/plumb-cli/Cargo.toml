@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 plumb-core.workspace = true
 plumb-db.workspace = true
+plumb-debugger-protocol.workspace = true
 plumb-resources.workspace = true
 plumb-save.workspace = true
 plumb-api = { workspace = true, features = ["clap"] }

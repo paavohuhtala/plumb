@@ -972,6 +972,7 @@ dependencies = [
  "plumb-api",
  "plumb-core",
  "plumb-db",
+ "plumb-debugger-protocol",
  "plumb-resources",
  "plumb-save",
  "plumb-server",

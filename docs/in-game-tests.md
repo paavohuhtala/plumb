@@ -24,6 +24,7 @@ A suite is a folder with `suite.toml` and the test package's [source tree](forma
 | `objects` | Test Object Type, Array Operation and the array owners |
 | `ttab` | TTAB flags, through Push Interaction's availability check |
 | `timed` | Timed tests, the controller, Sleep |
+| `debugger` | What the plugin keeps of a VM error: the stack with params and locals, the temps and the nodes run before it |
 
 ```toml
 name = "vm-basics"            # letters, digits, - and _; the package is ts2test-vm-basics.package
@@ -36,8 +37,10 @@ expect = { error = 38 }       # "true" (the default), "false", "timeout", or { e
 # controller = true           # run on the test controller
 # minutes = 10                # a timed test, failing after 10 game minutes
 # args = [1, 2]               # the tree's parameters, at most 8
+# snapshot = { frames = [{ tree = 0x0F21, node = 2, params = [11, 22], locals = [3] }], temps = { 0 = 7 }, history_tail = [[0x0F21, 2, "error"]] }
 ```
 
+- **A `snapshot`** checks what the plugin kept of the first VM error the test raised ([debugger.md](debugger.md#the-plugin)): the harness reads the plugin's error store before the test and after it. `frames` are the top frames of the stack, top first, as many as are listed, each with its tree and node and, when given, its params and locals; `temps` are the thread's temps by index; `history_tail` is the last nodes the thread ran, oldest first, as `[tree, node]`, `[tree, node, outcome]` or `[tree, node, outcome, result]`, where the outcome is `done`, `yielded`, `invalid` or `error` (the node that threw). A deeper stack or longer history still matches. The interpreter ignores `snapshot`.
 - **Tests are global trees** at instances `0x0F00`–`0x0FFA`. No tree in the install or the user's Downloads uses them (the highest global is `0x067B`), so the package only adds resources. A global runs against any object's tree table, so a test needs no object of its own.
 - **Checks** call the report tree `0x0FFF`, "Plumb Test - Report", with `(check, actual, expected)`. The tree itself only returns true. The plugin's step hook sees its frame start and records the three parameters. A test passes when its exit or error matches `expect` and every check has `actual == expected`.
 - **The harness's own resources** are added to every test package: the report tree, `0x0FFB`–`0x0FFE` for timed tests and the controller, and the controller object. A suite's file for the same resource replaces the harness's. They live in `crates/plumb-cli/src/commands/game/harness/`.
@@ -60,7 +63,7 @@ plumb game test <suite> --vm-only [--filter <text>] [--json]
 6. Quit the game and delete the scratch folder, unless `--keep` is given, however the run ended. The folder is deleted only once it resolves to a folder inside `Plumb/game-test`. A game that had to be ended can hold its files for a few seconds, so the delete retries for up to 30.
 7. List the documents folder again and fail if any file was added, changed or removed.
 
-The command exits non-zero when a test fails or the documents folder changed. With `--json` it prints one JSON document on stdout instead of the lines (they go to stderr), the `plumb-api` type `GameTestReport`: the suite name, per test the tree, name, `passed`, `result` (`true`, `false`, `error`, `timeout`, or `failed` when the harness couldn't run it or read its outcome), `me`, `reports`, `error`, `minutes` for a timed test and `message`, `documents_changed`, `teardown`, the errors of the last two steps, and `vm_only`. The document is printed however the run ends, with the run's error in `error`. It is the format for the daemon and CI. **Confirmed** in Testilaakso: the vm-basics suite passes unattended, 8 tests in about 40 seconds from launch to exit, and the documents folder is unchanged.
+The command exits non-zero when a test fails or the documents folder changed. With `--json` it prints one JSON document on stdout instead of the lines (they go to stderr), the `plumb-api` type `GameTestReport`: the suite name, per test the tree, name, `passed`, `result` (`true`, `false`, `error`, `timeout`, or `failed` when the harness couldn't run it or read its outcome), `me`, `reports`, `error`, `minutes` for a timed test and `message`, `documents_changed`, `teardown`, the errors of the last two steps, and `vm_only`. The document is printed however the run ends, with the run's error in `error`. It is the format for the daemon and CI. The plugin is started with 256 nodes of execution history per thread (`PLUMB_DEBUG_HISTORY`), which the `snapshot` tests need. **Confirmed** in Testilaakso: the vm-basics suite passes unattended, 8 tests in about 40 seconds from launch to exit, and the documents folder is unchanged.
 
 ## How a test runs
 

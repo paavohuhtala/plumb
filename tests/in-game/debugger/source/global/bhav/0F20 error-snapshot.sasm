@@ -1,0 +1,7 @@
+bhav 0x0F20 "Plumb Test - Error Snapshot" {
+    locals 1
+    temp[0] = 7
+    local[0] = 5
+    0 == 1                                       -> n3 else n3
+n3: call global 0x0F21 (11, 22)                  -> true
+}
