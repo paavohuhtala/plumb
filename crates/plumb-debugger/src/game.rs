@@ -3,6 +3,9 @@
 
 use std::fmt;
 
+pub use crate::snapshot::Frame;
+use crate::snapshot::{self, Memory};
+
 use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
@@ -88,75 +91,46 @@ pub fn read_bytes(address: usize, out: &mut [u8]) -> bool {
     ok != 0 && read == out.len()
 }
 
-fn read_u32(address: usize) -> Option<u32> {
-    let mut bytes = [0; 4];
-    read_bytes(address, &mut bytes).then(|| u32::from_le_bytes(bytes))
-}
-
-fn read_u16(address: usize) -> Option<u16> {
-    let mut bytes = [0; 2];
-    read_bytes(address, &mut bytes).then(|| u16::from_le_bytes(bytes))
-}
-
-fn read_u8(address: usize) -> Option<u8> {
-    let mut bytes = [0; 1];
-    read_bytes(address, &mut bytes).then(|| bytes[0])
-}
-
 /// Number of frames on a thread: its frame-pointer vector at +0x1C (begin) and +0x20 (end).
 pub fn thread_depth(thread: usize) -> Option<u32> {
-    let begin = read_u32(thread + 0x1c)?;
-    let end = read_u32(thread + 0x20)?;
-    (end >= begin).then(|| (end - begin) / 4)
+    snapshot::depth(&ProcessMemory, thread as u32)
 }
 
 /// The top frame of a thread. The vector holds frame pointers (a frame's slot 0xA4 returns itself).
 pub fn thread_top_frame(thread: usize) -> Option<usize> {
-    let end = read_u32(thread + 0x20)?;
-    let begin = read_u32(thread + 0x1c)?;
-    (end > begin).then_some(())?;
-    read_u32(end as usize - 4).map(|frame| frame as usize)
-}
-
-pub struct Frame {
-    pub tree: u16,
-    pub tree_flag: bool,
-    pub node: u16,
-    pub stack_object: u16,
-    pub state: u32,
-    pub objects: [u16; 3],
-    pub tree_table: u32,
-    pub params: Vec<u16>,
-    pub locals: Vec<u16>,
+    snapshot::top_frame(&ProcessMemory, thread as u32).map(|frame| frame as usize)
 }
 
 impl Frame {
     pub fn read(frame: usize) -> Option<Frame> {
-        let tree = read_u16(frame + 0x08)?;
-        Some(Frame {
-            tree: tree & 0x7fff,
-            tree_flag: tree & 0x8000 != 0,
-            node: read_u16(frame + 0x0c)?,
-            stack_object: read_u16(frame + 0x0a)?,
-            state: read_u32(frame + 0x10)?,
-            objects: [
-                read_u16(frame + 0x18)?,
-                read_u16(frame + 0x1a)?,
-                read_u16(frame + 0x1c)?,
-            ],
-            tree_table: read_u32(frame + 0x20)?,
-            params: read_words(frame + 0x24, read_u8(frame + 0x15)?)?,
-            locals: read_words(frame + 0x30, read_u8(frame + 0x14)?)?,
-        })
+        snapshot::read_frame(&ProcessMemory, frame as u32)
     }
 }
 
-/// A `vector<u16>` (begin, end, capacity), at most `count` values.
-fn read_words(vector: usize, count: u8) -> Option<Vec<u16>> {
-    let begin = read_u32(vector)? as usize;
-    let end = read_u32(vector + 4)? as usize;
-    let length = (end.saturating_sub(begin) / 2).min(count as usize);
-    (0..length).map(|i| read_u16(begin + 2 * i)).collect()
+/// `vt_TreeTable`, the vtable of the tree tables the frames hold.
+const TREE_TABLE_VTABLE: u32 = 0x0122_36a8;
+/// The tree table's slot that returns the GUID of the object definition it belongs to.
+const TREE_TABLE_OWNER_GUID: u32 = 0x98;
+
+/// The game's memory, read without faulting.
+pub struct ProcessMemory;
+
+impl Memory for ProcessMemory {
+    fn read(&self, address: u32, out: &mut [u8]) -> bool {
+        read_bytes(address as usize, out)
+    }
+
+    /// Calls the tree table's owner getter, but only on an object whose vtable is the tree
+    /// table's: the pointer comes from a frame the thread may have left half-built.
+    fn owner_guid(&self, table: u32) -> Option<u32> {
+        type Method0 = unsafe extern "thiscall" fn(usize) -> u32;
+        if table == 0 || self.u32(table)? != TREE_TABLE_VTABLE {
+            return None;
+        }
+        let getter = self.u32(TREE_TABLE_VTABLE + TREE_TABLE_OWNER_GUID)?;
+        // SAFETY: the object has the tree table's vtable, whose slot the getter was read from.
+        Some(unsafe { std::mem::transmute::<usize, Method0>(getter as usize)(table as usize) })
+    }
 }
 
 impl fmt::Display for Frame {

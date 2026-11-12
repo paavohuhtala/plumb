@@ -20,6 +20,8 @@ mod history;
 #[cfg_attr(not(plugin), allow(dead_code))]
 mod settings;
 #[cfg_attr(not(plugin), allow(dead_code))]
+mod snapshot;
+#[cfg_attr(not(plugin), allow(dead_code))]
 mod throttle;
 
 #[cfg(plugin)]
