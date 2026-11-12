@@ -12,6 +12,10 @@ export class InspectorModel {
     return this.locator.getByRole("heading", { name });
   }
 
+  textbox(name: string): Locator {
+    return this.locator.getByRole("textbox", { name });
+  }
+
   region(name: string): Locator {
     return this.locator.getByRole("region", { name });
   }

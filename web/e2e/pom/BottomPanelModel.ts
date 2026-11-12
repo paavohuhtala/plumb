@@ -3,9 +3,12 @@ import type { Locator, Page } from "@playwright/test";
 /** The bottom panel: Problems, Output and References, one tab each. */
 export class BottomPanelModel {
   readonly locator: Locator;
+  /** The Problems tab's list of diagnostics. */
+  readonly problems: Locator;
 
   constructor(page: Page) {
     this.locator = page.getByRole("region", { name: "Bottom panel" });
+    this.problems = this.locator.getByRole("list", { name: "Problems" });
   }
 
   tab(name: string, selected?: boolean): Locator {

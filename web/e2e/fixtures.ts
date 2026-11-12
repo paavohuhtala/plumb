@@ -10,8 +10,10 @@ import { EditorsModel } from "./pom/EditorsModel";
 import { HomeModel } from "./pom/HomeModel";
 import { InspectorModel } from "./pom/InspectorModel";
 import { LocationModel } from "./pom/LocationModel";
+import { LuaModel } from "./pom/LuaModel";
 import { PackageModel } from "./pom/PackageModel";
 import { PatternsModel } from "./pom/PatternsModel";
+import { ResourcePageModel } from "./pom/ResourcePageModel";
 import { SidebarModel } from "./pom/SidebarModel";
 import { StatusBarModel } from "./pom/StatusBarModel";
 import { TitleBarModel } from "./pom/TitleBarModel";
@@ -30,6 +32,8 @@ type Fixtures = {
   packagePage: PackageModel;
   home: HomeModel;
   docs: DocsModel;
+  resourcePage: ResourcePageModel;
+  lua: LuaModel;
 };
 
 export const test = base.extend<Fixtures>({
@@ -54,6 +58,8 @@ export const test = base.extend<Fixtures>({
   packagePage: async ({ editors }, use) => use(new PackageModel(editors)),
   home: async ({ editors }, use) => use(new HomeModel(editors)),
   docs: async ({ editors }, use) => use(new DocsModel(editors)),
+  resourcePage: async ({ editors }, use) => use(new ResourcePageModel(editors)),
+  lua: async ({ editors }, use) => use(new LuaModel(editors)),
 });
 
 export { expect } from "@playwright/test";
