@@ -81,6 +81,9 @@ pub use tools::*;
 mod game;
 pub use game::*;
 
+mod game_errors;
+pub use game_errors::*;
+
 mod patterns;
 pub use patterns::*;
 
