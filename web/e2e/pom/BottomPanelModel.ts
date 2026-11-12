@@ -1,0 +1,20 @@
+import type { Locator, Page } from "@playwright/test";
+
+/** The bottom panel: Problems, Output and References, one tab each. */
+export class BottomPanelModel {
+  readonly locator: Locator;
+
+  constructor(page: Page) {
+    this.locator = page.getByRole("region", { name: "Bottom panel" });
+  }
+
+  tab(name: string, selected?: boolean): Locator {
+    return this.locator.getByRole("tab", selected === undefined ? { name } : { name, selected });
+  }
+
+  /** Shows a tab and waits until it is the selected one. */
+  async show(name: string): Promise<void> {
+    await this.tab(name).click();
+    await this.tab(name, true).waitFor();
+  }
+}
