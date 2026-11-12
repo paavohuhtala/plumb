@@ -9,7 +9,9 @@ export type OutgoingRef = {
 site: number, 
 /**
  * `call`, `const`, `strings`, `object`, `action`, `guard`, `hook`, `hook guard`,
- * `interactions`, `catalog` or `slots`.
+ * `interactions`, `catalog`, `slots`, `lua`, `lua inline`, `script` (the script a Lua
+ * primitive names), or from a Lua script `global` (a script defining a global it reads),
+ * `call` (an engine function) or `slot`.
  */
 via: string, type_name: string, scope: Scope, 
 /**
@@ -23,4 +25,9 @@ sub: number | null, targets: Array<Named>,
 /**
  * The target is the running object's: a private or semi-global reference from shared code.
  */
-depends_on_object: boolean, };
+depends_on_object: boolean, 
+/**
+ * What is named rather than numbered: a Lua script, a global, an engine function (`Owner.f`),
+ * or for inline Lua the global it runs under.
+ */
+symbol: string | null, };

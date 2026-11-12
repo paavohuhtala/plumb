@@ -28,4 +28,8 @@ types: Array<TypeCount>,
 /**
  * The mods it shares keys with, the most shared first.
  */
-with: Array<ModOverlap>, };
+with: Array<ModOverlap>, 
+/**
+ * Its Lua scripts (OLUA, GLUA), which never load: only the newest pack's `ObjectScripts.package` does.
+ */
+lua_no_effect: number, };

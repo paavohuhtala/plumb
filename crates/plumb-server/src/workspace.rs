@@ -859,13 +859,27 @@ pub fn pack_history(index: &Index, key: &str, fields: bool) -> Result<api::Histo
 /// A reference's scope as the index stores it.
 fn ref_scope(scope: u8) -> Option<api::Scope> {
     use api::Scope::*;
-    [Private, Semiglobal, Global, Own, Guid].get(scope as usize).copied()
+    [Private, Semiglobal, Global, Own, Guid, Name]
+        .get(scope as usize)
+        .copied()
+}
+
+/// The key a key URI names, or for `plumb:lua/<script name>` the script of that name.
+fn key_or_script(index: &Index, key: &str) -> Result<KeyQuery> {
+    match crate::entity::Address::parse(key)? {
+        crate::entity::Address::Lua(address) => crate::entity::script_key(index, address),
+        _ => parse_key(key),
+    }
 }
 
 /// What the winning copy of `key` refers to, and at most `limit` of the winning copies that
-/// refer to it.
+/// refer to it. `key` may be `plumb:lua/<script name>`.
 pub fn references(index: &Index, groups: &Groups, key: &str, limit: usize) -> Result<api::References> {
-    let query = parse_key(key)?;
+    let query = key_or_script(index, key)?;
+    let note = match index.winner_of(&query)? {
+        Some(w) => crate::lua::no_effect(query.type_id, layer(w.layer)).map(str::to_owned),
+        None => None,
+    };
     let named = |k: &KeyQuery| -> Result<api::Named> {
         Ok(api::Named {
             key: k.to_string(),
@@ -884,6 +898,7 @@ pub fn references(index: &Index, groups: &Groups, key: &str, limit: usize) -> Re
             sub: r.sub,
             targets: r.targets.iter().map(named).collect::<Result<_>>()?,
             depends_on_object: r.depends_on_object,
+            symbol: r.symbol,
         });
     }
     let incoming = index.references_to_in(&query, groups)?;
@@ -891,6 +906,7 @@ pub fn references(index: &Index, groups: &Groups, key: &str, limit: usize) -> Re
     Ok(api::References {
         key: query.to_string(),
         name: index.name_of(&query)?,
+        note,
         outgoing,
         incoming: incoming
             .into_iter()
@@ -905,6 +921,7 @@ pub fn references(index: &Index, groups: &Groups, key: &str, limit: usize) -> Re
                 site: r.site,
                 via: r.via,
                 sub: r.sub,
+                symbol: r.symbol,
             })
             .collect(),
         more_incoming,
@@ -1030,9 +1047,16 @@ fn catalog_hits(index: &Index, groups: &Groups, hits: &[plumb_db::Hit]) -> Resul
 }
 
 fn db_hit(hit: plumb_db::Hit) -> Option<api::SearchHit> {
+    let kind: api::SearchKind = hit.kind.parse().ok()?;
+    // A script is named by the game's Lua state; a mod's copy of one never loads.
+    let key = match kind {
+        api::SearchKind::Lua if hit.layer == Layer::User => return None,
+        api::SearchKind::Lua => format!("plumb:lua/{}", hit.text),
+        _ => hit.key.to_string(),
+    };
     Some(api::SearchHit {
-        key: hit.key.to_string(),
-        kind: hit.kind.parse().ok()?,
+        key,
+        kind,
         text: hit.text,
         index: hit.index,
         language: hit.language.map(crate::language::code),
@@ -1133,7 +1157,7 @@ pub fn read(index: &Index, key: &str) -> Result<api::ResourceText> {
 
 /// [`read`], or of the copy whose content hash is `copy`.
 pub fn read_copy(index: &Index, groups: &Groups, key: &str, copy: Option<&str>) -> Result<api::ResourceText> {
-    let query = parse_key(key)?;
+    let query = key_or_script(index, key)?;
     let Some(winner) = index.winner_of(&query)? else {
         bail!(NotFound(format!("{query} is not loaded")));
     };
@@ -1189,6 +1213,9 @@ pub fn read_copy(index: &Index, groups: &Groups, key: &str, copy: Option<&str>) 
             }
             Err(e) => note = Some(format!("The Lua chunk can't be read: {e}")),
         }
+    }
+    if let Some(why) = crate::lua::no_effect(query.type_id, layer(winner.layer)) {
+        note = Some(note.map_or_else(|| why.to_owned(), |n| format!("{n}. {why}")));
     }
     Ok(api::ResourceText {
         key: query.to_string(),

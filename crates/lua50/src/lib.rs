@@ -7,8 +7,10 @@
 
 pub mod chunk;
 pub mod disasm;
+pub mod facts;
 pub mod op;
 
 pub use chunk::{Chunk, Constant, Error, ErrorKind, HEADER, LocVar, LuaStr, Proto};
 pub use disasm::listing;
+pub use facts::{Fact, Facts, SlotUse, facts};
 pub use op::{Instruction, OpCode, OpMode, Rk};

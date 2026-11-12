@@ -261,6 +261,40 @@ fn matches(owner: &api::LuaOwner, f: &api::LuaFunction, query: &str) -> bool {
     f.name.to_lowercase().contains(query) || owner.name.to_lowercase().contains(query)
 }
 
+/// What a Lua script outside the newest pack's `ObjectScripts.package` does.
+pub const NO_EFFECT_NOTE: &str = "Lua outside the newest pack's ObjectScripts.package never loads";
+
+/// The note on a Lua script copy in `layer`: the user layer's never load.
+pub fn no_effect(type_id: plumb_core::TypeId, layer: api::Layer) -> Option<&'static str> {
+    let script = type_id == plumb_core::TypeId::OLUA || type_id == plumb_core::TypeId::GLUA;
+    (script && layer == api::Layer::User).then_some(NO_EFFECT_NOTE)
+}
+
+/// The engine functions Lua code reaches by path: `Owner.f` for namespaces, `f` for globals and
+/// `Class:f` for the methods of a class.
+fn engine_paths() -> &'static std::collections::HashSet<String> {
+    static PATHS: OnceLock<std::collections::HashSet<String>> = OnceLock::new();
+    PATHS.get_or_init(|| {
+        let mut out = std::collections::HashSet::new();
+        for owner in &api().owners {
+            for f in &owner.functions {
+                out.insert(match (owner.kind, f.call.as_str()) {
+                    (api::LuaOwnerKind::Global, _) => f.name.clone(),
+                    (_, "method") => format!("{}:{}", owner.name, f.name),
+                    _ => format!("{}.{}", owner.name, f.name),
+                });
+            }
+        }
+        out
+    })
+}
+
+/// The path of the engine function a call path names (`nBusiness.LotHasBusiness`, `GetTemp`),
+/// or none if the API has no such function.
+pub fn engine_function(path: &str) -> Option<String> {
+    engine_paths().contains(path).then(|| path.to_owned())
+}
+
 /// Why `resource read` shows an OLUA or GLUA resource as text although it is raw.
 pub const DISASSEMBLY_NOTE: &str = "Lua 5.0 bytecode, shown disassembled; unpack writes it raw";
 
@@ -303,6 +337,19 @@ mod tests {
         let some = search_api("business", 2);
         assert_eq!(count(&some), 2.min(count(&all)));
         assert!(search_api("no such function anywhere", 10).owners.is_empty());
+    }
+
+    #[test]
+    fn finds_engine_functions_by_path() {
+        assert_eq!(
+            engine_function("nBusiness.LotHasBusiness").as_deref(),
+            Some("nBusiness.LotHasBusiness")
+        );
+        assert!(engine_function("GetTemp").is_some());
+        assert!(engine_function("Shop2Tuning.Price").is_none());
+        assert!(no_effect(plumb_core::TypeId::OLUA, api::Layer::User).is_some());
+        assert!(no_effect(plumb_core::TypeId::OLUA, api::Layer::Game).is_none());
+        assert!(no_effect(plumb_core::TypeId::BHAV, api::Layer::User).is_none());
     }
 
     #[test]

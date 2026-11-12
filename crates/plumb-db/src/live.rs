@@ -67,7 +67,11 @@ fn fingerprint(conn: &Connection, schema: &str) -> Result<String> {
         rows.push(b'\n');
     }
     let derived: i64 = conn.query_row(&format!("SELECT count(*) FROM {schema}.derived"), [], |r| r.get(0))?;
-    Ok(format!("{:032x}:{derived}", xxhash_rust::xxh3::xxh3_128(&rows)))
+    Ok(format!(
+        "{:032x}:{derived}:{}",
+        xxhash_rust::xxh3::xxh3_128(&rows),
+        crate::derive::DERIVED_VERSION
+    ))
 }
 
 /// The SQL condition that the key of `row` in the game index (a `live_winner` or `entry` row)

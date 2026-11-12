@@ -5,7 +5,12 @@ import type { OutgoingRef } from "./OutgoingRef";
 /**
  * What a resource refers to and what refers to it, counting winning copies only.
  */
-export type References = { key: string, name: string | null, outgoing: Array<OutgoingRef>, incoming: Array<IncomingRef>, 
+export type References = { key: string, name: string | null, 
+/**
+ * What to know about the resource when reading its references: a Lua script of the user
+ * layer never loads.
+ */
+note: string | null, outgoing: Array<OutgoingRef>, incoming: Array<IncomingRef>, 
 /**
  * Incoming references left out of `incoming`.
  */

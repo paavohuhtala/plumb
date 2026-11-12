@@ -1,6 +1,6 @@
 //! What is derived from a resource's contents alone, stored once per distinct content:
 //! references to other resources (cross-reference edges), names, object GUIDs, semi-global
-//! library names and English text for search. References are stored as their scope and
+//! library names, English text for search, and what Lua scripts touch. References are stored as their scope and
 //! instance; [`crate::xref`] resolves them against the referring entry's group.
 
 use std::collections::HashMap;
@@ -13,7 +13,7 @@ use plumb_resources::bin::filename_text;
 use plumb_resources::str::{DEFAULT_LANGUAGE, TRANSLATED};
 use plumb_resources::ttab::TtabBody;
 use plumb_resources::txtr::Txtr;
-use plumb_resources::{Bcon, Bhav, Glob, Objd, Objf, StrTable, Ttab, objd};
+use plumb_resources::{Bcon, Bhav, Glob, Objd, Objf, Olua, StrTable, Ttab, objd};
 use rayon::prelude::*;
 use rusqlite::{Connection, params};
 use simantics_asm::Scope;
@@ -24,16 +24,16 @@ use crate::index::Index;
 
 /// Bump when what is derived changes: the derived tables are then rebuilt from the contents,
 /// without reindexing packages.
-const DERIVED_VERSION: i64 = 6;
+pub(crate) const DERIVED_VERSION: i64 = 7;
 
 const SCHEMA: &str = "
 -- Contents examined.
 CREATE TABLE derived (hash BLOB PRIMARY KEY) WITHOUT ROWID;
 -- A reference from content `hash`: at `site` (a node, interaction or hook index; 0 for a
 -- field), `via` what (call, const, strings, object, action, guard, hook, hook guard,
--- interactions, catalog, slots), to a resource of `type` with `instance` in `scope` (0 private, 1 semi-global,
--- 2 global, 3 the referrer's own group, 4 by GUID, instance being the GUID); `sub` is the
--- entry or string index read, if known.
+-- interactions, catalog, slots, lua, lua inline), to a resource of `type` with `instance` in `scope`
+-- (0 private, 1 semi-global, 2 global, 3 the referrer's own group, 4 by GUID, instance being the GUID,
+-- 5 by name); `sub` is the entry or string index read, if known.
 CREATE TABLE ref (
     hash BLOB NOT NULL,
     site INTEGER NOT NULL,
@@ -46,7 +46,7 @@ CREATE TABLE ref (
 CREATE INDEX ref_hash ON ref (hash);
 CREATE INDEX ref_target ON ref (type, instance, scope);
 -- Names: a tree's or constant table's filename (`tree`, `constants`), an object's (`object`),
--- a semi-global library's (`semiglobal`).
+-- a semi-global library's (`semiglobal`), a Lua script's (`lua`).
 CREATE TABLE name (id INTEGER PRIMARY KEY, hash BLOB NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL);
 CREATE INDEX name_hash ON name (hash);
 CREATE VIRTUAL TABLE name_search USING fts5 (name, content = 'name', content_rowid = 'id', tokenize = 'trigram');
@@ -70,9 +70,21 @@ CREATE TABLE bhav_facet (hash BLOB PRIMARY KEY, args INTEGER NOT NULL, locals IN
 CREATE TABLE strings_facet (hash BLOB PRIMARY KEY, entries INTEGER NOT NULL, first TEXT) WITHOUT ROWID;
 -- A texture's pixel format, size and mip levels of its first image.
 CREATE TABLE txtr_facet (hash BLOB PRIMARY KEY, format INTEGER NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, mips INTEGER NOT NULL) WITHOUT ROWID;
+-- What an OLUA or GLUA's functions (`func`, numbered as in `lua50::facts`) touch: `kind` is
+-- global_read, global_write, field_read, field_write, call or slot; `name` the global, field
+-- path or callee; `arg` the slot number of a slot.
+CREATE TABLE lua_fact (hash BLOB NOT NULL, func INTEGER NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, arg INTEGER);
+CREATE INDEX lua_fact_hash ON lua_fact (hash);
+CREATE INDEX lua_fact_name ON lua_fact (kind, name);
+-- The entries of the STR# tables Lua primitives read: `name` is the entry's string, the name of
+-- an objLua script or the label of inline source, which is in the description unless `inline` is 0.
+CREATE TABLE lua_entry (hash BLOB NOT NULL, idx INTEGER NOT NULL, name TEXT NOT NULL, inline INTEGER NOT NULL, PRIMARY KEY (hash, idx)) WITHOUT ROWID;
+CREATE INDEX lua_entry_name ON lua_entry (name);
+-- The STR# contents whose entries are in `lua_entry`.
+CREATE TABLE lua_table (hash BLOB PRIMARY KEY) WITHOUT ROWID;
 ";
 
-const TABLES: [&str; 12] = [
+const TABLES: [&str; 15] = [
     "derived",
     "objd",
     "catalog",
@@ -85,10 +97,13 @@ const TABLES: [&str; 12] = [
     "bhav_facet",
     "strings_facet",
     "txtr_facet",
+    "lua_fact",
+    "lua_entry",
+    "lua_table",
 ];
 
 /// The types anything is derived from.
-const TYPES: [TypeId; 10] = [
+const TYPES: [TypeId; 12] = [
     TypeId::BHAV,
     TypeId::BCON,
     TypeId::TTAB,
@@ -99,6 +114,8 @@ const TYPES: [TypeId; 10] = [
     TypeId::CTSS,
     TypeId::TTAS,
     TypeId::TXTR,
+    TypeId::OLUA,
+    TypeId::GLUA,
 ];
 
 /// Whether the derived tables of the index in `schema` are of this version.
@@ -143,6 +160,17 @@ pub struct Derived {
     pub catalog: Vec<(u8, Option<String>, Option<String>)>,
     /// What the type's listings show of the content.
     pub facet: Option<Facet>,
+    /// What an OLUA or GLUA's functions touch.
+    pub lua_facts: Vec<LuaFact>,
+}
+
+/// One thing a Lua function touches, as a `lua_fact` row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LuaFact {
+    pub func: u32,
+    pub kind: &'static str,
+    pub name: String,
+    pub arg: Option<u32>,
 }
 
 /// What a listing of a type shows of each of its resources besides their keys.
@@ -180,6 +208,8 @@ pub const SEMIGLOBAL: u8 = 1;
 pub const GLOBAL: u8 = 2;
 pub const OWN: u8 = 3;
 pub const BY_GUID: u8 = 4;
+/// A Lua script, by the name its reference is stored with in `Outgoing::name`.
+pub const BY_NAME: u8 = 5;
 
 fn scope_code(scope: Option<Scope>) -> u8 {
     match scope {
@@ -246,6 +276,19 @@ pub fn derive(type_id: TypeId, data: &[u8], languages: &[u8]) -> Derived {
                         scope: BY_GUID,
                         instance: guid,
                         sub: None,
+                    }),
+                    Target::Lua {
+                        scope,
+                        instance,
+                        index,
+                        objlua,
+                    } => Some(Ref {
+                        site,
+                        via: if objlua { "lua" } else { "lua inline" },
+                        type_id: TypeId::STR,
+                        scope: scope_code(Some(scope)),
+                        instance: u32::from(instance),
+                        sub: index.map(u32::from),
                     }),
                 };
                 out.refs.extend(reference);
@@ -351,6 +394,13 @@ pub fn derive(type_id: TypeId, data: &[u8], languages: &[u8]) -> Derived {
                 }
             }
         }
+        TypeId::OLUA | TypeId::GLUA => {
+            let Ok(script) = Olua::parse(data) else { return out };
+            out.names.push(("lua", script.name_lossy()));
+            if let Ok(chunk) = script.chunk() {
+                out.lua_facts = lua_facts(&chunk);
+            }
+        }
         TypeId::TXTR => {
             let Ok(txtr) = Txtr::parse(data) else { return out };
             out.facet = Some(Facet::Texture {
@@ -366,6 +416,33 @@ pub fn derive(type_id: TypeId, data: &[u8], languages: &[u8]) -> Derived {
     out
 }
 
+/// The rows of what a chunk's functions touch.
+fn lua_facts(chunk: &lua50::Chunk) -> Vec<LuaFact> {
+    let facts = lua50::facts(chunk);
+    let mut out = Vec::new();
+    for (kind, list) in [
+        ("global_read", &facts.globals_read),
+        ("global_write", &facts.globals_written),
+        ("field_read", &facts.fields_read),
+        ("field_write", &facts.fields_written),
+        ("call", &facts.calls),
+    ] {
+        out.extend(list.iter().map(|f| LuaFact {
+            func: f.func,
+            kind,
+            name: f.name.clone(),
+            arg: None,
+        }));
+    }
+    out.extend(facts.slots.iter().map(|s| LuaFact {
+        func: s.func,
+        kind: "slot",
+        name: s.callee.clone(),
+        arg: Some(s.slot),
+    }));
+    out
+}
+
 /// What [`Index::derive`] did.
 #[derive(Debug, Default)]
 pub struct Derivation {
@@ -374,6 +451,9 @@ pub struct Derivation {
     pub texts: usize,
     /// Per-type facets stored.
     pub facets: usize,
+    /// Rows of what Lua scripts touch, and the entries of the string tables Lua reads.
+    pub lua_facts: usize,
+    pub lua_entries: usize,
     pub seconds: f64,
 }
 
@@ -474,6 +554,8 @@ impl Index {
             let mut add_texture_facet = tx.prepare(
                 "INSERT OR REPLACE INTO txtr_facet (hash, format, width, height, mips) VALUES (?1, ?2, ?3, ?4, ?5)",
             )?;
+            let mut add_lua_fact =
+                tx.prepare("INSERT INTO lua_fact (hash, func, kind, name, arg) VALUES (?1, ?2, ?3, ?4, ?5)")?;
             for (hash, d) in receive {
                 if add_derived.execute([&hash])? == 0 {
                     continue;
@@ -504,6 +586,10 @@ impl Index {
                     add_catalog.execute(params![hash, lang, name, description])?;
                 }
                 out.texts += d.texts.len();
+                for f in &d.lua_facts {
+                    add_lua_fact.execute(params![hash, f.func, f.kind, f.name, f.arg])?;
+                }
+                out.lua_facts += d.lua_facts.len();
                 match &d.facet {
                     Some(Facet::Tree { args, locals, nodes }) => {
                         add_tree_facet.execute(params![hash, args, locals, nodes])?;
@@ -525,7 +611,97 @@ impl Index {
             }
             Ok(())
         })?;
+        out.lua_entries = self.derive_lua_entries()?;
         out.seconds = start.elapsed().as_secs_f64();
         Ok(out)
     }
+
+    /// Stores the entries of the STR# contents a Lua primitive reads, by the instances the
+    /// references name, for each not stored before. A table first seen under another instance
+    /// is stored when the next derivation finds the instance referred to.
+    fn derive_lua_entries(&mut self) -> Result<usize> {
+        let instances: Vec<u32> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT DISTINCT instance FROM ref WHERE type = ?1 AND via LIKE 'lua%'")?;
+            let rows = stmt.query_map([TypeId::STR.0], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        if instances.is_empty() {
+            return Ok(0);
+        }
+        let list = instances.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
+        // One entry holding each content: (package path, entry index) by hash.
+        let mut todo: HashMap<[u8; 16], (i64, usize)> = HashMap::new();
+        {
+            let mut stmt = self.conn.prepare(&format!(
+                "SELECT e.hash, e.package, e.idx FROM entry e
+                 WHERE e.type = ?1 AND e.instance IN ({list}) AND e.hash IS NOT NULL
+                   AND NOT EXISTS (SELECT 1 FROM lua_table t WHERE t.hash = e.hash)"
+            ))?;
+            let mut rows = stmt.query([TypeId::STR.0])?;
+            while let Some(r) = rows.next()? {
+                todo.entry(r.get(0)?).or_insert((r.get(1)?, r.get(2)?));
+            }
+        }
+        let paths: HashMap<i64, String> = {
+            let mut stmt = self.conn.prepare("SELECT id, path FROM package")?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let mut by_package: HashMap<&str, Vec<([u8; 16], usize)>> = HashMap::new();
+        for (hash, (package, idx)) in &todo {
+            if let Some(path) = paths.get(package) {
+                by_package.entry(path).or_default().push((*hash, *idx));
+            }
+        }
+        let tables: Vec<([u8; 16], LuaEntries)> = by_package
+            .into_par_iter()
+            .flat_map_iter(|(path, items)| {
+                let package = crate::index::open_package(path).ok();
+                items
+                    .into_iter()
+                    .map(|(hash, idx)| {
+                        let entries = package
+                            .as_ref()
+                            .and_then(|p| p.read(p.entries.get(idx)?).ok())
+                            .and_then(|data| StrTable::parse(&data).ok())
+                            .map(|table| lua_entries(&table))
+                            .unwrap_or_default();
+                        (hash, entries)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let mut add_table = self
+            .conn
+            .prepare("INSERT OR IGNORE INTO lua_table (hash) VALUES (?1)")?;
+        let mut add_entry = self
+            .conn
+            .prepare("INSERT OR REPLACE INTO lua_entry (hash, idx, name, inline) VALUES (?1, ?2, ?3, ?4)")?;
+        let mut count = 0;
+        for (hash, entries) in tables {
+            add_table.execute([&hash])?;
+            for (i, (name, inline)) in entries.into_iter().enumerate() {
+                add_entry.execute(params![hash, i as u32, name, inline])?;
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+}
+
+/// The rows of one STR# in `lua_entry`: each entry's string and whether it has inline source.
+type LuaEntries = Vec<(String, bool)>;
+
+/// A STR#'s US English entries as `lua_entry` rows: the string, and whether the description,
+/// the source of an inline script, has any text.
+fn lua_entries(table: &StrTable) -> LuaEntries {
+    table
+        .language(DEFAULT_LANGUAGE)
+        .map(|e| {
+            let inline = e.description.iter().any(|&b| b != 0 && !b.is_ascii_whitespace());
+            (decode(&e.value, DEFAULT_LANGUAGE).trim().to_owned(), inline)
+        })
+        .collect()
 }

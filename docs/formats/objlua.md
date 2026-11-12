@@ -78,6 +78,15 @@ SimPE writes every string with length `len + 1` and a NUL, even an empty or abse
 
 Since lookups go by the script name inside the resource (primitive 0x7E names the script; Lua code calls global objects by name), the keys may not matter to the game. If they do, mods that add scripts must reproduce Maxis' hash. Open question for R3.
 
+## In the index
+
+The index (`plumb-db`) derives from every OLUA and GLUA its script name, as a name of kind `lua`, and what its functions touch, from `lua50::facts`: the globals and fields read and written, the functions called and the SimAntics slots addressed by constant (`GetTemp(3)`). The pass follows which register holds which global or field path inside each function and forgets everything at a jump target, so it reports less than the code does, never more.
+
+- **Scripts are found by name**: `plumb:lua/<script name>` names the script the game's Lua state knows by that name. Only the newest pack's `ObjectScripts.package` loads, and of two scripts with a name the later entry wins, so a name resolves among the game layer's winners alone. A mod's OLUA or GLUA never takes part, and `read`, `resolve`, `overrides`, `references` and the mod listing say it never loads. An OLUA or GLUA key names the same script.
+- **Trees run scripts through STR# entries**: primitive `0x7E` names a STR# (usually `0x130`, in the private, semi-global or global group its flags say) and an entry. A tree's reference to the STR# is `lua` when the entry's string names an objLua script, and `lua inline` when the entry's description is the source, which runs as `<entry string>_0x<group>`. The index keeps each entry of those tables, so a tree's reference continues to the script its entry names and a script lists the trees running it.
+- **Scripts use scripts through globals**: a script uses another when it reads a global the other assigns, or, for an OLUA, the global of its own name. A script's callees are the scripts defining the globals it reads, then the engine functions it calls (joined with `docs/research/data/lua-api.json`, labelled `Owner.f`); its callers are the scripts reading what it defines and, for an OLUA, the trees running it.
+- **Resolved at query time**: references from a tree to its STR# go through the same group logic as other string references, so a private table is the running object's own; a reference from shared code to a private table has no target.
+
 ## Relationship to SimAntics
 
 - Primitive `0x7E` (Lua) runs either a named objLua script or Lua source stored in a STR# (PJSE names STR# instance `0x130` "Lua scripts" and `0x133` "Lua properties"). Operand layout: see the primitive catalogue.

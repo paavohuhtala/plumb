@@ -1021,6 +1021,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "dirs",
+ "lua50",
  "plumb-core",
  "plumb-resources",
  "plumb-source",

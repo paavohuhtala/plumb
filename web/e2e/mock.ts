@@ -754,6 +754,7 @@ export const lua: LuaApi = {
 export const referencesOf = (key: string): References => ({
   key,
   name: "Idle",
+  note: null,
   incoming: [
     {
       key: `plumb:BHAV/${GLOBALS}/2010`,
@@ -765,6 +766,7 @@ export const referencesOf = (key: string): References => ({
       site: 1,
       via: "call",
       sub: null,
+      symbol: null,
     },
     {
       key: `plumb:TTAB/${TV}/80`,
@@ -776,6 +778,7 @@ export const referencesOf = (key: string): References => ({
       site: 0,
       via: "action",
       sub: null,
+      symbol: null,
     },
   ],
   more_incoming: 0,
@@ -789,6 +792,7 @@ export const referencesOf = (key: string): References => ({
       sub: null,
       targets: [{ key: "plumb:BHAV/7FD46CD0/118", name: "Idle" }],
       depends_on_object: false,
+      symbol: null,
     },
   ],
 });
@@ -937,6 +941,7 @@ export function modDetail(path: string): ModDetail {
       identical: { adds: 0, overrides_game: 0, conflicts: 0 },
       types: [{ type_name: "BCON", count: 2 }],
       with: [{ path: FIX, keys: 1, wins: 1 }],
+      lua_no_effect: 0,
     };
   return {
     path,
@@ -973,6 +978,7 @@ export function modDetail(path: string): ModDetail {
       { type_name: "BCON", count: 1 },
     ],
     with: [{ path: SET, keys: 1, wins: 0 }],
+    lua_no_effect: 0,
   };
 }
 

@@ -32,7 +32,15 @@ pub enum Address {
     Tree(KeyQuery),
     /// `plumb:library/<group>`: a semi-global group.
     Library(u32),
+    /// `plumb:lua/<script name>`, or an OLUA or GLUA key.
+    Lua(ScriptAddress),
     Resource(KeyQuery),
+}
+
+pub enum ScriptAddress {
+    /// The script the game's Lua state knows by this name.
+    Name(String),
+    Key(KeyQuery),
 }
 
 pub enum ObjectAddress {
@@ -58,12 +66,28 @@ impl Address {
         if let Some(tree) = rest.strip_prefix("tree/") {
             return Ok(Self::Tree(parse_key(&format!("BHAV/{tree}"))?));
         }
+        if let Some(name) = rest.strip_prefix("lua/") {
+            return Ok(Self::Lua(ScriptAddress::Name(name.to_owned())));
+        }
         let key = parse_key(uri)?;
         Ok(match key.type_id {
             TypeId::OBJD => Self::Object(ObjectAddress::Key(key)),
             TypeId::BHAV => Self::Tree(key),
+            TypeId::OLUA | TypeId::GLUA => Self::Lua(ScriptAddress::Key(key)),
             _ => Self::Resource(key),
         })
+    }
+}
+
+/// The script an address names. A name is looked up in the game layer, which is the only one that
+/// loads.
+pub fn script_key(index: &Index, address: ScriptAddress) -> Result<KeyQuery> {
+    match address {
+        ScriptAddress::Key(key) => Ok(key),
+        ScriptAddress::Name(name) => match index.lua_script(&name)? {
+            Some(key) => Ok(key),
+            None => bail!(NotFound(format!("no loaded Lua script is named {name}"))),
+        },
     }
 }
 
@@ -825,6 +849,10 @@ impl Calls<'_> {
     fn children(&mut self, key: &KeyQuery, labels: bool) -> Result<Vec<Child>> {
         let mut out = Vec::new();
         let mut seen = HashSet::new();
+        if matches!(key.type_id, TypeId::OLUA | TypeId::GLUA) {
+            self.script_children(key, &mut out)?;
+            return Ok(out);
+        }
         match self.direction {
             Direction::Callers => {
                 for r in self.index.references_to_in(key, self.groups)? {
@@ -851,6 +879,21 @@ impl Calls<'_> {
             }
             Direction::Callees => {
                 for r in self.index.references_from_in(key, self.groups)? {
+                    // The script a Lua primitive runs.
+                    if r.via == "script" {
+                        if let Some(script) = r.targets.first()
+                            && seen.insert((script.to_string(), String::new(), 0))
+                        {
+                            out.push(Child {
+                                name: self.index.name_of(script)?,
+                                key: Some(script.clone()),
+                                via: r.via,
+                                label: None,
+                                expand: true,
+                            });
+                        }
+                        continue;
+                    }
                     if r.via != "call" || !seen.insert((String::new(), String::new(), r.instance)) {
                         continue;
                     }
@@ -887,6 +930,64 @@ impl Calls<'_> {
             }
         }
         Ok(out)
+    }
+
+    /// The children of a Lua script: the scripts and trees running it, or the scripts it uses and
+    /// the engine functions it calls.
+    fn script_children(&mut self, key: &KeyQuery, out: &mut Vec<Child>) -> Result<()> {
+        let mut seen = HashSet::new();
+        match self.direction {
+            Direction::Callers => {
+                for r in self.index.references_to_in(key, self.groups)? {
+                    if !["global", "lua"].contains(&r.via.as_str()) || !seen.insert((r.key.to_string(), r.via.clone()))
+                    {
+                        continue;
+                    }
+                    out.push(Child {
+                        key: Some(r.key),
+                        name: r.name,
+                        via: r.via,
+                        label: None,
+                        expand: true,
+                    });
+                }
+            }
+            Direction::Callees => {
+                for r in self.index.references_from_in(key, self.groups)? {
+                    match r.via.as_str() {
+                        "global" => {
+                            for t in r.targets {
+                                if seen.insert((t.to_string(), String::new())) {
+                                    out.push(Child {
+                                        name: self.index.name_of(&t)?,
+                                        key: Some(t),
+                                        via: r.via.clone(),
+                                        label: None,
+                                        expand: true,
+                                    });
+                                }
+                            }
+                        }
+                        "call" => {
+                            let Some(label) = r.symbol.as_deref().and_then(crate::lua::engine_function) else {
+                                continue;
+                            };
+                            if seen.insert((String::new(), label.clone())) {
+                                out.push(Child {
+                                    key: None,
+                                    name: None,
+                                    via: r.via,
+                                    label: Some(label),
+                                    expand: false,
+                                });
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Lists the children of `key` at `depth`, recursing into trees; children left out are
@@ -951,7 +1052,8 @@ pub fn calls(
 ) -> Result<api::CallTree> {
     let key = match Address::parse(key)? {
         Address::Tree(key) => key,
-        _ => bail!(BadRequest(format!("{key} is not a tree"))),
+        Address::Lua(address) => script_key(index, address)?,
+        _ => bail!(BadRequest(format!("{key} is not a tree or a Lua script"))),
     };
     if index.winner_of(&key)?.is_none() {
         bail!(NotFound(format!("{key} is not loaded")));
@@ -1008,6 +1110,7 @@ pub fn resolve(
         Address::Object(a) => Resolved::Object(Box::new(object(index, groups, a, lang)?)),
         Address::Tree(key) => Resolved::Tree(Box::new(tree(index, groups, key, limit, lang, owner)?)),
         Address::Library(group) => Resolved::Library(Box::new(library_entity(index, groups, group, lang)?)),
+        Address::Lua(address) => Resolved::Resource(summary(index, groups, &script_key(index, address)?)?),
         Address::Resource(key) => Resolved::Resource(summary(index, groups, &key)?),
     })
 }
@@ -1326,5 +1429,212 @@ fi = [\"Käytä\"]",
             panic!("{uri} is not a tree")
         };
         tree(index, &index.groups().unwrap(), key, 50, 1, None).unwrap()
+    }
+
+    fn lua_script(name: &str, constants: Vec<lua50::Constant>, code: Vec<lua50::Instruction>) -> Vec<u8> {
+        let chunk = lua50::Chunk {
+            main: lua50::Proto {
+                source: Some("=(none)".into()),
+                line_defined: 0,
+                num_upvalues: 0,
+                num_params: 0,
+                is_vararg: false,
+                max_stack: 6,
+                line_info: vec![],
+                loc_vars: vec![],
+                upvalue_names: vec![],
+                constants,
+                protos: vec![],
+                code,
+            },
+        };
+        plumb_resources::Olua {
+            version: 0,
+            name: name.as_bytes().to_vec(),
+            chunk: chunk.write(),
+        }
+        .to_bytes()
+    }
+
+    /// Scripts are entities of their own: callers lists the scripts reading what one defines, and
+    /// the trees running them as trees.
+    #[test]
+    fn follows_calls_through_lua_scripts() {
+        use lua50::{Constant, Instruction, OpCode};
+        let dir = std::env::temp_dir().join(format!("plumb-server-lua-calls-{}", std::process::id()));
+        let k = |s: &str| Constant::Str(s.into());
+        let key = |type_id, group, instance| ResourceKey::new(type_id, group, instance, 0);
+        let scripts = dir.join("game/objectscripts.package");
+        package(
+            &scripts,
+            &[
+                (
+                    key(TypeId::GLUA, 0xFFFF_FFFF, 0xFF00_0001),
+                    lua_script(
+                        "Tuning",
+                        vec![k("Tuning")],
+                        vec![
+                            Instruction::abc(OpCode::NewTable, 0, 0, 0),
+                            Instruction::abx(OpCode::SetGlobal, 0, 0),
+                            Instruction::abc(OpCode::Return, 0, 1, 0),
+                        ],
+                    ),
+                ),
+                (
+                    key(TypeId::OLUA, 0xFFFF_FFFF, 0xFF00_0002),
+                    lua_script(
+                        "LotValue",
+                        vec![k("Tuning"), k("rate"), k("GetTemp"), Constant::Number(3.0)],
+                        vec![
+                            Instruction::abx(OpCode::GetGlobal, 0, 0),
+                            Instruction::abc(OpCode::GetTable, 0, 0, 250 + 1),
+                            Instruction::abx(OpCode::GetGlobal, 1, 2),
+                            Instruction::abx(OpCode::LoadK, 2, 3),
+                            Instruction::abc(OpCode::Call, 1, 2, 2),
+                            Instruction::abc(OpCode::Return, 0, 2, 0),
+                        ],
+                    ),
+                ),
+            ],
+        );
+        let objects = dir.join("game/objects.package");
+        let table = plumb_resources::StrTable {
+            filename: [0; 64],
+            format: plumb_resources::str::StrFormat::LanguageCoded,
+            entries: vec![plumb_resources::str::StrEntry {
+                language: 1,
+                value: b"LotValue".to_vec(),
+                description: Vec::new(),
+            }],
+            trailing: Vec::new(),
+        };
+        package(
+            &objects,
+            &[
+                (key(TypeId::STR, OBJECT, 0x130), table.to_bytes()),
+                (
+                    key(TypeId::BHAV, OBJECT, 0x1000),
+                    bhav(
+                        0x1000,
+                        "Price",
+                        "    lua(script: 0, table: 0x130, in_objlua, private_strings) -> true",
+                    ),
+                ),
+            ],
+        );
+        // A mod's copy of the script never loads.
+        let modded = dir.join("user/mod.package");
+        package(
+            &modded,
+            &[(
+                key(TypeId::OLUA, 0xFFFF_FFFF, 0xFF00_0002),
+                lua_script("LotValue", vec![], vec![Instruction::abc(OpCode::Return, 0, 1, 0)]),
+            )],
+        );
+        let found = |path: &Path, pack, position| Found {
+            path: path.to_owned(),
+            pack,
+            pack_order: 0,
+            rel: "Res/Objects/x.package".to_owned(),
+            role: ScanRole::Live,
+            position: Some(position),
+        };
+        let mut index = Index::open_writer(&dir.join("game.db")).unwrap();
+        index
+            .update(&[found(&scripts, "Base", 0), found(&objects, "Base", 1)])
+            .unwrap();
+        index.derive(&[]).unwrap();
+        let groups = index.groups().unwrap();
+        let tree = |uri: &str, direction| {
+            let t = calls(&index, &groups, uri, direction, CallLimits::default(), 1, None).unwrap();
+            t.nodes
+                .iter()
+                .map(|n| (n.depth, n.key.clone(), n.via.clone(), n.label.clone()))
+                .collect::<Vec<_>>()
+        };
+        let lot = "plumb:OLUA/local:objectscripts/FF000002".to_owned();
+        assert_eq!(
+            tree("plumb:lua/Tuning", Direction::Callers),
+            [
+                (1, Some(lot.clone()), "global".to_owned(), None),
+                (2, Some("plumb:BHAV/7F000001/1000".to_owned()), "lua".to_owned(), None),
+            ]
+        );
+        assert_eq!(
+            tree("BHAV/7F000001/1000", Direction::Callees),
+            [
+                (1, Some(lot.clone()), "script".to_owned(), None),
+                (
+                    2,
+                    Some("plumb:GLUA/local:objectscripts/FF000001".to_owned()),
+                    "global".to_owned(),
+                    None
+                ),
+                (2, None, "call".to_owned(), Some("GetTemp".to_owned())),
+            ]
+        );
+
+        let refs = crate::workspace::references(&index, &groups, "plumb:lua/Tuning", 10).unwrap();
+        assert_eq!(refs.key, "plumb:GLUA/local:objectscripts/FF000001");
+        assert_eq!(refs.note, None);
+        assert_eq!(refs.incoming.len(), 1);
+        assert_eq!(refs.incoming[0].symbol.as_deref(), Some("Tuning"));
+        assert!(crate::text::references(&refs).contains("Referred to by 1:"));
+        let lot_refs = crate::workspace::references(&index, &groups, "plumb:lua/LotValue", 10).unwrap();
+        let text = crate::text::references(&lot_refs);
+        assert!(
+            text.contains("Tuning → plumb:GLUA/local:objectscripts/FF000001"),
+            "{text}"
+        );
+        assert!(text.contains("engine GetTemp"), "{text}");
+        assert!(text.contains("GetTemp slot 3"), "{text}");
+        assert!(text.contains("\"Price\" node 0 lua [0]"), "{text}");
+        let Resolved::Resource(summary) = resolve(&index, &groups, "plumb:lua/LotValue", 10, 1, None).unwrap() else {
+            panic!("a script resolves to a resource summary")
+        };
+        assert_eq!((summary.key, summary.referred_to_by), (lot, 1));
+        assert!(
+            calls(
+                &index,
+                &groups,
+                "plumb:lua/Nothing",
+                Direction::Callers,
+                CallLimits::default(),
+                1,
+                None
+            )
+            .is_err()
+        );
+
+        // On top of the user layer, a mod's script is still no part of it, and says so.
+        drop(index);
+        let mut user = Index::open_writer(&dir.join("user.db")).unwrap();
+        user.attach_game(&dir.join("game.db")).unwrap();
+        user.update(&[found(&modded, plumb_db::scan::USER_PACK, 0)]).unwrap();
+        user.derive(&[]).unwrap();
+        let groups = user.groups().unwrap();
+        let tree = calls(
+            &user,
+            &groups,
+            "plumb:lua/Tuning",
+            Direction::Callers,
+            CallLimits::default(),
+            1,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            tree.nodes[0].key.as_deref(),
+            Some("plumb:OLUA/local:objectscripts/FF000002")
+        );
+        let refs = crate::workspace::references(&user, &groups, "plumb:OLUA/local:mod/FF000002", 10).unwrap();
+        assert_eq!(refs.note.as_deref(), Some(crate::lua::NO_EFFECT_NOTE));
+        let read = crate::workspace::read_copy(&user, &groups, "plumb:OLUA/local:mod/FF000002", None).unwrap();
+        assert!(read.note.unwrap().ends_with(crate::lua::NO_EFFECT_NOTE));
+        let read = crate::workspace::read_copy(&user, &groups, "plumb:lua/LotValue", None).unwrap();
+        assert_eq!(read.key, "plumb:OLUA/local:objectscripts/FF000002");
+        assert!(read.text.unwrap().starts_with("OLUA LotValue"));
+        drop(user);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
