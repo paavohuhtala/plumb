@@ -209,12 +209,13 @@ Projects change under PlumbEd all the time: VS Code and other editors, an agent'
 
 ### Build, deploy, play
 
-The **deploy chain** in the status bar is the one state a person tracks: *Problems block the build*, *Not deployed*, *Deployed build is older* or *Deployed*. With a game running it adds "applies when the game restarts".
+The **deploy chain** in the status bar is the one state a person tracks: *Problems block the build*, *Not deployed*, *Deployed build is older*, *Applies when the game closes* or *Deployed*.
 
 - **Live check.** The daemon rebuilds the project in memory on every change, so Problems is always current. The package itself is written only by Build, Deploy or Play.
 - **Deploy** (Ctrl+Shift+B, the status bar or the project page) brings the build in `build/` up to date, then copies each package to `Downloads/<deploy folder>/` with a `plumb-deploy.toml` marker naming the project and the build hashes, and records the files in `.plumb/deploys.toml`. The first deploy of a project shows the target and asks. A redeploy after a rename removes the files it wrote before, if their hashes still match. *Deploy on save* is an application setting, off by default. *Undeploy* removes what the deploy wrote.
+- **Under a running game.** The game holds every loaded package open for the session, so it can't be replaced or renamed ([deploy-live](research/deploy-live.md)). Deploy checks its targets first. If any is locked, it writes nothing and the chain reads *Applies when the game closes*; the daemon deploys when the game exits. Otherwise each package is written beside its target as `X.package.plumb-new` and renamed over it.
 - **Load-order check.** Each deploy places the build at its folder's scan position and consults the override stacks. Keys where an installed mod would win become a warning: "Nointeract.package loads after this and wins: your change won't apply in your game". A patch that would load before its base is an error. Both offer a rename naming the target, "Rename deploy folder to zz No nightmares", applied only on the click or with `order = "late"`. An agent's deploy returns the same warnings.
-- **Play** deploys and starts the game (`plumb game run --project`). The game loads mods only from the user folder's `Downloads`, so Play deploys exactly as Deploy does, to the project's deploy folder. With the game already running, Play deploys and the chain says the change applies when the game restarts.
+- **Play** deploys and starts the game (`plumb game run --project`). The game loads mods only from the user folder's `Downloads`, so Play deploys exactly as Deploy does, to the project's deploy folder. With the game already running, Play leaves the deploy pending until the game closes.
 
 ### Problems
 
@@ -420,7 +421,7 @@ Status is today's master, with the CLI and API counted (the web UI edits nothing
 
 ## Open questions
 
-1. **Deploying under a running game.** *Deploy on save* builds and copies on every change, whatever the game is doing. The game reads mods at startup, but whether it keeps package files open, and whether it streams models and textures from them later, is untested; if it streams, replacing a package under a running game could fail or mix old and new content. Until an in-game test in phase 1 settles it, deploy writes beside the target and renames over it, and reports a failed rename as "close the game to deploy".
+1. **Deploying under a running game.** Settled statically ([deploy-live](research/deploy-live.md)): the game keeps every package open for the session with read-only sharing and reads resources from it on demand, so replacing, renaming or deleting a loaded package fails and the game never sees mixed content. Deploy defers while any target is locked ([Build, deploy, play](#build-deploy-play)). Left for the phase 1 in-game test: the lock and an unchanged old package after a failed deploy, a new file not loading until restart, the pending deploy applying when the game exits, and whether the game writes into packages it opened for write during a session.
 2. **Materializing the upper layer.** Queries start on the `upper_winner` view. A cache or a materialized overlay of the project's keys follows where the latency check shows the view is too slow.
 
 ## Collections
