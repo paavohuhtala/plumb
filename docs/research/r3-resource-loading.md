@@ -114,7 +114,7 @@ So every `.package` anywhere under the user-data root loads: `Downloads`, `Colle
 - `Res/Overrides/` (newest pack only) holds packages that **replace existing object definitions**. A separate routine (`objdef_LoadOverrides`) lists `*.package` there without recursion and offers each OBJD to the definition loader in override mode: if a definition with the same identity (read through the OBJD accessor, presumably its GUID) is already loaded, it is reloaded from the override package into the same slot; if not, the OBJD is skipped, so Overrides can't add objects. A package with no accepted OBJD is closed again; one with any is kept registered, so its trees, strings and other resources resolve. **Verified** (`objdef_LoadOverrides`, `objdef_OfferDefinition`).
   - UC: Mansion & Garden's `Overrides.package` holds 82 OBJDs (with their BHAVs, strings, TTABs and so on), each replacing an existing object: IKEA Home (36), Teen Style (26), Kitchen & Bath Interior Design (10), Celebration! (8) and H&M Fashion (1), plus the teen computer (in a CEP package in the base game folder) and the New Year's party phone from a holiday bundle. Older packs' `Overrides/` folders, like their `Objects/`, are not read.
   - It runs right after the main definition pass, which loads every OBJD in the effective view, Downloads included. So an override replaces whatever definition the main pass built for that object, a Downloads mod's too; which copy of each of its resources then wins is the resource manager's usual rule. **Verified** for the order (`objdef_LoadAll`).
-- Before that pass the loader scans the registered packages that carry a custom-content mark (a package interface query, **inferred** to mean user-data packages) for object resources: GLOB, OBJD, OBJf, TTAB, TTAs, BHAV, BCON, TPRP, SLOT, TREE and two more types. It indexes what it finds, per package, for the game's custom-content listing. With the config switch `disableCustomObjects` on, it also unregisters every such package, so no custom object or tree loads (**verified** in `objdef_ScanCustomContent`, apart from what the mark means). `customObjectsDisabled` and `displayCustomObjectInfo` were not traced.
+- Before that pass the loader scans the packages registered from the user-data root ([custom-content mark](#the-custom-content-mark)) for object resources: GLOB, OBJD, OBJf, TTAB, TTAs, BHAV, BCON, TPRP, SLOT, TREE and two more types. It indexes what it finds, per package, for the startup custom-content dialog. With the config switch `disableCustomObjects` on, it also unregisters every such package, so no custom object or tree loads. **Confirmed** (`objdef_ScanCustomContent`).
 
 ## Lua scripts (OLUA, GLUA)
 
@@ -134,7 +134,7 @@ Why some mods ask for the install folder (CEP, the "buyable rewards" patches in 
 - **Folders.** `Overrides/` and `ObjectScripts/` (Lua), the newest-pack-only folders, and under `Res/Catalog` the `Materials/` folder (each `materials.package` is opened by the material store at start-up), `Scripts/*.txt` (patterns, walls, fences as text), `Skins/`, `Patterns/` and the loose-file folders. The user root gets only the recursive package scan. Of these only Lua can't be had from Downloads at all, since the other resource kinds resolve by key. **Confirmed** from the path table and loaders above.
 - **`Catalog/` order.** It is read recursively for every pack, after `Objects/`, and later pack slots register later. A package in any pack's `Catalog/`, `Bins/` included, beats every Maxis copy of an object resource (`objects.package` too) and loses to everything user-side. UC's Fun with Pets (SP9) is the last slot, which is why UC instructions point at `Fun with Pets\SP9\TSData\Res\Catalog\Bins`. **Confirmed** by order; `plumb resource overrides` shows CEP's `Catalog/` packages winning over SP9's `objects.package` for the OFB windows' OBJDs and the WitchesLamps trees.
 - **Not different.** A Downloads OBJD loads and its object can be created, and a Downloads MMAT reaches the same material store ([r7-cloning.md](r7-cloning.md#colour-options)); both **confirmed in game**. The object definition loader takes every OBJD of the effective view (`objdef_LoadAll`) and the catalogue build step (`catalog_ObjdFilter`) filters loaded definitions by OBJD fields without testing which package holds them. **Confirmed** by reading.
-- **Registration flag.** `TSPersist_RegisterDBSegment` sets a per-segment flag, and it does not separate install from user packages: a live capture gave 1 for every pack's `Catalog/Materials/materials.package` and some `Text/` packages, 0 for the `ui.package` copies and `WantTuning.package` (**confirmed**). What its three conditions test is unread (two are SecuROM stubs). The custom-content scan (`objdef_ScanCustomContent`) selects packages through another interface method whose result is unidentified, so **whether the engine marks Downloads packages as custom content is not shown.** Community pages say the game stars them in the catalogue (**inferred**).
+- **The custom-content mark follows the folder.** Every package under the user-data root counts as custom content, and nothing in the install does; see [below](#the-custom-content-mark). **Confirmed.** (`TSPersist_RegisterDBSegment` sets a different per-segment flag, which a live capture showed set for install packages too.)
 - **Capture pitfall.** Attaching `cdb` to a game that has `plumb-debugger.asi` loaded crashed it after `Catalog/Skins/FaceInfo.package` (a break instruction in memory the plugin loaded, then an access violation; the cause is **inferred**). Use the plugin's own channel, or ask before moving it out of `TSBin/mods`.
 
 ### CEP
@@ -160,7 +160,7 @@ Why the game-folder parts:
 
 They aren't installed here, so their contents come from the author's page: one patch per pack combination (University, no University, Seasons only, base game, Castaway), made after Bon Voyage broke custom collections for objects that aren't buyable. They add the aspiration and career reward objects to the catalogue (Miscellaneous or Hobbies, price zero or the aspiration cost, community and residential lots). The author says "DO NOT install the patch files in the Download directory" and that lots built with them can be uploaded "without the use of any custom content" and stay valid when the patch is removed. **Contents inferred:** OBJD edits (catalogue sort flags, price, placement) per object; the page names no resource types.
 
-- **From Downloads?** Loading gives no reason they'd fail: OBJDs come from the effective view and a Downloads OBJD overrides an install one (**confirmed**), and the catalogue step doesn't look at the package. So they would very likely apply (**inferred**, untested in game). The cost the author names is the custom-content mark on lots (**inferred**, mechanism not found). Position differs too: in `Bins/` a patch loads before every Downloads mod, which can then override it; from Downloads it beats mods sorted before it.
+- **From Downloads?** Loading gives no reason they'd fail: OBJDs come from the effective view and a Downloads OBJD overrides an install one (**confirmed**), and the catalogue step doesn't look at the package. So they would very likely apply (**inferred**, untested in game). But from Downloads a patch is custom content: it is listed in the startup custom-content dialog and unregistered when the player disables custom content (**confirmed**). Whether a lot built with it is then flagged on packaging or upload is not traced. Position differs too: in `Bins/` a patch loads before every Downloads mod, which can then override it; from Downloads it beats mods sorted before it.
 - **Per pack combination.** An OBJD for an object the installed packs lack makes an invisible, unavailable catalogue entry (the page's own bugfix note). That is true from either folder.
 
 ### For a deploy path
@@ -168,12 +168,38 @@ They aren't installed here, so their contents come from the author's page: one p
 - Downloads is right for everything that overrides by key and for MMATs, and is where Plumb writes ([editor-design.md](../editor-design.md#guard-rails)).
 - Only Lua (the newest pack's `ObjectScripts.package`) needs the install. A package kind that needs it can't deploy; it exports the file and says where it goes.
 - "Load before the user's other mods", which is what CEP's and the Bins patches' placement buys, is available without the install: a user-root folder that sorts before `Downloads`, such as `Collections/`, registers earlier (**confirmed**, root folders register in listing order; tested with a folder that sorts after `Downloads`). Nothing was tested with non-collection resources in `Collections/`.
-- A kind that must count as game content (the Bins patches) has no verified Downloads equivalent until the custom-content mark is identified; it should say Plumb can't deploy it rather than guess.
+- A kind that must count as game content (the Bins patches) has no user-folder equivalent: any user-root folder gives the custom-content mark. Its only non-`Res` placement is the `TS2Downloads` folder, which sits in the install by default. Plumb can't deploy it; it exports the file and says where it goes.
+
+### The custom-content mark
+
+Every registered package or loose-file segment carries an origin value, set once at registration from the scan that found it (**confirmed**: `TSPersist_ScanFolder` passes its first argument to `TSPersist_ConfigurePackageGroups`, which stores it through the segment interface `0x3B2271BB`; `TSPersistDBSegment_GetOrigin` reads it):
+
+| Origin | Set by |
+|---|---|
+| 2 | every game-content scan (all packs' `Res` folders, `Catalog/Bins` included) and the `TS2Downloads` folder |
+| 1 | the user-data root scan, so `Downloads`, `Collections` and every other user folder; with `templatedev`/`nhdev`, also a second user-side folder (**inferred**: `Neighborhoods`) |
+| 0 | a package registered on its own through the persistence API (caller not traced) |
+
+Nothing in the resource is read: no OBJD field, GUID range or file name. It is the folder alone. **Confirmed.**
+
+What reads it:
+
+- **The startup custom-content dialog.** `objdef_ScanCustomContent` lists origin-1 packages that hold object resources (types above), one entry per package; the dialog shows them and writes `CustomContentObjects.txt`. With `disableCustomObjects` those packages are unregistered. A package without those types (a collection's COLL, BINX, 3IDR and strings, a pure MMAT or texture package) is not listed and not disabled. **Confirmed.**
+- **A resource cache** bypasses origin-1 segments and reads them directly, and a writer of user data requires origin 1 on its target segment. **Confirmed**; the purposes are **inferred**.
+- **A "not game content" test** (`res_IsFromNonGameSegment`, origin ≠ 2) in code that handles AGED Sim appearance data. What it changes is not traced.
+- **Not found:** a catalogue indicator or filter (the catalogue build ignores the package, above), and the lot packaging, `.sims2pack` or upload path. Whether a lot counts as having custom content, and how, is still open; the origin is the obvious input but no reader in that code was found.
+
+**In-game tests** (scratch user data, `ts2test-` packages):
+
+1. A `ts2test-` package with one new object (OBJD, BHAV) in `Downloads/`: the startup dialog lists it, and with custom content disabled the object is gone from Buy mode.
+2. The same package placed in a scratch `TS2DownloadsDir` (if the setting can point outside the install): not listed, never disabled.
+3. A lot using an object whose OBJD is overridden from `Downloads/` (Bins-patch style), packaged from the lot bin: does the `.sims2pack` or the package dialog report custom content? Compare with no override.
+4. A `Collections/` package alone: not listed in the dialog.
 
 ## Open questions
 
 - What the naming setting `0` for packages in the `Sims3D`/`3D` path list changes, and how `.files` and `.sgfiles` folders, which get no group mappers, resolve local keys.
 - Whether Groups.cache lets the game skip reading a package's index.
 - What fills the per-file exclusion set, and which file holds the listing cache.
-- Game-folder mods: what the custom-content mark is and whether it follows the folder; what the MMAT read order decides; whether a Bins patch from Downloads yields the same catalogue entries. They need a catalogue UI or lot-save check, and a way to place a package in game content without writing the install (a scratch `ep<N>dir` or `TS2DownloadsDir`).
+- Game-folder mods: how lot packaging and upload decide a lot has custom content (not traced; [tests](#the-custom-content-mark)); how `TS2DownloadsDir` is set and whether it may point outside the install; what the MMAT read order decides; whether a Bins patch from Downloads yields the same catalogue entries. They need a catalogue UI or lot-save check, and a way to place a package in game content without writing the install (a scratch `ep<N>dir` or `TS2DownloadsDir`).
 - In-game tests still to do: the same file name in two folders (shared local group); a `.files` folder overriding a package; two bonus bundles that share `OBJD FFFFFFFF 000041A7` both appearing in Buy mode and each running its own trees. The first two need packages with local-group resources or a loose-file layout, which the test generator doesn't make yet.
