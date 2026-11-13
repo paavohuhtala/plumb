@@ -7,6 +7,7 @@ How to log values from the running game without elevation or an injected plugin:
 - Use a test neighbourhood only, and don't save. The game writes to the user's Documents folder as it runs, which is fine. The capture itself only reads memory.
 - Attach with `-pd`, so ending the debugger detaches instead of killing the game.
 - Write the log to scratch, with `.logopen` and stdout redirected to a file.
+- Don't attach to a game that has `plumb-debugger.asi` loaded. The plugin raises a break exception of its own early in start-up; with `cdb` attached the game stops and then crashes with an access violation. Capture with the plugin out of the scratch install's plugin folder, or use the plugin's control channel.
 
 ## Make every session end itself
 
