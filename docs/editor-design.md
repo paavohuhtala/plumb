@@ -103,7 +103,7 @@ Import converts an installed `.package` into a project, one way. It serves two p
 A replacing project:
 
 - builds in **preserve mode**: unchanged resources are copied as stored (compressed bytes, index order), and only edited ones are rewritten, as `plumb_save::rebuild` does for saves. The result differs from the original only where it was edited.
-- refuses to deploy when the installed file's digest no longer matches `content`, since someone else changed it. Otherwise deploy moves the original to Plumb's data folder (`imported/<project id>/<digest>.package`, outside the user folder), writes the build at the original path with a marker, and records both. Undeploy and *Restore original* put the original back.
+- refuses to deploy when the installed file's digest no longer matches `content`, since someone else changed it. Until the first deploy the original stays installed and loading, so a save that uses the mod never loses it. The first deploy renames the original in place to `X.package.backup`, which the game skips (it opens only `*.package`, [r3](research/r3-resource-loading.md)), and writes the build at the original path, so the file name and the local group derived from it stay the same. Deploy records both with a marker; later deploys replace only the build. Undeploy and *Restore original* delete the build and rename the backup back.
 - keeps the original author and digest. A migrated mod that should deploy under its own name drops `[import]` with *Deploy as a new package*, which restores the original first.
 
 A replacing import is the only case where Plumb replaces a file it didn't write. No route, tool or flag edits an installed package in place.
@@ -153,7 +153,7 @@ In Your game with a project open, the project's keys take the load position its 
 **Import.** *Import…* on a package's source page, or *Import the mod* in the Edit popover, opens a dialog with a project name and folder and one choice:
 
 - *Make a fix on top*: "Your changes go in a separate package that loads after FairTV.package. The installed file stays as it is."
-- *Replace the installed package*: "Plumb unpacks FairTV.package into a new project. Deploying replaces the installed file; Plumb keeps the original."
+- *Replace the installed package*: "Plumb unpacks FairTV.package into a new project. The installed file keeps working until your first deploy, which replaces it and keeps the original beside it as FairTV.package.backup."
 
 ### Editors per resource kind
 
