@@ -111,7 +111,7 @@ Removing a fork so the base applies again.
 A difference between what a project recorded and what is now there: a base that changed under a fork, an installed dependency that differs from its recorded digest, or a deployment that differs from the build.
 
 **Rebase**:
-Merging a base's changes into a fork, field by field.
+Merging a base's changes into a fork, field by field. An advanced operation run explicitly; drift otherwise ends with *Mark as updated*.
 
 **Clone**:
 A new object made from a base object, in a new group with new GUIDs, inheriting what it doesn't fork.

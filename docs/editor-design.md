@@ -84,11 +84,13 @@ A clone is a group folder in a new group, with new GUIDs, inheriting from a base
 
 | Drift | Detected by | Fix |
 |---|---|---|
-| Base drift: the copy under a fork changed (a game-folder mod such as CEP replacing the winning game copy, a new dependency version) | sidecar `base` against the current base hash | *Rebase* (`plumb rebase`) |
+| Base drift: the copy under a fork changed (a game-folder mod such as CEP replacing the winning game copy, a new dependency version) | sidecar `base` against the current base hash | *Compare*, then edit by hand and *Mark as updated* |
 | Dependency drift: the installed dependency's digest differs from `mod.toml` | digest lookup | *Use this version*, which updates `content` and then shows base drift per file |
 | Deploy drift: the deployed files differ from the current build | `.plumb/deploys.toml` hashes against the build | *Deploy* |
 
-Rebase is a three-way field merge, the source-tree counterpart of `plumb save rebase`. Ours is the field diff from the old base to the file, and theirs is the field diff from the old base to the new base, with the field paths of [ide-design.md](ide-design.md#fields-and-diffs): BHAVs by header fields and `node[i]`, string tables by index, BCONs by entry. The old base comes from `.plumb/bases/<hash>`, a content-addressed store every fork writes into, or from pack history for game resources. Changes that don't overlap are applied as `set_field` text edits, and the sidecar takes the new hash. A field both sides changed is a conflict: the file keeps ours, the sidecar keeps the old hash, and the three-way view lists it with *Take base* and *Keep mine*. Without the old base, rebase shows the new base against the file, two-way. A `.sasm` tree whose nodes changed on both sides conflicts as a whole. Sima trees always rebase two-way, since they build to equivalent trees rather than identical ones. Clones' inherited parts need no rebase: the build picks up the new base, and lineage lists what moved.
+Base drift is a warning with a two-way view: the new base against the file, field by field. The person brings the file up to date by hand (in the form, VS Code or by forking again) and *Mark as updated* writes the new base hash into the sidecar. A fork always stores its base in `.plumb/bases/<hash>`, a content-addressed store, so a later rebase has the old base. Clones' inherited parts never drift: the build picks up the new base, and lineage lists what moved.
+
+**Rebase** is an advanced operation run explicitly (`plumb rebase`, *Rebase…* on a drifted file), built after the editor's first phases. It is a three-way field merge, the source-tree counterpart of `plumb save rebase`. Ours is the field diff from the old base to the file, and theirs is the field diff from the old base to the new base, with the field paths of [ide-design.md](ide-design.md#fields-and-diffs): BHAVs by header fields and `node[i]`, string tables by index, BCONs by entry. The old base comes from `.plumb/bases/<hash>`, a content-addressed store every fork writes into, or from pack history for game resources. Changes that don't overlap are applied as `set_field` text edits, and the sidecar takes the new hash. A field both sides changed is a conflict: the file keeps ours, the sidecar keeps the old hash, and the three-way view lists it with *Take base* and *Keep mine*. Without the old base, rebase shows the new base against the file, two-way. A `.sasm` tree whose nodes changed on both sides conflicts as a whole. Sima trees always rebase two-way, since they build to equivalent trees rather than identical ones.
 
 ### Import
 
@@ -188,7 +190,7 @@ Forms that create something with several required fields (a new interaction, a n
 - One row per change: key and name, the copy beneath ("Maxis Seasons", "Bookshelf.package"), the changed field paths ("price, catalog.flags") and drift.
 - A filter: **All**, **Since deploy** (content differs from the deployed package) and, in a git repository, **Since commit**.
 - Redundant forks, collapsed at the bottom with *Remove these files*.
-- A row opens the change route, a field diff against the copy beneath with text and byte diffs as tabs (the existing `views/diff`). With drift it has three columns, base then, base now and this project, with *Take base* and *Keep mine* per field.
+- A row opens the change route, a field diff against the copy beneath with text and byte diffs as tabs (the existing `views/diff`). With drift it compares the new base with the file, with *Take base* per field and *Mark as updated*.
 - **Conflicts with your game**: installed mods that also override the project's keys, and where they load relative to the deploy folder, reusing `views/mods/ConflictList`.
 
 **History** is a bottom-panel tab listing the project's journal: time, origin (PlumbEd, an agent session's name, VS Code, CLI, external), label and files. Ctrl+Z undoes the latest transaction of this client's session, and Ctrl+Shift+Z redoes it, so an agent's or another tab's work is never undone by accident (Figma's multiplayer rule). History lists newest first, and any entry can be undone from it; undone entries stay dimmed with *Redo*. Undo refuses when a file changed since, naming the later entry on the row itself: "Can't undo: tuning.toml changed since, in Set Fun to 6 at 14:49." Edits from outside (VS Code saves, git, an agent's file tools) are journal entries labelled "External: retro.sasm" with *Restore previous*, which is JetBrains' Local History. Without git, History is the project's record. In a git repository git is the long-term history, and the project page shows the branch and "4 files changed since commit" with *Open in VS Code*. PlumbEd makes no git writes: no commit, branch or merge.
@@ -216,7 +218,7 @@ The **deploy chain** in the status bar is the one state a person tracks: *Proble
 
 ### Problems
 
-Project problems come from the live check, grouped by file. Each has a severity, a message, a location (file and line, or a field path) and fixes the daemon supplies: *Add Seasons dependency*, *Use this version*, *Refresh*, *Rename deploy folder*, *Remove redundant files*, *Rebase*, *Retarget GUID*. A fix is a transaction. Clicking a problem in a TOML file opens the entity form with the field focused; in code it opens VS Code at the line.
+Project problems come from the live check, grouped by file. Each has a severity, a message, a location (file and line, or a field path) and fixes the daemon supplies: *Add Seasons dependency*, *Use this version*, *Refresh*, *Rename deploy folder*, *Remove redundant files*, *Compare*, *Mark as updated*, *Retarget GUID*. A fix is a transaction. Clicking a problem in a TOML file opens the entity form with the field focused; in code it opens VS Code at the line.
 
 Errors: unparsable files, content used from outside the dependencies, missing dependencies, a patch loading before its base, GUID collisions, guards that yield. Warnings: drift, an override that loses in your game, redundant forks, base GUIDs left in a clone.
 
@@ -257,7 +259,7 @@ VS Code edits code; PlumbEd edits data and shows code. The extension ([vscode-de
 | `AddAsset { tree, asset, kind }`, `ReplaceResource { key, asset }` | An asset (a path or an upload id from `POST /api/uploads`) into the tree; DDS textures copied, never recompressed |
 | `AllocateIds { tree, kind, count }` | GUIDs and instances, checked against all three indexes |
 | `Rename { uri, name }`, `WriteFile { path, text }`, `DeleteFile { path }` | Names, and whole-text writes for clients that hold text |
-| `Rebase { files, take? }`, `SetDependency { … }` | Drift fixes and `mod.toml` edits |
+| `MarkUpdated { files }`, `SetDependency { … }`, later `Rebase { files, take? }` | Drift fixes and `mod.toml` edits |
 
 An operation that can't produce a parseable file is refused with the field. One that produces new build errors applies, since files are the truth, and `Transaction.diagnostics` lists the errors it added and removed. `dry_run` returns the same `Transaction` unapplied, which the UI shows as the file plan.
 
@@ -406,13 +408,15 @@ Status is today's master, with the CLI and API counted (the web UI edits nothing
 
 **First milestone, "No nightmares".** On the fixture install, from PlumbEd: open BedGlobals' "SG - Tuning - General" (BCON 0x2000), type 0 into "Nightmare Freq. %" (5 in the base game), and Apply creates the project "No nightmares" with an override folder and one forked BCON. The field shows its override bar, Changes lists one change with its field diff, and Ctrl+Z restores the base and Ctrl+Shift+Z brings it back. A fixture mod overriding the same table, as real bed tweaks do, produces the "loses in your game" warning. Deploy writes a temporary user folder's `Downloads/No nightmares/` with a marker, and the deploy chain reads *Deployed*. The same steps work from the CLI (`plumb new`, `plumb override`, `plumb set`, `plumb deploy --user-dir`) and over MCP up to the build. Gate: project fixture tests, policy refusals for the Documents pattern, and the latency check over `references`, `callers`, `search` and `resources` with a 300-resource fixture project.
 
-**Phase 2: cloning and mod-on-mod.** Clone wizard and object pages with inherited and forked parts; *Edit this copy…*, dependencies by digest and patch load order; drift, rebase and the three-way view; import, as a fix or replacing in preserve mode; VS Code buffers and `applyEdit`; the TTAB editor; career schema view; the agent deploy setting and MCP `deploy`.
+**Phase 2: cloning and mod-on-mod.** Clone wizard and object pages with inherited and forked parts; *Edit this copy…*, dependencies by digest and patch load order; drift warnings with the two-way view and *Mark as updated*; import, as a fix or replacing in preserve mode; VS Code buffers and `applyEdit`; the TTAB editor; career schema view; the agent deploy setting and MCP `deploy`.
 
 **Phase 3: images.** TXTR writer and image import, *Replace image…*, *New colour option*, then walls and floors with the CPF form.
 
 **Phase 4: saves.** Apply with backup and corruption lints, web forms on the sim page. The Changes and History components are shared with projects.
 
 **Phase 5: meshes and CAS.** The glTF source form and import; GZPS, 3IDR and BINX forms, CAS recolours, then CAS meshes.
+
+**Later: rebase.** The explicit three-way rebase of drifted forks, with its three-column view.
 
 ## Open questions
 
