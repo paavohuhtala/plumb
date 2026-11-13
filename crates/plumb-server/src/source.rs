@@ -85,6 +85,16 @@ pub fn source(
         generation,
         results,
     } = sources;
+    if syntax == Syntax::Disasm {
+        bail!(crate::workspace::BadRequest(
+            "disasm is a Lua script's listing; a tree reads as sima, sasm or sasm_exact".to_owned()
+        ));
+    }
+    if matches!(crate::entity::Address::parse(key), Ok(crate::entity::Address::Lua(_))) {
+        bail!(crate::workspace::BadRequest(
+            "a Lua script has no sima or sasm form: read it without a syntax, or as disasm".to_owned()
+        ));
+    }
     let library = library.snapshot(index, generation)?;
     let mut reach = Reach::new(index, groups, key, owner)?;
     let whole_program = results.is_some();

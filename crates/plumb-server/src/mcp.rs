@@ -302,6 +302,13 @@ fn read(ws: &Workspace, a: api::ReadRequest) -> anyhow::Result<String> {
             Ok(text::resource_text(&text))
         });
     };
+    if syntax == api::Syntax::Disasm {
+        return ws.with_groups(|index, groups| {
+            let text =
+                workspace::read_copy_view(index, groups, &a.key, a.copy.as_deref(), crate::lua::LuaView::Listing)?;
+            Ok(text::resource_text(&text))
+        });
+    }
     ws.with_groups(|index, groups| {
         let request = source::SourceRequest {
             key: &a.key,

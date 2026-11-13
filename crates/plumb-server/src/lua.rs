@@ -297,25 +297,54 @@ pub fn engine_function(path: &str) -> Option<String> {
 
 /// Why `resource read` shows an OLUA or GLUA resource as text although it is raw.
 pub const DISASSEMBLY_NOTE: &str = "Lua 5.0 bytecode, shown disassembled; unpack writes it raw";
+pub const DECOMPILE_NOTE: &str = "Lua 5.0 bytecode, shown decompiled; unpack writes it raw";
 
-/// The read-only view of an OLUA or GLUA resource: a title line and the chunk's listing. `None`
-/// for other types; an error when the container or chunk can't be read.
-pub fn disassembly(type_id: plumb_core::TypeId, data: &[u8]) -> Option<anyhow::Result<String>> {
+/// How a Lua script reads: as the source that compiles back to its bytes, or as the listing of
+/// its instructions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LuaView {
+    Source,
+    Listing,
+}
+
+/// A Lua script's text and what to tell the reader about it.
+pub struct LuaText {
+    pub text: String,
+    pub note: String,
+}
+
+/// The read-only view of an OLUA or GLUA resource. `None` for other types; an error when the
+/// container or chunk can't be read. A chunk that can't be decompiled reads as its listing,
+/// with the place the decompiler stopped in the note.
+pub fn view(type_id: plumb_core::TypeId, data: &[u8], view: LuaView) -> Option<anyhow::Result<LuaText>> {
     if type_id != plumb_core::TypeId::OLUA && type_id != plumb_core::TypeId::GLUA {
         return None;
     }
-    Some(disassemble(type_id, data))
+    Some(read_script(type_id, data, view))
 }
 
-fn disassemble(type_id: plumb_core::TypeId, data: &[u8]) -> anyhow::Result<String> {
+fn read_script(type_id: plumb_core::TypeId, data: &[u8], view: LuaView) -> anyhow::Result<LuaText> {
     let olua = plumb_resources::Olua::parse(data)?;
     let chunk = olua.chunk()?;
-    Ok(format!(
-        "{type_id} {}, version {}\n\n{}",
-        olua.name_lossy(),
-        olua.version,
-        lua50::listing(&chunk)
-    ))
+    let listing = |note: String| LuaText {
+        text: format!(
+            "{type_id} {}, version {}\n\n{}",
+            olua.name_lossy(),
+            olua.version,
+            lua50::listing(&chunk)
+        ),
+        note,
+    };
+    if view == LuaView::Listing {
+        return Ok(listing(DISASSEMBLY_NOTE.to_owned()));
+    }
+    match lua50::decompile::decompile_with(&chunk, Some(&format!("{type_id} {}", olua.name_lossy()))) {
+        Ok(text) => Ok(LuaText {
+            text,
+            note: DECOMPILE_NOTE.to_owned(),
+        }),
+        Err(e) => Ok(listing(format!("{DISASSEMBLY_NOTE}; can't decompile ({e})"))),
+    }
 }
 
 #[cfg(test)]
@@ -368,25 +397,61 @@ mod tests {
         assert!(search("GetString", 5).contains("GetString(p1: integer, p2: integer, p3: integer) -> string"));
     }
 
-    #[test]
-    fn disassembles_lua_resources() {
-        let chunk = include_bytes!("../../lua50/tests/fixtures/closures.luac");
+    fn script(chunk: &[u8]) -> Vec<u8> {
         let mut data = vec![0, 0, 0, 0, 5, 0, 0, 0];
         data.extend_from_slice(b"Outer");
         data.extend_from_slice(chunk);
-        let text = disassembly(plumb_core::TypeId::OLUA, &data).unwrap().unwrap();
-        assert!(
-            text.starts_with("OLUA Outer, version 0\n\nfunction main (params 0, "),
-            "{text}"
-        );
-        assert!(text.contains("function main.0.0.0"));
-        let global = disassembly(plumb_core::TypeId::GLUA, &data).unwrap().unwrap();
-        assert!(global.starts_with("GLUA Outer, "));
-        assert!(disassembly(plumb_core::TypeId::BHAV, &data).is_none());
-        let err = disassembly(plumb_core::TypeId::OLUA, &data[..data.len() - 1])
+        data
+    }
+
+    #[test]
+    fn lists_lua_resources() {
+        let data = script(include_bytes!("../../lua50/tests/fixtures/closures.luac"));
+        let t = view(plumb_core::TypeId::OLUA, &data, LuaView::Listing)
             .unwrap()
-            .unwrap_err();
+            .unwrap();
+        assert!(
+            t.text.starts_with("OLUA Outer, version 0\n\nfunction main (params 0, "),
+            "{}",
+            t.text
+        );
+        assert!(t.text.contains("function main.0.0.0"));
+        assert_eq!(t.note, DISASSEMBLY_NOTE);
+        let global = view(plumb_core::TypeId::GLUA, &data, LuaView::Listing)
+            .unwrap()
+            .unwrap();
+        assert!(global.text.starts_with("GLUA Outer, "));
+        assert!(view(plumb_core::TypeId::BHAV, &data, LuaView::Source).is_none());
+        let err = view(plumb_core::TypeId::OLUA, &data[..data.len() - 1], LuaView::Source)
+            .unwrap()
+            .err()
+            .unwrap();
         assert!(err.to_string().contains("ends early"), "{err}");
-        assert!(disassembly(plumb_core::TypeId::OLUA, &[1]).unwrap().is_err());
+        assert!(view(plumb_core::TypeId::OLUA, &[1], LuaView::Source).unwrap().is_err());
+    }
+
+    #[test]
+    fn decompiles_lua_resources() {
+        let data = script(include_bytes!("../../lua50/tests/fixtures/closures.luac"));
+        let t = view(plumb_core::TypeId::OLUA, &data, LuaView::Source).unwrap().unwrap();
+        assert!(t.text.starts_with("-- OLUA Outer\n"), "{}", t.text);
+        assert!(t.text.contains("function MakeCounter(a1_1)"), "{}", t.text);
+        assert_eq!(t.note, DECOMPILE_NOTE);
+
+        // A chunk the decompiler cannot read falls back to the listing, with where it stopped.
+        let mut chunk = lua50::Chunk::read(include_bytes!("../../lua50/tests/fixtures/globals.luac")).unwrap();
+        chunk
+            .main
+            .code
+            .insert(0, lua50::Instruction::asbx(lua50::OpCode::Jmp, 0, 3));
+        let t = view(plumb_core::TypeId::OLUA, &script(&chunk.write()), LuaView::Source)
+            .unwrap()
+            .unwrap();
+        assert!(
+            t.text.starts_with("OLUA Outer, version 0\n\nfunction main"),
+            "{}",
+            t.text
+        );
+        assert!(t.note.contains("can't decompile (main at "), "{}", t.note);
     }
 }

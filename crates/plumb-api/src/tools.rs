@@ -195,7 +195,8 @@ pub struct ReadRequest {
     /// Key URI or TYPE/GROUP/INSTANCE[/RESOURCE] in hex, e.g. plumb:BHAV/7FD46CD0/105.
     pub key: String,
     /// For a tree: sima (decompiled), sasm (only what the game reads) or sasm_exact (byte for
-    /// byte). Without it, the text form plumb unpack writes.
+    /// byte). For a Lua script: disasm (the instruction listing; without a syntax it reads as
+    /// decompiled source). Without it, the text form plumb unpack writes.
     #[cfg_attr(feature = "clap", arg(long))]
     pub syntax: Option<Syntax>,
     /// For a semi-global or global tree: the group of the object running it, in hex. Without it,

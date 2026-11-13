@@ -1463,9 +1463,9 @@ mod tests {
         }
     }
 
-    /// A raw OLUA resource reads as its disassembly, with the note saying so.
+    /// A raw OLUA resource reads as its decompiled source, with the note saying so.
     #[tokio::test]
-    async fn reads_a_lua_script_as_its_disassembly() {
+    async fn reads_a_lua_script_as_source() {
         use plumb_core::dbpf::{Compression, IndexFormat, PackageWriter};
         use plumb_core::{ResourceKey, TypeId};
         let mut script = vec![0, 0, 0, 0, 5, 0, 0, 0];
@@ -1484,13 +1484,11 @@ mod tests {
         let (status, body) = call(&app, get(uri, "127.0.0.1:4000", Some("secret"))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["form"], "raw");
-        assert_eq!(body["note"], crate::lua::DISASSEMBLY_NOTE);
+        assert_eq!(body["note"], crate::lua::DECOMPILE_NOTE);
         assert_eq!(body["size"], script.len());
         let text = body["text"].as_str().unwrap();
-        assert!(
-            text.starts_with("OLUA Outer, version 0\n\nfunction main (params 0, "),
-            "{text}"
-        );
+        assert!(text.starts_with("-- OLUA Outer\n"), "{text}");
+        assert!(text.contains("function MakeCounter(a1_1)"), "{text}");
     }
 
     #[tokio::test]
