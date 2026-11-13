@@ -207,7 +207,38 @@ pixel:   base    = tex(stdMatBaseTextureName, uv0), or (1,1,1,stdMatUntexturedDi
 - **Addressing:** U clamps and V tiles.
 - **Outside a lot:** the raw texture.
 
-One texture covers one tile-wide segment at full storey height. OpenTS2 maps it that way, and the 256×512 aspect agrees; the engine's wall UV generator was not traced (**Inferred**).
+One texture covers one wall segment (one tile edge, or one tile diagonal) at 3.0 units of height (**RE**, [Wall geometry](#wall-geometry)).
+
+### Wall geometry
+
+The engine generates wall meshes from the lot's wall graph; no wall has a model (**RE** of the wall geometry builder, `WallGeom_*` in Binary Ninja, unless marked).
+
+- **Segments.** Each wall line is a directed segment from start to end, one tile long, or √2 on a diagonal. A face is built from the segment in its own direction, and the other face is the same build on the reversed segment. The segment's normal `n = d × up` (d = end − start) points to side A, the right-hand side walking from start to end. Materials per wall: side A's pattern, side B's pattern, `wall_top` on the top, each paired with the mask `wallSolid_mask` (or a door or window mask).
+- **Thickness.** The two faces sit at ±thickness/2 along `n`. Where walls meet, each face's end point is mitred against the neighbouring wall's face. A segment end with no neighbour gets a cap. The standard thickness is 0.15 (OpenTS2, **Source**). The engine reads it from the wall type (`wallThickness standard|none`), and the value wasn't traced.
+- **Face.** 6 vertices: bottom start, mid, end, then top end, mid, start, with triangles (0,1,4) (4,5,0) (1,2,3) (3,4,1). The mid vertex sits at the segment's midpoint, so on sloped terrain the wall bends there. Bottom z is the floor elevation at each vertex.
+- **Top z** comes from the wall type's `verticalSpan`, evaluated at each vertex:
+
+  | `verticalSpan` | Top |
+  |---|---|
+  | `floorToFloor` | floor of the level above |
+  | `floorToFloorBasedCeiling` | floor of the level above − 0.15, the underside of its slab |
+  | `floorToRoof` | the roof at that point − 0.25 (attic walls) |
+  | `fixedHeight` | floor + 1.025 |
+
+  A sixth case gives floor + 0.75, and which wall types use it wasn't traced. When walls are cut down, the faces are built at a constant short height instead (**Inferred** from the switch).
+- **Cap.** A quad across the wall end, with normal −d.
+- **Top strip.** A 6-vertex hexagon joining both faces' top edges, with normal +Z. Where three or more walls meet, a polygon fan covers the junction.
+
+UVs (UV0 pattern, UV1 mask, UV2 lot light map):
+- **Pattern U** is 0, 0.5, 1 from start to end, at the bottom and the top alike, whatever the segment's length. A diagonal wall stretches one texture √2 wide, and mitred corner vertices still get 0 or 1. U runs left to right as seen from either side, so neither face is mirrored.
+- **Pattern V** spans 3.0 units per texture height and tiles. The wall type picks the anchor:
+  - top-anchored: V = h/3 at the bottom, where h is the wall's height at that vertex, and 0 at the top. On sloped ground the extra height repeats the texture downwards. When walls are cut down, the top's V is (full h − cut h)/3, so the lower part of the pattern shows. `floorToFloorBasedCeiling` walls add 0.05.
+  - bottom-anchored: V = 1 at the bottom and 1 − h/3 at the top.
+
+  On a flat full-height wall both anchors give V = 1 at the bottom and 0 at the top. Which wall types anchor at the top isn't mapped; `requiresFlatTop` is the guess (**Inferred**).
+- **Cap UVs:** U runs from 1 − thickness to 1, the right edge of the pattern, with the face's V.
+- **Mask UVs:** U is the pattern's U extended by the mitre: (mitre offset · d)/|d|² at the start, 1 plus the same at the end. V is always bottom-anchored. The top strip samples the mask 0.01 below the top, so a cut-out that reaches the top also cuts the top strip.
+- **Top-strip UVs:** `wall_top` is mapped by world XY, one texture per tile. UV2 is pinned near (1, 1) of the light map.
 
 ## Lighting
 
@@ -339,12 +370,22 @@ The mask always fits one segment (at worst about 1/128 larger than the raw mask)
 - **Floor scales** (offered floors): 619 at 1, 79 at 2, 13 at 5, a few others (**Verified**).
 - **Texture sizes:** floors 256² or 512² (one tile at scale 1); walls 256×512; paints 4×4 solid swatches.
 - **Floor geometry in a lot:** four triangles per tile, one per quarter, which is how diagonal floors work.
-- **Wall geometry:** six vertices per segment, bent at the midpoint on slopes.
+- **Wall geometry:** six vertices per face, bent at the midpoint on slopes, plus caps and a top strip ([Wall geometry](#wall-geometry)).
 - **Wall masks:** door and window `_wallmask` TXMTs sit next to their objects, named with tile offsets and directions.
 
 For previews:
 - **2D:** the texture, drawn at the floor scale for floors.
 - **3D:** a 2×2-tile floor patch, or a short wall corner with the texture on both faces and `wall_top` on top.
+
+Wall preview recipe (flat floor at z = 0, h = 3, thickness t = 0.15, pattern UV0 only):
+- **Straight segment** (0,0) → (1,0): `n` = (0,−1,0), so side A lies at y = −t/2.
+  - Side A vertices, as (x, y, z) with (u, v): (0,−t/2,0) (0,1); (0.5,−t/2,0) (0.5,1); (1,−t/2,0) (1,1); (1,−t/2,3) (1,0); (0.5,−t/2,3) (0.5,0); (0,−t/2,3) (0,0).
+  - Triangles (0,1,4) (4,5,0) (1,2,3) (3,4,1), counter-clockwise seen from −y.
+  - Side B is the same recipe on (1,0) → (0,0): y = +t/2, with u = 0 at x = 1.
+- **Diagonal segment** (0,0) → (1,1): `n` = (1,−1,0)/√2, faces offset by ±(t/2)·n. The same six u and v values apply, so the texture stretches √2 wide.
+- **Free end:** quad (side B bottom, side A bottom, side A top, side B top) with u = 1 − t, 1, 1, 1 − t and the face's v.
+- **Top:** hexagon of the six top-edge points at z = 3, with `wall_top` at uv = world xy.
+- **Corners:** mitre each face's end point to the intersection of the two faces' offset lines, keeping u at 0 or 1.
 
 ## Proposed design
 
@@ -389,4 +430,6 @@ Each with what would settle it:
 
 1. Whether the thumbnail rig, which has no ambient light, uses plain `colour × intensity` (the lot formula with ambient 0), and whether objects receive the `Sims`-group eyefill. Settle by logging the constants while a buy-mode thumbnail renders.
 2. MMAT run time: how an object's state picks the `objectStateIndex` variant, and the order of swatches in design mode. Settle with RE of the material-state code behind primitive `0x6D` and the swatch panel.
-3. The wall UV generator and diagonal walls. Settle with RE of the wall mesh builder or a capture of a wall's vertex buffer.
+3. Wall UVs and diagonal walls are settled statically ([Wall geometry](#wall-geometry)). Still inferred: which wall types anchor V at the top, the standard thickness value, which wall types use the 0.75 height, and the constant height used when walls are cut down. Settle in one scratch lot that has a sloped foundation wall, an attic wall under a gable, a diagonal wall, a free-standing wall end and a door, all with a gridded test pattern:
+   - Dump the 0x2A0-byte vertex block that `WallGeom_BuildSegmentVerts` writes for each wall (debugger breakpoint at its return; addresses in `docs/local/r5/`). It gives positions, thickness and all three UV sets directly.
+   - Compare screenshots: does the grid stay aligned with the wall top on the slope and under the gable, stretch √2 on the diagonal, and show the pattern's right edge on the cap? Repeat with walls down.
