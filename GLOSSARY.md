@@ -21,7 +21,7 @@ One install paired with one user folder, which Plumb reads together.
 _Avoid_: installation profile
 
 **Scratch root**:
-A temporary copy of the user folder that Plumb runs the game on, so play and tests never touch the real one.
+A temporary copy of the user folder that in-game tests, and runs asked to be isolated, start the game on.
 _Avoid_: test profile
 
 **Package**:
@@ -75,7 +75,7 @@ Third-party content the game loads: one package in the user folder, or a known g
 _Avoid_: hack (as a general term), project
 
 **Project**:
-A folder of text and asset files under git with a `mod.toml`, which builds one mod.
+A folder of text and asset files with a `mod.toml`, often a git repository, which builds one mod.
 _Avoid_: mod, workspace, package
 
 **Source tree**:
@@ -134,15 +134,15 @@ _Avoid_: file hash, checksum
 
 **Patch**:
 A project that overrides a dependency mod's resources, and so must load after it.
-_Avoid_: fix (for the project kind), compatibility mod
+_Avoid_: compatibility mod
 
 **Conflict**:
 Two or more mods holding copies of one key, where only one wins.
 _Avoid_: collision (in UI copy)
 
-**Adopt**:
-Turning an installed mod into a project whose deployment replaces that mod's package.
-_Avoid_: edit in place, import
+**Import**:
+Converting an installed package into a project, one way: a fix on top of it (a patch), or a project whose deployment replaces it.
+_Avoid_: adopt, edit in place; import for an asset (that is adding it)
 
 ## Working
 
@@ -183,14 +183,14 @@ _Avoid_: issue, lint (in UI copy)
 Turning a project's source trees into packages.
 
 **Deploy**:
-Copying a project's built packages into the user folder's `Downloads`, marked as the project's.
+Bringing a project's build up to date and copying its packages into the project's folder in the user folder's `Downloads`, marked as the project's.
 _Avoid_: install, publish
 
 **Deployment**:
 A project's packages as deployed, with the marker naming the project.
 
 **Play**:
-Building a project and starting the game on a scratch root with it.
+Deploying a project and starting the game.
 _Avoid_: test run
 
 **Working copy**:
