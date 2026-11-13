@@ -124,9 +124,56 @@ So every `.package` anywhere under the user-data root loads: `Downloads`, `Colle
 - Loading happens once per game start. The simulator service creates the Lua state at startup, and the scripts load when the startup sequence reaches the point where the neighbourhood manager exists (message `0xCD`). Loading a lot or neighbourhood doesn't reload them, so a changed script needs a restart. **Confirmed** for the trigger; **inferred** that nothing reloads them later, so globals a script changes keep their values until the game exits.
 - Primitive `0x7E` with inline source (operand bit `0x01` clear) runs an STR# entry's description as Lua, under the global name `<entry string>_0x<group>`. The group is the one the operand resolved to: the object's private group, its semiglobal group, or `0x7FD46CD0`. **Confirmed** (`lua_ScriptManager_RunPrim7E`).
 
+## Game-folder mods
+
+Why some mods ask for the install folder (CEP, the "buyable rewards" patches in `Res/Catalog/Bins`), and what a package kind needs to know to pick a deploy path. Sources: the engine, a live capture of package registration on scratch user data, the contents of CEP's files in the surveyed UC install ([r2-game-folder-mods.md](r2-game-folder-mods.md)) and the mods' public pages ([CEP v7.0d](https://db.modthesims.info/d/280365/outdated-the-quot-cep-quot-v-7-0d-31-dec-2007.html), [Buyable Aspiration & Career Rewards](https://modthesims.info/d/374017)). No in-game test of an install placement exists: the harness has no catalogue UI and Plumb never writes the install. **Confirmed** is RE, the load-order tests above or package contents; the mods' reasons are **inferred**.
+
+### What the install has that Downloads doesn't
+
+- **Position.** Install packages register before every user package, so a key that both hold resolves to the user copy. A key only one holds behaves the same from either. **Confirmed.**
+- **Folders.** `Overrides/` and `ObjectScripts/` (Lua), the newest-pack-only folders, and under `Res/Catalog` the `Materials/` folder (each `materials.package` is opened by the material store at start-up), `Scripts/*.txt` (patterns, walls, fences as text), `Skins/`, `Patterns/` and the loose-file folders. The user root gets only the recursive package scan. Of these only Lua can't be had from Downloads at all, since the other resource kinds resolve by key. **Confirmed** from the path table and loaders above.
+- **`Catalog/` order.** It is read recursively for every pack, after `Objects/`, and later pack slots register later. A package in any pack's `Catalog/`, `Bins/` included, beats every Maxis copy of an object resource (`objects.package` too) and loses to everything user-side. UC's Fun with Pets (SP9) is the last slot, which is why UC instructions point at `Fun with Pets\SP9\TSData\Res\Catalog\Bins`. **Confirmed** by order; `plumb resource overrides` shows CEP's `Catalog/` packages winning over SP9's `objects.package` for the OFB windows' OBJDs and the WitchesLamps trees.
+- **Not different.** A Downloads OBJD loads and its object can be created, and a Downloads MMAT reaches the same material store ([r7-cloning.md](r7-cloning.md#colour-options)); both **confirmed in game**. The object definition loader takes every OBJD of the effective view (`objdef_LoadAll`) and the catalogue build step (`catalog_ObjdFilter`) filters loaded definitions by OBJD fields without testing which package holds them. **Confirmed** by reading.
+- **Registration flag.** `TSPersist_RegisterDBSegment` sets a per-segment flag, and it does not separate install from user packages: a live capture gave 1 for every pack's `Catalog/Materials/materials.package` and some `Text/` packages, 0 for the `ui.package` copies and `WantTuning.package` (**confirmed**). What its three conditions test is unread (two are SecuROM stubs). The custom-content scan (`objdef_ScanCustomContent`) selects packages through another interface method whose result is unidentified, so **whether the engine marks Downloads packages as custom content is not shown.** Community pages say the game stars them in the catalogue (**inferred**).
+- **Capture pitfall.** Attaching `cdb` to a game that has `plumb-debugger.asi` loaded crashed it after `Catalog/Skins/FaceInfo.package` (a break instruction in memory the plugin loaded, then an access violation; the cause is **inferred**). Use the plugin's own channel, or ask before moving it out of `TSBin/mods`.
+
+### CEP
+
+The surveyed install holds four CEP parts:
+
+| Part | Where | Holds | Behaviour |
+|---|---|---|---|
+| `_EnableColorOptionsGMND.package` | `Downloads/` | 787 GMND, 40 MMAT, a few TXMT and TXTR | overrides Maxis GMNDs |
+| `zCEP-EXTRA/CEP-EXTRA_*.package` | user root | 25 files of scenegraph and code (GMND, GMDC, SHPE, TXMT, CRES, BHAV, STR#) | overrides |
+| `_EnableColorOptionsMMAT.package` | `Res/Sims3D` | 771 MMATs, all in the package's local group | adds swatches |
+| `CEP-EXTRA_*.package` | `Res/Catalog` | 14 files: MMATs plus whole fixed objects (OBJD, BHAV, STR#, GLOB, ...) | adds, and overrides OBJDs and trees |
+
+Ten of the 14 game-folder files share a file name with a Downloads file, so they share a local group; none of the Downloads files read holds a local-group resource, so they don't collide. **Confirmed** (package contents).
+
+Why the game-folder parts:
+
+- **MMATs, ordering (inferred).** The material store keeps the first MMAT with a given objectGUID, model, subset and name, drops later ones, and keeps them in read order ([small-resources.md](../formats/small-resources.md#mmat)). CEP's 837 MMATs are new keys, 716 of them `defaultMaterial`, for 618 objects; 155 of those objects already have Maxis MMATs and 34 CEP MMATs repeat a Maxis one exactly. In the game folder they register before every user MMAT; in Downloads `_Enable...` sorts after the letters, so last. That is the only difference the engine has for them. The enumerator that reads all MMAT keys, and what read order decides (swatch order, the default), was not traced. In this install no Downloads MMAT names a CEP object (0 of 158), so the order has no visible effect here. A Downloads placement works: the CEP v7 and v8 pages tell users to put the `.package` files in Downloads, and the game-folder parts come from its installer and from repacks. **No engine reason that forces the install was found.**
+- **Fixed objects (confirmed mechanism).** `CEP-EXTRA_2storyOFBColumn` carries an object (group `7F2ADA66`) that the newest pack's `objects.package` lacks, and the OFB windows and WitchesLamps files replace OBJDs, BHAVs and STR#s. In `Catalog/` they beat `objects.package`; from Downloads they would as well.
+- **`Overrides/`.** Mansion & Garden's `Overrides.package` replaces the OBJD that `CEP-EXTRA_ComputerTeen` ships, since that stage runs after the main pass, so a CEP OBJD can lose to the install's own override stage whichever folder it is in.
+
+### The Bins patches
+
+They aren't installed here, so their contents come from the author's page: one patch per pack combination (University, no University, Seasons only, base game, Castaway), made after Bon Voyage broke custom collections for objects that aren't buyable. They add the aspiration and career reward objects to the catalogue (Miscellaneous or Hobbies, price zero or the aspiration cost, community and residential lots). The author says "DO NOT install the patch files in the Download directory" and that lots built with them can be uploaded "without the use of any custom content" and stay valid when the patch is removed. **Contents inferred:** OBJD edits (catalogue sort flags, price, placement) per object; the page names no resource types.
+
+- **From Downloads?** Loading gives no reason they'd fail: OBJDs come from the effective view and a Downloads OBJD overrides an install one (**confirmed**), and the catalogue step doesn't look at the package. So they would very likely apply (**inferred**, untested in game). The cost the author names is the custom-content mark on lots (**inferred**, mechanism not found). Position differs too: in `Bins/` a patch loads before every Downloads mod, which can then override it; from Downloads it beats mods sorted before it.
+- **Per pack combination.** An OBJD for an object the installed packs lack makes an invisible, unavailable catalogue entry (the page's own bugfix note). That is true from either folder.
+
+### For a deploy path
+
+- Downloads is right for everything that overrides by key and for MMATs, and is where Plumb writes ([editor-design.md](../editor-design.md#guard-rails)).
+- Only Lua (the newest pack's `ObjectScripts.package`) needs the install. A package kind that needs it can't deploy; it exports the file and says where it goes.
+- "Load before the user's other mods", which is what CEP's and the Bins patches' placement buys, is available without the install: a user-root folder that sorts before `Downloads`, such as `Collections/`, registers earlier (**confirmed**, root folders register in listing order; tested with a folder that sorts after `Downloads`). Nothing was tested with non-collection resources in `Collections/`.
+- A kind that must count as game content (the Bins patches) has no verified Downloads equivalent until the custom-content mark is identified; it should say Plumb can't deploy it rather than guess.
+
 ## Open questions
 
 - What the naming setting `0` for packages in the `Sims3D`/`3D` path list changes, and how `.files` and `.sgfiles` folders, which get no group mappers, resolve local keys.
 - Whether Groups.cache lets the game skip reading a package's index.
 - What fills the per-file exclusion set, and which file holds the listing cache.
+- Game-folder mods: what the custom-content mark is and whether it follows the folder; what the MMAT read order decides; whether a Bins patch from Downloads yields the same catalogue entries. They need a catalogue UI or lot-save check, and a way to place a package in game content without writing the install (a scratch `ep<N>dir` or `TS2DownloadsDir`).
 - In-game tests still to do: the same file name in two folders (shared local group); a `.files` folder overriding a package; two bonus bundles that share `OBJD FFFFFFFF 000041A7` both appearing in Buy mode and each running its own trees. The first two need packages with local-group resources or a loose-file layout, which the test generator doesn't make yet.
