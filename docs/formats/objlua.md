@@ -7,7 +7,7 @@ Two resource types, introduced with Nightlife:
 | `0x9012468B` | OLUA | `.objLua` | Object script: a named chunk run on demand (e.g. by primitive 0x7E) |
 | `0x9012468A` | GLUA | `.globalObjLua` | Global script: loaded once into the shared Lua state, defines libraries/classes (e.g. `GlobalObjManager`, `Neighbor`, `Motives`) |
 
-The payload is a standard **Lua 5.0** precompiled chunk. The `lua50` crate reads and writes it byte-exact and disassembles it; `plumb_resources::Olua` is the container. `plumb resource read` shows an OLUA or GLUA resource as that disassembly (listing format in the `lua50::disasm` module docs), while `plumb unpack` still writes the resource raw. The toolchain does not decompile chunks (Lua is handled via externs and `.lua` sources).
+The payload is a standard **Lua 5.0** precompiled chunk. The `lua50` crate reads and writes it byte-exact, disassembles it and decompiles it; `plumb_resources::Olua` is the container. `plumb resource read` shows an OLUA or GLUA resource as decompiled source (`--syntax disasm` for the instruction listing, whose format is in the `lua50::disasm` module docs; the listing is also what a chunk the decompiler cannot read shows, with where it stopped in the note), while `plumb unpack` still writes the resource raw.
 
 Sources: SimPE `external/SimPE/fullsimpe/SimPe Extended Filehandlers/OLuaWrapper.cs` (container + a full Lua 5.0 chunk parser/disassembler), `ObjLuaLoader.cs` (loose-file loader), `OLuaOperators.cs` (opcode table), and the expansion flags in `fullsimpe/__Data/expansions.xreg`. **UC** marks facts from a spot check of the Ultimate Collection install (3,995 OLUA and 646 GLUA resources in the `ObjectScripts.package` files, plus the loose files in Nightlife).
 
@@ -68,6 +68,21 @@ SimPE writes every string with length `len + 1` and a NUL, even an empty or abse
 - Instruction words with an opcode of 35 or more are kept as raw words.
 - Stripping (`Chunk::strip`) is `luac -s`: sources become `=(none)` and debug arrays are emptied.
 - Constant operands (RK) of 250 and above index the constant table at `x - 250`, so a function with more than 250 constants loads the rest with `LOADK`; `SETLIST` stores 32 items per instruction.
+
+### The decompiler
+
+`lua50::decompile` writes source that `luac -s` of Lua 5.0.3 compiles back to the chunk's bytes. `plumb survey lua --oracle <luac>` checks that for every distinct chunk of the install: all 645 compile to identical bytes. Source forms that give the same bytes are interchangeable, so it writes the plainer one.
+
+`luac` is a one-pass compiler, so the decompiler reads the shapes it emits instead of analysing a general control-flow graph:
+
+- **Registers.** The active locals take the first registers and a statement's temporaries the ones above, each freed as the instruction using it is coded. A value written to the first free register is a temporary on a virtual stack until the code shows it is a local: it is read out of stack order, twice or as a copy of a local (which the compiler would not copy), a statement completes above it, the registers the following code uses leave its register occupied, or the block ends.
+- **Conditions.** A run of `EQ`, `LT`, `LE` or `TEST` with their `JMP`s is a graph of nodes with two exits each; neighbours sharing exits merge into `and`, `or` and `not` forms. The same run is an `if`, `while` or `until` condition, or an expression computed into a register: tests copy the register they test, the last operand is a leaf, and a comparison becomes a boolean through a `LOADBOOL` pair. Which one it is follows from the registers: a value that lands where the leaf pushes and is used afterwards is an expression.
+- **Statements.** `if` with an else is a forward `JMP` ending the block (`luac` emits it even after `return`); `while` is a `JMP` to a condition coded after the body; `repeat` has no marker at its start, only a conditional jump back; numeric `for` is `SUB A A A+2; JMP` to a `FORLOOP`; generic `for` is `TFORPREP` to a `TFORLOOP`; `break` is a jump to the loop's end.
+- **Jump threading.** A jump pending at the next emitted `JMP` is sent to that jump's target, so the exits of an `if` that ends a block, or sits before a `break` or a `while`, land past the block. The decompiler ends the block at the `JMP` they were sent past.
+- **Constructors.** Fields written `[k] = v` are not counted in the hash size `NEWTABLE` gets, so a table is written with as many `name = v` fields as its size says and the rest as `["k"] = v` or, for a local, as assignments after it.
+- **Layout.** `luac -s` keeps each function's starting line, so the text puts every function on the line it started on, adding blank lines where the original had more than the layout needs. When the original packed more lines than the layout can match, tables and the functions in expressions go on one line, then every statement. The header comment (`-- OLUA <name>`) goes first unless a function starts on line one, and last then.
+
+Locals are named `l1`, `l2`, parameters `a1`, `a2`; a nested function appends `_<depth>` to the names it declares so they never shadow the upvalues it uses. Nothing else is prettified: `a.b` for identifier keys, `function T.f(a1)` and `local function`, `elseif` and `a ~= b` are the only forms that differ from the bytes' literal reading.
 
 ## Keys and naming
 
