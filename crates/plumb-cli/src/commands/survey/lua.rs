@@ -4,7 +4,7 @@
 //! chunk, and counts what the chunks hold. A chunk the reader rejects is reported by its error,
 //! not skipped.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -15,6 +15,7 @@ use plumb_resources::Olua;
 use rayon::prelude::*;
 use serde::Serialize;
 
+use super::luadec::{self, ChunkData};
 use super::{fmt_map, merge_hist};
 use crate::config::Config;
 use crate::corpus::{self, PackageFile};
@@ -54,6 +55,8 @@ struct Findings {
     versions: BTreeMap<u32, usize>,
     /// Distinct chunks by content hash of the chunk bytes.
     chunks: BTreeMap<u128, ChunkStats>,
+    /// The bytes, names and liveness of each distinct chunk, for the decompiler.
+    data: BTreeMap<u128, ChunkData>,
     /// Container or chunk errors by kind and source, as reported.
     rejected: BTreeMap<String, usize>,
     /// Reads that didn't write back to the same bytes.
@@ -80,6 +83,17 @@ impl Findings {
         for (hash, stats) in other.chunks {
             self.chunks.entry(hash).or_insert(stats);
         }
+        for (hash, data) in other.data {
+            match self.data.get_mut(&hash) {
+                Some(mine) => {
+                    mine.names.extend(data.names);
+                    mine.live |= data.live;
+                }
+                None => {
+                    self.data.insert(hash, data);
+                }
+            }
+        }
         merge_hist(&mut self.rejected, other.rejected);
         self.round_trip_mismatches += other.round_trip_mismatches;
         for e in other.examples {
@@ -93,7 +107,7 @@ impl Findings {
     }
 }
 
-pub fn run(config: &Config, out_dir: &Path) -> Result<()> {
+pub fn run(config: &Config, out_dir: &Path, oracle: Option<&Path>) -> Result<()> {
     let files = corpus::collect(config);
     let mut loose = Vec::new();
     for installed in install::find_uc_packs(&config.game_dir) {
@@ -110,23 +124,40 @@ pub fn run(config: &Config, out_dir: &Path) -> Result<()> {
         }
     }
 
+    // The newest pack's script package is the one whose scripts the game runs.
+    let newest = install::find_uc_packs(&config.game_dir)
+        .last()
+        .map(|p| p.pack.code.to_owned())
+        .unwrap_or_default();
     let mut found = Findings::default();
-    let from_packages: Vec<Findings> = files.par_iter().map(survey_package).collect();
+    let from_packages: Vec<Findings> = files.par_iter().map(|f| survey_package(f, &newest)).collect();
     let from_loose: Vec<Findings> = loose.par_iter().map(survey_loose).collect();
     for f in from_packages.into_iter().chain(from_loose) {
         found.merge(f);
     }
 
     std::fs::create_dir_all(out_dir)?;
-    let summary = Summary::of(&found);
+    let decompiled = luadec::run(&found.data, oracle, out_dir)?;
+    let mut summary = Summary::of(&found);
+    summary.mismatches += decompiled.live_failures;
+    if decompiled.live_failures > 0 {
+        summary.verdict = "fail";
+    }
+    summary.decompile = Some(&decompiled);
     std::fs::write(out_dir.join("lua.json"), serde_json::to_string_pretty(&summary)?)?;
-    let md = report(&summary) + &super::skipped_section(&found.skipped);
+    let md =
+        report(&summary) + &luadec::report(&decompiled, oracle.is_some()) + &super::skipped_section(&found.skipped);
     std::fs::write(out_dir.join("lua.md"), &md)?;
     println!("{md}");
-    super::verdict(&found.skipped, found.mismatches())
+    super::verdict(&found.skipped, summary.mismatches)
 }
 
-fn survey_package(file: &PackageFile) -> Findings {
+fn survey_package(file: &PackageFile, newest: &str) -> Findings {
+    let live = file.source == newest
+        && file
+            .relative_path()
+            .to_ascii_lowercase()
+            .ends_with("objectscripts/objectscripts.package");
     let mut found = Findings::default();
     let package = match Package::open(&file.path) {
         Ok(package) => package,
@@ -166,7 +197,14 @@ fn survey_package(file: &PackageFile) -> Findings {
             found.round_trip_mismatches += 1;
             found.example(format!("container round trip: {context}"));
         }
-        examine(&mut found, &file.source, &olua.chunk, &context);
+        examine(
+            &mut found,
+            &file.source,
+            &olua.chunk,
+            &context,
+            &String::from_utf8_lossy(&olua.name),
+            live,
+        );
     }
     found
 }
@@ -182,7 +220,12 @@ fn survey_loose(file: &PackageFile) -> Findings {
     };
     found.counts.entry(file.source.clone()).or_default().loose += 1;
     let context = format!("{} {}", file.source, file.relative_path());
-    examine(&mut found, &file.source, &data, &context);
+    let name = file
+        .path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    examine(&mut found, &file.source, &data, &context, &name, false);
     found
 }
 
@@ -192,7 +235,7 @@ fn reject(found: &mut Findings, source: &str, what: &str, error: &str, context: 
 }
 
 /// Reads, rewrites and lists one chunk, and records what it holds the first time it is seen.
-fn examine(found: &mut Findings, source: &str, bytes: &[u8], context: &str) {
+fn examine(found: &mut Findings, source: &str, bytes: &[u8], context: &str, name: &str, live: bool) {
     let chunk = match Chunk::read(bytes) {
         Ok(chunk) => chunk,
         Err(e) => {
@@ -215,10 +258,17 @@ fn examine(found: &mut Findings, source: &str, bytes: &[u8], context: &str) {
         found.round_trip_mismatches += 1;
         found.example(format!("empty listing: {context}"));
     }
-    found
-        .chunks
-        .entry(xxhash_rust::xxh3::xxh3_128(bytes))
-        .or_insert_with(|| stats(bytes.len(), &chunk));
+    let hash = xxhash_rust::xxh3::xxh3_128(bytes);
+    found.chunks.entry(hash).or_insert_with(|| stats(bytes.len(), &chunk));
+    let data = found.data.entry(hash).or_insert_with(|| ChunkData {
+        bytes: bytes.to_vec(),
+        names: BTreeSet::new(),
+        live: false,
+    });
+    data.live |= live;
+    if !name.is_empty() {
+        data.names.insert(name.to_owned());
+    }
 }
 
 fn stats(bytes: usize, chunk: &Chunk) -> ChunkStats {
@@ -259,7 +309,7 @@ fn stats(bytes: usize, chunk: &Chunk) -> ChunkStats {
 
 /// The report: what was read, what the distinct chunks hold, what failed.
 #[derive(Debug, Serialize)]
-struct Summary {
+struct Summary<'a> {
     package_resources: usize,
     loose_files: usize,
     distinct_chunks: usize,
@@ -284,6 +334,7 @@ struct Summary {
     examples: Vec<String>,
     skipped: Vec<String>,
     verdict: &'static str,
+    decompile: Option<&'a luadec::DecompileSummary>,
 }
 
 #[derive(Debug, Serialize)]
@@ -293,8 +344,8 @@ struct ChunkRange {
     total: usize,
 }
 
-impl Summary {
-    fn of(f: &Findings) -> Summary {
+impl Summary<'_> {
+    fn of(f: &Findings) -> Summary<'static> {
         let sum = |g: fn(&Counts) -> usize| f.counts.values().map(g).sum::<usize>();
         let mut s = Summary {
             package_resources: sum(|c| c.olua + c.glua),
@@ -327,6 +378,7 @@ impl Summary {
             } else {
                 "fail"
             },
+            decompile: None,
         };
         for c in f.chunks.values() {
             *s.main_sources.entry(c.source.clone()).or_default() += 1;
@@ -344,7 +396,7 @@ impl Summary {
     }
 }
 
-fn report(s: &Summary) -> String {
+fn report(s: &Summary<'_>) -> String {
     let mut md = String::new();
     let w = &mut md;
     writeln!(w, "# Lua survey\n").unwrap();
@@ -422,20 +474,27 @@ mod tests {
     #[test]
     fn counts_distinct_chunks_and_rejects_the_rest() {
         let mut found = Findings::default();
-        examine(&mut found, "EP3", CHUNK, "a");
-        examine(&mut found, "EP4", CHUNK, "b");
+        examine(&mut found, "EP3", CHUNK, "a", "Script", true);
+        examine(&mut found, "EP4", CHUNK, "b", "Script", false);
         assert_eq!((found.chunks.len(), found.mismatches()), (1, 0));
         let stats = found.chunks.values().next().unwrap();
         assert_eq!((stats.protos, stats.max_depth, stats.protos_with_debug_info), (8, 4, 0));
         assert_eq!(stats.opcodes["CLOSURE"], 7);
         assert_eq!(stats.source, "=(none)");
 
-        examine(&mut found, "Downloads", &CHUNK[..CHUNK.len() - 1], "c");
-        examine(&mut found, "Downloads", b"\x1bLuaQ", "d");
+        examine(&mut found, "Downloads", &CHUNK[..CHUNK.len() - 1], "c", "", false);
+        examine(&mut found, "Downloads", b"\x1bLuaQ", "d", "", false);
         assert_eq!(found.mismatches(), 2);
         assert_eq!(found.rejected["Downloads chunk: chunk ends early"], 1);
         assert!(found.examples.iter().any(|e| e.contains("not a Lua 5.0 chunk")));
         let summary = Summary::of(&found);
         assert_eq!((summary.distinct_chunks, summary.verdict), (1, "fail"));
+
+        // The distinct chunk keeps its names and whether the newest pack holds it, and
+        // decompiles.
+        let data = found.data.values().next().unwrap();
+        assert!(data.live && data.names.contains("Script"));
+        let done = luadec::run(&found.data, None, Path::new("unused")).unwrap();
+        assert_eq!((done.chunks, done.decompiled, done.live_failures), (1, 1, 0));
     }
 }
