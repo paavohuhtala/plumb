@@ -22,7 +22,7 @@ PlumbEd reads the whole game and every installed mod. This document covers how i
 A project is a folder with `mod.toml` and one or more source trees. A folder with only `package.toml` opens as a project with one tree, named after the folder.
 
 ```
-fridge-tuning/
+bed-tuning/
 ├── mod.toml
 ├── package/            # source tree: package.toml, objects/, semiglobals/, global/, assets/
 ├── .plumb/             # gitignored: project.sqlite, cache/, bases/, deploys.toml, located.toml
@@ -30,14 +30,14 @@ fridge-tuning/
 ```
 
 ```toml
-name = "Fridge tuning"
-id = "fridge-tuning"              # stable; used in deploy markers and sidecars
+name = "Bed tuning"
+id = "bed-tuning"                 # stable; used in deploy markers and sidecars
 version = "1.0.0"
 authors = ["…"]
 
 [[package]]                       # one per output; a project with one tree may omit the array
 tree = "package"
-output = "FridgeTuning.package"
+output = "BedTuning.package"
 
 [dependencies]
 packs = ["seasons"]               # the base game is always included
@@ -49,7 +49,7 @@ version = "1.2"
 content = "4f1c9a0e…"             # package content digest, 32 hex digits
 
 [deploy]
-folder = "Fridge tuning"          # Downloads/<folder>/; defaults to the project name
+folder = "Bed tuning"             # Downloads/<folder>/; defaults to the project name
 order = "auto"                    # auto | late | "<prefix>"
 ```
 
@@ -137,12 +137,12 @@ In Your game with a project open, the project's keys take the load position its 
 
 **Edit this.** Every read-only resource, entity part or form has a lock bar naming its source ("Maxis, Seasons" or "Mod: FairTV.package") with one button, **Edit…**. Typing into a read-only field opens the same popover, carrying that edit with it. The popover has three parts.
 
-1. **Into**: the workspace project, recent projects, or *New project…* named after the entity ("Fridge tuning"). New project is the default with no project open.
+1. **Into**: the workspace project, recent projects, or *New project…* named after the entity ("Bed tuning"). New project is the default with no project open.
 2. **As**:
-   - **Override** (default) forks the resource under its own key into the project's override folder. A reach line states who it affects: "Changes every object using FridgeGlobals (7)" or "Used by 2 materials of 1 object". When the copy comes from a mod, the popover says "Patch of Bookshelf.package"; the mod becomes a dependency by digest, and its copy is forked.
+   - **Override** (default) forks the resource under its own key into the project's override folder. A reach line states who it affects: "Changes every bed using BedGlobals" or "Used by 2 materials of 1 object". When the copy comes from a mod, the popover says "Patch of Bookshelf.package"; the mod becomes a dependency by digest, and its copy is forked.
    - **Clone** opens the clone wizard with this part pre-forked. It is offered only for an object's own resources; on a semi-global or global resource it is disabled with "Only objects and their parts".
    - **Import the mod** (Downloads mods only) opens the import dialog with *Replace the installed package* selected; Override on a mod's copy is already the fix on top.
-3. **Apply** runs one transaction: it creates the project if needed, forks, and applies the pending field edit. A notice follows, "Forked BCON 0x2010 into Fridge tuning", with Undo. When the fork writes more than one file (*Extract*, a clone, an object's strings in several tables), the popover first shows the file plan from the dry run.
+3. **Apply** runs one transaction: it creates the project if needed, forks, and applies the pending field edit. A notice follows, "Forked BCON 0x2000 into Bed tuning", with Undo. When the fork writes more than one file (*Extract*, a clone, an object's strings in several tables), the popover first shows the file plan from the dry run.
 
 "Copy as override" works from every row of an override stack, not only the winner: the Inspector's Overrides section has *Edit this copy…*, which forks a particular pack's or mod's copy. This is xEdit's *copy as override into*.
 
@@ -211,7 +211,7 @@ The **deploy chain** in the status bar is the one state a person tracks: *Proble
 
 - **Live check.** The daemon rebuilds the project in memory on every change, so Problems is always current. The package itself is written only by Build, Deploy or Play.
 - **Deploy** (Ctrl+Shift+B, the status bar or the project page) brings the build in `build/` up to date, then copies each package to `Downloads/<deploy folder>/` with a `plumb-deploy.toml` marker naming the project and the build hashes, and records the files in `.plumb/deploys.toml`. The first deploy of a project shows the target and asks. A redeploy after a rename removes the files it wrote before, if their hashes still match. *Deploy on save* is an application setting, off by default. *Undeploy* removes what the deploy wrote.
-- **Load-order check.** Each deploy places the build at its folder's scan position and consults the override stacks. Keys where an installed mod would win become a warning: "Nointeract.package loads after this and wins: your change won't apply in your game". A patch that would load before its base is an error. Both offer a rename naming the target, "Rename deploy folder to zz Cheaper food", applied only on the click or with `order = "late"`. An agent's deploy returns the same warnings.
+- **Load-order check.** Each deploy places the build at its folder's scan position and consults the override stacks. Keys where an installed mod would win become a warning: "Nointeract.package loads after this and wins: your change won't apply in your game". A patch that would load before its base is an error. Both offer a rename naming the target, "Rename deploy folder to zz No nightmares", applied only on the click or with `order = "late"`. An agent's deploy returns the same warnings.
 - **Play** deploys and starts the game (`plumb game run --project`). The game loads mods only from the user folder's `Downloads`, so Play deploys exactly as Deploy does, to the project's deploy folder. With the game already running, Play deploys and the chain says the change applies when the game restarts.
 
 ### Problems
@@ -405,7 +405,7 @@ Status is today's master, with the CLI and API counted (the web UI edits nothing
 4. Web: workspace picker, lock bar and Edit popover, Project view, Changes tab and change route, History, forms for OBJD, BCON and string tables, Problems with fixes, deploy chain.
 5. Deploy and undeploy with markers and the load-order check; Play (`game run --project`); `game test --project`.
 
-**First milestone, "Cheaper food".** On the fixture install, from PlumbEd: open the fridge's BCON, type a new value, and Apply creates the project "Cheaper food" with an override folder and one forked BCON. The field shows its override bar, Changes lists one change with its field diff, and Ctrl+Z restores the base and Ctrl+Shift+Z brings it back. A conflicting fixture mod produces the "loses in your game" warning. Deploy writes a temporary user folder's `Downloads/Cheaper food/` with a marker, and the deploy chain reads *Deployed*. The same steps work from the CLI (`plumb new`, `plumb override`, `plumb set`, `plumb deploy --user-dir`) and over MCP up to the build. Gate: project fixture tests, policy refusals for the Documents pattern, and the latency check over `references`, `callers`, `search` and `resources` with a 300-resource fixture project.
+**First milestone, "No nightmares".** On the fixture install, from PlumbEd: open BedGlobals' "SG - Tuning - General" (BCON 0x2000), type 0 into "Nightmare Freq. %" (5 in the base game), and Apply creates the project "No nightmares" with an override folder and one forked BCON. The field shows its override bar, Changes lists one change with its field diff, and Ctrl+Z restores the base and Ctrl+Shift+Z brings it back. A fixture mod overriding the same table, as real bed tweaks do, produces the "loses in your game" warning. Deploy writes a temporary user folder's `Downloads/No nightmares/` with a marker, and the deploy chain reads *Deployed*. The same steps work from the CLI (`plumb new`, `plumb override`, `plumb set`, `plumb deploy --user-dir`) and over MCP up to the build. Gate: project fixture tests, policy refusals for the Documents pattern, and the latency check over `references`, `callers`, `search` and `resources` with a 300-resource fixture project.
 
 **Phase 2: cloning and mod-on-mod.** Clone wizard and object pages with inherited and forked parts; *Edit this copy…*, dependencies by digest and patch load order; drift, rebase and the three-way view; import, as a fix or replacing in preserve mode; VS Code buffers and `applyEdit`; the TTAB editor; career schema view; the agent deploy setting and MCP `deploy`.
 
