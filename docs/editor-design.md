@@ -64,7 +64,7 @@ An override is a project file whose key equals a key in the game or a dependency
   ```toml
   [fork]
   base = "7b469c1d0f6ae83c2a45b0d91e7f3342"
-  from = "bookshelf"              # omitted: the game (newest pack)
+  from = "bookshelf"              # omitted: the game's winning copy
   ```
 
 - **Override folder**: a group folder in the base's own group, `[inherit] object` or `group` in `group.toml` (with `mod = "<id>"` when the base is a dependency's). It builds overrides under the original keys. "Edit this" makes one when needed.
@@ -81,7 +81,7 @@ A clone is a group folder in a new group, with new GUIDs, inheriting from a base
 
 | Drift | Detected by | Fix |
 |---|---|---|
-| Base drift: the copy under a fork changed (a pack update, a new dependency version) | sidecar `base` against the current base hash | *Rebase* (`plumb rebase`) |
+| Base drift: the copy under a fork changed (a game-folder mod such as CEP replacing the winning game copy, a new dependency version) | sidecar `base` against the current base hash | *Rebase* (`plumb rebase`) |
 | Dependency drift: the installed dependency's digest differs from `mod.toml` | digest lookup | *Use this version*, which updates `content` and then shows base drift per file |
 | Deploy drift: the deployed files differ from the current build | `.plumb/deploys.toml` hashes against the build | *Deploy* |
 
@@ -129,10 +129,10 @@ In Your game with a project open, the project's keys take the load position its 
 
 1. **Into**: the workspace project, recent projects, or *New project…* named after the entity ("Fridge tuning"). New project is the default with no project open.
 2. **As**:
-   - **Override** (default) forks the resource under its own key into the project's override folder. A reach line states who it affects: "Changes every object using FridgeGlobals (6)" or "Used by 2 materials of 1 object". When the copy comes from a mod, the popover says "Patch of Bookshelf.package"; the mod becomes a dependency by digest, and its copy is forked.
-   - **Clone** (objects and their parts) opens the clone wizard with this part pre-forked.
+   - **Override** (default) forks the resource under its own key into the project's override folder. A reach line states who it affects: "Changes every object using FridgeGlobals (7)" or "Used by 2 materials of 1 object". When the copy comes from a mod, the popover says "Patch of Bookshelf.package"; the mod becomes a dependency by digest, and its copy is forked.
+   - **Clone** opens the clone wizard with this part pre-forked. It is offered only for an object's own resources; on a semi-global or global resource it is disabled with "Only objects and their parts".
    - **In the mod itself** (Downloads mods only) opens adopt.
-3. **Apply** runs one transaction: it creates the project if needed, forks, and applies the pending field edit. A notice follows, "Forked BCON 0x1007 into Fridge tuning", with Undo. When the fork writes more than one file (*Extract*, a clone, an object's strings in several tables), the popover first shows the file plan from the dry run.
+3. **Apply** runs one transaction: it creates the project if needed, forks, and applies the pending field edit. A notice follows, "Forked BCON 0x2010 into Fridge tuning", with Undo. When the fork writes more than one file (*Extract*, a clone, an object's strings in several tables), the popover first shows the file plan from the dry run.
 
 "Copy as override" works from every row of an override stack, not only the winner: the Inspector's Overrides section has *Edit this copy…*, which forks a particular pack's or mod's copy. This is xEdit's *copy as override into*.
 
@@ -146,12 +146,14 @@ In Your game with a project open, the project's keys take the load position its 
 
 Every editor is built on one form layer. The daemon serves `ResourceForm { schema, values, base_values, changed, version, writable }` per resource. The schema comes from the same Rust form definitions that generate VS Code's TOML JSON schemas, and the web renders it with `web/src/ui/form/` (`Field`, `NumberField`, `FlagsField`, `EnumField`, `KeyField`, `GuidField`, `StringField`). Kind-specific editors wrap it.
 
-**Override markers** (Unity prefabs, Figma instances): in a forked resource, each field that differs from its base has a tangerine bar at the left and *Reset to base*, which writes the base value. A field whose base changed since the fork shows the new base value as a hint.
+**Override markers** (Unity prefabs, Figma instances): in a forked resource, each field that differs from its base has a tangerine bar at the left and *Reset to base*, which writes the base value. A field whose base changed since the fork shows the new base value as a hint. A forked resource's lock bar becomes a tinted "This project, overrides Maxis, base game" bar with *Revert…*.
+
+A fork's base is the winning game copy, game-folder mods included, so a fork of a resource CEP replaces names "CEP, game folder" as the copy beneath. Maxis packs don't change in the final game, so base drift on game content comes from game-folder mods.
 
 | Kind | Editor | Notes |
 |---|---|---|
 | OBJD, CTSS | The object page's Overview becomes a form: name, price, catalog flags, ratings, kind | `views/object/ObjectOverview.tsx` |
-| STR#, TTAs, CTSS text | String grid: rows are indices, columns languages. **Translate** mode shows a source and a target language with empty targets first, committing each cell on Enter and moving to the next empty one | Model and animation name tables (STR# `0x85`, `0x88`) are marked as names, not text. An override replaces the whole table, so the fork carries every language |
+| STR#, TTAs, CTSS text | String grid: rows are indices, columns languages. **Translate** mode shows a source and a target language with empty targets first, committing each cell on Enter and moving to the next empty one | Model and animation name tables (STR# `0x85`, `0x88`) are listed as Names and kept out of Translate mode: they are file names the game looks up, not text. An override replaces the whole table, so the fork carries every language |
 | BCON (+ TRCN) | Tuning table: index, label, value (decimal or hex), readers | Readers link to cross-references |
 | TTAB | Interaction list with a detail form: flags, guard and action tree pickers, autonomy, advertisements | *Add interaction* is one transaction |
 | GLOB | Semi-global picker in the object's Overview | |
@@ -176,7 +178,7 @@ Forms that create something with several required fields (a new interaction, a n
 - A row opens the change route, a field diff against the copy beneath with text and byte diffs as tabs (the existing `views/diff`). With drift it has three columns, base then, base now and this project, with *Take base* and *Keep mine* per field.
 - **Conflicts with your game**: installed mods that also override the project's keys, and where they load relative to the deploy folder, reusing `views/mods/ConflictList`.
 
-**History** is a bottom-panel tab listing the project's journal: time, origin (PlumbEd, an agent session's name, VS Code, CLI, external), label and files. Ctrl+Z undoes the latest transaction of this client's session, and Ctrl+Shift+Z redoes it, so an agent's or another tab's work is never undone by accident (Figma's multiplayer rule). Any entry can be undone from History. Undo refuses when a file changed since, naming the later entry. Edits from outside (VS Code saves, git, an agent's file tools) are journal entries labelled "External: retro.sasm" with *Restore previous*, which is JetBrains' Local History. Git is the long-term history: the project page shows the branch and "4 files changed since commit" with *Open in VS Code*. PlumbEd does not commit.
+**History** is a bottom-panel tab listing the project's journal: time, origin (PlumbEd, an agent session's name, VS Code, CLI, external), label and files. Ctrl+Z undoes the latest transaction of this client's session, and Ctrl+Shift+Z redoes it, so an agent's or another tab's work is never undone by accident (Figma's multiplayer rule). History lists newest first, and any entry can be undone from it; undone entries stay dimmed with *Redo*. Undo refuses when a file changed since, naming the later entry on the row itself: "Can't undo: tuning.toml changed since, in Set Fun to 6 at 14:49." Edits from outside (VS Code saves, git, an agent's file tools) are journal entries labelled "External: retro.sasm" with *Restore previous*, which is JetBrains' Local History. Git is the long-term history: the project page shows the branch and "4 files changed since commit" with *Open in VS Code*. PlumbEd does not commit.
 
 **External edits appear live.** When a project file changes, open views refetch and the tab shows a brief "Updated from disk". Selection and scroll stay. A file that doesn't parse keeps its last good parse in the views under a banner: "retro.sasm has 2 problems, showing the last version that read", with *Open in VS Code* at the first problem. A form edit to such a file is refused with the same banner.
 
@@ -186,7 +188,7 @@ The **deploy chain** in the status bar is the one state a person tracks: *Proble
 
 - **Live check.** The daemon rebuilds the project in memory on every change, so Problems is always current. The package itself is written only by Build, Deploy or Play.
 - **Deploy** (Ctrl+Shift+B, the status bar or the project page) builds, then copies each package to `Downloads/<deploy folder>/` with a `plumb-deploy.toml` marker naming the project and the build hashes, and records the files in `.plumb/deploys.toml`. The first deploy of a project shows the target and asks. A redeploy after a rename removes the files it wrote before, if their hashes still match. *Deploy on save* is an application setting, off by default. *Undeploy* removes what the deploy wrote.
-- **Load-order check.** Each deploy places the build at its folder's scan position and consults the override stacks. Keys where an installed mod would win become a warning: "Nointeract.package loads after this and wins: your change won't apply in your game". A patch that would load before its base is an error. Both offer *Rename deploy folder* with a proposed prefix (`zz `), applied only on the click or with `order = "late"`.
+- **Load-order check.** Each deploy places the build at its folder's scan position and consults the override stacks. Keys where an installed mod would win become a warning: "Nointeract.package loads after this and wins: your change won't apply in your game". A patch that would load before its base is an error. Both offer a rename naming the target, "Rename deploy folder to zz Cheaper food", applied only on the click or with `order = "late"`. An agent's deploy request repeats these warnings in its plan.
 - **Play** builds and runs the game on a scratch copy of the user data (`plumb game run --project`), never the real folder. Its menu picks what else is in the scratch Downloads: *Project only* (with its dependencies) or *With my mods* (the user's whole Downloads, hard-linked where the volume allows). Play needs no deploy, and agents may use it.
 
 ### Problems
