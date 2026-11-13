@@ -33,6 +33,7 @@ pub mod saves;
 pub mod source;
 pub mod text;
 pub mod thumbnail;
+pub mod vm_errors;
 pub mod workspace;
 
 use std::io::{BufRead as _, Write as _};
@@ -85,6 +86,18 @@ pub fn serve(setup: Setup, port: u16) -> Result<()> {
             loop {
                 every.tick().await;
                 sweeper.agents.sweep();
+            }
+        });
+
+        let watcher = ws.clone();
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(game::WATCH_EVERY);
+            loop {
+                every.tick().await;
+                let ws = watcher.clone();
+                let _ =
+                    tokio::task::spawn_blocking(move || game::watch_once(&ws, plumb_debugger_protocol::running_pipes))
+                        .await;
             }
         });
 

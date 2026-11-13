@@ -16,7 +16,13 @@ key: string | null,
 /**
  * The tree's name, when the index has the resource.
  */
-tree_name: string | null, node: number, 
+tree_name: string | null, 
+/**
+ * The group of the object definition whose tree table the tree was placed through, in hex as
+ * the tree route's `owner` takes it: set for a private or semi-global tree whose object is
+ * loaded, so that frame opens as that object's tree.
+ */
+owner: string | null, node: number, 
 /**
  * The node's 0-based line in the tree's disassembled `.sasm`.
  */

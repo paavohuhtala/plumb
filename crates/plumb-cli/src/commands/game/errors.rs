@@ -20,9 +20,13 @@ pub struct Errors {
 
 impl Errors {
     pub(super) fn run(self, cx: &Context) -> Result<()> {
-        let reply = game::fetch(&mut Pipe::new(self.request.process), &self.request)?;
-        let index = cx.setup()?.paths.open()?;
-        let errors = game::resolve(&index, &index.groups()?, reply)?;
+        let errors = match game::fetch(&mut Pipe::new(self.request.process), &self.request)? {
+            Some(reply) => {
+                let index = cx.setup()?.paths.open()?;
+                game::resolve(&index, &index.groups()?, reply)?
+            }
+            None => game::no_game(),
+        };
         Out { json: self.json }.print(&errors, game::text)
     }
 

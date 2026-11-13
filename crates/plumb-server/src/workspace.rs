@@ -68,6 +68,8 @@ pub struct Workspace {
     /// Held while the indexes are refreshed, so one refresh runs at a time.
     pub(crate) refreshing: Mutex<()>,
     pub events: broadcast::Sender<api::Event>,
+    /// The process IDs of the running games with the debugger plugin, as the watcher last saw them.
+    game_processes: Mutex<Vec<u32>>,
     /// The MCP sessions, which announce themselves on their own channel.
     pub agents: crate::agents::Agents,
     pub annotations: crate::annotations::Store,
@@ -110,6 +112,7 @@ impl Workspace {
             indexing: AtomicUsize::new(0),
             refreshing: Mutex::new(()),
             events: broadcast::channel(64).0,
+            game_processes: Mutex::new(Vec::new()),
             agents: crate::agents::Agents::default(),
             annotations,
             library,
@@ -278,6 +281,22 @@ impl Workspace {
         lock(&self.pool).clear();
         if let Err(e) = self.refresh_info() {
             eprintln!("reading index totals: {e:#}");
+        }
+    }
+
+    /// The running games with the debugger plugin, as the watcher last saw them.
+    pub fn game_processes(&self) -> api::GameProcesses {
+        api::GameProcesses {
+            processes: lock(&self.game_processes).clone(),
+        }
+    }
+
+    /// Records the running games, announcing the change if there is one.
+    pub fn set_game_processes(&self, processes: Vec<u32>) {
+        let mut held = lock(&self.game_processes);
+        if *held != processes {
+            held.clone_from(&processes);
+            let _ = self.events.send(api::Event::GameChanged { processes });
         }
     }
 

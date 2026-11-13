@@ -38,6 +38,8 @@ export function describe(e: DaemonEvent): string {
       return `${layer(e.layer)}: indexing failed: ${e.message}`;
     case "annotated":
       return `Annotated ${e.tree}`;
+    case "game_changed":
+      return e.processes.length ? `Game running, process ${e.processes.join(", ")}` : "No game running";
     case "resync":
       return "Missed events, reloading";
     case "agent":
