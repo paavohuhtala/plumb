@@ -63,14 +63,49 @@ Exe addresses and per-file citations are in the local notes (`docs/local/r5/`).
      - Counters: `countermission` countertop `slate_clean` (2, 0) and `slate_dirty` (3, 2).
      - Each (GUID, subset, flags) uses one index in 818 of 860 cases.
      - The default flag sits on the clean variant for dirtiable objects and on the lit one for lamps.
-   - **For a preview,** show the default family, and within it the variant with `materialStateFlags 0`, or the only one. That is the clean, unlit look.
-   - How the engine maps an object's run-time state to `objectStateIndex` was not traced (**Inferred** from names: lit and dirty states).
+   - **For a preview,** show the default family, and within it the variant with `materialStateFlags 0`, or the only one. That is the clean, unlit look, and the variant design mode offers for most objects ([below](#mmat-at-run-time)).
+   - `objectStateIndex` is the 0-based index of the object's `STR#` 0x88 (Material Names) entry the variant replaces: `brass_lit` is entry 6, `lightingtablebohemian_base_brass_lit`. The engine doesn't read it; it finds the entry by name ([below](#mmat-at-run-time)).
 
    **Design mode** (**RE**, `docs/local/r5/`):
    - It offers at most two recolourable subsets, each with its own swatch panel. It walks the object's shapes and their subsets in order and takes those listed in the GMND's `tsDesignModeEnabled` (compared case-insensitively) whose name doesn't contain `shadow`. The first fills panel one; the next subset that panel one doesn't already cover fills panel two.
    - A subset named in the GMND's `tsMaterialsMeshName` takes its MMATs from that model (`<name>_cres`). That is how the loveseat's fabric offers `sofaQuaint2`'s swatches.
-   - Swatch order and how the default is highlighted were not traced.
+   - Which MMATs a panel lists and in what order are under [MMAT at run time](#mmat-at-run-time). How the current swatch is highlighted was not traced.
    - `GET /api/colours?key=<OBJD>` lists an object's MMATs by `objectGUID`, grouped by `family`. It doesn't yet follow `tsMaterialsMeshName`, so objects that borrow another model's materials (the loveseat) show none.
+
+   <a id="mmat-at-run-time"></a>**MMAT at run time** (**RE** of `Sims2EP9.exe`, names in the local notes; **Verified** where a survey is cited):
+   - **Per-object material table.** Each object instance holds its own copy of the material names, one slot per `STR#` 0x88 entry, and saves it with the object (object data version 0x81 and later). Primitive `0x6D` with private scope reads the material name from this table (slot `w0`, falling back to `STR#` 0x88 when the slot is empty) and sets it on the subset named by `STR#` 0x87. Global and semi-global scope read the `STR#` directly. `0x6D` never consults the MMAT store. How the table is first filled was not traced (**inferred**: from `STR#` 0x88 when the object is created).
+   - **Applying a swatch** (design mode; other callers of this step were not traced):
+     1. The clicked MMAT's `name` goes on its subset at once.
+     2. The object records the MMAT for that subset (subset → MMAT).
+     3. For every MMAT with the same `objectGUID` and the same `family`, the engine finds a slot in the material table and writes the MMAT's `name` there. So every state variant of the swatch (lit and unlit, clean and dirty), and every subset the family covers, replaces the matching material name.
+   - **Slot matching** is by name, not by `objectStateIndex`:
+     - The MMAT's state suffix is the first of `_dirty`, `_clean`, `_lit`, `_unlit` that its `name` contains, or none.
+     - An `STR#` 0x88 entry equal to the MMAT's `name` wins outright (case-sensitive).
+     - Otherwise an entry matches if it contains `<model>_` (the `modelName` without `_cres`), `_<subsetName>_` and the suffix, compared case-insensitively. With no suffix, any entry with the model and subset matches. The last matching entry wins.
+     - When nothing matches, no slot changes, so the object shows the swatch until a tree calls `0x6D` for that subset and then reverts to the Maxis material (**inferred**).
+     - **Verified** over the install's MMATs: the rule picks the entry at `objectStateIndex` for 2,832 of 2,994 state variants. The other 162 are Maxis data mismatches, e.g. `showerstylish_tiles_light_clean` with index 1 (the dirty entry), or match nothing, e.g. the club table lamp's `shade` variants: its `STR#` 0x88 has no `_shade_` entry. CEP's `CEP-EXTRA_ClubTableLamp` replaces that `STR#` with one that has `..._shade_orange_lit`/`_unlit` entries, which is the fix the rule needs.
+   - **What dirty and lit mean.** `materialStateFlags` bit 0 lit, bit 1 dirty. The engine reads it only for the swatch panel (next point). The object's trees choose a state by calling `0x6D` with the clean or dirty, lit or unlit material index. No engine code ties `objectStateIndex` or the flags to motives, lighting or object data.
+   - **Swatch panel.** For a subset with no `tsMaterialsMeshName`, the panel lists the object's own MMATs (by `objectGUID`) whose `subsetName` matches, case-insensitively. A borrowed model lists the MMATs indexed under that model name. That index points to the list of the `objectGUID` that last added an MMAT for the model, so with several GUIDs on one model only one GUID's MMATs show. Maxis repeats the full set for every GUID sharing a model (52 of 54 such models, **verified**).
+     - It keeps the clean, unlit variants (`materialStateFlags & 3 == 0`). For an object whose OBJD field 0x66 (thumbnail flags) has bit 0 set, it first tries the lit, clean variants and falls back to clean, unlit if there are none. Reading 0x66 as the OBJD field is **inferred** from the call shape; 74 MMATs belong to such objects.
+     - Order is material-store order, the order MMATs were added. A later MMAT with the same `subsetName` and `name` as a stored one is dropped. The enumerator that decides the load order across packages is not traced ([r3](r3-resource-loading.md#cep)), so the order between Maxis, game-folder and Downloads MMATs is open.
+     - With the game option `allowCustomContent` off, MMATs the store marks as custom content are left out (**inferred**: the test's meaning).
+     - `family` groups nothing in the panel: one panel entry is one MMAT. Each family has one clean, unlit variant per subset, so it reads as one swatch per family. `defaultMaterial` is not read on any path traced here.
+   - **Saving.** Each object saves its subset → MMAT list as (`modelName`, `subsetName`, MMAT `name`) triples (version 0x95 and later), next to its material table. On load the engine looks each triple up in the store and keeps the MMAT whose name matches; a missing MMAT is skipped without error. Loading doesn't re-run the swatch step. The saved material table still holds the recoloured names, so state changes keep the recolour after its MMAT is gone (**inferred**); how the subsets get their materials back right after load was not traced.
+   - **For Plumb.**
+     - Previews of a placed object (from a save) should read its saved material table and subset → MMAT list, not the catalogue default. `plumb-save` should decode both.
+     - Previews of a recolour need only the MMAT's own `name` per subset; the state variants matter for showing an object dirty or lit.
+     - A new recolour for a stateful object needs one MMAT per state per subset, all in one `family`. Each `name` must contain the model, `_<subset>_` and the state suffix, so the engine's name rule finds the slot. Plumb should check that rule (and warn when no `STR#` 0x88 entry matches) instead of trusting `objectStateIndex`. Set `objectStateIndex` to the matched entry anyway, for SimPE and other tools.
+     - A new state variant (say a dirty look for an object that had none) needs both a new `STR#` 0x88 entry and trees that call `0x6D` with it; MMATs alone can't add a state.
+     - MMATs for a shared model must repeat for every GUID on the model, as Maxis does, or the borrowed-model panel shows only the last loader's set.
+     - `/api/colours` should list what the panel lists: by `objectGUID`, or by model for `tsMaterialsMeshName` subsets, clean and unlit variants only, in store order.
+   - **To confirm in game** (Testilaakso, scratch user data):
+     1. Recolour a dirtiable counter and a lamp, let the counter get dirty and switch the lamp, and check the dirty and lit looks keep the recolour.
+     2. Recolour the Maxis club table lamp without CEP's `STR#` and switch it: the shade should revert to orange (no slot matched).
+     3. A test MMAT whose `name` breaks the rule but whose `objectStateIndex` is right: the state change should drop the recolour.
+     4. Two test objects sharing one model with different MMAT sets, one borrowing it through `tsMaterialsMeshName`: only the later-loaded GUID's swatches should show.
+     5. Save a recoloured object, remove its MMAT package and reload: the look should stay through state changes and design mode should show no current swatch.
+     6. Set OBJD field 0x66 bit 0 on a test lamp: its panel should switch to the lit variants.
+     7. Swatch order with Maxis, game-folder and Downloads MMATs on one subset.
 
 Lookups go through Plumb's effective view (override stacks, [r3-resource-loading.md](r3-resource-loading.md)), not through SimPE's folder-order search.
 
@@ -388,5 +423,5 @@ Avoid these when porting:
 Each with what would settle it:
 
 1. Whether the thumbnail rig, which has no ambient light, uses plain `colour × intensity` (the lot formula with ambient 0), and whether objects receive the `Sims`-group eyefill. Settle by logging the constants while a buy-mode thumbnail renders.
-2. MMAT run time: how an object's state picks the `objectStateIndex` variant, and the order of swatches in design mode. Settle with RE of the material-state code behind primitive `0x6D` and the swatch panel.
+2. MMAT run time. Settled statically under [MMAT at run time](#mmat-at-run-time): applying a swatch rewrites the object's per-instance material table by name, `0x6D` reads that table, and the panel lists clean, unlit variants in store order. Still open: the load order across packages, how the current swatch is highlighted, and the in-game checks listed there.
 3. The wall UV generator and diagonal walls. Settle with RE of the wall mesh builder or a capture of a wall's vertex buffer.
