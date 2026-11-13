@@ -272,10 +272,7 @@ The toolchain targets the fully patched game ([toolchain plan](toolchain-plan.md
 - **Packs**: expansion and stuff packs by name. The base game is always included.
 - **Mods**: identified by content, since people rename and move package files. `content` is the package content digest, an xxh3-128 over the package's keys and the content hashes of their decompressed resources, in key order, without the compression directory, so a renamed, moved or recompressed copy still matches. `name` and `version` are for people. The daemon finds the package anywhere in the user folder by its content hash.
 - A dependency's resources are never built into the project's package, and `omit_unchanged` compares against them as well as the game, so a mod for a mod contains only what it changes.
-- **Missing mod**: an error on the project, with the steps to fix it:
-  - *Install into Downloads…* copies a chosen package there, so the editor and the game both load it.
-  - *Locate a copy…* points the editor at a package elsewhere, without copying it; the path is machine-specific and kept in `.plumb/`, not `mod.toml`. The game still doesn't load it, so the error becomes a warning ("Located, not installed in the game") until the package is in the user folder.
-  - *Remove dependency* edits `mod.toml`.
+- **Missing mod**: an error on the project saying to install the mod into Downloads, with *Refresh*, which rescans the user folder. PlumbEd doesn't copy or locate packages itself. *Remove dependency* edits `mod.toml`.
 - **Different version**: a package with the same name and different content is a warning, with a summary of what differs and *Use this version*, which updates the hash.
 - **Content outside the dependencies**: anything the project references or overrides that resolves only through a pack or mod it doesn't depend on is an error, with *Add dependency* as the fix. Removing a dependency turns every use of it into such an error; nothing is hidden.
 

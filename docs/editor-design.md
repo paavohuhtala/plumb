@@ -25,7 +25,7 @@ A project is a folder with `mod.toml` and one or more source trees. A folder wit
 bed-tuning/
 ├── mod.toml
 ├── package/            # source tree: package.toml, objects/, semiglobals/, global/, assets/
-├── .plumb/             # gitignored: project.sqlite, cache/, bases/, deploys.toml, located.toml
+├── .plumb/             # gitignored: project.sqlite, cache/, bases/, deploys.toml
 └── build/              # gitignored: built packages
 ```
 
@@ -55,7 +55,6 @@ order = "auto"                    # auto | late | "<prefix>"
 
 - **Package content digest** identifies a mod by what it holds, not by its file: xxh3-128 over the `(key, content hash)` pairs of its entries in key order, without the DIR. The user index stores a content hash per entry, so `plumb-db` computes the digest at index time into a `package.digest` column, and finding a dependency anywhere in the user folder is one lookup. A renamed, moved or recompressed copy still matches.
 - **Multiple packages**: each `[[package]]` names its own tree. Trees may depend on each other (`deps = ["core"]`) and are built together. Variants are designed later; the array leaves room for them.
-- **`.plumb/located.toml`** keeps machine-specific paths of dependencies found outside the user folder. `mod.toml` never holds a path.
 - `plumb new` and *New project* write `mod.toml`, the tree's `package.toml` and a `.gitignore` for `.plumb/` and `build/`, and run `git init` when git is installed and the folder isn't already inside a repository. Projects go in a projects folder setting (default `Plumb` in the user's home), never in the game's Documents folder.
 - **`build/`** holds the built packages, build artifacts that are never edited. Deploy copies from it.
 
@@ -116,7 +115,8 @@ A replacing import is the only case where Plumb replaces a file it didn't write.
 |---|---|
 | Install folder: Maxis packs, pack history and game-folder mods such as CEP | Never written, by any route or flag. Changing their content is an override in a project. |
 | User folder: `Downloads` | Written only by deploy (and Play): into a folder holding this project's marker (or a new one), and at a replacing import's recorded path. |
-| User folder: `Neighborhoods`, `Collections` and the rest | Never written by projects. Saves change only through save-editing.md's confirmed apply. |
+| User folder: `Collections` | Written only by deploy of a project's collection packages ([Collections](#collections)). |
+| User folder: `Neighborhoods` and the rest | Never written by projects. Saves change only through save-editing.md's confirmed apply. |
 | Open project folders (not `.git/`) | Written by edits, builds and added assets; an import writes a new one. |
 | Annotations, library and save working-copy folders | Written by their own features. |
 | Scratch user-data roots | Written by in-game tests (`plumb game test`) and isolated runs (`plumb game run --scratch`). |
@@ -216,9 +216,9 @@ The **deploy chain** in the status bar is the one state a person tracks: *Proble
 
 ### Problems
 
-Project problems come from the live check, grouped by file. Each has a severity, a message, a location (file and line, or a field path) and fixes the daemon supplies: *Add Seasons dependency*, *Use this version*, *Locate…*, *Rename deploy folder*, *Remove redundant files*, *Rebase*, *Retarget GUID*. A fix is a transaction. Clicking a problem in a TOML file opens the entity form with the field focused; in code it opens VS Code at the line.
+Project problems come from the live check, grouped by file. Each has a severity, a message, a location (file and line, or a field path) and fixes the daemon supplies: *Add Seasons dependency*, *Use this version*, *Refresh*, *Rename deploy folder*, *Remove redundant files*, *Rebase*, *Retarget GUID*. A fix is a transaction. Clicking a problem in a TOML file opens the entity form with the field focused; in code it opens VS Code at the line.
 
-Errors: unparsable files, content used from outside the dependencies, missing dependencies, a patch loading before its base, GUID collisions, guards that yield. Warnings: drift, an override that loses in your game, a dependency located but not installed, redundant forks, base GUIDs left in a clone.
+Errors: unparsable files, content used from outside the dependencies, missing dependencies, a patch loading before its base, GUID collisions, guards that yield. Warnings: drift, an override that loses in your game, redundant forks, base GUIDs left in a clone.
 
 ### VS Code
 
@@ -305,7 +305,7 @@ Each open project has `.plumb/project.sqlite`, created by `plumb-db` with the us
 
 | Module | Owns |
 |---|---|
-| `manifest` | `mod.toml`, dependency resolution by digest or `located.toml`, the projects registry |
+| `manifest` | `mod.toml`, dependency resolution by digest, the projects registry |
 | `layer` | `ProjectLayer::refresh`: lenient build and the project index update |
 | `vfs`, `watch` | Disk plus buffer overlays; `notify` watcher debounced 150 ms and held while `.git/index.lock` exists, ignoring `build/`, `.plumb/`, `.git/`; read-only git state (repository, branch, changed files) |
 | `journal` | Transactions, undo and redo, external change detection |
@@ -342,7 +342,7 @@ Each open project has `.plumb/project.sqlite`, created by `plumb-db` with the us
 |---|---|---|
 | Code | `.sasm` | assembled exactly; *Convert to Sima* is opt-in and builds equivalent trees, not identical ones |
 | Texture | `assets/<name>.dds`, or a `.png`, plus `txtr/<key> <name>.toml` (format, mips, LIFO split, `image = "assets/…"`) | DDS kept byte for byte. Extract writes DDS for DXT textures, so unchanged textures stay byte-exact. A PNG is encoded to DXT1, DXT3 or DXT5 with mips, which is lossy, and the person is told so when adding one |
-| Strings | STR#, CTSS and TTAs TOML (canonical) | as today; `plumb strings export|import --po` for translators |
+| Strings | STR#, CTSS and TTAs TOML (canonical) | as today |
 | Walls and floors | `assets/*.png` plus `pattern/<name>.toml` (catalog strings, price, material) | generates XOBJ, TXMT and TXTR with allocated GUIDs; needs a CPF text form |
 | Meshes | GMDC, GMND, SHPE, CRES raw, with `.glb` export | built exactly. A glTF source form is an opt-in, one-way conversion once glTF import exists, warning what it drops (bones and morphs it can't map) |
 | CAS | GZPS, 3IDR, BINX raw first, then text forms | recolours as mesh-linked shallow clones |
@@ -365,7 +365,6 @@ plumb
   deploy [--dry-run] [--yes], undeploy
   rebase [<file>…] [--take ours|theirs] [--dry-run]
   dep add <pack|package>, dep rm <id>, dep update <id>
-  strings export|import <tree> --po <dir>
   game run --project <dir> | --scratch   play: deploy and start the game; or start it on a scratch root
   game test --project <dir>              in-game tests on a scratch root
 ```
@@ -417,9 +416,9 @@ Status is today's master, with the CLI and API counted (the web UI edits nothing
 
 ## Open questions
 
-1. **Committing `.plumb/bases/`.** Without it, a fresh clone of a project can only rebase two-way against a dependency mod that changed. *Recommendation*: keep it gitignored, and add an opt-in `bases/` folder at the project root (`plumb rebase --vendor-bases`) for patches of volatile mods.
-2. **A running game and deploy.** That a running game holds packages open so a copy fails is inferred, not tested. *Recommendation*: deploy writes beside the target and renames over it, reports a failure as "close the game to deploy", and an in-game test settles it in phase 1.
-3. **Union view or materialized upper layer.** *Recommendation*: start with the TEMP view and materialize per connection only where the latency check fails.
-4. **Translators' format.** *Recommendation*: TOML stays canonical and PO is export and import only; revisit if translators work in the repository.
-5. **Career row labels.** Community editors' labels are knowledge, not RE. *Recommendation*: ship them marked *Inferred* and confirm the most used rows in game.
-6. **Moddable Collections.** A collection is a `.package` in the user folder's `Collections` (loaded before `Downloads`): one COLL CPF header (type, icon, strings, sort index) plus a BINX CPF and a 3IDR per member, whose second reference names the object (instance taken to be its GUID, inferred). Names and icons are STR# and IMG in the same package. Collections alone don't make objects buyable: the ModTheSims "buyable rewards" mods also ship patch packages for the install's `TSData/Res/Catalog/Bins`, whose contents and load order are unchecked. Plumb indexes the folder but has no COLL, BINX or 3IDR forms. *Decided*: projects deploy only under the user folder, and the install folder stays read-only. A collection package deploys to `Collections`, with CPF forms for COLL and BINX; whether the Bins patches work as overrides from `Downloads` is checked when Collections are built. Later, a package's kind may choose its deploy path, including install folders, once research shows why some mods (CEP, the Bins patches) must live in the game folder.
+1. **Deploying under a running game.** *Deploy on save* builds and copies on every change, whatever the game is doing. The game reads mods at startup, but whether it keeps package files open, and whether it streams models and textures from them later, is untested; if it streams, replacing a package under a running game could fail or mix old and new content. Until an in-game test in phase 1 settles it, deploy writes beside the target and renames over it, and reports a failed rename as "close the game to deploy".
+2. **Materializing the upper layer.** Queries start on the `upper_winner` view. A cache or a materialized overlay of the project's keys follows where the latency check shows the view is too slow.
+
+## Collections
+
+A collection is a `.package` in the user folder's `Collections`, which loads before `Downloads`: one COLL CPF header (type, icon, strings, sort index) plus a BINX CPF and a 3IDR per member, whose second reference names the object (its instance taken to be the GUID, inferred). Names and icons are STR# and IMG in the same package. Collections alone don't make objects buyable: the ModTheSims "buyable rewards" mods also ship patch packages for the install's `TSData/Res/Catalog/Bins`, whose contents and load order are unchecked. A project's collection package deploys to `Collections`, with CPF forms for COLL and BINX, and whether the Bins patches work as overrides from `Downloads` is checked when Collections are built. Projects deploy only under the user folder; a package's kind may later choose its deploy path, including install folders, once research shows why some mods (CEP, the Bins patches) must live in the game folder.
