@@ -2,7 +2,7 @@
 
 What three community projects do, what to reuse or learn from them, and where they agree or disagree with the R3 findings. Sources were shallow-cloned into `external/r4/` (gitignored) and read, never built or run:
 
-- [LazyDuchess/TS2-Extender](https://github.com/LazyDuchess/TS2-Extender) (commit `9beaff8`, Oct 2026) and [TS2-Extender-Docs](https://github.com/LazyDuchess/TS2-Extender-Docs)
+- [LazyDuchess/TS2-Extender](https://github.com/LazyDuchess/TS2-Extender) (commit `9beaff8`, Oct 2026; `9f825dd` for [extender-lua.md](extender-lua.md)) and [TS2-Extender-Docs](https://github.com/LazyDuchess/TS2-Extender-Docs)
 - [whoward69/Sims2Tools](https://github.com/whoward69/Sims2Tools) (Oct 2026)
 - `bhav-to-diagram.html` in [Cosmatevs/cosmatevs.github.io](https://github.com/Cosmatevs/cosmatevs.github.io) (Aug 2026)
 
@@ -31,7 +31,7 @@ What three community projects do, what to reuse or learn from them, and where th
 **Linter and interpreter**
 
 - Extender raises the iteration limit to 500,000. A mod tested with Extender installed can hit error 1101 in a vanilla game, so the linter and the partial interpreter keep the vanilla limits.
-- Extender Lua scripts are loose `.lua` files under `<user data>/Lua/`, not package resources. The analysis database needs a separate input for them to see `OverrideString`/`OverrideUI` redirections.
+- Extender Lua scripts are loose `.lua` files under `<user data>/Lua/`, not package resources. They run after every Maxis script and can redefine any OLUA or GLUA global, so the analysis database needs a separate input for them to see those redefinitions and the `OverrideString`/`OverrideUI` redirections ([extender-lua.md](extender-lua.md)).
 
 ## TS2 Extender
 
@@ -43,13 +43,13 @@ What three community projects do, what to reuse or learn from them, and where th
 
 ### Changes to the Lua environment (`ExtendedLua = true`, the default)
 
-From `src/Core.cpp` and `src/LuaExtensions.cpp` (**read**):
+From `src/Core.cpp` and `src/LuaExtensions.cpp` (**read**), with each patch site matched in the UC executable in Binary Ninja. How mods use this, the load order and how primitive `0x7E` finds scripts are in [extender-lua.md](extender-lua.md).
 
-- `nTSLua::Unregister`, which strips `debug`, `dofile`, `loadfile`, `loadlib`, `loadstring` and `require`, is patched to return at once, so with Extender those stay available. The bundled loader depends on `loadstring`.
-- A call in `RegisterGeneralSimulatorLuaCommands` is NOPed so that `print` logs to the debug console (**inferred:** the NOPed call installs the no-op `print`).
-- `cGZLua5::Open` gets flags `0x02|0x04|0x08|0x10|0x20` ORed into its argument. **Inferred:** a standard-library mask, so extra libraries (perhaps `io`/`os`) open. Which bit is which is not stated; to check in Ghidra.
-- `RegisterPrimitiveSupportLuaCommands(cIGZLua5Thread*)` is hooked to register Extender's functions after the original, and that thread's `lua_State` is used for every callback. **Inferred:** this is the registrar of R3's frame-access functions, so Extender functions exist only in the `0x7E` script state, not in the second state R3 found.
-- **Script loading.** A replacement `TSData/Res/ObjectScripts/ObjectScripts.package` (installed into the newest pack) holds the full Maxis set (497 objLua, 65 globalObjLua) plus one more globalObjLua, `Lua Loader` (source `Lua Loader.lua`). It lists `GetUserDirectory() .. "/Lua"` recursively for `.lua` files, runs any `TS2Extender.lua` first, then the rest in iterator order, each through `pcall(loadstring(ReadFile(path)))`. **Inferred:** iterator order is per-folder NTFS name order; there is no documented order between user scripts.
+- `nTSLua::Unregister` (Binary Ninja's `lua_SetFieldNil`, the game's only helper that nils a global) is patched to return at once, so `debug`, `dofile`, `loadfile`, `loadlib`, `loadstring` and `require` stay registered in both states (**confirmed** in the executable). The bundled loader depends on `loadstring`.
+- In `RegisterGeneralSimulatorLuaCommands` (`lua_RegisterGlobals`) the registration of the game's no-op `print` is NOPed, so the base library's `print` stays (**confirmed** in the executable).
+- `cGZLua5::Open` gets flags `0x02|0x04|0x08|0x10|0x20` ORed into its argument. The VM state already opens `0x3C` (string, math, debug, table), so the one new library is `0x02`, `io` (**confirmed**); that it brings `os` too, as Lua 5.0's `luaopen_io` does, is **inferred**.
+- `RegisterPrimitiveSupportLuaCommands(cIGZLua5Thread*)` is hooked to register Extender's functions after the original, and that thread's `lua_State` is used for every callback. It is `lua_RegisterFrameAccess` (**confirmed**, same address), so Extender functions exist only in the `0x7E` script state, not in the UI state.
+- **Script loading.** A replacement `TSData/Res/ObjectScripts/ObjectScripts.package` (installed into the newest pack) holds the full Maxis set (497 objLua, 65 globalObjLua) plus one more globalObjLua, `Lua Loader` (source `Lua Loader.lua`), as the last index entry, so it runs after every Maxis script (**confirmed**). It lists `GetUserDirectory() .. "/Lua"` recursively for `.lua` files, runs any `TS2Extender.lua` first, then the rest in iterator order, each through `pcall(loadstring(ReadFile(path)))`. **Inferred:** iterator order is per-folder NTFS name order; there is no documented order between user scripts.
 - **Lua version:** the chunks are Lua 5.0 bytecode (`1B 4C 75 61 50`), and the prelude uses 5.0 idioms (`table.getn`, `string.len`), which fits the plan's Lua 5.0 compile check.
 
 ### API surface (for LuaLS stubs)
@@ -102,7 +102,7 @@ Stubs needed: one `---@meta` file for the base game (from R3's registration dump
 
 - **`ExtendedSimAntics = true` (default)** writes 500,000 into the iteration-limit global and NOPs the two stores that normally set it (the pattern contains `mov eax, 100000` and error `0x44D`) (**read**). So with Extender the limit is a flat 500,000 instead of R3's 100,000/300,000. The same option patches out the "Requested animation for the third time" error.
 - **`DisableGroupsCache = true` (default)** makes the Groups.cache load and save return at once (**read**), so Extender users have no fresh Groups.cache and our tools must not depend on one.
-- Extender doesn't touch primitive `0x7E`, BHAV resolution or package loading. Its headers are thin method declarations without struct layouts.
+- Extender doesn't touch primitive `0x7E`, BHAV resolution or package loading. Upstream since `9beaff8` is one unfinished, unregistered `RunTreeEx`; the latest release is 1.0.0 (`28dc288`), which predates `UI_IsBusy`. Its headers are thin method declarations without struct layouts.
 
 ## Sims2Tools
 
@@ -177,7 +177,7 @@ A single static page, `bhav-to-diagram.html`; MIT licence (© 2024–2025 Nopke)
 1. **HCDU Plus load order.** Both HCDU and the game scan recursively without a depth limit and let the later package win. But HCDU sorts whole relative paths character by character, while the game takes each folder's listing and scans subfolders depth-first where they appear ([r3-resource-loading.md](r3-resource-loading.md#scanning-a-folder)). The orders disagree when a folder name is a prefix of a sibling file name (**inferred**): for `Downloads\foo\x.package` against `Downloads\foo.package` or `Downloads\foo bar.package`, HCDU's `\` (0x5C) sorts after space, `.`, digits and letters, so the file comes first; NTFS lists `foo` first, so the folder comes first, and the winner flips. HCDU also scans only Downloads (plus SavedSims), not the whole user-data root, and can include `.noload` and zipped packages the game never loads.
 2. **Local group.** HCDU's key check ignores `0xFFFFFFFF` resources; the game gives them a group per lower-cased file stem, so same-named packages in different folders conflict on all their local resources. HCDU only sees that through its optional OBJD-only group check, whose `0x7F` hash can collide with a real semi-global group.
 3. **Duplicate keys within a package.** Sims2Tools keeps the first index entry, which agrees with the game (tested, [r3-resource-loading.md](r3-resource-loading.md#which-copy-wins)).
-4. **Lua sandbox.** R3's "scripts can't load code" and "print does nothing" hold for vanilla UC. With Extender, `loadstring`, `dofile`, `require` and the rest stay registered, `print` logs, extra standard libraries open, and the iteration limit is 500,000. Typings and linter should model "vanilla" and "Extender" as two profiles.
+4. **Lua sandbox.** R3's "scripts can't load code" and "print does nothing" hold for vanilla UC. With Extender, `loadstring`, `dofile`, `require` and the rest stay registered, `print` works, `io` opens, and the iteration limit is 500,000. Typings and linter should model "vanilla" and "Extender" as two profiles.
 5. **Extender docs:** `InteractionList.AddInteraction` says global interaction IDs start at `0x0000`; they start at `0x0100`, below which are primitives.
 
 No contradictions on primitive `0x7E`, BHAV call-scope ranges, "last registered wins", or the ObjectError log layout.
