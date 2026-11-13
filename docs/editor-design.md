@@ -54,7 +54,7 @@ order = "auto"                    # auto | late | "<prefix>"
 ```
 
 - **Package content digest** identifies a mod by what it holds, not by its file: xxh3-128 over the `(key, content hash)` pairs of its entries in key order, without the DIR. The user index stores a content hash per entry, so `plumb-db` computes the digest at index time into a `package.digest` column, and finding a dependency anywhere in the user folder is one lookup. A renamed, moved or recompressed copy still matches.
-- **Multiple packages**: each `[[package]]` names its own tree. Trees may depend on each other (`deps = ["core"]`) and are built together. Variants are designed later; the array leaves room for them.
+- **Multiple packages**: each `[[package]]` names its own tree. Trees may depend on each other (`deps = ["core"]`) and are built together. A family of mods, a base mod and the mods built on it, is one project producing several packages, so a change to the base reaches its dependents in the same build and never drifts. Each package deploys to the project's folder, and the build orders their file names so a dependent loads after its base. Dependencies between projects are for other people's mods, which rarely change: CEP last changed in 2009. Variants are designed later; the array leaves room for them.
 - `plumb new` and *New project* write `mod.toml`, the tree's `package.toml` and a `.gitignore` for `.plumb/` and `build/`, and run `git init` when git is installed and the folder isn't already inside a repository. Projects go in a projects folder setting (default `Plumb` in the user's home), never in the game's Documents folder.
 - **`build/`** holds the built packages, build artifacts that are never edited. Deploy copies from it.
 
