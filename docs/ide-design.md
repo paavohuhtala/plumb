@@ -2,7 +2,7 @@
 
 The IDE is a set of clients over one local backend: a web UI for people, a VS Code extension for code, MCP and the `plumb` CLI for agents. All of them see the same data: the whole game as a database, with installed mods and the mod project's files layered on top. Files on disk are the source of truth; every form in the UI reads and writes them.
 
-Companion documents: [toolchain-plan.md](toolchain-plan.md) (components and milestones), [formats/source-tree.md](formats/source-tree.md) (the file layout everything here builds on), [sima-design.md](sima-design.md) (language, decompiler, interpreter). Initial sketches, not decisions: tree view, override stack and annotated decompiled code.
+Companion documents: [editor-design.md](editor-design.md) (projects, editing, build and deploy), [toolchain-plan.md](toolchain-plan.md) (components and milestones), [formats/source-tree.md](formats/source-tree.md) (the file layout everything here builds on), [sima-design.md](sima-design.md) (language, decompiler, interpreter). Initial sketches, not decisions: tree view, override stack and annotated decompiled code.
 
 ## Principles
 
@@ -18,26 +18,26 @@ Companion documents: [toolchain-plan.md](toolchain-plan.md) (components and mile
             web UI (React)    VS Code extension    agents
                  │  HTTP+ws        │ LSP · DAP       │ MCP · CLI
                  └───────────┬─────┴─────────────────┘
-                 plumb daemon run (one daemon per workspace)
+                 plumb daemon run (one daemon per game setup)
                  ┌───────────┴───────────────────────────┐
                  │ query + edit layer                    │
                  │ workspace: layers → effective view    │
                  │ VFS: project files + editor overlays  │
                  └───────┬───────────────┬───────────────┘
-        game index       user-content index     project layer
-        (on disk, once   (on disk, updated      (in memory,
-        per install)     per package)           per file)
+        game index       user-content index     project index
+        (on disk, once   (on disk, updated      (per open project,
+        per install)     per package)           on every change)
 ```
 
 ### The daemon
 
-- `plumb daemon run [<project>]` is one process per workspace. It writes `.plumb/daemon.json` (port, token, pid) in the project folder; without a project it serves the game alone and keeps that file next to the game index (`game-<id>.daemon.json`). A lock file next to it keeps a second daemon for the workspace from starting. On start it brings both indexes up to date in the background, announcing each layer's update as events; queries meanwhile read the indexes as they were. `POST /api/refresh` runs the same update and answers when it is done, or with 409 while one already runs; one runs at a time. An update that changed an index makes what was read from it stale, and its `indexed` event has clients read everything again. `plumb index update` asks a running daemon to update, so one process writes the indexes and the daemon's views follow; without a daemon it updates in process, holding the lock file so none starts meanwhile. A watcher on the install and the user folder will start updates as packages change. `plumb daemon status` shows it and `plumb daemon stop` stops it.
-- `plumb lsp`, `plumb mcp` and `plumb dap` are stdio proxies for the Language Server Protocol, the Model Context Protocol and the Debug Adapter Protocol (VS Code's protocol between the editor and a debugger): they find the workspace's daemon, start it in the background if none is running (its output goes to a log next to the daemon file), and forward the protocol, starting it again if it goes away. VS Code and agents configure a plain command (`plumb mcp`), and every client shares one loaded game index and one live session.
+- `plumb daemon run` is one process per game setup, holding any number of open projects ([editor-design.md](editor-design.md#daemon-api-and-mcp)). It writes its daemon file (port, token, pid) next to the game index (`game-<id>.daemon.json`), and opening a project writes `.plumb/daemon.json` in the project folder pointing at it. A lock file next to the daemon file keeps a second daemon for the game setup from starting. On start it brings both indexes up to date in the background, announcing each layer's update as events; queries meanwhile read the indexes as they were. `POST /api/refresh` runs the same update and answers when it is done, or with 409 while one already runs; one runs at a time. An update that changed an index makes what was read from it stale, and its `indexed` event has clients read everything again. `plumb index update` asks a running daemon to update, so one process writes the indexes and the daemon's views follow; without a daemon it updates in process, holding the lock file so none starts meanwhile. A watcher on the install and the user folder will start updates as packages change. `plumb daemon status` shows it and `plumb daemon stop` stops it.
+- `plumb lsp`, `plumb mcp` and `plumb dap` are stdio proxies for the Language Server Protocol, the Model Context Protocol and the Debug Adapter Protocol (VS Code's protocol between the editor and a debugger): they find the game setup's daemon, start it in the background if none is running (its output goes to a log next to the daemon file), and forward the protocol, starting it again if it goes away. VS Code and agents configure a plain command (`plumb mcp`), and every client shares one loaded game index and one live session.
 - Updating an installed `plumb` while sessions run it: `tools/install-plumb.ps1` builds a release, renames the running `~/.cargo/bin/plumb.exe` aside (Windows can rename a running executable but not replace it), copies the new one in and stops the daemon. The next MCP request starts the new build from `plumb.exe`, and each proxy that finds another build than before sends `notifications/tools/list_changed`, so clients pick up new tools without restarting.
 - The API: JSON over HTTP under `/api/` (`status`, `packs`, `packages`, `entries`, `overrides`, `history`, `references`, `read`, `search` (a few hits of every kind) and `search/page` (one kind's hits a page at a time, with `has_more`), the entities `object`, `tree`, `library`, `callers` and `callees`, `libraries` (the semi-global libraries and the global group, with tree and user counts), `types` (the loaded resource types with their key counts) and `resources` (one type's winning copies), the catalog's `catalog` (categories with counts) and `objects` (a category's or a library's objects, sorted), `patterns` (the floor and wall patterns of Build mode with their materials and textures), `game-mods` (the game packages that aren't Maxis's, grouped by mod), `languages` (the languages the install has translations in, and the game's), `agents` (the connected MCP sessions), `game` (the running games with the debugger plugin) and `game/errors` (their VM errors, [debugger.md](debugger.md#in-the-daemon-and-clients)), and `refresh` (POST: update the indexes), with `offset` and `limit` on lists and `lang` on the entity, `objects` and `search` routes), keys and package paths as query parameters, and `/api/events`, a websocket of tagged JSON events (`hello`, `indexing`, `indexed`, `annotated`, `game_changed`, and `resync` when the connection fell behind and dropped some, after which the client reads everything again; with `?agents=true` also `agent` events). Its types are Rust structs in `plumb-api`, from which `cargo test -p plumb-api` generates the TypeScript types in `web/src/api/`.
 - MCP is served at `/mcp` over HTTP: each JSON-RPC request is a POST answered with one JSON response, and the daemon opens no stream of its own. Every MCP tool returns the same text as its `plumb resource` subcommand, from the same renderer. `initialize` starts a session whose id comes back in the `Mcp-Session-Id` header; a session announces itself with `agent` events when it starts, on each tool call (the tool and the resource it names) and when it ends, by `DELETE /mcp` or by going 30 minutes without a request. A request with an id the daemon doesn't know, as after a restart, brings that session back; a session is forgotten a day after its last request. `plumb mcp` holds one session for its client, starts it again on a restarted daemon and ends it with stdin.
 - The web UI is opened with `plumb ide`, which starts the daemon if needed and opens `http://127.0.0.1:<port>/#token=…`; the page keeps the token for the tab and drops it from the address. Release builds embed the built frontend (`web/dist`) in the binary and serve it from the daemon; debug builds read it from disk. In development the Vite dev server (`pnpm dev` in `web/`, opened with `plumb ide --dev`) serves the frontend with hot reload and proxies API and websocket requests to the daemon, finding its port in the daemon file on every request.
-- Local only: binds to 127.0.0.1, checks the `Host` header, requires the session token as a bearer token, or as `?token=` on a websocket upgrade, which browsers send without headers, and takes websockets only from the daemon's own origin or from clients that send no `Origin`. The frontend's Content-Security-Policy allows only the daemon's own files and connections, `blob:` images and `data:` fonts. The dev server rewrites a proxied websocket's `Origin` to the daemon's. Writes are limited to the project folder and the annotations folder; the game's user folder is written only by an explicit deploy.
+- Local only: binds to 127.0.0.1, checks the `Host` header, requires the session token as a bearer token, or as `?token=` on a websocket upgrade, which browsers send without headers, and takes websockets only from the daemon's own origin or from clients that send no `Origin`. The frontend's Content-Security-Policy allows only the daemon's own files and connections, `blob:` images and `data:` fonts. The dev server rewrites a proxied websocket's `Origin` to the daemon's. Writes are limited to project folders and the annotations folder; the game's user folder is written only by an explicit deploy ([guard rails](editor-design.md#guard-rails)).
 - The CLI keeps working without a daemon by calling the same library directly.
 
 ### Workspace and layers
@@ -48,7 +48,7 @@ The effective view of the game is an override stack per resource key, built from
 |---|---|---|---|
 | Game | the install's packs in load order (and `TS2Downloads/`), each package tagged with its pack and provenance: Maxis, or a mod placed in the install folder such as CEP. `Objects/`, `ObjectScripts/`, `Text/`, `Overrides/`, `Materials/` and a few other folders are read from the newest pack only ([r3-resource-loading.md](research/r3-resource-loading.md)), so the older packs' copies of `objects.package` are not layers; they are [pack history](#pack-history) | never | game index, built once per install |
 | User content | every package under the user-data root in the game's scan order (`Downloads` and other root folders), except `Neighborhoods`, which is save data | when packages are added, removed or replaced | user-content index, updated per package |
-| Project | the open mod, parsed from its files | on every file change | memory |
+| Project | each open project, built from its files | on every file change | project index (`.plumb/project.sqlite`) |
 
 **Indexing per package.** Both indexes store everything per package: its resource entries, names, outgoing cross-reference edges and strings, keyed by the package's path, size and modification time. Every entry carries a 128-bit hash of its decompressed contents, for every type, and whatever is derived from the contents alone (names, strings, fields, edges) is stored once per distinct content: older packs' copies and mods' unchanged copies of a resource cost one row each, and two copies are the same exactly when their hashes are. The game index is built once (minutes are acceptable). The user-content index is a second database with the same schema; on start and when the watcher sees a change it rescans the folder listing, reindexes only new or changed packages and the ones it couldn't read before, and drops removed ones, so adding a mod costs the time to index that one package. Neither index stores the effective view: resolution happens at query time, so changing the load order never requires reindexing.
 
@@ -117,7 +117,7 @@ The web UI's URL carries the key URI, so every view is a deep link; MCP results 
 - **Pack changes**: what a game pack adds and changes (`Index::pack_changes`), computed from the entry table when asked: for each key in the pack's live and history packages, its copy (the one the game would load from the pack) against the newest earlier pack's copy. A key no earlier pack has is added, one with other contents is changed, the rest are counted as unchanged. Changed keys carry the stored count of changed fields when that pair was compared. The largest pack takes about a second.
 - **Stored field changes**: the field diffs of every pack-history transition (fixed per install) and of every user package's overrides against the game's copy beneath them (fixed per package): for each pair of content hashes, the paths of the fields that differ, so "what did Seasons change" and "which mods change prices" are queries. Values are read from the contents when shown, since storing them would quadruple the index (string tables change in every language), and other pairs are diffed on demand. In the UC install the history holds 62,748 changed resources with 1.95 million changed fields, 55 MB, compared in 30 s.
 - **Resource contents** are read on demand from the packages through mmap, with an LRU of decoded resources; the index never copies them.
-- **Project layer**: parsed from files and rebuilt per changed file, with its keys, names and edges in the overlay.
+- **Project layer**: each open project's index, `.plumb/project.sqlite`, with the user index's schema, rebuilt from the whole project on every change and attached beside the other two ([editor-design.md](editor-design.md#plumb-db-the-project-layer)).
 - **Entities** are computed from the effective view on demand and cached until an invalidation names one of their resources.
 - Paging and limits on the server for every list; the corpus has hundreds of thousands of trees.
 
@@ -135,7 +135,7 @@ People work with entities; resources and files are how they are stored. An entit
 
 - An entity's parts are resolved through the effective view, and each part keeps its key URI and file path, so any part opens as a file or in VS Code.
 - An entity view shows its parts, its override stack (per part: which package each comes from) and its cross-references.
-- Edits from an entity view are operations on the entity (`set price`, `add interaction`, `rename`), which the edit layer turns into edits of the files behind it ([below](#files-and-views-stay-in-sync)). An entity in the game is read-only; editing it offers to extract it into the project first.
+- Edits from an entity view are operations on the entity (`set price`, `add interaction`, `rename`), which the edit layer turns into edits of the files behind it ([below](#files-and-views-stay-in-sync)). An entity in the game is read-only; editing it offers *Edit this*, an override or clone into a project ([editor-design.md](editor-design.md#entry-points)).
 - An entity can span groups and packages: an object's code is in its group, its model and textures in other packages.
 
 Entity types, roughly in the order they are needed:
@@ -221,7 +221,7 @@ The split with PlumbEd, decompiled documents, the LSP and debugging are in [vsco
 ### MCP and CLI
 
 - **Read tools**: search (key URIs, GUIDs, names by substring, US English strings by words), read (a key URI → its text form, written with names from its group, its semi-global library and the global group), references (both directions), override stack, pack history, resolve (an object, tree, library or other resource → its summary), callers and callees as a tree to a depth, the catalog (categories with counts) and a category's objects, the mods in the game folder, and the game's Lua engine API now; diff and lint over the corpus to come.
-- **Write tools** for operations, not files: extract, clone, allocate IDs, annotate, build, deploy. Agents edit project files with their own file tools; the daemon picks the changes up like any other edit.
+- **Write tools** for operations, not files: override, edit, clone, undo, annotate, build, and a deploy request the person approves ([editor-design.md](editor-design.md#daemon-api-and-mcp)). Agents edit project files with their own file tools; the daemon picks the changes up like any other edit.
 - **Shared session**: `reveal` opens a view in the person's web UI; `selection` returns what the person is looking at. An agent can say "look at this tree" and show it.
 - Results are text forms and key URIs, paged, with size limits per call.
 - A read-only SQL tool over the index for open-ended bug hunting, with the schema documented.
@@ -229,7 +229,7 @@ The split with PlumbEd, decompiled documents, the LSP and debugging are in [vsco
 
 ## Mod projects
 
-A project has two manifests with different jobs: `mod.toml` describes the mod (name, version, authors, dependencies, deployment), and each source tree's `package.toml` says how one `.package` is generated from its files.
+The editor design is in [editor-design.md](editor-design.md). A project has two manifests with different jobs: `mod.toml` describes the mod (name, version, authors, dependencies, deployment), and each source tree's `package.toml` says how one `.package` is generated from its files.
 
 ```
 juggling-balls/
@@ -241,18 +241,22 @@ juggling-balls/
 
 ```toml
 name = "Juggling Balls"
+id = "juggling-balls"
 version = "1.0.0"
 authors = ["…"]
-package = "package"              # the source tree
+
+[[package]]
+tree = "package"                 # the source tree
 output = "JugglingBalls.package"
 
 [dependencies]
 packs = ["seasons"]              # beyond the base game
 
 [[dependencies.mod]]
+id = "juggling-base"
 name = "Juggling Base"
 version = "1.2"
-content = "sha256:4f1c9a…"       # the package's resources, not its file
+content = "4f1c9a…"              # package content digest: the resources, not the file
 
 [deploy]
 folder = "Juggling Balls"        # Downloads/<folder>/
@@ -266,7 +270,7 @@ folder = "Juggling Balls"        # Downloads/<folder>/
 The toolchain targets the fully patched game ([toolchain plan](toolchain-plan.md#target-editions)): engine features are always available, and content beyond the base game is used only through a dependency.
 
 - **Packs**: expansion and stuff packs by name. The base game is always included.
-- **Mods**: identified by content, since people rename and move package files. `content` is a SHA-256 over the package's resources (keys and decompressed contents, in key order, without the compression directory), so a renamed, moved or recompressed copy still matches. `name` and `version` are for people. The daemon finds the package anywhere in the user folder by its content hash.
+- **Mods**: identified by content, since people rename and move package files. `content` is the package content digest, an xxh3-128 over the package's keys and the content hashes of their decompressed resources, in key order, without the compression directory, so a renamed, moved or recompressed copy still matches. `name` and `version` are for people. The daemon finds the package anywhere in the user folder by its content hash.
 - A dependency's resources are never built into the project's package, and `omit_unchanged` compares against them as well as the game, so a mod for a mod contains only what it changes.
 - **Missing mod**: an error on the project, with the steps to fix it:
   - *Install into Downloads…* copies a chosen package there, so the editor and the game both load it.
@@ -294,7 +298,7 @@ Findings and the proposed design are in [r5-previews.md](research/r5-previews.md
 
 - `plumb-source`: source trees as a library (unpack, build, per-file parse with diagnostics, text forms, form edits), moved out of `plumb-cli`.
 - `plumb-db`: layers, the indexer, the effective view, names, cross-references, search.
-- `plumb-workspace`: project and `mod.toml`, VFS, watcher, transactions and undo.
+- `plumb-project`: project and `mod.toml`, the project index, VFS, watcher, journal and undo, write policy, build orchestration, deploy and rebase.
 - `plumb-api`: request and response types, the generated TypeScript types and JSON schemas.
 - `plumb-server`: HTTP and websocket (axum), MCP, LSP, DAP, the frontend embedded in release builds.
 - `web/`: the web UI. `editors/vscode/`: the extension.
@@ -306,7 +310,7 @@ The IDE track runs alongside the source-tree and language work and takes over mi
 1. **Shell.** The daemon with discovery, token and websocket events; the stdio proxies; the frontend (Vite in development, embedded in release builds) with the docked shell, go to anything, URI routing and generated API types. Shows the install's packs and a package's resource list.
 2. **Game index and read-only browser.** Load order, override stacks, names, virtual game paths with text forms; game browser, object view, resource inspector, tree view with `.sasm` and links.
 3. **Cross-references, search and MCP.** Call, constant, string and GUID edges; search; call graph and graph view; MCP read tools and `reveal`. Agents can hunt bugs from here on.
-4. **Project layer.** `mod.toml`, watcher and VFS, project workspaces and dependencies, diff against the game, data forms writing TOML, extract and clone in the UI, build and deploy, MCP write tools.
+4. **Project layer** ([editor-design.md](editor-design.md#phases)). `mod.toml`, watcher and VFS, project workspaces and dependencies, diff against the game, data forms writing TOML, extract and clone in the UI, build and deploy, MCP write tools.
 5. **VS Code extension.** `.sasm` grammar and LSP, `plumb-game:` documents, reveal, TOML schemas.
 6. **Previews** (after R5).
 7. **Downloads and conflicts**: override report, conflict detail, mod-against-mod diffs.
