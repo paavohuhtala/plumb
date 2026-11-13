@@ -11,7 +11,8 @@ export type ReadRequest = {
 key: string, 
 /**
  * For a tree: sima (decompiled), sasm (only what the game reads) or sasm_exact (byte for
- * byte). Without it, the text form plumb unpack writes.
+ * byte). For a Lua script: disasm (the instruction listing; without a syntax it reads as
+ * decompiled source). Without it, the text form plumb unpack writes.
  */
 syntax?: Syntax, 
 /**

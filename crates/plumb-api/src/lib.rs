@@ -769,12 +769,16 @@ pub enum Syntax {
     Sasm,
     /// `.sasm` byte for byte, as source trees store it.
     SasmExact,
+    /// For a Lua script: the listing of its instructions, which reads as source without a
+    /// syntax.
+    Disasm,
 }
 
 names!(Syntax "syntax" {
     Sima => "sima",
     Sasm => "sasm",
     SasmExact => "sasm_exact",
+    Disasm => "disasm",
 });
 
 /// Where a source's text comes from.
@@ -1783,6 +1787,9 @@ mod tests {
     #[test]
     fn unknown_values_list_the_known_ones() {
         let err = "sasm2".parse::<Syntax>().unwrap_err();
-        assert_eq!(err.to_string(), "unknown syntax sasm2: sima, sasm or sasm_exact");
+        assert_eq!(
+            err.to_string(),
+            "unknown syntax sasm2: sima, sasm, sasm_exact or disasm"
+        );
     }
 }

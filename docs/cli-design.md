@@ -20,7 +20,7 @@ plumb [--config <file>] [--db <file>] <command>
   new, deploy, test                  to come, with mod.toml
 
   resource (res) [--json]            one resource in the effective view; --json: the plumb-api type
-    read <key>                       its text form (--package <file>: from that file; --copy; --syntax, --owner for trees); a Lua script (OLUA, GLUA) as its Lua 5.0 disassembly
+    read <key>                       its text form (--package <file>: from that file; --copy; --syntax, --owner for trees); a Lua script (OLUA, GLUA) as decompiled source, or with --syntax disasm as its instruction listing
     decompile <key>                  a BHAV as Sima (--package <file>, --level <n>)
     lineage <folder>                 what a clone or override inherits, forks and adds, and where its base moved
     references (refs) <key>          what it refers to and what refers to it
@@ -91,9 +91,11 @@ plumb [--config <file>] [--db <file>] <command>
 
   survey <kind>                      corpus-wide checks and statistics (--out)
     bhav, resources, sasm, flow, packages, unpack, clone, inventory, decompile, saves, lua
+    lua [--oracle <luac>]            also decompiles every distinct chunk; with an oracle (a Lua 5.0 luac), compiles each result with -s and compares the bytes; fails when a chunk of the newest pack's ObjectScripts.package differs or can't be decompiled
 
   stdlib dump                        to come
   lua stubs                          LuaLS definitions for the engine API (--state vm|ui, -o)
+  lua decompile <script>             a script as Lua 5.0 source that luac -s compiles back to the same bytes (--disasm: the listing, -o); <script> is a .luac, .objLua or .globalObjLua file, a key URI, or a name in the newest pack's ObjectScripts.package; exits non-zero where the decompiler gives up
 ```
 
 - **Project verbs stay at the top**, as in cargo: they are what a modder types most, and the IDE's commands and MCP write tools use the same names (extract, clone, fork, revert, build, deploy).

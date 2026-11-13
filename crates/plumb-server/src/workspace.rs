@@ -1176,6 +1176,17 @@ pub fn read(index: &Index, key: &str) -> Result<api::ResourceText> {
 
 /// [`read`], or of the copy whose content hash is `copy`.
 pub fn read_copy(index: &Index, groups: &Groups, key: &str, copy: Option<&str>) -> Result<api::ResourceText> {
+    read_copy_view(index, groups, key, copy, crate::lua::LuaView::Source)
+}
+
+/// [`read_copy`] with a Lua script read the way `lua` says.
+pub fn read_copy_view(
+    index: &Index,
+    groups: &Groups,
+    key: &str,
+    copy: Option<&str>,
+    lua: crate::lua::LuaView,
+) -> Result<api::ResourceText> {
     let query = key_or_script(index, key)?;
     let Some(winner) = index.winner_of(&query)? else {
         bail!(NotFound(format!("{query} is not loaded")));
@@ -1223,12 +1234,12 @@ pub fn read_copy(index: &Index, groups: &Groups, key: &str, copy: Option<&str>) 
     let mut text = (form != api::ResourceForm::Raw).then(|| String::from_utf8_lossy(&file.data).into_owned());
     let mut note = note;
     if form == api::ResourceForm::Raw
-        && let Some(disassembly) = crate::lua::disassembly(query.type_id, &file.data)
+        && let Some(script) = crate::lua::view(query.type_id, &file.data, lua)
     {
-        match disassembly {
-            Ok(listing) => {
-                text = Some(listing);
-                note = Some(crate::lua::DISASSEMBLY_NOTE.to_owned());
+        match script {
+            Ok(script) => {
+                text = Some(script.text);
+                note = Some(script.note);
             }
             Err(e) => note = Some(format!("The Lua chunk can't be read: {e}")),
         }

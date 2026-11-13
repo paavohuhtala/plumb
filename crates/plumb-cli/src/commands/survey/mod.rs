@@ -20,6 +20,7 @@ pub mod flow;
 mod flow_cfg;
 pub mod inventory;
 pub mod lua;
+mod luadec;
 pub mod model;
 pub mod packages;
 pub mod resources;
@@ -79,8 +80,14 @@ enum Kind {
     /// the clone against its base.
     Clone,
     /// Read every OLUA and GLUA resource and loose Lua file as a Lua 5.0 chunk, check that it
-    /// writes back identically and lists, and count what the chunks hold.
-    Lua,
+    /// writes back identically and lists, count what the chunks hold, and decompile each
+    /// distinct chunk.
+    Lua {
+        /// A Lua 5.0 `luac` that recompiles each decompiled script with `-s`, to compare the
+        /// bytes with the chunk's. Writes the scripts to `lua-decompiled` in the output folder.
+        #[arg(long)]
+        oracle: Option<PathBuf>,
+    },
     /// Resolve every Buy mode object's model to glTF through the effective view; count what
     /// resolves, why the rest doesn't, and measure the meshes.
     Model,
@@ -102,7 +109,7 @@ impl Survey {
             Kind::Saves => saves::run(config, &out),
             Kind::Unpack { all, sima } => unpack::run(config, &out, all, sima),
             Kind::Clone => clone::run(config, &out),
-            Kind::Lua => lua::run(config, &out),
+            Kind::Lua { oracle } => lua::run(config, &out, oracle.as_deref()),
             Kind::Model => model::run(cx, &out),
         }
     }

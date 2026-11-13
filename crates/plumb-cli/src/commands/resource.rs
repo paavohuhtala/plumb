@@ -135,7 +135,11 @@ impl Command {
             if out.json {
                 bail!("--json reads from the indexes; with --package, read prints text only");
             }
-            return read_package(package, &args.key);
+            let lua = match args.syntax {
+                Some(api::Syntax::Disasm) => plumb_server::lua::LuaView::Listing,
+                _ => plumb_server::lua::LuaView::Source,
+            };
+            return read_package(package, &args.key, lua);
         }
         if let Self::Lua(a) = &self {
             let limit = a.limit.as_usize();
@@ -163,6 +167,16 @@ impl Command {
             Self::Read { args, .. } => match args.syntax {
                 None => out.print(
                     &workspace::read_copy(&index, &index.groups()?, &args.key, args.copy.as_deref())?,
+                    text::resource_text,
+                ),
+                Some(api::Syntax::Disasm) => out.print(
+                    &workspace::read_copy_view(
+                        &index,
+                        &index.groups()?,
+                        &args.key,
+                        args.copy.as_deref(),
+                        plumb_server::lua::LuaView::Listing,
+                    )?,
                     text::resource_text,
                 ),
                 Some(syntax) => out.print(
@@ -332,7 +346,7 @@ fn package_entry<'a>(package: &'a Package, query: &KeyQuery) -> Option<&'a plumb
 
 /// The text form of `key` in the package at `path`, as `plumb unpack` writes it, in the layout
 /// `resource read` prints from the indexes.
-fn read_package(path: &Path, key: &str) -> Result<()> {
+fn read_package(path: &Path, key: &str, lua: plumb_server::lua::LuaView) -> Result<()> {
     let query: KeyQuery = key.parse()?;
     let package = Package::open(path)?;
     let entry = package_entry(&package, &query).with_context(|| format!("{query} is not in {}", path.display()))?;
@@ -344,8 +358,8 @@ fn read_package(path: &Path, key: &str) -> Result<()> {
         .with_context(|| format!("{query} can't be read"))?;
     let mut out = format!("{query} ({})\n{}\n\n", path.display(), file.path);
     match &file.form {
-        Form::Raw(note) => match plumb_server::lua::disassembly(entry.key.type_id, &file.data) {
-            Some(Ok(listing)) => out.push_str(&format!("{}\n\n{listing}", plumb_server::lua::DISASSEMBLY_NOTE)),
+        Form::Raw(note) => match plumb_server::lua::view(entry.key.type_id, &file.data, lua) {
+            Some(Ok(script)) => out.push_str(&format!("{}\n\n{}", script.note, script.text)),
             other => {
                 out.push_str(&format!("raw, {} bytes\n", file.data.len()));
                 match (other, note) {

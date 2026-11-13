@@ -3,4 +3,4 @@
 /**
  * The syntaxes a tree can be read in.
  */
-export type Syntax = "sima" | "sasm" | "sasm_exact";
+export type Syntax = "sima" | "sasm" | "sasm_exact" | "disasm";

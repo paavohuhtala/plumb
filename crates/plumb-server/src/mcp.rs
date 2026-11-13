@@ -174,7 +174,7 @@ fn tools() -> Vec<Tool> {
         tool(
             "read",
             Http::Query,
-            "The text form of a loaded resource, as plumb unpack writes it: BHAVs as SimAntics assembly (.sasm) with names from context, other coding resources as TOML. For a tree, syntax sima decompiles it. Same as `plumb resource read`.",
+            "The text form of a loaded resource, as plumb unpack writes it: BHAVs as SimAntics assembly (.sasm) with names from context, other coding resources as TOML. For a tree, syntax sima decompiles it. A Lua script (OLUA, GLUA, plumb:lua/<name>) reads as decompiled Lua 5.0 source, or with syntax disasm as its instruction listing. Same as `plumb resource read`.",
             read,
         ),
         tool(
@@ -302,6 +302,13 @@ fn read(ws: &Workspace, a: api::ReadRequest) -> anyhow::Result<String> {
             Ok(text::resource_text(&text))
         });
     };
+    if syntax == api::Syntax::Disasm {
+        return ws.with_groups(|index, groups| {
+            let text =
+                workspace::read_copy_view(index, groups, &a.key, a.copy.as_deref(), crate::lua::LuaView::Listing)?;
+            Ok(text::resource_text(&text))
+        });
+    }
     ws.with_groups(|index, groups| {
         let request = source::SourceRequest {
             key: &a.key,
