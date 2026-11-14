@@ -30,14 +30,14 @@ bed-tuning/
 ```
 
 ```toml
-name = "Bed tuning"
-id = "bed-tuning"                 # stable; used in deploy markers and sidecars
+name = "No nightmares"
+id = "no-nightmares"              # stable; used in deploy markers and sidecars
 version = "1.0.0"
 authors = ["…"]
 
 [[package]]                       # one per output; a project with one tree may omit the array
 tree = "package"
-output = "BedTuning.package"
+output = "NoNightmares.package"
 
 [dependencies]
 packs = ["seasons"]               # the base game is always included
@@ -49,7 +49,7 @@ version = "1.2"
 content = "4f1c9a0e…"             # package content digest, 32 hex digits
 
 [deploy]
-folder = "Bed tuning"             # Downloads/<folder>/; defaults to the project name
+folder = "No nightmares"          # Downloads/<folder>/; defaults to the project name
 order = "auto"                    # auto | late | "<prefix>"
 ```
 
@@ -123,7 +123,7 @@ A replacing import is the only case where Plumb replaces a file it didn't write.
 | Annotations, library and save working-copy folders | Written by their own features. |
 | Scratch user-data roots | Written by in-game tests (`plumb game test`) and isolated runs (`plumb game run --scratch`). |
 
-In-game tests run on a scratch root and place packages only there, with the `ts2test-` prefix `plumb game test` enforces. An isolated run is the same scratch root for a person who wants the game without their other mods. Under `cfg(test)` the policy refuses the configured `user_dir` and the real Documents path pattern outright, and a policy test asserts both.
+In-game tests run on a scratch root and place packages only there, with the `ts2test-` prefix `plumb game test` enforces. Play's *Project only* runs on the same kind of scratch root, a copy of the user folder, for a person who wants the game without their other mods. Under `cfg(test)` the policy refuses the configured `user_dir` and the real Documents path pattern outright, and a policy test asserts both.
 
 **Agents** follow the same table. MCP write tools take a project and refuse any other path. Deploying is a setting of the person's machine, `[agents] deploy = true` in Plumb's user config, off by default; it enables the MCP `deploy` tool and Play for agents. There is no approval step in Plumb. The CLI deploys for whoever runs it, so for an agent using the CLI its own permission system decides when deploying is fine.
 
@@ -139,12 +139,12 @@ In Your game with a project open, the project's keys take the load position its 
 
 **Edit this.** Every read-only resource, entity part or form has a lock bar naming its source ("Maxis, Seasons" or "Mod: FairTV.package") with one button, **Edit…**. Typing into a read-only field opens the same popover, carrying that edit with it. The popover has three parts.
 
-1. **Into**: the workspace project, recent projects, or *New project…* named after the entity ("Bed tuning"). New project is the default with no project open.
+1. **Into**: the workspace project, recent projects, or *New project…* ("No nightmares"). New project is the default with no project open.
 2. **As**:
    - **Override** (default) forks the resource under its own key into the project's override folder. A reach line states who it affects: "Changes every bed using BedGlobals" or "Used by 2 materials of 1 object". When the copy comes from a mod, the popover says "Patch of Bookshelf.package"; the mod becomes a dependency by digest, and its copy is forked.
    - **Clone** opens the clone wizard with this part pre-forked. It is offered only for an object's own resources; on a semi-global or global resource it is disabled with "Only objects and their parts".
    - **Import the mod** (Downloads mods only) opens the import dialog with *Replace the installed package* selected; Override on a mod's copy is already the fix on top.
-3. **Apply** runs one transaction: it creates the project if needed, forks, and applies the pending field edit. A notice follows, "Forked BCON 0x2000 into Bed tuning", with Undo. When the fork writes more than one file (*Extract*, a clone, an object's strings in several tables), the popover first shows the file plan from the dry run.
+3. **Apply** runs one transaction: it creates the project if needed, forks, and applies the pending field edit. A notice follows, "Forked BCON 0x2000 into No nightmares", with Undo. When the fork writes more than one file (*Extract*, a clone, an object's strings in several tables), the popover first shows the file plan from the dry run.
 
 "Copy as override" works from every row of an override stack, not only the winner: the Inspector's Overrides section has *Edit this copy…*, which forks a particular pack's or mod's copy. This is xEdit's *copy as override into*.
 
@@ -337,7 +337,7 @@ Each open project has `.plumb/project.sqlite`, created by `plumb-db` with the us
 
 **Deploy** checks the project fingerprint against the build in `build/` and builds when they differ, then goes through `WritePolicy::deploy(folder)`, which allows only `Downloads/<folder>` when it is new or holds this project's marker, and a replacing import's recorded path. The CLI's `--user-dir` (global) points every command at another user folder, and tests use temporary ones only.
 
-**Play** is `plumb game run --project <dir>`: deploy, then start the game. `plumb game run --scratch` starts it on a scratch root instead, and `plumb game test --project <dir>` builds and places the packages, `ts2test-` prefixed, in a scratch root's `Downloads/` for in-game tests.
+**Play** is `plumb game run --project <dir>`: deploy, then start the game. Its *Project only* option, `plumb game run --project <dir> --scratch`, deploys into a scratch copy of the user folder instead and starts the game there, and `plumb game test --project <dir>` builds and places the packages, `ts2test-` prefixed, in a scratch root's `Downloads/` for in-game tests.
 
 **Asset source forms**, written by extraction in their exact form, with modern forms as one-way opt-ins:
 
@@ -368,7 +368,7 @@ plumb
   deploy [--dry-run] [--yes], undeploy
   rebase [<file>…] [--take ours|theirs] [--dry-run]
   dep add <pack|package>, dep rm <id>, dep update <id>
-  game run --project <dir> | --scratch   play: deploy and start the game; or start it on a scratch root
+  game run --project <dir> [--scratch] play: deploy and start the game; --scratch on a scratch copy of the user folder
   game test --project <dir>              in-game tests on a scratch root
 ```
 
