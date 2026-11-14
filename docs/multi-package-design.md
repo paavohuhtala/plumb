@@ -8,10 +8,10 @@ Questions this doc doesn't settle are marked **Q** and collected in [Open questi
 
 - **One project, one source pool.** A project holds each resource once, at the path [extraction](formats/source-tree.md) gives it. Packages are compositions over the pool, not separate trees.
 - **Single-package projects never see it.** A package without `include` takes the whole pool, and a project without `[[package]]` has one package named after the project.
-- **Editing never asks which package.** *Edit this* writes into the pool. Putting a resource in some packages and not others, or giving it different values per package, is a deliberate operation in the project: **divergence**.
+- **Editing never asks which package.** *Edit this* writes into the pool. Putting a resource in some packages and not others, or giving it different values per package, is a deliberate operation in the project: *Make this a variable* for a field, *Separate copy per package…* for a whole resource.
 - **Variants are built, configurations are deployed.** Every package is built and checked. A configuration (a set of enabled packages) is what the editor shows, Play runs and Deploy installs.
 - **Constraints are data.** Exclusive groups, required groups and dependencies live in `mod.toml`, are checked like problems, and make invalid configurations unselectable.
-- **Deploy stays in the user folder.** Content that must go into the install (Bins patches, Lua, CEP-style `TSData` files) is exported with instructions, never deployed.
+- **Deploy stays in the user folder.** Content that must go into the install (Bins patches, Lua, CEP-style `TSData` files) is exported as files, never deployed.
 
 ## The model
 
@@ -25,7 +25,7 @@ utility-mod/
 ├── global/
 ├── other/
 ├── assets/
-├── variants/                 # whole-resource divergence, per package
+├── variants/                 # separate copies per package
 │   └── advanced/global/bhav/2A10 sub-track-utility.sasm
 ├── docs/                     # release payload, not built
 ├── .plumb/
@@ -70,7 +70,7 @@ packages = ["regular", "advanced"]
 
 ### Variables
 
-A field value can be a variable, the light form of divergence:
+A field value can be a variable, the lightest way to make a resource differ between packages:
 
 ```toml
 # semiglobals/bedglobals/bcon/2000 sg-tuning-general.toml
@@ -99,8 +99,8 @@ vars = { nightmare_freq = 20 }
 
 - A variable is a scalar of the field's type: integer, flag list, string, key. `{ var = … }` is accepted wherever a form takes a value; build substitutes and checks the range per package.
 - A var without a project default must be set by every package that includes the file, otherwise it's a problem.
-- `.sasm` operands may name a var as `$nightmare_freq` (**Q2**). Sima would take a `const` from `[vars]`.
-- **Make this a variable** on any field writes the `{ var }`, adds `[vars]` with the current value, and opens the per-package values. **Diverge this resource** copies the file into an overlay for the chosen packages. **Converge** is the reverse of each, offered when every package has the same value or content.
+- Variables in code are open (**Q2**): `$nightmare_freq` in `.sasm` operands and a Sima form such as a `const` bound to a project variable, or code differing by overlay only. Sima's syntax belongs to the language lane.
+- **Make this a variable** on any field writes the `{ var }`, adds `[vars]` with the current value, and opens the per-package values. **Separate copy per package…** copies the file into an overlay for the chosen packages. **Use one value for all** and **Use one copy for all packages** undo them, offered when every package has the same value or content.
 - Variables also cover the survey's English-text variants: a string table entry can be `{ var = "pay_notice" }`, with an empty value in packages without the feature.
 
 ### Configurations and constraints
@@ -145,8 +145,8 @@ Two PlumbEd windows, or an agent and a person, can hold different configurations
 
 When the active configuration's winning copy comes from a variable or an overlay, the form shows it:
 
-- **A variable**: the field shows its value and a line "Varies: Easy 0, Normal 5, Hard 20". Typing edits the value for the active package (the one in the configuration that includes the file). *Edit for…* switches to another package's value; *Same for all* converges.
-- **An overlay**: the lock bar reads "Advanced's copy" with *Show Regular's copy* and *Converge*. Edits go to the overlay file.
+- **A variable**: the field shows its value and a line "Varies: Easy 0, Normal 5, Hard 20". Typing edits the value for the active package (the one in the configuration that includes the file). *Edit for…* switches to another package's value; *Use one value for all* removes the variable.
+- **An overlay**: the lock bar reads "Advanced's copy" with *Show Regular's copy* and *Use one copy for all packages*. Edits go to the overlay file.
 - **A pool file under an enabled dependent's override** (base and override both enabled): the form edits the winning copy, the dependent's, and the lock bar names the base's copy beneath with *Edit Core's copy*.
 
 Agents and the CLI name the package explicitly: `EditOp::SetField { target, path, value, package? }`, and `plumb set --package hard`. Without `package`, a field that varies is refused with the list of packages, so no edit lands in the wrong variant by accident.
@@ -172,7 +172,7 @@ A dependent may use what its base builds: call its library trees, name its objec
 ## Changes and problems
 
 - **Problems cover every package.** The live check builds each package once. Packages share their resources' build cache (content-addressed by input), so 24 variant packages cost about one build plus their differences. Constraint and same-key checks run per pair of packages that can be enabled together, which the constraint graph gives without enumerating configurations: the sandbox's 24 exclusive versions form no pairs at all. A problem names its package ("in Hard") when it isn't in every package.
-- **Changes defaults to the active configuration**, one row per change with package chips when the project has several packages ("Easy Hard"). The filter gains **All packages**, which lists every variant's copy, and **Differs between packages**, which lists only diverged resources: vars and overlays, the variant review.
+- **Changes defaults to the active configuration**, one row per change with package chips when the project has several packages ("Easy Hard"). The filter gains **All packages**, which lists every variant's copy, and **Differs between packages**, which lists only resources that differ between packages: variables and overlays, the variant review.
 - **Pack requirements** are a per-package column of the project page ([below](#pack-requirements)).
 
 ## Identity, versions and release
@@ -190,7 +190,7 @@ A dependent may use what its base builds: call its library trees, name its objec
   ```
 
   Deploy treats a match in the project's own deploy folder as its own file to remove, and reports matches elsewhere in `Downloads` as a problem with *Show in folder*: it never deletes files it didn't write. A retired package id stays listed as `[[retired]] id = "attraction-crush"` so old markers resolve.
-- **Release**: `plumb release` writes a folder (and archive) with every package, the export files, the payload, and a generated `README` listing packages, presets, constraints in words ("Install one of Regular or Chemistry"), pack requirements and load-order needs. **Q4**: scope and format of the generated readme.
+- **Release**: `plumb release` writes a folder (and archive) with every package, the export files and the payload. A readme is the developer's own, shipped as payload.
 
 ## Pack requirements
 
@@ -205,7 +205,7 @@ Each package's packs are derived from what it builds and references:
 ## Deploy and export
 
 - **Deploy** installs the active configuration's packages (or a named preset: `plumb deploy --preset recommended`) into the project's deploy folder, in file names that keep `deps` order, and records the configuration in `.plumb/deploys.toml`. The deploy chain compares against it: switching configuration makes it *Deployed configuration differs*. A redeploy removes packages that are no longer enabled.
-- **Export** writes what can't be deployed, with instructions: files for the install (`TSData/Res/Catalog/Bins` patches, Lua, CEP-style `Sims3D` and `Catalog` parts), placed by `plumb export` into `build/export/` with an `INSTALL.txt` naming each target folder. Never written into the install.
+- **Export** writes what can't be deployed: files for the install (`TSData/Res/Catalog/Bins` patches, Lua, CEP-style `Sims3D` and `Catalog` parts), as plain files in `build/export/`. The export dialog (and `plumb export`) tells the developer where each goes. Never written into the install.
 
   ```toml
   [[export]]
@@ -214,23 +214,23 @@ Each package's packs are derived from what it builds and references:
   note = "Copy into each pack's Bins folder you own."
   ```
 
-- **Payload** that is neither built nor deployed (docs, an authoring kit such as Doctors Need Degrees' *Custom Career Kit*, neighbourhood templates) is listed in `[release] include = ["docs/", "kits/"]` and goes only into releases. **Q5**: whether hood templates get their own kind with an export target (`Neighborhoods/` is never written).
+- **Payload** that is neither built nor deployed (docs, an authoring kit such as Doctors Need Degrees' *Custom Career Kit*, neighbourhood templates) is listed in `[release] include = ["docs/", "kits/"]` and goes only into releases. **Q4**: whether hood templates get their own kind with an export target (`Neighborhoods/` is never written).
 
 ## The survey's topologies
 
 | Topology (survey case) | In this model |
 |---|---|
 | Core + optional add-ons (Business, Butler) | Packages with `deps = ["core"]`; presets for common choices |
-| Variant tiers Regular ⊂ Advanced ⊂ Special (Temperature, Towel) | Exclusive packages; the tiers' extra behaviour as vars or overlays. **Q6**: tier inheritance (`extends = "advanced"`) to avoid repeating overlays |
-| Variant matrix, 2 × 2 or 16 (Doctors, New Turn Ons) | One package per cell with vars; two exclusive groups don't express a matrix of single files, so cells are packages. **Q7**: a `[[matrix]]` that generates the cells from axes |
+| Variant tiers Regular ⊂ Advanced ⊂ Special (Temperature, Towel) | Exclusive packages; the tiers' extra behaviour as vars or overlays. **Q5**: tier inheritance (`extends = "advanced"`) to avoid repeating overlays |
+| Variant matrix, 2 × 2 or 16 (Doctors, New Turn Ons) | One package per cell with vars; two exclusive groups don't express a matrix of single files, so cells are packages. **Q6**: a `[[matrix]]` that generates the cells from axes |
 | Variant of an add-on (BePaintedRel Regular / Crush) | Exclusive group whose members both `deps = ["core"]` |
 | Required pair (Controller packages, BabyBreastfeed) | `[[together]]`; usually better as one package unless the split is the point |
 | Family of independent fixes (simler90's pages) | Packages with no constraints and their own `include`; presets for "all" |
 | Base + overrides, multi-level | `deps` chains; same-key overrides allowed along them |
 | Per-pack variants (Playable sandbox, CEP extras) | Exclusive packages differing in `packs` |
-| Cross-project dependency with a version bound ("RS UPDATE 75 or later") | `[[dependencies.mod]]` per package (`package = "rs-compatible"`) with the digest of the minimum known version; **Q8**: digests can't express "or later" |
+| Cross-project dependency with a version bound ("RS UPDATE 75 or later") | `[[dependencies.mod]]` per package (`package = "rs-compatible"`) with the digest of the minimum known version; **Q7**: digests can't express "or later" |
 | Bridge patch for two mods (KittyCarey's network patch) | A package depending on both mods; loads after both |
-| Soft dependency (Utility-aware mods) | `[[dependencies.mod]] optional = true`: not required, recorded so the conflict view and readme explain it. The game-side detection stays the mod's code |
+| Soft dependency (Utility-aware mods) | `[[dependencies.mod]] optional = true`: not required, recorded so the conflict view can explain it. The game-side detection stays the mod's code |
 | Exclusion with an external mod (Privacy vs Thought Balloon, Utility vs Bills Once a Week) | `[[conflicts]] mod = "…", package = "regular", note = "…"`, reported when that mod is installed |
 | `z`/`zzz` load order (Gummilutt after Cyjon) | `load_after = ["cyjon-no-home-busker"]` per package; deploy derives the file-name or folder prefix, as editor-design's load-order check already proposes |
 | Localisation-only add-ons (Business ClothingTokenFix) | Not needed inside a project: translations are languages in the pool's tables. A translation of someone else's mod is a patch project |
@@ -249,9 +249,8 @@ When this is accepted:
 
 - **Source pool**: a project's files, each resource once at its canonical path, which every package builds from. _Avoid_: source tree (for a project's files)
 - **Package** (in a project): one output of a project, a composition over the pool with its own id.
-- **Divergence**: giving a resource different content in different packages, by a variable or an overlay.
-- **Variable**: a named field value set per package.
-- **Overlay**: a package's own copy of a pool file.
+- **Variable**: a named field value set per package, made by *Make this a variable*.
+- **Overlay**: a package's own copy of a pool file, made by *Separate copy per package…*. _Avoid_: diverge, fork (for this)
 - **Configuration**: a set of a project's packages enabled together. _Avoid_: profile, variant (for a set)
 - **Preset**: a named configuration in `mod.toml`.
 - **Variant**: one of an exclusive group's packages.
@@ -259,12 +258,11 @@ When this is accepted:
 ## Open questions
 
 1. **Include syntax.** Path patterns are exact and diffable, and the canonical layout makes them entity-shaped (`objects/retro-tv` is an object). Keys (`BHAV/7FD46CD0/2042`) survive renames of folders but read badly. Proposed: paths in the file, an entity checklist in the UI (*Packages* column on the Files tree, a package's page listing its entities), keys accepted as a fallback. Paavo to confirm.
-2. **Vars in code.** `$name` in `.sasm` operands and `const` in Sima, or code divergence by overlay only.
+2. **Variables in code.** `$name` in `.sasm` operands and a Sima form (such as a `const` bound to a project variable), or code differs between packages by overlay only. Sima's syntax is the language lane's question, not decided here.
 3. **Version in release names.** Archive `{name}-{version}.zip` with stable package file names, or versions in package names as creators do now (and Plumb's markers make that safe).
-4. **Generated readme.** Plain text in the release, or also a page Plumb can render; which constraints it can state in words.
-5. **Neighbourhood templates** as a payload kind with an export target, or out of scope.
-6. **Tier inheritance.** `extends = "advanced"` (overlays and vars of the parent apply first) keeps tiers DRY but adds an ordering to learn. Overlays alone work without it.
-7. **Matrices.** Explicit cell packages, or a `[[matrix]]` with axes (`years = ["2yd", "3yd"]`, `promotions = [false, true]`) generating ids, outputs and vars.
-8. **Version bounds on external mods.** A digest names one version. "This version or later" needs known later digests (a list), or a version read from the mod (most have none), or is a note only.
-9. **Edit target with a dependent enabled.** Proposed: the winning copy (the dependent's). The alternative, the base's pool file unless an overlay is open, matches "edit the source" better but edits what the game won't show.
-10. **Per-package `include` defaults when adding files.** A new resource from *Edit this* goes into the pool and, under a package with `include`, becomes *Not in any package*. Proposed: the problem plus a one-click fix, never a prompt. Alternatively the active configuration's packages could auto-include it.
+4. **Neighbourhood templates** as a payload kind with an export target, or out of scope.
+5. **Tier inheritance.** `extends = "advanced"` (overlays and vars of the parent apply first) keeps tiers DRY but adds an ordering to learn. Overlays alone work without it.
+6. **Matrices.** Explicit cell packages, or a `[[matrix]]` with axes (`years = ["2yd", "3yd"]`, `promotions = [false, true]`) generating ids, outputs and vars.
+7. **Version bounds on external mods.** A digest names one version. "This version or later" needs known later digests (a list), or a version read from the mod (most have none), or is a note only.
+8. **Edit target with a dependent enabled.** Proposed: the winning copy (the dependent's). The alternative, the base's pool file unless an overlay is open, matches "edit the source" better but edits what the game won't show.
+9. **Per-package `include` defaults when adding files.** A new resource from *Edit this* goes into the pool and, under a package with `include`, becomes *Not in any package*. Proposed: the problem plus a one-click fix, never a prompt. Alternatively the active configuration's packages could auto-include it.
