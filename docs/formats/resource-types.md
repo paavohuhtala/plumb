@@ -49,7 +49,7 @@ Related types the code touches but that the toolchain probably only passes throu
 
 | Type | Short | Name | Flags |
 |---|---|---|---|
-| `0x00000000` | UI | UI data | ext |
+| `0x00000000` | UI | UI data ([ui-script.md](ui-script.md)) | ext |
 | `0x0A284D0B` | WGRA | Wall graph | |
 | `0x0B9EB87E` | TRKS | Track settings | |
 | `0x0BF999E7` | LTXT | Lot description | |
