@@ -123,7 +123,7 @@ A replacing import is the only case where Plumb replaces a file it didn't write.
 | Annotations, library and save working-copy folders | Written by their own features. |
 | Scratch user-data roots | Written by in-game tests (`plumb game test`) and isolated runs (`plumb game run --scratch`). |
 
-In-game tests run on a scratch root and place packages only there, with the `ts2test-` prefix `plumb game test` enforces. Play's *Project only* runs on the same kind of scratch root, a copy of the user folder, for a person who wants the game without their other mods. Under `cfg(test)` the policy refuses the configured `user_dir` and the real Documents path pattern outright, and a policy test asserts both.
+In-game tests run on a scratch root and place packages only there, with the `ts2test-` prefix `plumb game test` enforces. Play's *Project only* runs on the same kind of scratch root: a copy of the user folder with only the project in `Downloads/`. Under `cfg(test)` the policy refuses the configured `user_dir` and the real Documents path pattern outright, and a policy test asserts both.
 
 **Agents** follow the same table. MCP write tools take a project and refuse any other path. Deploying is a setting of the person's machine, `[agents] deploy = true` in Plumb's user config, off by default; it enables the MCP `deploy` tool and Play for agents. There is no approval step in Plumb. The CLI deploys for whoever runs it, so for an agent using the CLI its own permission system decides when deploying is fine.
 
@@ -337,7 +337,7 @@ Each open project has `.plumb/project.sqlite`, created by `plumb-db` with the us
 
 **Deploy** checks the project fingerprint against the build in `build/` and builds when they differ, then goes through `WritePolicy::deploy(folder)`, which allows only `Downloads/<folder>` when it is new or holds this project's marker, and a replacing import's recorded path. The CLI's `--user-dir` (global) points every command at another user folder, and tests use temporary ones only.
 
-**Play** is `plumb game run --project <dir>`: deploy, then start the game. Its *Project only* option, `plumb game run --project <dir> --scratch`, deploys into a scratch copy of the user folder instead and starts the game there, and `plumb game test --project <dir>` builds and places the packages, `ts2test-` prefixed, in a scratch root's `Downloads/` for in-game tests.
+**Play** is `plumb game run --project <dir>`: deploy, then start the game as the player normally runs it, with all their mods. *Project only* (`--scratch`, opt-in) tests the project alone: the game starts on a scratch copy of the user folder whose `Downloads/` holds only the project's packages. Nothing in the real user folder changes, but lots and families that use other custom content can misbehave there (missing objects, clothes or hair), so the option warns first. `plumb game test --project <dir>` builds and places the packages, `ts2test-` prefixed, in a scratch root's `Downloads/` for in-game tests.
 
 **Asset source forms**, written by extraction in their exact form, with modern forms as one-way opt-ins:
 
