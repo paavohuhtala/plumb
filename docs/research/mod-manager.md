@@ -130,6 +130,8 @@ The scanner handles a subfolder in full where it appears in the listing, and pac
 
 The scanner follows junctions like ordinary folders (**Confirmed**).
 
+A package Plumb builds can carry a metadata record with its mod, package id, `requires`, choice and install target ([package-metadata.md](package-metadata.md#use-in-a-mod-manager)). The manager groups, orders and places such mods from the records; other mods need the user's order or a community list.
+
 **Risk: the listing cache.** On NTFS the game caches each folder's listing as a resource (`DirListing_BuildWithCache`, type `0x8CF2E796`, instance a hash of the path). It reuses the cache while the folder's timestamp matches (`DirListing_CacheStampNtfsOnly`) (**RE**). A junction has its own timestamp, which doesn't change when the library folder behind it gains or loses files. After updating a mod, the launcher should set the junction's timestamp or drop the cached listings. Where that cache lives isn't traced; it is probably a cache under the profile root.
 
 ### Game-side downloads

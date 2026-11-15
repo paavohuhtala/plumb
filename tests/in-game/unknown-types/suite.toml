@@ -1,0 +1,8 @@
+# Resources of a type the game doesn't know: the package carries two Plumb metadata
+# records (type 0x504C4D42 "PLMB", group 0xFFFFFFFF, binary CPF; the second large
+# enough to be stored compressed). The game must start, load the package and run its tree.
+name = "unknown-types"
+
+[[test]]
+tree = 0x0F00
+name = "A package with unknown-type resources loads"
