@@ -1,6 +1,6 @@
 # Multi-package projects: design
 
-How one project builds several packages: a core and its add-ons, exclusive variants, a family of fixes, a base with dependents. It builds on [editor-design.md](editor-design.md) (projects, overrides, deploy) and the survey of released mods in [research/multi-package-mods.md](research/multi-package-mods.md), whose cases are cited by name. Terms are in [GLOSSARY.md](../GLOSSARY.md); new ones are listed at the [end](#glossary-additions).
+How one project builds several packages: a core and its add-ons, variants to choose from, a family of fixes, a base with dependents. It builds on [editor-design.md](editor-design.md) (projects, overrides, deploy) and the survey of released mods in [research/multi-package-mods.md](research/multi-package-mods.md), whose cases are cited by name. Terms are in [GLOSSARY.md](../GLOSSARY.md); new ones are listed at the [end](#glossary-additions).
 
 Questions this doc doesn't settle are marked **Q** and collected in [Open questions](#open-questions).
 
@@ -10,7 +10,7 @@ Questions this doc doesn't settle are marked **Q** and collected in [Open questi
 - **Single-package projects never see it.** A package without `include` takes the whole pool, and a project without `[[package]]` has one package named after the project.
 - **Editing never asks which package.** *Edit this* writes into the pool. Putting a resource in some packages and not others, or giving it different values per package, is a deliberate operation in the project: *Make this a variable* for a field, *Separate copy per package…* for a whole resource.
 - **Variants are built, configurations are deployed.** Every package is built and checked. A configuration (a set of enabled packages) is what the editor shows, Play runs and Deploy installs.
-- **Constraints are data.** Exclusive groups, required groups and dependencies live in `mod.toml`, are checked like problems, and make invalid configurations unselectable.
+- **Two rules, one picker.** A package can require others, and a choice enables one of several packages. Both live in `mod.toml`, are checked like problems, and map to picker controls that only reach valid configurations.
 - **Deploy stays in the user folder.** Content that must go into the install (Bins patches, Lua, CEP-style `TSData` files) is exported as files, never deployed.
 
 ## The model
@@ -48,7 +48,7 @@ names = "game"
 omit_unchanged = "base"
 
 [[package]]
-id = "regular"                    # stable; deploy markers, constraints and overlays use it
+id = "regular"                    # stable; deploy markers, rules and overlays use it
 name = "Regular"
 output = "UtilityMod.package"
 
@@ -58,13 +58,14 @@ name = "Advanced"
 output = "UtilityMod-Advanced.package"
 vars = { track_community_lots = 1 }
 
-[[exclusive]]
+[[choice]]
+name = "Edition"
 packages = ["regular", "advanced"]
 ```
 
 - **`include`** lists what a package builds, and **`exclude`** removes from it. Both are path patterns over the pool (`objects/retro-tv`, `global/bhav/2*`). A package without `include` takes the whole pool. **Q1**: patterns only, or also keys and entities.
 - **Not in any package**: a pool file no package includes is a problem with fixes *Add to Regular*, *Add to every package*, *Delete file*.
-- **Shared files**: a file may be included by several packages, and each builds its own copy. Exclusive variants usually share most files this way.
+- **Shared files**: a file may be included by several packages, and each builds its own copy. A choice's packages usually share most files this way.
 - **The local group can't be split.** Resources in group `0xFFFFFFFF` take the package's file stem as their group at load, so they resolve only within their own package ([r3](research/r3-resource-loading.md#local-group-0xffffffff-and-groupscache)). A local group folder (a clone, a new object) is included whole or not at all; including part of one is an error. Folders in a game group (an object override, a library, `global/`) can be split per file, since their keys are global.
 - **Overlays**: `variants/<package id>/<pool path>` replaces the pool file of the same key in that package only. An overlay without a pool file adds a resource only that package has. An overlay of a fork carries its own `.meta` sidecar.
 
@@ -103,32 +104,69 @@ vars = { nightmare_freq = 20 }
 - **Make this a variable** on any field writes the `{ var }`, adds `[vars]` with the current value, and opens the per-package values. **Separate copy per package…** copies the file into an overlay for the chosen packages. **Use one value for all** and **Use one copy for all packages** undo them, offered when every package has the same value or content.
 - Variables also cover the survey's English-text variants: a string table entry can be `{ var = "pay_notice" }`, with an empty value in packages without the feature.
 
-### Configurations and constraints
+### Configurations and rules
 
-A **configuration** is a set of enabled packages. A **preset** is a named configuration in `mod.toml`:
+A **configuration** is a set of enabled packages. Two rules decide which sets are valid:
 
 ```toml
-[[preset]]
-id = "recommended"
-name = "Recommended"
-packages = ["core", "auto-socials", "chemistry"]
-
-[[exclusive]]                     # at most one; `required = true` for exactly one
-name = "Romance rules"
-packages = ["regular", "chemistry"]
-required = true
-
-[[together]]                      # all or none
-packages = ["invite-to-bed", "invite-to-bed-controller"]
+[[package]]
+id = "core"
 
 [[package]]
 id = "auto-socials"
-deps = ["core"]                   # enabling auto-socials enables core; core loads first
+requires = ["core"]               # enabling auto-socials enables core; core loads first
+default = false                   # starts unticked
+
+[[package]]
+id = "invite-to-bed"
+requires = ["invite-to-bed-controller"]
+
+[[package]]
+id = "invite-to-bed-controller"
+
+[[package]]
+id = "regular"
+requires = ["core"]
+
+[[package]]
+id = "chemistry"
+requires = ["core"]
+
+[[choice]]
+name = "Romance rules"
+packages = ["regular", "chemistry"]
+none = "No romance changes"       # adds a None option
+
+[[preset]]
+id = "recommended"
+name = "Recommended"
+packages = ["auto-socials", "chemistry"]
 ```
 
-- A project with one package has one implicit configuration. A project without presets gets *All compatible* (each `required` exclusive group's first package, plus everything not in an exclusive group).
-- **The picker** (status bar and project page): presets first, then a checkbox per package. Ticking one also ticks its deps and `together` partners, and unticks the others in its exclusive group, with a one-line notice of what changed. A configuration that breaks a constraint can't be selected.
-- **Constraint problems** are checked on `mod.toml`: a dependency cycle, a `together` group that crosses an exclusive group, an exclusive group with a member's dependency inside it, a preset that breaks a constraint, an output name used twice.
+- **`requires`**: a package is enabled when it's ticked or when an enabled package requires it. A required package loads before the packages that require it.
+- **`[[choice]]`**: exactly one of its packages is enabled. `none` adds a None option with that label, so zero or one. A package is in at most one choice.
+- **`default`**: whether a package starts ticked in a new configuration (ticked unless set). A choice's `default` names its starting option, its first package unless set, or `"none"`.
+- **A preset** lists the packages it ticks and the options it picks; their requirements follow. A project without presets starts from the defaults, and a project with one package has one configuration.
+
+The rules are plain data, so an installer or mod manager can read them as well as PlumbEd.
+
+**The picker** (status bar and project page) shows presets first, then each package nested under what it requires, and each choice as a radio group:
+
+```
+Recommended ▾
+☑ Core                        🔒 needed by Auto socials
+    ☑ Auto socials
+    Romance rules   ○ Regular  ◉ Chemistry  ○ No romance changes
+☑ Invite to Bed Controller    🔒 needed by Invite to Bed
+    ☑ Invite to Bed
+```
+
+- Ticking a package locks what it requires on, "needed by …". Unticking it releases each one to its own tick, so nothing the user ticked is unticked for them.
+- Requiring one of a choice's packages picks it and locks the choice: "Chemistry 🔒 needed by Pay notices".
+- A package that would need a different option than an enabled package already locked (it requires Chemistry while another requires Regular) is greyed, with the reason.
+- So every configuration the picker reaches is valid, and every valid one is reachable.
+
+**Rule problems** are checked on `mod.toml`: a `requires` cycle, a package in two choices, a package that requires two packages of one choice, a choice package that requires another package of the same choice, a preset whose requirements pick two options of one choice, an output name used twice.
 
 The **active configuration** is per-client UI state beside the workspace. It decides:
 
@@ -155,23 +193,23 @@ Agents and the CLI name the package explicitly: `EditOp::SetField { target, path
 
 | Relation | Allowed | Shown |
 |---|---|---|
-| One depends on the other | Yes: the dependent overrides its base, and load order (from `deps`) decides | The override stack lists both project packages as rows, the dependent on top: "Advanced (this project) over Core (this project) over Maxis" |
+| One requires the other | Yes: the dependent overrides its base, and load order (from `requires`) decides | The override stack lists both project packages as rows, the dependent on top: "Advanced (this project) over Core (this project) over Maxis" |
 | Same content (a shared pool file) | Yes, a duplicate | One row, "Core and Advanced, same copy" |
-| Exclusive | Never enabled together | Not applicable |
-| Neither | Problem: "Core and Fixes both build BCON 0x2000; the game uses whichever loads last". Fixes: *Make Fixes depend on Core*, *Move to one package* | Both rows; the later file name wins |
+| Options of one choice | Never enabled together | Not applicable |
+| Neither | Problem: "Core and Fixes both build BCON 0x2000; the game uses whichever loads last". Fixes: *Make Fixes require Core*, *Move to one package* | Both rows; the later file name wins |
 
 The survey's "a feature goes where its resource is already overridden" (Share Hobby Tips, Business Mod) is this problem's fix, done by hand today.
 
 ### Using a base package's resources
 
-A dependent may use what its base builds: call its library trees, name its objects by GUID, use its BCONs. The live check resolves each package's references against the package itself, its `deps` closure, the project's dependency mods and the game.
+A dependent may use what its base builds: call its library trees, name its objects by GUID, use its BCONs. The live check resolves each package's references against the package itself, what it requires (directly or through others), the project's dependency mods and the game.
 
-- A reference resolved only by a package outside that set is a problem: "Auto Socials calls `Sub - Check Attraction`, which only Core builds". Fix: *Add dependency on Core*.
+- A reference resolved only by a package outside that set is a problem: "Auto Socials calls `Sub - Check Attraction`, which only Core builds". Fix: *Make Auto Socials require Core*.
 - A reference into another package's local group is an error whatever the dependencies, since the game can't resolve it. Fix: *Move to a library group* (re-keys the folder into a named group), or *Include in this package*.
 
 ## Changes and problems
 
-- **Problems cover every package.** The live check builds each package once. Packages share their resources' build cache (content-addressed by input), so 24 variant packages cost about one build plus their differences. Constraint and same-key checks run per pair of packages that can be enabled together, which the constraint graph gives without enumerating configurations: the sandbox's 24 exclusive versions form no pairs at all. A problem names its package ("in Hard") when it isn't in every package.
+- **Problems cover every package.** The live check builds each package once. Packages share their resources' build cache (content-addressed by input), so 24 variant packages cost about one build plus their differences. Same-key and reference checks run per pair of packages that can be enabled together, which the rules give without enumerating configurations: the sandbox's 24 versions, options of one choice, form no pairs at all. A problem names its package ("in Hard") when it isn't in every package.
 - **Changes defaults to the active configuration**, one row per change with package chips when the project has several packages ("Easy Hard"). The filter gains **All packages**, which lists every variant's copy, and **Differs between packages**, which lists only resources that differ between packages: variables and overlays, the variant review.
 - **Pack requirements** are a per-package column of the project page ([below](#pack-requirements)).
 
@@ -200,11 +238,11 @@ Each package's packs are derived from what it builds and references:
 - a reference to a pack's resource: a call, a GUID, a GLOB to a pack's library;
 - a game-group override of a resource that changed between packs (the content baseline is the base game, so overriding a later pack's copy needs that pack).
 
-`[dependencies] packs` in `mod.toml` stays the project's declaration; a package can add its own (`packs = ["apartment-life"]`). A derived pack missing from the declaration is a problem with *Add Apartment Life*, naming the resource that needs it. Project page: "Regular: Bon Voyage. Advanced: Bon Voyage, Apartment Life", which is the survey's Walk to Lot case. Per-pack variants (Playable sandbox's 24) are packages with exclusive constraints and different `packs`; the picker filters presets by the user's packs.
+`[dependencies] packs` in `mod.toml` stays the project's declaration; a package can add its own (`packs = ["apartment-life"]`). A derived pack missing from the declaration is a problem with *Add Apartment Life*, naming the resource that needs it. Project page: "Regular: Bon Voyage. Advanced: Bon Voyage, Apartment Life", which is the survey's Walk to Lot case. Per-pack variants (Playable sandbox's 24) are options of one choice with different `packs`; the picker filters presets by the user's packs.
 
 ## Deploy and export
 
-- **Deploy** installs the active configuration's packages (or a named preset: `plumb deploy --preset recommended`) into the project's deploy folder, in file names that keep `deps` order, and records the configuration in `.plumb/deploys.toml`. The deploy chain compares against it: switching configuration makes it *Deployed configuration differs*. A redeploy removes packages that are no longer enabled.
+- **Deploy** installs the active configuration's packages (or a named preset: `plumb deploy --preset recommended`) into the project's deploy folder, in file names that keep `requires` order, and records the configuration in `.plumb/deploys.toml`. The deploy chain compares against it: switching configuration makes it *Deployed configuration differs*. A redeploy removes packages that are no longer enabled.
 - **Export** writes what can't be deployed: files for the install (`TSData/Res/Catalog/Bins` patches, Lua, CEP-style `Sims3D` and `Catalog` parts), as plain files in `build/export/`. The export dialog (and `plumb export`) tells the developer where each goes. Never written into the install.
 
   ```toml
@@ -220,16 +258,16 @@ Each package's packs are derived from what it builds and references:
 
 | Topology (survey case) | In this model |
 |---|---|
-| Core + optional add-ons (Business, Butler) | Packages with `deps = ["core"]`; presets for common choices |
-| Variant tiers Regular ⊂ Advanced ⊂ Special (Temperature, Towel) | Exclusive packages; the tiers' extra behaviour as vars or overlays. **Q5**: tier inheritance (`extends = "advanced"`) to avoid repeating overlays |
-| Variant matrix, 2 × 2 or 16 (Doctors, New Turn Ons) | One package per cell with vars; two exclusive groups don't express a matrix of single files, so cells are packages. **Q6**: a `[[matrix]]` that generates the cells from axes |
-| Variant of an add-on (BePaintedRel Regular / Crush) | Exclusive group whose members both `deps = ["core"]` |
-| Required pair (Controller packages, BabyBreastfeed) | `[[together]]`; usually better as one package unless the split is the point |
-| Family of independent fixes (simler90's pages) | Packages with no constraints and their own `include`; presets for "all" |
-| Base + overrides, multi-level | `deps` chains; same-key overrides allowed along them |
-| Per-pack variants (Playable sandbox, CEP extras) | Exclusive packages differing in `packs` |
+| Core + optional add-ons (Business, Butler) | Packages with `requires = ["core"]`; presets for common picks |
+| Variant tiers Regular ⊂ Advanced ⊂ Special (Temperature, Towel) | One choice; the tiers' extra behaviour as vars or overlays. **Q5**: tier inheritance (`extends = "advanced"`) to avoid repeating overlays |
+| Variant matrix, 2 × 2 or 16 (Doctors, New Turn Ons) | One package per cell with vars, all options of one choice; two choices don't express a matrix of single files, so cells are packages. **Q6**: a `[[matrix]]` that generates the cells from axes |
+| Variant of an add-on (BePaintedRel Regular / Crush) | A choice whose packages each `requires = ["core"]` |
+| Required pair (Controller packages, BabyBreastfeed) | The mod `requires` its controller, which the picker locks on with it; usually better as one package unless the split is the point |
+| Family of independent fixes (simler90's pages) | Packages with no rules and their own `include`; all ticked by default |
+| Base + overrides, multi-level | `requires` chains; same-key overrides allowed along them |
+| Per-pack variants (Playable sandbox, CEP extras) | One choice whose packages differ in `packs` |
 | Cross-project dependency with a version bound ("RS UPDATE 75 or later") | `[[dependencies.mod]]` per package (`package = "rs-compatible"`) with the digest of the minimum known version; **Q7**: digests can't express "or later" |
-| Bridge patch for two mods (KittyCarey's network patch) | A package depending on both mods; loads after both |
+| Bridge patch for two mods (KittyCarey's network patch) | A package with both mods as `[[dependencies.mod]]`; loads after both |
 | Soft dependency (Utility-aware mods) | `[[dependencies.mod]] optional = true`: not required, recorded so the conflict view can explain it. The game-side detection stays the mod's code |
 | Exclusion with an external mod (Privacy vs Thought Balloon, Utility vs Bills Once a Week) | `[[conflicts]] mod = "…", package = "regular", note = "…"`, reported when that mod is installed |
 | `z`/`zzz` load order (Gummilutt after Cyjon) | `load_after = ["cyjon-no-home-busker"]` per package; deploy derives the file-name or folder prefix, as editor-design's load-order check already proposes |
@@ -253,7 +291,9 @@ When this is accepted:
 - **Overlay**: a package's own copy of a pool file, made by *Separate copy per package…*. _Avoid_: diverge, fork (for this)
 - **Configuration**: a set of a project's packages enabled together. _Avoid_: profile, variant (for a set)
 - **Preset**: a named configuration in `mod.toml`.
-- **Variant**: one of an exclusive group's packages.
+- **Requires**: a package's rule that enabling it enables the listed packages, which load first. _Avoid_: needs (a Sim's needs), depends on (for packages within a project)
+- **Choice**: a set of a project's packages of which exactly one is enabled, or at most one when it has a None option. _Avoid_: exclusive group
+- **Variant**: one of a choice's packages.
 
 ## Open questions
 
