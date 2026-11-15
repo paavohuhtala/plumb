@@ -19,12 +19,12 @@ PlumbEd reads the whole game and every installed mod. This document covers how i
 
 ### Projects
 
-A project is a folder with `mod.toml` and one or more source trees. A folder with only `package.toml` opens as a project with one tree, named after the folder.
+A project is a folder with `mod.toml` and a source pool: the project's resources, each once at its [canonical path](formats/source-tree.md), which every package of the project builds from. How one project builds several packages is [multi-package-design.md](multi-package-design.md).
 
 ```
 bed-tuning/
 ├── mod.toml
-├── package/            # source tree: package.toml, objects/, semiglobals/, global/, assets/
+├── semiglobals/        # the source pool: objects/, semiglobals/, global/, other/, assets/
 ├── .plumb/             # gitignored: project.sqlite, cache/, bases/, deploys.toml
 └── build/              # gitignored: built packages
 ```
@@ -35,8 +35,12 @@ id = "no-nightmares"              # stable; used in deploy markers and sidecars
 version = "1.0.0"
 authors = ["…"]
 
-[[package]]                       # one per output; a project with one tree may omit the array
-tree = "package"
+[build]
+names = "game"
+omit_unchanged = "base"
+
+[[package]]                       # one per output; a project with one package may omit the array
+id = "main"
 output = "NoNightmares.package"
 
 [dependencies]
@@ -54,8 +58,8 @@ order = "auto"                    # auto | late | "<prefix>"
 ```
 
 - **Package content digest** identifies a mod by what it holds, not by its file: xxh3-128 over the `(key, content hash)` pairs of its entries in key order, without the DIR. The user index stores a content hash per entry, so `plumb-db` computes the digest at index time into a `package.digest` column, and finding a dependency anywhere in the user folder is one lookup. A renamed, moved or recompressed copy still matches.
-- **Multiple packages**: each `[[package]]` names its own tree. Trees may depend on each other (`deps = ["core"]`) and are built together. A family of mods, a base mod and the mods built on it, is one project producing several packages, so a change to the base reaches its dependents in the same build and never drifts. Each package deploys to the project's folder, and the build orders their file names so a dependent loads after its base. Dependencies between projects are for other people's mods, which rarely change: CEP last changed in 2009. Variants are designed later; the array leaves room for them.
-- `plumb new` and *New project* write `mod.toml`, the tree's `package.toml` and a `.gitignore` for `.plumb/` and `build/`, and run `git init` when git is installed and the folder isn't already inside a repository. Projects go in a projects folder setting (default `Plumb` in the user's home), never in the game's Documents folder.
+- **Multiple packages**: each `[[package]]` takes its resources from the pool with `include` patterns, and packages differ by variables and overlays. `requires` and `[[choice]]` decide which packages can be enabled together. A family of mods, a base mod and the mods built on it, or variants to choose from, is one project producing several packages, so a change to the base reaches its dependents in the same build and never drifts. Each enabled package deploys to the project's folder, and deploy orders their file names so a package loads after what it requires. Dependencies between projects are for other people's mods, which rarely change: CEP last changed in 2009.
+- `plumb new` and *New project* write `mod.toml` and a `.gitignore` for `.plumb/` and `build/`, and run `git init` when git is installed and the folder isn't already inside a repository. Projects go in a projects folder setting (default `Plumb` in the user's home), never in the game's Documents folder.
 - **`build/`** holds the built packages, build artifacts that are never edited. Deploy copies from it.
 
 ### Overrides
@@ -71,7 +75,7 @@ An override is a project file whose key equals a key in the game or a dependency
   ```
 
 - **Override folder**: a group folder in the base's own group, `[inherit] object` or `group` in `group.toml` (with `mod = "<id>"` when the base is a dependency's). It builds overrides under the original keys. "Edit this" makes one when needed.
-- **`omit_unchanged = "base"`** in `package.toml` leaves out every resource identical to its base, the game's or a dependency's. A dependency's resources are never built into the package.
+- **`omit_unchanged = "base"`** in `[build]` leaves out every resource identical to its base, the game's or a dependency's. A dependency's resources are never built into the package.
 - **Redundant**: a fork identical to its base. The build leaves it out, and Changes offers *Remove these files*. Forking never marks anything changed by itself, which avoids the Creation Kit's dirty edits.
 - **Patch**: a project overriding a dependency mod's copy. It must load after that mod, which the deploy check enforces.
 - **Revert** deletes a fork so the base applies again.
@@ -133,6 +137,8 @@ Each client picks its workspace in the title bar: **Your game** (everything inst
 
 In Your game with a project open, the project's keys take the load position its deploy folder would have, so a view answers "which copy wins" as the game will after a deploy. The live project replaces its own deployed copy in the views, so the editor never shows the project twice.
 
+In both workspaces, a project with several packages is seen through the client's **active configuration**, the set of its packages enabled together. It decides which of the project's copies wins, which copy a view shows and edits, and what Play and Deploy install ([multi-package-design.md](multi-package-design.md#configurations-and-rules)). The picker in the status bar sets it, presets first. A project with one package has one configuration.
+
 ## User experience
 
 ### Entry points
@@ -165,6 +171,8 @@ Every editor is built on one form layer. The daemon serves `ResourceForm { schem
 
 A fork's base is the winning game copy, game-folder mods included, so a fork of a resource CEP replaces names "CEP, game folder" as the copy beneath. Maxis packs don't change in the final game, so base drift on game content comes from game-folder mods.
 
+**Which copy a view shows.** A resource view's header names its copy. By default it's the loaded copy, the one the game loads in the workspace and active configuration: "Loaded: Advanced's copy ▾". The menu is the key's override stack, the project's packages, dependency mods and each pack's copy down to the base game's; picking one pins the view to it, and *Follow loaded copy* unpins. Edits go to the copy the view shows, and copies from outside the project are read-only with *Edit…* ([multi-package-design.md](multi-package-design.md#which-copy-a-view-shows)).
+
 | Kind | Editor | Notes |
 |---|---|---|
 | OBJD, CTSS | The object page's Overview becomes a form: name, price, catalog flags, ratings, kind | `views/object/ObjectOverview.tsx` |
@@ -183,12 +191,12 @@ Forms that create something with several required fields (a new interaction, a n
 
 ### Changes, history and undo
 
-**The Project view.** The activity bar gains a Project view (after Sources), shown when a project is the workspace. Its header names the project with the *Deploy* and *Play* buttons. Below it are **Changes**, grouped by entity (objects, libraries, global code, strings, textures), each row the entity name with *added*, *overrides* or *cloned*, and a dot for drift; and **Files**, the source tree on disk, where a file opens its entity view, or VS Code for code.
+**The Project view.** The activity bar gains a Project view (after Sources), shown when a project is the workspace. Its header names the project with the *Deploy* and *Play* buttons. Below it are **Changes**, grouped by entity (objects, libraries, global code, strings, textures), each row the entity name with *added*, *overrides* or *cloned*, and a dot for drift; and **Files**, the source pool on disk with a *Packages* column, where a file opens its entity view, or VS Code for code.
 
 **The Changes tab** of the project page is Plumb's Source Control view, but it lists what the mod does rather than what's uncommitted.
 
 - One row per change: key and name, the copy beneath ("Maxis Seasons", "Bookshelf.package"), the changed field paths ("price, catalog.flags") and drift.
-- A filter: **All**, **Since deploy** (content differs from the deployed package) and, in a git repository, **Since commit**.
+- A filter: **All**, **Since deploy** (content differs from the deployed package) and, in a git repository, **Since commit**. With several packages, rows carry the packages they're in, the list follows the active configuration, and the filter adds **All packages** and **Differs between packages**.
 - Redundant forks, collapsed at the bottom with *Remove these files*.
 - A row opens the change route, a field diff against the copy beneath with text and byte diffs as tabs (the existing `views/diff`). With drift it compares the new base with the file, with *Take base* per field and *Mark as updated*.
 - **Conflicts with your game**: installed mods that also override the project's keys, and where they load relative to the deploy folder, reusing `views/mods/ConflictList`.
@@ -209,10 +217,10 @@ Projects change under PlumbEd all the time: VS Code and other editors, an agent'
 
 ### Build, deploy, play
 
-The **deploy chain** in the status bar is the one state a person tracks: *Problems block the build*, *Not deployed*, *Deployed build is older*, *Applies when the game closes* or *Deployed*.
+The **deploy chain** in the status bar is the one state a person tracks: *Problems block the build*, *Not deployed*, *Deployed build is older*, *Applies when the game closes* or *Deployed*. Switching configuration after a deploy makes it *Deployed configuration differs*.
 
 - **Live check.** The daemon rebuilds the project in memory on every change, so Problems is always current. The package itself is written only by Build, Deploy or Play.
-- **Deploy** (Ctrl+Shift+B, the status bar or the project page) brings the build in `build/` up to date, then copies each package to `Downloads/<deploy folder>/` with a `plumb-deploy.toml` marker naming the project and the build hashes, and records the files in `.plumb/deploys.toml`. The first deploy of a project shows the target and asks. A redeploy after a rename removes the files it wrote before, if their hashes still match. *Deploy on save* is an application setting, off by default. *Undeploy* removes what the deploy wrote.
+- **Deploy** (Ctrl+Shift+B, the status bar or the project page) brings the build in `build/` up to date, then copies each package of the active configuration to `Downloads/<deploy folder>/` with a `plumb-deploy.toml` marker naming the project and each package's id and build hash, and records the files and the configuration in `.plumb/deploys.toml`. A redeploy removes packages that are no longer enabled. The first deploy of a project shows the target and asks. A redeploy after a rename removes the files it wrote before, if their hashes still match. *Deploy on save* is an application setting, off by default. *Undeploy* removes what the deploy wrote.
 - **Under a running game.** The game holds every loaded package open for the session, so it can't be replaced or renamed ([deploy-live](research/deploy-live.md)). Deploy checks its targets first. If any is locked, it writes nothing and the chain reads *Applies when the game closes*; the daemon deploys when the game exits. Otherwise each package is written beside its target as `X.package.plumb-new` and renamed over it.
 - **Load-order check.** Each deploy places the build at its folder's scan position and consults the override stacks. Keys where an installed mod would win become a warning: "Nointeract.package loads after this and wins: your change won't apply in your game". A patch that would load before its base is an error. Both offer a rename naming the target, "Rename deploy folder to zz No nightmares", applied only on the click or with `order = "late"`. An agent's deploy returns the same warnings.
 - **Play** deploys and starts the game (`plumb game run --project`). The game loads mods only from the user folder's `Downloads`, so Play deploys exactly as Deploy does, to the project's deploy folder. With the game already running, Play leaves the deploy pending until the game closes.
@@ -221,7 +229,7 @@ The **deploy chain** in the status bar is the one state a person tracks: *Proble
 
 Project problems come from the live check, grouped by file. Each has a severity, a message, a location (file and line, or a field path) and fixes the daemon supplies: *Add Seasons dependency*, *Use this version*, *Refresh*, *Rename deploy folder*, *Remove redundant files*, *Compare*, *Mark as updated*, *Retarget GUID*. A fix is a transaction. Clicking a problem in a TOML file opens the entity form with the field focused; in code it opens VS Code at the line.
 
-Errors: unparsable files, content used from outside the dependencies, missing dependencies, a patch loading before its base, GUID collisions, guards that yield. Warnings: drift, an override that loses in your game, redundant forks, base GUIDs left in a clone.
+Errors: unparsable files, content used from outside the dependencies, missing dependencies, a patch loading before its base, GUID collisions, guards that yield, broken package rules in `mod.toml`. Warnings: a resource file in no package, two packages building one key without one requiring the other, drift, an override that loses in your game, redundant forks, base GUIDs left in a clone.
 
 ### VS Code
 
@@ -253,12 +261,12 @@ VS Code edits code; PlumbEd edits data and shows code. The extension ([vscode-de
 
 | `EditOp` | Does |
 |---|---|
-| `SetField { target, path, value }` | One field of a file or a key (resolved through `file_key`), via `plumb_source::set_field`; `.sasm` block edits through the formatter |
-| `Override { key, copy?, tree? }` | "Edit this": forks the winning copy, or a chosen copy from the stack, into an override folder; adds the dependency when the copy is a mod's |
+| `SetField { target, path, value, package? }` | One field of a file or a key (resolved through `file_key`), via `plumb_source::set_field`; `.sasm` block edits through the formatter. Without `package`, the loaded copy in the client's active configuration; the transaction names the copy it edited |
+| `Override { key, copy? }` | "Edit this": forks the winning copy, or a chosen copy from the stack, into an override folder; adds the dependency when the copy is a mod's |
 | `Clone`, `Fork`, `Revert` | Today's plans from `plumb_server::cloning`, now journaled |
-| `AddResource { tree, type_id, name, form }`, `DeleteResource { key }` | A new resource file or block; delete one |
-| `AddAsset { tree, asset, kind }`, `ReplaceResource { key, asset }` | An asset (a path or an upload id from `POST /api/uploads`) into the tree; DDS textures copied, never recompressed |
-| `AllocateIds { tree, kind, count }` | GUIDs and instances, checked against all three indexes |
+| `AddResource { type_id, name, form }`, `DeleteResource { key }` | A new resource file or block in the pool; delete one |
+| `AddAsset { asset, kind }`, `ReplaceResource { key, asset }` | An asset (a path or an upload id from `POST /api/uploads`) into the pool; DDS textures copied, never recompressed |
+| `AllocateIds { kind, count }` | GUIDs and instances, checked against all three indexes |
 | `Rename { uri, name }`, `WriteFile { path, text }`, `DeleteFile { path }` | Names, and whole-text writes for clients that hold text |
 | `MarkUpdated { files }`, `SetDependency { … }`, later `Rebase { files, take? }` | Drift fixes and `mod.toml` edits |
 
@@ -270,11 +278,11 @@ An operation that can't produce a parseable file is refused with the field. One 
 
 **Routes.** `GET /api/project`, `POST /api/project/new|open|close`, `GET /api/project/files`, `/api/changes`, `/api/diagnostics`, `/api/transactions`, `/api/form`, `POST /api/buffers`, `/api/uploads`, `/api/edit`, `/api/override`, `/api/undo`, `/api/redo`, `/api/build`, `/api/deploy` (with `dry_run`), `/api/undeploy`, `/api/import`, `GET /api/deploy/status`. They live in `plumb_server::project` (`mod.rs`, `http.rs`, `mcp.rs`, `text.rs`), merged into `http.rs` with one line as `cloning` and `saves` are.
 
-**Types** in `plumb-api` (`project.rs`, `edit.rs`): `WorkspaceMode`, `ProjectRef`, `ProjectStatus`, `ProjectTree`, `Dependency`, `DeployStatus`, `DeployPlan`, `Change`, `ResourceForm`, `FileVersion`, `EditRequest`, `EditOp`, `AssetSource`, `Transaction`, `DiagnosticDelta`, `EditConflict`, `Origin`, `TransactionSummary`, `UndoRequest`, `ProjectDiagnostic`, `Fix`, `BuildAnswer`, `ImportRequest`, `Shadowed`; `version` on `ReadAnswer`; `project` and `shadowed` on override rows. `FileChange` and `Plan` from `cloning` are reused inside `Transaction`.
+**Types** in `plumb-api` (`project.rs`, `edit.rs`): `WorkspaceMode`, `ProjectRef`, `ProjectStatus`, `ProjectPackage`, `Configuration`, `Dependency`, `DeployStatus`, `DeployPlan`, `Change`, `ResourceForm`, `FileVersion`, `EditRequest`, `EditOp`, `AssetSource`, `Transaction`, `DiagnosticDelta`, `EditConflict`, `Origin`, `TransactionSummary`, `UndoRequest`, `ProjectDiagnostic`, `Fix`, `BuildAnswer`, `ImportRequest`, `Shadowed`; `version` on `ReadAnswer`; `project` and `shadowed` on override rows. `FileChange` and `Plan` from `cloning` are reused inside `Transaction`.
 
 **Events** on `/api/events`: `project_opened`, `project_closed`, `project_changed { project, generation, uris, files }`, `diagnostics { project, files }`, `transaction { project, id, origin, label, kind: applied | undone | redone | external | pending_editor }`, `built { project, fingerprint, ok }`, `deployed { project, folder, fingerprint }`.
 
-**MCP.** Read tools, each with a `plumb resource` command of the same name: `project` (status, trees, dependencies, fingerprint, deploy state), `changes`, `diagnostics`, `transactions`, `form` (a resource's fields with base values). Existing read tools see the project layer through the workspace; `overrides` lists the project's copy and its shadowed state, and `read` returns `version`. Write tools, listed in `project::WRITE_TOOLS` with their `plumb` verbs so the CLI test accepts them: `new_project`, `override`, `edit`, `undo`, `redo`, `build`, `add`, `import`, `rebase`, `deploy` (with the agent deploy setting, as above), and the existing `clone`, `fork`, `revert`, now journaled. An agent undoes only its own session's transactions unless it names an id. Agents may also edit project files with their own tools; those land as external transactions within the debounce.
+**MCP.** Read tools, each with a `plumb resource` command of the same name: `project` (status, packages and their rules, the session's configuration, dependencies, fingerprint, deploy state), `changes`, `diagnostics`, `transactions`, `form` (a resource's fields with base values). Existing read tools see the project layer through the workspace; `overrides` lists the project's copy and its shadowed state, and `read` returns `version`. Write tools, listed in `project::WRITE_TOOLS` with their `plumb` verbs so the CLI test accepts them: `new_project`, `override`, `edit`, `undo`, `redo`, `build`, `add`, `import`, `rebase`, `deploy` (with the agent deploy setting, as above), and the existing `clone`, `fork`, `revert`, now journaled. An agent undoes only its own session's transactions unless it names an id. Agents may also edit project files with their own tools; those land as external transactions within the debounce.
 
 ### plumb-db: the project layer
 
@@ -282,7 +290,7 @@ Each open project has `.plumb/project.sqlite`, created by `plumb-db` with the us
 
 | Table | Holds |
 |---|---|
-| `package`, `entry` | One row per source tree (`path = project:<tree>`, its `position` the deploy folder's scan position, else last) and its built resources, hashed like any entry |
+| `package`, `entry` | One row per project package (`path = project:<package id>`, its `position` the deploy folder's scan position, else last) and its built resources, hashed like any entry |
 | `blob(hash, data)` | Built resource contents and journal file contents, content-addressed |
 | derived tables, `diffed`, `field_change` | As for user packages, filled only for hashes the game and user indexes don't already have; field diffs against the copy beneath |
 | `dependency(package_path, mod_id)` | Links to dependency packages, which stay in the user index |
@@ -304,7 +312,7 @@ Each open project has `.plumb/project.sqlite`, created by `plumb-db` with the us
 
 ### plumb-project, source, build, deploy
 
-`plumb-project` is a new crate over `plumb-source` and `plumb-db`. `plumb-source` stays per tree and file-only. `plumb-server` and the CLI both use `plumb-project`; the CLI without a daemon opens the project index in process under the daemon's lock file, as `plumb index update` does.
+`plumb-project` is a new crate over `plumb-source` and `plumb-db`. `plumb-source` stays file-only and builds one package at a time from the pool, its `include` patterns, variables and overlays. `plumb-server` and the CLI both use `plumb-project`; the CLI without a daemon opens the project index in process under the daemon's lock file, as `plumb index update` does.
 
 | Module | Owns |
 |---|---|
@@ -318,7 +326,7 @@ Each open project has `.plumb/project.sqlite`, created by `plumb-db` with the us
 | `deploy` | Deploy, undeploy, markers, an imported mod's replacement, the load-order report |
 | `rebase` | Drift and three-way field merge, `.plumb/bases/` |
 
-**Refresh.** On any change (a watcher event, a buffer update, a transaction), after the debounce, the daemon rebuilds every tree in memory with `plumb_source::build_lenient`. A file that fails keeps its last good resources (from `file_key` and `entry`) and contributes diagnostics. The new key-to-hash map is diffed against `entry`: new blobs are inserted, new hashes derived, winners and field diffs recomputed for changed keys only, and diagnostics replaced for touched files, all in one transaction. Then `project_generation` moves and `project_changed` names the changed entities. A whole-tree build takes a fraction of a second, and cross-file reach (symbols, `group.toml`, `[inherit]`, sidecars) makes per-file dependency tracking not worth having yet.
+**Refresh.** On any change (a watcher event, a buffer update, a transaction), after the debounce, the daemon rebuilds every package in memory with `plumb_source::build_lenient`, sharing the content-addressed resource cache, so variant packages cost little more than one. A file that fails keeps its last good resources (from `file_key` and `entry`) and contributes diagnostics. The new key-to-hash map is diffed against `entry`: new blobs are inserted, new hashes derived, winners and field diffs recomputed for changed keys only, and diagnostics replaced for touched files, all in one transaction. Then `project_generation` moves and `project_changed` names the changed entities. A whole-project build takes a fraction of a second, and cross-file reach (symbols, `group.toml`, `[inherit]`, sidecars) makes per-file dependency tracking not worth having yet.
 
 **Build stages**, each a function the CLI, daemon and tests call:
 
@@ -352,20 +360,20 @@ Each open project has `.plumb/project.sqlite`, created by `plumb-db` with the us
 
 ### CLI
 
-Global: `-C <project>` (otherwise `mod.toml` is found upward from the working directory), `--workspace`, `--user-dir`. Existing tree commands (`build`, `check`, `fmt`, `set`) accept a project and act on all its trees.
+Global: `-C <project>` (otherwise `mod.toml` is found upward from the working directory), `--workspace`, `--user-dir`. Existing tree commands (`build`, `check`, `fmt`, `set`) accept a project and act on all its packages; `--package <id>` narrows them, and `set --package` picks the copy to edit. The CLI's configuration is the project's defaults, or `--preset <id>`.
 
 ```
 plumb
   new <dir> [--name] [--clone <object> | --override <key>… | --patch <package>…] [--dry-run]
   import <package> -o <dir> --fix|--replace   an installed mod as a fix on top or a project that replaces it
-  status                               trees, problems, drift, dependencies, deploy state
+  status                               packages, problems, drift, dependencies, deploy state
   diff [<file>|<key>]                  changes against their bases (--fields, --text)
   override <key> [--copy <package>]    "edit this": fork a resource into the project
   edit --set <path>=<value> | --ops <json>   edit operations, journaled when a daemon runs
-  add <file> [--as <key>]              an asset into the tree
+  add <file> [--as <key>]              an asset into the pool
   undo [<id>], redo
-  build [--no-cache]                   every tree of the project
-  deploy [--dry-run] [--yes], undeploy
+  build [--no-cache]                   every package of the project
+  deploy [--preset <id>] [--dry-run] [--yes], undeploy
   rebase [<file>…] [--take ours|theirs] [--dry-run]
   dep add <pack|package>, dep rm <id>, dep update <id>
   game run --project <dir> [--scratch] play: deploy and start the game; --scratch on a scratch copy of the user folder
@@ -402,7 +410,7 @@ Status is today's master, with the CLI and API counted (the web UI edits nothing
 **Phase 1: overrides of existing resources.** The smallest editor that ships real mods: tuning hacks, fixes and translations.
 
 1. `plumb-db`: the `Layers` helper and `upper_winner` with the user layer only, a pure refactor with surveys unchanged; `Contents`; `package.digest`; the project schema.
-2. `plumb-project`: `mod.toml`, `-C`, multi-tree build, `omit_unchanged = "base"`, `status`, `diff`; `ProjectLayer::refresh` with the lenient build, watcher and diagnostics; `WritePolicy`.
+2. `plumb-project`: `mod.toml`, `-C`, multi-package build, `omit_unchanged = "base"`, `status`, `diff`; `ProjectLayer::refresh` with the lenient build, watcher and diagnostics; `WritePolicy`.
 3. Journal: `/api/edit` with `SetField`, `Override`, `WriteFile`; clone, fork and revert journaled; undo and redo; events; MCP `project`, `changes`, `diagnostics`, `transactions`, `edit`, `override`, `undo`, `redo`, `build`.
 4. Web: workspace picker, lock bar and Edit popover, Project view, Changes tab and change route, History, forms for OBJD, BCON and string tables, Problems with fixes, deploy chain.
 5. Deploy and undeploy with markers and the load-order check; Play (`game run --project`); `game test --project`.

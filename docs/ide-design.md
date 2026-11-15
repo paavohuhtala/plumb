@@ -229,12 +229,12 @@ The split with PlumbEd, decompiled documents, the LSP and debugging are in [vsco
 
 ## Mod projects
 
-The editor design is in [editor-design.md](editor-design.md). A project has two manifests with different jobs: `mod.toml` describes the mod (name, version, authors, dependencies, deployment), and each source tree's `package.toml` says how one `.package` is generated from its files.
+The editor design is in [editor-design.md](editor-design.md). A project's `mod.toml` describes the mod (name, version, authors, dependencies, deployment) and the packages it builds from its source pool.
 
 ```
 juggling-balls/
 ├── mod.toml
-├── package/        # the source tree: package.toml, objects/, semiglobals/, …
+├── objects/        # the source pool: objects/, semiglobals/, global/, …
 ├── .plumb/           # daemon state, gitignored
 └── build/          # built packages, gitignored
 ```
@@ -246,7 +246,7 @@ version = "1.0.0"
 authors = ["…"]
 
 [[package]]
-tree = "package"                 # the source tree
+id = "main"
 output = "JugglingBalls.package"
 
 [dependencies]
@@ -262,7 +262,6 @@ content = "4f1c9a…"              # package content digest: the resources, not 
 folder = "Juggling Balls"        # Downloads/<folder>/
 ```
 
-- A folder that holds only a `package.toml` opens as a project too, named after the folder.
 - `plumb build` builds into `build/`; deploy brings that build up to date and copies the package into `Downloads/<folder>/` with a marker file naming the project ([layers](#workspace-and-layers)), and only ever replaces a folder holding its own marker. Each deploy records the files it copied, with their hashes, in `.plumb/`; the next deploy removes the previous files it no longer writes (after a rename of the package or the folder, or an edit of `mod.toml` anywhere) if their hashes still match, and an emptied folder. Renaming the package or the deploy folder in the UI is an explicit action that redeploys. *Deploy on save*, an application setting (in Settings and the status bar's deploy menu), rebuilds and redeploys after every saved change, since a build takes a fraction of a second. The game reads packages when it starts, so a running game sees the change after a restart.
 - The ID allocator and `.meta` sidecars ([toolchain plan](toolchain-plan.md#key-design-decisions)) work per project, consulting the game and user-content indexes for taken IDs and GUIDs.
 ### Dependencies
@@ -278,7 +277,7 @@ The toolchain targets the fully patched game ([toolchain plan](toolchain-plan.md
 
 ### Multi-package projects
 
-They are out of the initial scope but shape the manifests: mods ship variants per expansion pack, or packages that differ from each other in one or two tuning values. That suggests variants sharing one source tree with per-variant overrides, rather than copies, and is designed later. `mod.toml` keeps project settings out of `package.toml` so that step adds to the format without moving keys.
+One project can build several packages from one source pool: a core and its add-ons, variants to choose from, a family of fixes. The design is [multi-package-design.md](multi-package-design.md).
 
 ## Annotations
 
