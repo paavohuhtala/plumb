@@ -1,6 +1,6 @@
 # Multi-package projects: design
 
-How one project builds several packages: a core and its add-ons, variants to choose from, a family of fixes, a base with dependents. It builds on [editor-design.md](editor-design.md) (projects, overrides, deploy) and the survey of released mods in [research/multi-package-mods.md](research/multi-package-mods.md), whose cases are cited by name. Terms are in [GLOSSARY.md](../GLOSSARY.md); new ones are listed at the [end](#glossary-additions).
+How one project builds several packages: a core and its add-ons, variants to choose from, a family of fixes, a base with dependents. It builds on [editor-design.md](editor-design.md) (projects, overrides, deploy) and the survey of released mods in [research/multi-package-mods.md](research/multi-package-mods.md), whose cases are cited by name. Terms are in [GLOSSARY.md](../GLOSSARY.md).
 
 Questions this doc doesn't settle are marked **Q** and collected in [Open questions](#open-questions).
 
@@ -34,7 +34,7 @@ utility-mod/
     └── UtilityMod-Advanced.package
 ```
 
-`package.toml` goes away; its options (`index`, `names`, `omit_unchanged`) move to `[build]` in `mod.toml`, overridable per package. This replaces editor-design.md's one-tree-per-package `[[package]] tree =`.
+Build options (`index`, `names`, `omit_unchanged`) are in `[build]` in `mod.toml`, overridable per package.
 
 ### Packages
 
@@ -280,26 +280,6 @@ Each package's packs are derived from what it builds and references:
 | Localisation-only add-ons (Business ClothingTokenFix) | Not needed inside a project: translations are languages in the pool's tables. A translation of someone else's mod is a patch project |
 | Supersession ("delete the add-on") | `replaces` and `[[retired]]` |
 | Patch on a third-party object (edited ladders, zzz compactor add-on) | A package depending on that mod; one in the install (LordDarcy's) is exported, not deployed |
-
-## Changes to existing docs
-
-When this is accepted:
-
-- [editor-design.md](editor-design.md): Projects (`[[package]] tree` and `package.toml` become the pool and package compositions), the Workspace section (active configuration), Deploy (configuration recorded), the Changes tab filters, the resource view header (loaded or pinned copy, over the override stack), `EditOp::SetField.package`, the project index's `package` table (one row per package, not per tree).
-- [formats/source-tree.md](formats/source-tree.md): `package.toml` options moved to `mod.toml`; `{ var }` values in every TOML form; `variants/`.
-- [GLOSSARY.md](../GLOSSARY.md): *Source tree* becomes the pool; the terms below.
-
-## Glossary additions
-
-- **Source pool**: a project's files, each resource once at its canonical path, which every package builds from. _Avoid_: source tree (for a project's files)
-- **Package** (in a project): one output of a project, a composition over the pool with its own id.
-- **Variable**: a named field value set per package, made by *Make this a variable*.
-- **Overlay**: a package's own copy of a pool file, made by *Separate copy per package…*. _Avoid_: diverge, fork (for this)
-- **Configuration**: a set of a project's packages enabled together. _Avoid_: profile, variant (for a set)
-- **Preset**: a named configuration in `mod.toml`.
-- **Requires**: a package's rule that enabling it enables the listed packages, which load first. _Avoid_: needs (a Sim's needs), depends on (for packages within a project)
-- **Choice**: a set of a project's packages of which exactly one is enabled, or at most one when it has a None option. _Avoid_: exclusive group
-- **Variant**: one of a choice's packages.
 
 ## Open questions
 

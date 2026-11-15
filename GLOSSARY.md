@@ -75,15 +75,43 @@ Third-party content the game loads: one package in the user folder, or a known g
 _Avoid_: hack (as a general term), project
 
 **Project**:
-A folder of text and asset files with a `mod.toml`, often a git repository, which builds one mod.
+A folder of text and asset files with a `mod.toml`, often a git repository, which builds one mod as one or more packages.
 _Avoid_: mod, workspace, package
 
-**Source tree**:
-The text and asset form of one package inside a project.
-_Avoid_: unpacked package
+**Source pool**:
+A project's text and asset files, each resource once at its canonical path, which every package of the project builds from.
+_Avoid_: source tree (for a project's files), unpacked package
 
 **Group folder**:
-One group of a source tree.
+One group of a source pool.
+
+**Package** (in a project):
+One output of a project, built from the pool files its `include` patterns name, with its own id.
+
+**Variable**:
+A named field value set per package, made by *Make this a variable*.
+
+**Overlay**:
+A package's own copy of a pool file, made by *Separate copy per package…*; shown in UI as that package's copy.
+_Avoid_: diverge, fork (for this)
+
+**Requires**:
+A package's rule that enabling it enables the listed packages, which load first.
+_Avoid_: needs (a Sim's needs), depends on (for packages within a project)
+
+**Choice**:
+A set of a project's packages of which exactly one is enabled, or at most one when it has a None option.
+_Avoid_: exclusive group
+
+**Variant**:
+One of a choice's packages.
+
+**Configuration**:
+A set of a project's packages enabled together, which the rules allow.
+_Avoid_: profile, variant (for a set)
+
+**Preset**:
+A named configuration in `mod.toml`.
 
 **Base**:
 The copy a project file replaces or inherits: the game's, or a dependency mod's.
@@ -153,6 +181,13 @@ _Avoid_: profile, layer, project folder
 **Your game**:
 The workspace that resolves everything installed as the game does.
 
+**Active configuration**:
+The configuration a client's views, edits, Play and Deploy use; per client, like the workspace.
+
+**Loaded copy**:
+The copy of a key the game loads in the workspace and active configuration; what a resource view shows unless pinned to another copy.
+_Avoid_: winning version
+
 **Layer**:
 Which store a package is in (game, user content, project); a data-model term, never UI copy.
 
@@ -180,10 +215,10 @@ An error or warning about a project, with its location and fixes.
 _Avoid_: issue, lint (in UI copy)
 
 **Build**:
-Turning a project's source trees into packages.
+Turning a project's source pool into its packages.
 
 **Deploy**:
-Bringing a project's build up to date and copying its packages into the project's folder in the user folder's `Downloads`, marked as the project's.
+Bringing a project's build up to date and copying the active configuration's packages into the project's folder in the user folder's `Downloads`, marked as the project's.
 _Avoid_: install, publish
 
 **Deployment**:

@@ -1,6 +1,6 @@
 # Source trees
 
-A package as a folder of text and raw files, grouped by meaning. `plumb unpack <package> -o <dir>` writes one; `plumb build <dir> -o <package>` turns it back into a package. Implementation: the `plumb-source` crate (`crates/plumb-source`).
+A package as a folder of text and raw files, grouped by meaning. `plumb unpack <package> -o <dir>` writes one; `plumb build <dir> -o <package>` turns it back into a package. A project's source pool has this layout, and a project with several packages builds each from the pool ([multi-package-design.md](../multi-package-design.md)). Implementation: the `plumb-source` crate (`crates/plumb-source`).
 
 ## Example
 
@@ -8,7 +8,7 @@ A package as a folder of text and raw files, grouped by meaning. `plumb unpack <
 
 ```
 simblender/
-├── package.toml
+├── mod.toml
 ├── objects/
 │   └── twojeffs-sim-blender/
 │       ├── group.toml                   # group = 0xFFFFFFFF  # the package's own group
@@ -32,9 +32,12 @@ simblender/
         └── bhav/1002 ….sasm
 ```
 
-## `package.toml`
+## Build options
+
+Unpack writes a `mod.toml` ([editor-design.md](../editor-design.md#projects)) whose `[build]` table holds the build options. A package can override any of them in its `[[package]]` table.
 
 ```toml
+[build]
 index = "long"    # DBPF index format: "short" or "long" (keys with a resource word)
 names = "game"    # names in .sasm resolve against the tree and the game's objects.package
 ```
@@ -355,6 +358,13 @@ A tree with problems builds nothing: `plumb build` lists every problem with its 
 ## Editing values
 
 `plumb set <file> <key> <value>` sets one value in a TOML file of a tree, and `--remove` removes the key. The key is a path into the file (`price`, `interaction[2].flags`, `labels.version`), the value is TOML (`120`, `'"Lamp"'`, `'["adults", "teens"]'`). Only the value's text changes: comments, layout and line endings stay, an integer written in hex stays hex, and a missing key is added at the end of its table. The edit is refused if the file would no longer read as its form; interaction and function tables, which can name trees, are checked by `plumb build`.
+
+## Variables and overlays
+
+In a project with several packages ([multi-package-design.md](../multi-package-design.md)):
+
+- Any value a TOML form takes can be `{ var = "name" }`, a variable from `mod.toml`'s `[vars]` or the package's `vars`. Build substitutes it per package and checks it against the field's range. Unpack never writes one.
+- `variants/<package id>/<pool path>` is that package's own copy of a pool file, in the same form. Its `.meta` sidecar records the hash of the pool file it was copied from.
 
 ## Inheritance
 
