@@ -1,0 +1,544 @@
+<title>Plumb Launcher</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@500;600&family=Martian+Mono:wght@400;500&display=swap">
+<style>
+/* Plumb Launcher: Home with profile cards, a profile's workspace (Mods, Saves, Downloads, Inbox, Problems),
+   first start, installing from an MTS page, and the usage warning. Pearl tokens as in 02–06; shapes egui can draw. */
+:root {
+  --bg: #f4f5f9; --chrome: #e3e5ee; --panel: #eceef5; --panel2: #e6e8f0; --line: #c6cada; --line-soft: #d8dbe6;
+  --text: #241f3a; --muted: #5e5878; --accent: #f2640f; --on-accent: #ffffff; --sel: rgba(242, 100, 15, .1); --sel-strong: rgba(242, 100, 15, .18);
+  --link: #4a3fc0; --ok: #4c8a00; --live: #7ac70c; --warn: #b26d00; --bad: #c0392b;
+  --gloss: rgba(255, 255, 255, .85); --shade: rgba(36, 31, 58, .12);
+  --page: #dfe2ec;
+  --ui: "Figtree", system-ui, sans-serif; --label: "Unbounded", "Figtree", sans-serif; --code: "Martian Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1d1931; --chrome: #17142a; --panel: #252040; --panel2: #1a1630; --line: #3c3660; --line-soft: #302a50;
+    --text: #eeedf7; --muted: #a9a4c8; --accent: #ff8a3d; --on-accent: #1d1931; --sel: rgba(255, 138, 61, .13); --sel-strong: rgba(255, 138, 61, .22);
+    --link: #b6a8ff; --ok: #a6e22e; --live: #a6e22e; --warn: #ffc14d; --bad: #ff7a6b;
+    --gloss: rgba(255, 255, 255, .07); --shade: rgba(0, 0, 0, .4);
+    --page: #120f22; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1d1931; --chrome: #17142a; --panel: #252040; --panel2: #1a1630; --line: #3c3660; --line-soft: #302a50;
+  --text: #eeedf7; --muted: #a9a4c8; --accent: #ff8a3d; --on-accent: #1d1931; --sel: rgba(255, 138, 61, .13); --sel-strong: rgba(255, 138, 61, .22);
+  --link: #b6a8ff; --ok: #a6e22e; --live: #a6e22e; --warn: #ffc14d; --bad: #ff7a6b;
+  --gloss: rgba(255, 255, 255, .07); --shade: rgba(0, 0, 0, .4);
+  --page: #120f22; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font-family: var(--ui); font-size: 14px; line-height: 1.45; }
+button { font: inherit; color: inherit; }
+.page { display: flex; flex-direction: column; gap: 18px; padding: 20px 16px 60px; }
+.page-head { max-width: 1400px; width: 100%; margin: 0 auto; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 10px 24px; }
+.page-head h1 { margin: 0; font-family: var(--label); font-size: 20px; font-weight: 600; }
+.page-head p { margin: 4px 0 0; color: var(--muted); max-width: 80ch; }
+.screens { display: flex; flex-wrap: wrap; gap: 6px; }
+.pbtn { font-size: 13px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); }
+.pbtn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.scroller { overflow-x: auto; max-width: 1400px; width: 100%; margin: 0 auto; border-radius: 12px; }
+
+/* Window */
+.app { position: relative; min-width: 1100px; height: 720px; display: grid; grid-template-rows: 44px 1fr 26px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; box-shadow: 0 8px 30px var(--shade); }
+.titlebar { display: flex; align-items: center; gap: 10px; padding: 0 10px; background: var(--chrome); border-bottom: 1px solid var(--line); }
+.brand { font-family: var(--label); font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; padding: 0 6px; }
+.brand .bob { width: 14px; height: 18px; background: linear-gradient(160deg, #ffb27a, var(--accent)); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.crumb { all: unset; cursor: pointer; font-size: 13px; color: var(--muted); padding: 4px 8px; border-radius: 8px; }
+.crumb:hover { background: var(--sel); color: var(--text); }
+.picker { all: unset; cursor: pointer; display: flex; gap: 6px; align-items: center; font-weight: 600; font-size: 13px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); }
+.grow { flex: 1; }
+.play { display: flex; align-items: stretch; border-radius: 999px; overflow: hidden; box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 2px 6px var(--shade); }
+.play button { all: unset; cursor: pointer; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 13px; padding: 6px 14px; }
+.play button + button { border-left: 1px solid rgba(255,255,255,.35); padding: 6px 10px; font-weight: 500; }
+.btn { all: unset; cursor: pointer; font-size: 13px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); white-space: nowrap; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+.btn.quiet { border-color: transparent; background: none; box-shadow: none; color: var(--link); padding: 5px 6px; }
+.status { display: flex; align-items: center; gap: 16px; padding: 0 12px; background: var(--chrome); border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--line); margin-right: 6px; vertical-align: 0; }
+.dot.live { background: var(--live); box-shadow: 0 0 6px var(--live); }
+.dot.warn { background: var(--warn); }
+.body { min-height: 0; display: flex; flex-direction: column; }
+.lk { all: unset; color: var(--link); cursor: pointer; }
+.lk:hover { text-decoration: underline; }
+.mono { font-family: var(--code); font-size: 12px; }
+.muted { color: var(--muted); }
+.warn-t { color: var(--warn); }
+.bad-t { color: var(--bad); }
+.ok-t { color: var(--ok); }
+h2.hd { font-family: var(--label); font-size: 15px; font-weight: 600; margin: 0; }
+h3.sh { font-family: var(--label); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; font-weight: 500; }
+
+/* Home */
+.home { flex: 1; overflow: auto; padding: 22px 26px; display: flex; flex-direction: column; gap: 18px; }
+.home-top { display: flex; align-items: center; gap: 12px; }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.pcard { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: inset 0 1px 0 var(--gloss), 0 2px 8px var(--shade); display: flex; flex-direction: column; overflow: hidden; }
+.pcard.current { border-color: var(--accent); }
+.pcard .art { height: 86px; position: relative; }
+.pcard .art b { position: absolute; left: 14px; bottom: 10px; font-family: var(--label); font-size: 15px; font-weight: 600; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.pcard .meta { padding: 10px 14px 4px; font-size: 13px; color: var(--muted); }
+.pcard ul { list-style: none; margin: 4px 0 0; padding: 0 8px; }
+.pcard li { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 8px; font-size: 13px; }
+.pcard li:hover { background: var(--sel); }
+.pcard li .when { margin-left: auto; color: var(--muted); font-size: 12px; }
+.pcard .foot { margin-top: auto; display: flex; gap: 8px; padding: 12px 14px; align-items: center; }
+.pcard.new { align-items: center; justify-content: center; border-style: dashed; background: none; box-shadow: none; color: var(--muted); min-height: 240px; cursor: pointer; gap: 6px; }
+.attention { display: flex; gap: 12px; flex-wrap: wrap; }
+.att { flex: 1; min-width: 240px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--panel2); display: flex; gap: 10px; align-items: center; }
+.att .n { font-family: var(--label); font-size: 20px; font-weight: 600; min-width: 34px; }
+.facts { display: flex; align-items: center; gap: 10px; padding: 10px 14px 0; font-size: 13px; color: var(--muted); }
+.facts b { color: var(--text); font-variant-numeric: tabular-nums; }
+.packs { margin-left: auto; display: flex; gap: 4px; }
+.pk { font-size: 11px; font-weight: 600; min-width: 26px; text-align: center; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.pk.all { font-weight: 500; color: var(--muted); }
+.needs { display: flex; gap: 8px; padding: 8px 14px 0; }
+.need { all: unset; cursor: pointer; flex: 1; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line-soft); background: var(--panel2); font-size: 12.5px; font-weight: 600; }
+.need:hover { border-color: var(--accent); }
+.need .kinds { font-weight: 400; }
+.kinds { list-style: none; margin: 2px 0 0; padding: 0; font-size: 13px; color: var(--muted); }
+.kinds li span { display: inline-block; min-width: 16px; font-variant-numeric: tabular-nums; color: var(--text); }
+
+/* Workspace */
+.wtabs { display: flex; gap: 2px; padding: 0 14px; border-bottom: 1px solid var(--line); background: var(--panel); flex: none; }
+.wtabs button { all: unset; cursor: pointer; padding: 9px 14px; font-size: 13px; color: var(--muted); border-bottom: 2px solid transparent; }
+.wtabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.wtabs .n { margin-left: 5px; font-size: 12px; color: var(--muted); font-weight: 400; }
+.wtabs .n.warn-t { color: var(--warn); }
+.split { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 360px; }
+.listcol { min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+.tools { display: flex; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line-soft); align-items: center; flex: none; flex-wrap: wrap; }
+.field { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; background: var(--panel2); min-width: 220px; box-shadow: inset 0 1px 2px var(--shade); font-size: 13px; color: var(--muted); }
+.field input { all: unset; flex: 1; color: var(--text); }
+select.sel { font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.count { margin-left: auto; color: var(--muted); font-size: 12.5px; }
+.scrollpane { flex: 1; overflow: auto; }
+.mods { width: 100%; border-collapse: collapse; font-size: 13px; }
+.mods th { position: sticky; top: 0; z-index: 1; background: var(--panel); text-align: left; font-weight: 600; font-size: 12px; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.mods td { padding: 5px 8px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
+.mods tr[data-mod] { cursor: pointer; }
+.mods tr[data-mod]:hover td { background: var(--sel); }
+.mods tr[aria-selected="true"] td { background: var(--sel-strong); }
+.mods tr.off td:not(.c-on) { color: var(--muted); }
+.mods .c-ord { width: 34px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.mods .c-grip { width: 14px; color: var(--line); cursor: grab; }
+.mods .c-name { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mods .c-name b { font-weight: 600; }
+.mods .c-name .v { color: var(--muted); font-size: 12px; margin-left: 6px; }
+.mods .c-tags { color: var(--muted); font-size: 12px; }
+.mods .c-flag { font-size: 12px; }
+.mods .c-comp { color: var(--muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.tog { all: unset; cursor: pointer; width: 28px; height: 16px; border-radius: 999px; background: var(--line); position: relative; display: inline-block; vertical-align: middle; box-shadow: inset 0 1px 2px var(--shade); }
+.tog::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px var(--shade); transition: left .12s; }
+.tog[aria-checked="true"] { background: var(--accent); }
+.tog[aria-checked="true"]::after { left: 14px; }
+.pin { color: var(--muted); font-size: 11px; margin-left: 4px; }
+
+.detail { overflow: auto; background: var(--panel); }
+.hero { height: 120px; position: relative; }
+.hero .src { position: absolute; right: 10px; bottom: 8px; font-size: 11.5px; color: #fff; background: rgba(0,0,0,.3); padding: 2px 8px; border-radius: 999px; }
+.hero .ico { position: absolute; left: 16px; top: 16px; font-size: 40px; opacity: .9; }
+.dsec { padding: 12px 16px; border-bottom: 1px solid var(--line-soft); }
+.dsec:last-child { border-bottom: none; }
+.dtitle { display: flex; align-items: baseline; gap: 8px; }
+.dtitle h2 { font-family: var(--label); font-size: 16px; font-weight: 600; margin: 0; }
+.dline { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.dacts { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+.kv { display: grid; grid-template-columns: 96px 1fr; gap: 4px 10px; font-size: 13px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; }
+.comp { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 3px 0; }
+.comp .sz { margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
+.why { font-size: 13px; padding: 8px 10px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line-soft); }
+.line { font-size: 13px; padding: 3px 0; display: flex; gap: 8px; align-items: baseline; }
+.line .r { margin-left: auto; }
+
+/* Tab bodies */
+.pane { flex: 1; overflow: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+.prob { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 12px 14px; display: flex; gap: 12px; align-items: flex-start; }
+.prob .sev { width: 4px; align-self: stretch; border-radius: 4px; background: var(--warn); flex: none; }
+.prob .sev.bad { background: var(--bad); }
+.prob .sev.info { background: var(--line); }
+.prob .txt { flex: 1; }
+.prob .txt b { display: block; margin-bottom: 2px; }
+.prob .txt span { color: var(--muted); font-size: 13px; }
+.prob .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.box { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow: hidden; }
+.box .bh { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line-soft); }
+.box .bh b { font-family: var(--label); font-size: 13px; font-weight: 600; }
+.box table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.box td, .box th { padding: 6px 14px; border-bottom: 1px solid var(--line-soft); text-align: left; }
+.box th { font-size: 12px; color: var(--muted); font-weight: 600; }
+.box tr:last-child td { border-bottom: none; }
+.box td.num { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.thumb { width: 34px; height: 34px; border-radius: 8px; flex: none; display: grid; place-items: center; font-size: 17px; }
+
+/* Dialogs */
+.scrim { position: absolute; inset: 0; background: rgba(20, 16, 40, .35); display: grid; place-items: center; z-index: 10; }
+.dialog { width: 620px; max-height: 620px; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,.3), inset 0 1px 0 var(--gloss); overflow: hidden; }
+.dialog.wide { width: 780px; }
+.dialog .dh { padding: 16px 20px 6px; }
+.dialog .dh h2 { font-family: var(--label); font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+.dialog .dh p { margin: 0; color: var(--muted); font-size: 13.5px; }
+.dialog .db { padding: 10px 20px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+.dialog .df { padding: 12px 20px 16px; display: flex; gap: 8px; justify-content: flex-end; align-items: center; border-top: 1px solid var(--line-soft); }
+.dialog .df .l { margin-right: auto; font-size: 12.5px; color: var(--muted); }
+.urlrow { display: flex; gap: 8px; }
+.urlrow .field { flex: 1; }
+.filelist { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.filelist .fr { display: flex; gap: 10px; align-items: flex-start; padding: 8px 12px; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
+.filelist .fr:last-child { border-bottom: none; }
+.filelist .fr .d { color: var(--muted); font-size: 12.5px; }
+.filelist .fr .sz { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.steps { display: flex; gap: 8px; font-size: 12.5px; color: var(--muted); }
+.steps span[aria-current="true"] { color: var(--text); font-weight: 600; }
+.found { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.found div { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--panel); }
+.found b { font-family: var(--label); font-size: 18px; font-weight: 600; display: block; }
+.found span { font-size: 12.5px; color: var(--muted); }
+.moves { font-size: 13px; border: 1px solid var(--line-soft); border-radius: 12px; padding: 10px 14px; background: var(--panel); display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; }
+
+/* Notes */
+.notes { max-width: 1400px; width: 100%; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.note { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.note h2 { font-family: var(--label); font-size: 13px; font-weight: 600; margin: 0 0 6px; }
+.note ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13.5px; }
+.note li { margin: 3px 0; }
+@media (max-width: 700px) { .page { padding: 16px 16px 40px; } }
+</style>
+
+<div class="page">
+  <header class="page-head">
+    <div>
+      <h1>Plumb Launcher</h1>
+      <p>Profiles, saves and mods for players. Click through the window: profile cards open their workspace, rows open their mod, toggles switch mods.</p>
+    </div>
+    <nav class="screens" id="screens"></nav>
+  </header>
+  <div class="scroller"><div class="app" id="app"></div></div>
+  <section class="notes">
+    <article class="note"><h2>Home</h2><ul>
+      <li>One card per profile, with its saves. Play starts the save last played; a save row plays that save.</li>
+      <li>A profile's Problems and Inbox show on its card, as counts by kind.</li>
+      <li>Packs show as initials, base game left out; pack icons from the game files can replace them.</li>
+    </ul></article>
+    <article class="note"><h2>Workspace</h2><ul>
+      <li>The mod list is the load order, top first, so the bottom wins. Dragging pins a mod; the pin mark shows a local rule.</li>
+      <li>The detail pane answers what it is, why it's here in the order, what it overrides, what needs it, and which saves use it.</li>
+      <li>Changes apply at once. While the game runs, the status bar says they apply when it closes.</li>
+    </ul></article>
+    <article class="note"><h2>Getting mods</h2><ul>
+      <li>An MTS link lists the page's files to tick; they become one mod with one component per file.</li>
+      <li>The Inbox collects files that appeared outside the launcher; they already load in game.</li>
+    </ul></article>
+    <article class="note"><h2>Safety</h2><ul>
+      <li>Disabling a mod that saves use warns with what uses it, and still allows it.</li>
+      <li>First start reads only. Taking over is its own step, says exactly what moves, and can be undone with Restore.</li>
+    </ul></article>
+  </section>
+</div>
+
+<script>
+const PROFILES = [
+  { id: "default", name: "Default", art: "linear-gradient(135deg,#ffb27a,#f2640f 60%,#b84a8a)", mods: 214, packs: null,
+    problems: [[1, "missing mesh"], [1, "suspected load order issue"]], inbox: [[3, "new packages in Downloads"]], saves: [
+    { name: "Main", hoods: "Pleasantview, Strangetown, Riverblossom Hills, Hollowmere", when: "Yesterday", real: true },
+  ] },
+  { id: "fresh", name: "Fresh start", art: "linear-gradient(135deg,#9be15d,#3fae8f 60%,#2b6f9e)", mods: 38, packs: [["Ss", "Seasons"], ["M&G", "Mansion & Garden"]], saves: [
+    { name: "Legacy", hoods: "Hollowmere", when: "3 days ago" },
+    { name: "Rotation", hoods: "Pleasantview", when: "Last week" },
+  ] },
+  { id: "dev", name: "No nightmares (dev)", art: "linear-gradient(135deg,#b6a8ff,#6a5acd 60%,#2d2560)", mods: 3, packs: null, dev: true, saves: [
+    { name: "Scratch", hoods: "Pleasantview", when: "Today" },
+  ] },
+];
+
+const ICON = { gameplay: "⚙", patch: "✚", hair: "✂", clothing: "👗", objects: "🪑", build: "🧱", recolour: "🎨", lot: "🏠" };
+const MODS = [
+  { id: "cep", name: "Color Enable Package", tags: ["objects", "overrides game"], comp: "3/3", on: true, art: "linear-gradient(135deg,#cfd6e6,#8e9bb8)", src: "modthesims.info", author: "CEP team",
+    comps: [["_EnableColorOptionsGMND.package", "1.2 MB", true], ["_EnableColorOptionsMMAT.package (base game overlay)", "180 KB", true], ["zCEP-EXTRA (25 packages)", "2.2 MB", true]],
+    order: "Default position. No rules apply.", conflicts: [], used: "None detected." },
+  { id: "acr", name: "ACR", tags: ["gameplay"], comp: "5/6", on: true, art: "linear-gradient(135deg,#ff9a9e,#c94b7c)", src: "insimenator.org", author: "Inge Jones",
+    comps: [["ACR_Main.package", "310 KB", true], ["ACR_TeenRomance.package", "40 KB", false], ["ACR_PregnancyChance.package", "22 KB", true], ["ACR_WoohooAnims.package", "1.1 MB", true], ["ACR_Jealousy.package", "18 KB", true], ["ACR_ElderRomance.package", "12 KB", true]],
+    order: "Default position. No rules apply.", conflicts: [["Gentler Aging", "2 behaviour resources in both; Gentler Aging's copies are used", "warn"]], used: "None detected." },
+  { id: "maids", name: "Smarter Maids", tags: ["gameplay", "objects"], comp: "1/1", on: true, art: "linear-gradient(135deg,#a1c4fd,#5b7fd6)", src: "modthesims.info", author: "hollowpine",
+    comps: [["SmarterMaids.package", "64 KB", true]], order: "Default position. No rules apply.", conflicts: [["Smarter Maids fix", "3 behaviour resources in both; these copies are used", "warn"]], used: "None detected." },
+  { id: "maidsfix", name: "Smarter Maids fix", tags: ["gameplay", "patch"], comp: "1/1", on: true, warn: "Order rule not met", art: "linear-gradient(135deg,#a1c4fd,#7a6fd6)", src: "Imported", author: "",
+    comps: [["SmarterMaids_Fix.package", "8 KB", true]], order: "Generated rule: load after Smarter Maids, since this looks like a patch for it (named as a fix, mostly its resources). Not met: it loads first.", conflicts: [["Smarter Maids", "3 behaviour resources in both; Smarter Maids' copies are used", "bad"]], used: "None detected." },
+  { id: "aging", name: "Gentler Aging", tags: ["gameplay"], comp: "1/1", on: true, art: "linear-gradient(135deg,#fbc2eb,#a18cd1)", src: "modthesims.info", author: "quietoak",
+    comps: [["GentlerAging.package", "28 KB", true]], order: "Pinned after ACR (your rule).", conflicts: [["ACR", "2 behaviour resources in both; these copies are used", "warn"]], used: "None detected." },
+  { id: "updo", name: "Victorian Updo recolours", tags: ["hair", "recolour"], comp: "2/2", on: true, warn: "Mesh missing", art: "linear-gradient(135deg,#d4a373,#7f5539)", src: "modthesims.info", author: "fernlace",
+    comps: [["Updo_Naturals.zip (6 packages)", "2.4 MB", true], ["Updo_Unnaturals.zip (6 packages)", "2.3 MB", true]], order: "Default position. No rules apply.", conflicts: [], used: "Main: Hollowmere (4 Sims)." },
+  { id: "wood", name: "OldOakFloors", tags: ["build"], comp: "8/8", on: true, art: "linear-gradient(135deg,#c08552,#5e3023)", src: "Imported", author: "",
+    comps: [["OldOakFloor_01 to _08 (8 packages)", "3.1 MB", true]], order: "Default position. No rules apply.", conflicts: [], used: "Main: Pleasantview (6 lots), Hollowmere (2 lots)." },
+  { id: "chairs", name: "Parlour chairs", tags: ["objects", "recolour"], comp: "4/4", on: true, art: "linear-gradient(135deg,#e6b980,#eacda3)", src: "modthesims.info", author: "ivyrow",
+    comps: [["ParlourChair.package", "420 KB", true], ["ParlourArmchair.package", "510 KB", true], ["Recolours_A.zip (12 packages)", "1.6 MB", true], ["Recolours_B.zip (8 packages)", "1.5 MB", true]], order: "Default position. No rules apply.", conflicts: [], used: "Main: Pleasantview (3 lots), Strangetown (1 lot), Hollowmere (5 lots)." },
+  { id: "nn", name: "No nightmares", ver: "1.0.0", tags: ["gameplay"], comp: "1/1", on: true, plumb: true, art: "linear-gradient(135deg,#b6a8ff,#6a5acd)", src: "PlumbEd project", author: "",
+    comps: [["NoNightmares.package", "6 KB", true]], order: "Default position. No rules apply.", conflicts: [], used: "None detected." },
+  { id: "lots", name: "LotTemplateFixes", tags: ["lot", "overrides game"], comp: "1/1", on: false, art: "linear-gradient(135deg,#d3d3d3,#9a9a9a)", src: "Imported", author: "",
+    comps: [["Res/Lots overlay (3 packages)", "90 KB", true]], order: "Pack overlay: loads as game content, outside this order.", conflicts: [], used: "None detected." },
+];
+
+let S = { screen: "home", profile: "default", tab: "mods", mod: "maidsfix", dialog: null, running: false, mts: 1 };
+
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const prof = () => PROFILES.find(p => p.id === S.profile);
+const mod = () => MODS.find(m => m.id === S.mod);
+
+const SCREENS = [
+  ["home", "Home"], ["mods", "Mods"], ["problems", "Problems"], ["saves", "Saves"], ["inbox", "Inbox"], ["mts", "Install from MTS"], ["usage", "Usage warning"], ["first", "First start"], ["running", "Game running"],
+];
+function go(id) {
+  S.dialog = null;
+  if (id === "home") { S.screen = "home"; }
+  else if (["mods", "problems", "saves", "inbox", "downloads"].includes(id)) { S.screen = "work"; S.tab = id; }
+  else if (id === "mts") { S.screen = "work"; S.tab = "mods"; S.dialog = "mts"; S.mts = 1; }
+  else if (id === "usage") { S.screen = "work"; S.tab = "mods"; S.mod = "chairs"; S.dialog = "usage"; }
+  else if (id === "first") { S.screen = "first"; S.dialog = null; }
+  else if (id === "running") { S.running = !S.running; }
+  render();
+}
+
+function titlebar() {
+  const p = prof();
+  const play = `<div class="play"><button title="Play the save last played">${S.running ? "Playing" : "Play"} <span style="font-weight:500;opacity:.85">${esc(p.saves[0].name)}</span></button><button title="Choose a save">▾</button></div>`;
+  if (S.screen === "home" || S.screen === "first")
+    return `<div class="titlebar"><span class="brand"><span class="bob"></span>Plumb Launcher</span><span class="grow"></span><button class="btn quiet">Library</button><button class="btn quiet">Settings</button></div>`;
+  return `<div class="titlebar"><span class="brand"><span class="bob"></span></span><button class="crumb" data-go="home">Home</button><span class="muted">/</span>
+    <button class="picker">${esc(p.name)} <span class="muted">▾</span></button><span class="grow"></span>${play}</div>`;
+}
+function statusbar() {
+  const p = prof();
+  const left = S.running
+    ? `<span><span class="dot live"></span>Game running: ${esc(p.name)}, ${esc(p.saves[0].name)}</span><span class="warn-t">1 change applies when the game closes</span>`
+    : `<span><span class="dot"></span>Game not running</span>`;
+  return `<div class="status">${left}<span class="grow"></span><span>Library: 412 mods, 14.8 GB</span><span>The Sims 2 Ultimate Collection</span></div>`;
+}
+
+function home() {
+  const cards = PROFILES.map(p => `
+    <article class="pcard ${p.id === S.profile ? "current" : ""}">
+      <div class="art" style="background:${p.art}"><b>${esc(p.name)}</b></div>
+      <div class="facts"><span><b>${p.mods}</b> mods</span><span class="packs">${p.packs ? p.packs.map(([i, n]) => `<span class="pk" title="${esc(n)}">${esc(i)}</span>`).join("") : `<span class="pk all">All packs</span>`}</span></div>
+      <h3 class="sh" style="margin:10px 14px 0">Saves</h3>
+      <ul>${p.saves.map(s => `<li title="${esc(s.hoods)}"><span>▶</span><span>${esc(s.name)}${s.real ? ` <span class="muted">(your game folder)</span>` : ""}</span><span class="when">${esc(s.when)}</span></li>`).join("")}</ul>
+      ${p.problems || p.inbox ? `<div class="needs">
+        ${p.problems ? `<button class="need" data-goto="problems"><span class="warn-t">Problems</span><ul class="kinds">${p.problems.map(([n, t]) => `<li><span>${n}</span>${esc(t)}</li>`).join("")}</ul></button>` : ""}
+        ${p.inbox ? `<button class="need" data-goto="inbox"><span>Inbox</span><ul class="kinds">${p.inbox.map(([n, t]) => `<li><span>${n}</span>${esc(t)}</li>`).join("")}</ul></button>` : ""}
+      </div>` : ""}
+      <div class="foot"><div class="play"><button>Play</button></div><button class="btn" data-open="${p.id}">Mods and saves</button></div>
+    </article>`).join("");
+  return `<div class="body"><div class="home">
+    <div class="home-top"><h2 class="hd">Profiles</h2><span class="grow"></span><button class="btn">New profile</button></div>
+    <div class="cards">${cards}</div>
+  </div></div>`;
+}
+
+function wtabs() {
+  const t = [["mods", "Mods", "214"], ["saves", "Saves", "1"], ["downloads", "Downloads", ""], ["inbox", "Inbox", "3"], ["problems", "Problems", "2", "warn-t"]];
+  return `<div class="wtabs" role="tablist">${t.map(([id, l, n, c]) => `<button role="tab" data-tab="${id}" aria-selected="${S.tab === id}">${l}${n ? `<span class="n ${c || ""}">${n}</span>` : ""}</button>`).join("")}</div>`;
+}
+
+function modsTab() {
+  const rows = MODS.map((m, i) => `
+    <tr data-mod="${m.id}" aria-selected="${S.mod === m.id}" class="${m.on ? "" : "off"}">
+      <td class="c-grip">⋮⋮</td><td class="c-ord">${i + 1}</td>
+      <td class="c-on"><button class="tog" role="switch" aria-checked="${m.on}" data-tog="${m.id}" aria-label="Enabled"></button></td>
+      <td class="c-name"><b>${esc(m.name)}</b>${m.ver ? `<span class="v">${esc(m.ver)}</span>` : ""}${m.id === "aging" ? `<span class="pin" title="Pinned after ACR">⚲ after ACR</span>` : ""}</td>
+      <td class="c-tags">${m.tags.join(", ")}</td>
+      <td class="c-flag">${m.warn ? `<span class="${m.warn.includes("missing") ? "bad-t" : "warn-t"}">${esc(m.warn)}</span>` : m.conflicts.length ? `<span class="muted">Overrides</span>` : ""}</td>
+      <td class="c-comp" title="Components on">${m.comp}</td>
+    </tr>`).join("");
+  return `<div class="split"><div class="listcol">
+      <div class="tools"><div class="field">⌕ <input placeholder="Search mods, files, creators"></div>
+        <select class="sel"><option>All tags</option><option>gameplay</option><option>hair</option><option>objects</option><option>build</option><option>recolour</option><option>patch</option><option>overrides game</option></select>
+        <select class="sel"><option>All mods</option><option>Enabled</option><option>Disabled</option><option>With problems</option></select>
+        <span class="count">214 mods, 198 on</span>
+        <button class="btn" data-dialog="mts">Add mod</button><button class="btn quiet" title="Sort again from rules">Sort</button></div>
+      <div class="scrollpane"><table class="mods"><thead><tr><th></th><th class="c-ord">#</th><th>On</th><th>Mod</th><th>Tags</th><th></th><th class="c-comp">Parts</th></tr></thead><tbody>${rows}
+        <tr><td></td><td class="c-ord muted">…</td><td colspan="5" class="muted">204 more</td></tr></tbody></table></div>
+    </div>${detail()}</div>`;
+}
+
+function detail() {
+  const m = mod();
+  const conf = m.conflicts.length
+    ? m.conflicts.map(([o, t, s]) => `<div class="line"><span class="${s === "bad" ? "bad-t" : s === "warn" ? "warn-t" : ""}">●</span><span><b>${esc(o)}</b>: ${esc(t)}</span><button class="btn quiet r">Compare</button></div>`).join("")
+    : `<div class="muted" style="font-size:13px">Overrides nothing another mod has.</div>`;
+  const fix = m.id === "maidsfix" ? `<div class="dacts"><button class="btn primary">Load after Smarter Maids</button></div>` : "";
+  const req = m.id === "updo"
+    ? `<div class="line"><span class="bad-t">●</span><span><b>A mesh</b> no installed mod has</span><button class="btn quiet r">Details</button></div><div class="dline">Referenced by all 12 packages.</div>`
+    : m.id === "maidsfix" ? `<div class="line"><span>Requires</span><b>Smarter Maids</b><span class="muted">(generated)</span></div><div class="line"><span>Loads after</span><b>Smarter Maids</b><span class="muted">(generated, not met)</span></div>`
+    : "";
+  return `<aside class="detail">
+    <div class="hero" style="background:${m.art}"><span class="ico">${ICON[m.tags.find(t => ICON[t])] || "◆"}</span><span class="src">${esc(m.src)}</span></div>
+    <div class="dsec"><div class="dtitle"><h2>${esc(m.name)}</h2>${m.ver ? `<span class="muted">${esc(m.ver)}</span>` : ""}</div>
+      <div class="dline">${m.author ? esc(m.author) + ". " : ""}${m.tags.join(", ")}</div>
+      <div class="dacts">${m.src === "modthesims.info" || m.src === "insimenator.org" ? `<button class="btn">Open page ↗</button>` : ""}<button class="btn">Show files</button><button class="btn">Tags…</button><button class="btn quiet">Remove</button></div></div>
+    <div class="dsec"><h3 class="sh">Load order</h3><div class="why">${esc(m.order)}</div>${fix}</div>
+    <div class="dsec"><h3 class="sh">Requirements</h3>${req}<div class="dacts"><button class="btn quiet">Add requirement</button><button class="btn quiet">Add load-after</button></div></div>
+    <div class="dsec"><h3 class="sh">Parts</h3>${m.comps.map(([n, sz, on]) => `<label class="comp"><input type="checkbox" ${on ? "checked" : ""}>${esc(n)}<span class="sz">${esc(sz)}</span></label>`).join("")}</div>
+    ${m.conflicts.length ? `<div class="dsec"><h3 class="sh">Overrides</h3>${conf}</div>` : ""}
+    <div class="dsec"><h3 class="sh">Used in saves</h3><div style="font-size:13px">${esc(m.used)}</div></div>
+  </aside>`;
+}
+
+function problemsTab() {
+  const P = [
+    ["bad", "Victorian Updo recolours: missing mesh", "Its 12 packages reference a mesh no installed mod has. Recolours without their mesh don't show in game.", `<button class="btn">Open mod page</button><button class="btn quiet">Details</button><button class="btn quiet">Ignore</button>`],
+    ["warn", "Smarter Maids fix: order rule not met", "Looks like a patch for Smarter Maids (named as a fix, mostly its resources), but loads first, so Smarter Maids' copies of 3 resources are used.", `<button class="btn primary">Load after Smarter Maids</button>`],
+    ["info", "Gentler Aging and ACR: 2 behaviour resources in both", "Gentler Aging loads later, so its copies are used.", `<button class="btn">Compare</button><button class="btn quiet">Mark as intended</button>`],
+  ];
+  return `<div class="pane"><div class="tools" style="padding:0;border:none"><h2 class="hd">Problems</h2><span class="count">2 problems, 1 note</span><button class="btn quiet">Copy instructions for an AI</button></div>
+    ${P.map(([s, t, d, a]) => `<div class="prob"><span class="sev ${s}"></span><div class="txt"><b>${t}</b><span>${d}</span></div><div class="acts">${a}</div></div>`).join("")}</div>`;
+}
+
+function savesTab() {
+  const p = prof();
+  return `<div class="pane">
+    <div class="tools" style="padding:0;border:none"><h2 class="hd">Saves in ${esc(p.name)}</h2><span class="grow"></span><button class="btn">New save</button><button class="btn">Import from a folder</button></div>
+    <div class="grid2">
+      <div class="box"><div class="bh"><b>Main</b><span class="muted">your game folder</span><span class="grow"></span><div class="play"><button>Play</button></div></div>
+        <table><thead><tr><th>Neighbourhood</th><th>Families</th><th>Last played</th></tr></thead><tbody>
+          <tr><td>Pleasantview</td><td class="num">31</td><td class="muted">Yesterday</td></tr>
+          <tr><td>Hollowmere</td><td class="num">12</td><td class="muted">Yesterday</td></tr>
+          <tr><td>Strangetown</td><td class="num">24</td><td class="muted">March</td></tr>
+          <tr><td>Riverblossom Hills</td><td class="num">18</td><td class="muted">Never</td></tr></tbody></table>
+        <div class="dacts" style="padding:10px 14px;margin:0"><button class="btn" data-dialog="copy">Copy to profile…</button><button class="btn quiet">Open folder</button></div></div>
+      <div class="box"><div class="bh"><b>Custom content in use</b></div>
+        <table><thead><tr><th>Mod</th><th>Used by</th></tr></thead><tbody>
+          <tr><td>Parlour chairs</td><td class="muted">9 lots</td></tr>
+          <tr><td>Old Oak floors</td><td class="muted">8 lots</td></tr>
+          <tr><td>Victorian Updo recolours</td><td class="muted">4 Sims</td></tr>
+          <tr><td class="muted">24 more</td><td></td></tr></tbody></table></div>
+    </div></div>`;
+}
+
+function inboxTab() {
+  const F = [
+    ["Downloads/afbodyformal_lace.package", "Appeared today", "clothing", "👗"],
+    ["Downloads/brick_walls_set.package", "Appeared yesterday", "build", "🧱"],
+    ["Downloads/brick_walls_set_recolours.package", "Appeared yesterday", "build, recolour", "🎨"],
+  ];
+  return `<div class="pane"><div class="tools" style="padding:0;border:none"><h2 class="hd">Inbox</h2><span class="count">These already load in game. Sort them to manage them.</span></div>
+    <div class="box"><table><tbody>${F.map(([f, w, t, i]) => `<tr><td style="width:44px"><span class="thumb" style="background:var(--panel2)">${i}</span></td><td><div class="mono">${esc(f)}</div><div class="muted" style="font-size:12.5px">${esc(w)}. ${esc(t)}.</div></td><td style="text-align:right;white-space:nowrap"><button class="btn">New mod</button> <button class="btn">Add to mod…</button> <button class="btn quiet">Delete</button></td></tr>`).join("")}</tbody></table></div>
+    <div class="why">2 files share the name <span class="mono">brick_walls_set</span> and appeared together. <button class="btn" style="margin-left:8px">Add as one mod</button></div></div>`;
+}
+
+function downloadsTab() {
+  return `<div class="pane"><div class="tools" style="padding:0;border:none"><h2 class="hd">Downloads</h2><span class="grow"></span><button class="btn primary" data-dialog="mts">Add from a link</button><button class="btn">Add files…</button></div>
+    <div class="box"><table><thead><tr><th>Page</th><th>Files</th><th>State</th></tr></thead><tbody>
+      <tr><td>Parlour chairs</td><td class="num">4 of 6</td><td class="ok-t">Installed</td></tr>
+      <tr><td>Smarter Maids</td><td class="num">1 of 1</td><td class="ok-t">Installed</td></tr>
+      <tr><td>Victorian Updo recolours</td><td class="num">2 of 2</td><td class="ok-t">Installed</td></tr></tbody></table></div>
+    <div class="muted" style="font-size:13px">Drop an archive, a .package, a .sims2pack or a link anywhere in the window.</div></div>`;
+}
+
+function work() {
+  const body = { mods: modsTab, problems: problemsTab, saves: savesTab, inbox: inboxTab, downloads: downloadsTab }[S.tab]();
+  return `<div class="body">${wtabs()}${body}</div>`;
+}
+
+function first() {
+  return `<div class="body"><div class="home">
+    <div class="steps"><span aria-current="true">1 Read your game</span><span>›</span><span>2 Manage your mods</span></div>
+    <h2 class="hd">Your game, as it is</h2>
+    <p class="muted" style="margin:0;max-width:80ch">Read from your game folder without changing anything. You can play as before, browse what's installed, and decide later whether the launcher manages your mods.</p>
+    <div class="found"><div><b>672</b><span>packages in Downloads</span></div><div><b>214</b><span>mods, grouped</span></div><div><b>2</b><span>problems</span></div><div><b>4</b><span>neighbourhoods</span></div></div>
+    <div class="grid2">
+      <div class="box"><div class="bh"><b>Grouping</b><span class="muted">check the ones that look wrong</span></div>
+        <table><tbody><tr><td>Parlour chairs</td><td class="muted">4 packages, one folder</td></tr><tr><td>ACR</td><td class="muted">6 packages, by name</td></tr><tr><td>Old Oak floors</td><td class="muted">8 packages, one folder</td></tr><tr><td>Misc</td><td class="warn-t">31 packages, one folder, no shared names</td></tr></tbody></table>
+        <div class="dacts" style="padding:10px 14px;margin:0"><button class="btn">Review groups</button><button class="btn quiet">Copy instructions for an AI</button></div></div>
+      <div class="box"><div class="bh"><b>Manage your mods</b></div>
+        <div style="padding:12px 14px;font-size:13.5px;display:flex;flex-direction:column;gap:10px">
+          <span>Profiles, the load order and safe toggling need the launcher to hold your mods. Your neighbourhoods stay where they are.</span>
+          <div class="moves"><span class="mono">Downloads</span><span class="muted">moves to the library, 387 MB</span><span class="mono">zCEP-EXTRA</span><span class="muted">moves to the library</span><span class="mono">SC4Terrains</span><span class="muted">moves to the library</span><span class="mono">Collections</span><span class="muted">moves to the profile</span></div>
+          <span class="muted">Each becomes a link to its new place, so the game, and any other way you start it, sees the same mods. Restore in Settings puts them back.</span>
+          <div><button class="btn primary">Manage my mods</button> <button class="btn quiet" data-go="home">Not now</button></div></div></div>
+    </div></div></div>`;
+}
+
+function dialog() {
+  if (S.dialog === "mts") {
+    const files = [
+      [true, "ParlourChair.package", "12 March 2009", "420 KB"],
+      [true, "ParlourArmchair.package", "12 March 2009", "510 KB"],
+      [false, "ParlourChair_mesh_only.package", "12 March 2009", "300 KB"],
+      [true, "Recolours_A.zip", "2 April 2009", "1.6 MB"],
+      [true, "Recolours_B.zip", "2 April 2009", "1.5 MB"],
+      [false, "ParlourChair_old_v1.zip", "3 January 2009", "380 KB"],
+    ];
+    return `<div class="scrim"><div class="dialog wide">
+      <div class="dh"><h2>Add a mod</h2><p>Paste a ModTheSims page, a file link, or drop files here.</p></div>
+      <div class="db">
+        <div class="urlrow"><div class="field"><input value="https://modthesims.info/d/000000/parlour-chairs.html"></div><button class="btn">Read page</button></div>
+        <div style="display:flex;gap:12px;align-items:center"><span class="thumb" style="width:64px;height:48px;background:linear-gradient(135deg,#e6b980,#eacda3)"></span><div><b>Parlour chairs</b><div class="muted" style="font-size:13px">by ivyrow. Base game.</div></div></div>
+        <div class="filelist">${files.map(([on, f, d, sz]) => `<label class="fr"><input type="checkbox" ${on ? "checked" : ""} style="margin-top:3px"><div><div class="mono">${esc(f)}</div><div class="d">${esc(d)}</div></div><span class="sz">${sz}</span></label>`).join("")}</div>
+        <div class="why" style="font-size:12.5px"><b>From the page</b><div class="muted" style="margin-top:4px;max-height:58px;overflow:hidden">A dining chair and matching armchair for the parlour, in 4 base colours. The mesh-only file is for recolourers; you don't need it if you download the chairs. Recolour sets A and B need the chair meshes…</div><button class="btn quiet" style="padding-left:0">Read the full description</button></div>
+      </div>
+      <div class="df"><span class="l">One mod, 4 parts, 4.0 MB. Added to Default.</span><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Download and add</button></div>
+    </div></div>`;
+  }
+  if (S.dialog === "usage") {
+    return `<div class="scrim"><div class="dialog">
+      <div class="dh"><h2>Parlour chairs is used in your saves</h2><p>When a lot loads without a mod, the game removes that mod's objects from it. Turning the mod back on later doesn't restore them.</p></div>
+      <div class="db"><div class="box"><table><tbody>
+        <tr><td>Pleasantview</td><td class="muted">3 lots: Goth Family, Burb Family, Pleasant Abode</td></tr>
+        <tr><td>Strangetown</td><td class="muted">1 lot: Curious Residence</td></tr>
+        <tr><td>Hollowmere</td><td class="muted">5 lots</td></tr></tbody></table></div>
+        <div class="muted" style="font-size:13px">To try the game without it, copy the save to another profile first.</div></div>
+      <div class="df"><button class="btn quiet" data-close>Keep it on</button><button class="btn" data-dialog="copy">Copy save to a profile…</button><button class="btn primary" data-close>Turn off anyway</button></div>
+    </div></div>`;
+  }
+  if (S.dialog === "copy") {
+    return `<div class="scrim"><div class="dialog">
+      <div class="dh"><h2>Copy Main to a profile</h2><p>The copy belongs to the profile you choose. Main stays as it is.</p></div>
+      <div class="db"><label style="display:flex;gap:10px;align-items:center;font-size:13.5px">To <select class="sel"><option>Fresh start</option><option>No nightmares (dev)</option><option>New profile…</option></select> as <div class="field" style="min-width:160px"><input value="Main copy"></div></label>
+        <div class="why"><b class="warn-t">Fresh start lacks 7 mods these neighbourhoods use.</b><div class="muted" style="margin-top:4px">Parlour chairs (9 lots), Old Oak floors (8 lots), Victorian Updo recolours (4 Sims) and 4 more.</div></div>
+        <label class="comp"><input type="checkbox" checked>Add those 7 mods to Fresh start</label></div>
+      <div class="df"><span class="l">1.2 GB</span><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Copy</button></div>
+    </div></div>`;
+  }
+  return "";
+}
+
+function render() {
+  $("#screens").innerHTML = SCREENS.map(([id, l]) => {
+    const on = id === "running" ? S.running : id === "home" ? S.screen === "home" : id === "first" ? S.screen === "first"
+      : ["mts", "usage"].includes(id) ? S.dialog === id : S.screen === "work" && S.tab === id && !S.dialog;
+    return `<button class="pbtn" data-screen="${id}" aria-pressed="${on}">${l}</button>`;
+  }).join("");
+  const main = S.screen === "home" ? home() : S.screen === "first" ? first() : work();
+  $("#app").innerHTML = titlebar() + main + statusbar() + dialog();
+}
+
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-screen],[data-go],[data-goto],[data-open],[data-tab],[data-tog],[data-mod],[data-dialog],[data-close]");
+  if (!t) return;
+  if (t.dataset.screen) return go(t.dataset.screen);
+  if (t.dataset.go) return go(t.dataset.go);
+  if (t.dataset.goto) { S.profile = "default"; return go(t.dataset.goto); }
+  if (t.dataset.open) { S.profile = t.dataset.open; S.screen = "work"; S.tab = "mods"; return render(); }
+  if (t.dataset.tab) { S.tab = t.dataset.tab; return render(); }
+  if (t.dataset.tog) {
+    const m = MODS.find(x => x.id === t.dataset.tog);
+    S.mod = m.id;
+    if (m.on && /lots|Sims/.test(m.used) && !m.used.startsWith("Not")) { S.dialog = "usage"; return render(); }
+    m.on = !m.on; return render();
+  }
+  if (t.dataset.mod) { S.mod = t.dataset.mod; return render(); }
+  if (t.dataset.dialog) { S.dialog = t.dataset.dialog; return render(); }
+  if (t.hasAttribute("data-close")) {
+    if (S.dialog === "usage" && t.textContent.includes("anyway")) mod().on = false;
+    S.dialog = null; return render();
+  }
+});
+render();
+</script>
