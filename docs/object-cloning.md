@@ -149,13 +149,9 @@ A clone shares the base's model and materials by name, so the package carries no
 
 ### A. Wizard with presets
 
-A dialog: base, identity, preset, preview, create. The presets decide what is forked at creation; afterwards the clone is files.
+A dialog: base, identity, preview, create. Creating writes only the identity: the OBJD with the new GUID and the catalog strings with the new name. Every other part is inherited until it's edited ([B](#b-fork-on-edit)), so the wizard asks nothing about parts.
 
-| Preset | Forks at creation |
-|---|---|
-| New look | OBJD, CTSS. Everything else inherited, swatches re-keyed |
-| New behaviour | Also TTAB and TTAs, plus a Sima module with an interaction stub |
-| Independent copy | Everything (deep) |
+The look isn't a wizard option. A new look is a new model (an import flow on the object page, still to design) whose own resources are added, with the model-name strings forked to point at it and its colour options new materials; copying the base's model, materials and textures would only copy files about to be replaced. A recolour isn't a clone: it adds colour options to an existing object (*New colour option…*, also to design).
 
 - For: one place to learn; maps onto SimPE's Workshop, which modders know; the CLI and MCP take the same options; works before the project layer exists.
 - Against: every decision is made up front. Without a way to fork later, changing course means starting over or copying files by hand.
@@ -251,11 +247,10 @@ Inherited trees that name a base tile's GUID (a `test_object_type`, a `create_ob
 **The wizard**: one dialog in mockup 04's layout, the form on the left and the files it writes on the right, updated as the form changes from the daemon's dry run.
 
 1. **Base**: an object picker over the catalog and search. Shows the tiles, pack, library and colour options; a base from a pack or mod adds its dependency, and says so.
-2. **Identity**: name, description, price; for a multi-variant group, which variants; the GUIDs, derived and editable, checked as typed.
-3. **Start from**: the presets, then colour options (all, default only, none) and placement (own group; base group once confirmed).
-4. **Preview**: "3 files, 22 resources inherited, 2 colour options"; *Create* applies it as one transaction.
+2. **Identity**: the name, which is the catalog name in the client's language and labelled with it ("Name (Suomi)"). Every other language's catalog name takes the same text and shows as untranslated in Translate, so no language keeps the base's name. The internal name (the OBJD's, in English whatever the language) is its own field, starting from the base's. For a multi-variant group, which variants. The base and the new GUID are shown as facts, not in the file plan; a wrong base means starting again, since the wizard is short. Price and description are left to the object's forms, since not every object is buyable.
+3. **Preview**: the file plan, headed *Files* with its count, each file marked added, copied or inherited. Colour options are all inherited, and the clone goes in its own group. *Create* applies it as one transaction.
 
-**The clone's object page** is the object view with a Source column on every part: *Inherited*, *Forked* or *Added*, plain text. Inherited parts open read-only under a bar ("Inherited from Trottco 27" MultiVid IV" with *Fork*). Form edits on them fork as in [option B](#b-fork-on-edit); an edit that forks more than one file (*Localize*, *Retarget*, *Make standalone*) shows its diff first. A forked part whose base moved shows *Base changed* with the three-way diff. Page actions: *Add interaction…* (a Sima stub, opened in VS Code), *Add colour option…*, *Make independent*.
+**The clone's object page** is the object view with a Source column on every part: *Inherited*, *Copied* or *Added*, plain text (the UI says *copied* for forked). Inherited parts open read-only under a bar ("Inherited from Trottco 27" MultiVid IV" with *Copy into this clone*). Form edits on them fork as in [option B](#b-fork-on-edit); an edit that forks more than one file (*Localize*, *Retarget*, *Make standalone*) shows its diff first. A forked part whose base moved shows *Base changed* with the three-way diff. Page actions: *Add interaction…* (a Sima stub, opened in VS Code), *Add colour option…*, *Make independent*.
 
 **Project page**: Changes lists "Adds Trottco Retro Deluxe, cloned from Trottco 27" MultiVid IV" (mockup 04's *Cloned from* column) and each fork as a change against its base.
 
@@ -329,7 +324,7 @@ The model carries over: a base, inherited parts, forks per resource, re-keying o
 ## Decisions
 
 1. **Placement**: a clone goes in its own group by default. A variant in the base's group is allowed, with a warning, since a variant with its own model overrides a Maxis STR# `0x85` that other mods may also override; the conflict view shows it.
-2. **Shallow by default.** *Independent copy* (a preset) and *Make independent* (at any time) give a deep clone; the package is the same either way.
+2. **Shallow by default.** *Make independent*, at any time, gives a deep clone; the package is the same either way.
 3. **Fork on edit**: a form edit of one inherited resource forks it silently, with an undoable notice. An edit that touches several files or code shows a preview first.
 4. **The base is named in `group.toml`**, in its `[inherit]` table: it is per group folder, which is what the build reads.
 5. **Colour options are copied at build time**, re-keyed to the clone. Nothing lands in the repository, and swatches from dependencies come along; forking one makes it a file.

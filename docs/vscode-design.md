@@ -295,7 +295,7 @@ Phases 1 and 2 can start now: they need only the game index and `source`, which 
 - **Breakpoints:** one shared set in the daemon, mirrored into VS Code. PlumbEd needs breakpoints without VS Code, and a stop looks the same in both apps.
 - **Frames in game code:** Sima by default, with `gameSyntax` to switch. Stepping by statement is what a modder expects, and node granularity remains a step away.
 - **Sessions started elsewhere:** VS Code attaches only through *Attach VS Code*, since it raises its window on every break.
-- **One daemon per workspace:** VS Code's daemon is the one that counts. *Open PlumbEd* in VS Code opens that daemon's UI, and switching workspace in PlumbEd's title bar switches daemon.
+- **One daemon per workspace:** VS Code's daemon is the one that counts. *Open PlumbEd* in VS Code opens that daemon's UI, and switching profile in PlumbEd is per client, on the same daemon.
 - **Multi-root workspaces:** one project per window. The extension uses the first folder with a `mod.toml` and says so.
 - **Where the extension lives:** in this repository under `editors/vscode/`, built as a VSIX in CI and installed by hand until there are users, then on Open VSX and the Marketplace. The publisher ID is still to choose.
 - **No graph in VS Code.** Follow mode puts PlumbEd's graph beside VS Code during debugging.

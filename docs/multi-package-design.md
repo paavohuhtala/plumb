@@ -8,10 +8,10 @@ Questions this doc doesn't settle are marked **Q** and collected in [Open questi
 
 - **One project, one source pool.** A project holds each resource once, at the path [extraction](formats/source-tree.md) gives it. Packages are compositions over the pool, not separate trees.
 - **Single-package projects never see it.** A package without `include` takes the whole pool, and a project without `[[package]]` has one package named after the project.
-- **Editing never asks which package.** *Edit this* writes into the pool. Putting a resource in some packages and not others, or giving it different values per package, is a deliberate operation in the project: *Make this a variable* for a field, *Separate copy per package…* for a whole resource.
+- **Editing never requires a package choice.** *Create override…* writes into the pool. Where packages use `include`, its dialog offers the package inline with a default; with one package there is nothing to choose. Putting a resource in some packages and not others, or giving it different values per package, is a deliberate operation in the project: *Make this a variable* for a field, *Separate version per package…* for a whole resource.
 - **Variants are built, configurations are deployed.** Every package is built and checked. A configuration (a set of enabled packages) is what the editor shows, Play runs and Deploy installs.
 - **Two rules, one picker.** A package can require others, and a choice enables one of several packages. Both live in `mod.toml`, are checked like problems, and map to picker controls that only reach valid configurations.
-- **Deploy stays in the user folder.** Content that must go into the install (Bins patches, Lua, CEP-style `TSData` files) is exported as files, never deployed.
+- **Deploy replaces only what it placed.** Content that must go into the install (Bins patches, Lua, CEP-style `TSData` files) deploys there like the rest. In the game folder Plumb never overwrites, moves or deletes a file it didn't place itself.
 
 ## The model
 
@@ -67,7 +67,7 @@ packages = ["regular", "advanced"]
 - **Not in any package**: a resource file (one that build turns into a resource, by the [source tree](formats/source-tree.md) layout) that no package includes is a problem with fixes *Add to {package}* for each enabled package, *Add to every package*, *New package from this* and *Delete file*. Other files, such as docs, readmes, images and notes outside resource folders and `[release] include` payload, are never checked. Play still runs, and the Play button shows "1 file not in any package" with the same fixes.
 - **Shared files**: a file may be included by several packages, and each builds its own copy. A choice's packages usually share most files this way.
 - **The local group can't be split.** Resources in group `0xFFFFFFFF` take the package's file stem as their group at load, so they resolve only within their own package ([r3](research/r3-resource-loading.md#local-group-0xffffffff-and-groupscache)). A local group folder (a clone, a new object) is included whole or not at all; including part of one is an error. Folders in a game group (an object override, a library, `global/`) can be split per file, since their keys are global.
-- **Overlays**: `variants/<package id>/<pool path>` replaces the pool file of the same key in that package only. An overlay without a pool file adds a resource only that package has. An overlay's `.meta` sidecar records the hash of the pool file it was copied from (and, for a fork, its own fork data), so a later change to the pool file shows on the overlay ([below](#which-copy-a-view-shows)).
+- **Overlays**: `variants/<package id>/<pool path>` replaces the pool file of the same key in that package only. An overlay without a pool file adds a resource only that package has. An overlay's `.meta` sidecar records the hash of the pool file it was copied from (and, for a fork, its own fork data), so a later change to the pool file shows on the overlay ([below](#which-version-a-view-shows)).
 
 ### Variables
 
@@ -101,7 +101,7 @@ vars = { nightmare_freq = 20 }
 - A variable is a scalar of the field's type: integer, flag list, string, key. `{ var = … }` is accepted wherever a form takes a value; build substitutes and checks the range per package.
 - A var without a project default must be set by every package that includes the file, otherwise it's a problem.
 - Variables apply to TOML forms. Code differs between packages by overlay only; variables in `.sasm` and Sima may come later, with Sima's syntax decided by the language lane.
-- **Make this a variable** on any field writes the `{ var }`, adds `[vars]` with the current value, and opens the per-package values. **Separate copy per package…** copies the file into an overlay for the chosen packages. **Use one value for all** and **Use one copy for all packages** undo them, offered when every package has the same value or content.
+- **Make this a variable** on any field writes the `{ var }`, adds `[vars]` with the current value, and opens the per-package values. **Separate version per package…** copies the file into an overlay for the chosen packages. **Use one value for all** and **Use one version for all packages** undo them, offered when every package has the same value or content.
 - Variables also cover the survey's English-text variants: a string table entry can be `{ var = "pay_notice" }`, with an empty value in packages without the feature.
 
 ### Configurations and rules
@@ -168,10 +168,10 @@ Recommended ▾
 
 **Rule problems** are checked on `mod.toml`: a `requires` cycle, a package in two choices, a package that requires two packages of one choice, a choice package that requires another package of the same choice, a preset whose requirements pick two options of one choice, an output name used twice.
 
-The **active configuration** is per-client UI state beside the workspace. It decides:
+The **active configuration** is per-client UI state beside the active project. It decides:
 
 - **which copy wins** in views, search and cross-references (the project's enabled packages, in their load order, over dependencies and the game);
-- **which copy a view shows and edits** unless the view is pinned to one ([below](#which-copy-a-view-shows));
+- **which copy a view shows and edits** unless the view is pinned to one ([below](#which-version-a-view-shows));
 - **what Build and Play run**: Play deploys the active configuration;
 - **the Changes default** ([below](#changes-and-problems)).
 
@@ -179,21 +179,21 @@ Two PlumbEd windows, or an agent and a person, can hold different configurations
 
 ## Editing
 
-### Which copy a view shows
+### Which version a view shows
 
-A resource view shows either the loaded copy or one specific copy, and edits go to the copy it shows:
+A resource view shows either the winning version or one specific copy, and edits go to the copy it shows:
 
-- **The loaded copy** is the default when browsing, following a reference or searching. It's the copy the game loads in the active configuration: Advanced's when Advanced overrides Core and both are enabled. Switching configuration changes the copy the view shows.
-- **A specific copy** stays the same whatever the configuration. It can be any layer of the key's override stack: a package of this project, a dependency mod, or a pack's copy down to the base game's. Copies from outside the project are read-only, with *Edit this* as for any game resource.
+- **The winning version** is the default when browsing, following a reference or searching. It's the copy the game uses in the active configuration: Advanced's when Advanced overrides Core and both are enabled. Switching configuration changes the copy the view shows.
+- **A specific copy** stays the same whatever the configuration. It can be any layer of the key's override stack: a package of this project, a dependency mod, or a pack's copy down to the base game's. Copies from outside the project are read-only, with *Create override…* as for any game resource.
 
-The view's header names the copy: "Loaded: Advanced's copy ▾". Its menu is the key's override stack in load order (Advanced, Core, a dependency mod, Apartment Life, base game), with the project's copies the active configuration doesn't enable dimmed. Picking one pins the view to it, and the tab title carries the package name; *Follow loaded copy* unpins it. A resource that doesn't differ has one copy, and the header names the packages that build it.
+The view's header names the copy: "In game: Advanced's version ▾". Its menu is the key's override stack in load order (Advanced, Core, a dependency mod, Apartment Life, base game), with the project's copies the active configuration doesn't enable dimmed. Picking one pins the view to it, and the tab title carries the package name; *Follow winning version* unpins it. A resource that doesn't differ has one copy, and the header names the packages that build it.
 
 Per kind of difference:
 
-- **An overlay** is its package's copy; the pool file is the copy of every package without one. An overlay whose pool file changed since it was made shows "Core's copy changed since this copy was made", with *Compare* and *Apply to this copy*. *Use one copy for all packages* removes the overlays.
+- **An overlay** is its package's copy; the pool file is the copy of every package without one. An overlay whose pool file changed since it was made shows "Core's version changed since this copy was made", with *Compare* and *Apply to this copy*. *Use one version for all packages* removes the overlays.
 - **A variable**: the copies share the file, and the field shows the copy's value with "Varies: Easy 0, Normal 5, Hard 20". Typing sets the value for that copy's package; *Use one value for all* removes the variable.
 
-Agents and the CLI address copies the same way: `EditOp::SetField { target, path, value, package? }` and `plumb set --package core`. Without `package`, an edit goes to the loaded copy in the client's active configuration, and the result names the copy it edited.
+Agents and the CLI address copies the same way: `EditOp::SetField { target, path, value, package? }` and `plumb set --package core`. Without `package`, an edit goes to the winning version in the client's active configuration, and the result names the copy it edited.
 
 ### Two enabled packages with the same key
 
@@ -234,7 +234,7 @@ A dependent may use what its base builds: call its library trees, name its objec
   ```
 
   Deploy treats a match in the project's own deploy folder as its own file to remove, and reports matches elsewhere in `Downloads` as a problem with *Show in folder*: it never deletes files it didn't write. A retired package id stays listed as `[[retired]] id = "attraction-crush"` so old markers resolve.
-- **Release**: `plumb release` writes a folder (and archive) with every package, the export files and the payload. A readme is the developer's own, shipped as payload.
+- **Release**: `plumb release` writes a folder (and archive) with every package, the game-folder files and the payload. A readme is the developer's own, shipped as payload.
 
 ## Pack requirements
 
@@ -246,19 +246,18 @@ Each package's packs are derived from what it builds and references:
 
 `[dependencies] packs` in `mod.toml` stays the project's declaration; a package can add its own (`packs = ["apartment-life"]`). A derived pack missing from the declaration is a problem with *Add Apartment Life*, naming the resource that needs it. Project page: "Regular: Bon Voyage. Advanced: Bon Voyage, Apartment Life", which is the survey's Walk to Lot case. Per-pack variants (Playable sandbox's 24) are options of one choice with different `packs`; the picker filters presets by the user's packs.
 
-## Deploy and export
+## Deploy
 
 - **Deploy** installs the active configuration's packages (or a named preset: `plumb deploy --preset recommended`) into the project's deploy folder, in file names that keep `requires` order, and records the configuration in `.plumb/deploys.toml`. The deploy chain compares against it: switching configuration makes it *Deployed configuration differs*. A redeploy removes packages that are no longer enabled.
-- **Export** writes what can't be deployed: files for the install (`TSData/Res/Catalog/Bins` patches, Lua, CEP-style `Sims3D` and `Catalog` parts), as plain files in `build/export/`. The export dialog (and `plumb export`) tells the developer where each goes. Never written into the install.
+- **Game-folder targets.** A package or file that must be in the install (`TSData/Res/Catalog/Bins` patches, Lua, CEP-style `Sims3D` and `Catalog` parts) names its target, and deploy writes it there. Every file deploy writes in the game folder is recorded with its hash in the launcher's install records; a redeploy or *Undeploy* replaces or removes only files on that list that still match their hash. A file already at the target that Plumb didn't place, or one changed since, stays as it is, and that package isn't deployed: the deploy ends *Deployed with errors*, and the output and Problems give the file's full path ("File already exists and doesn't match the last deploy"), which opens its folder so the user can inspect, rename or remove it.
 
   ```toml
-  [[export]]
-  package = "bins-patch"             # a package built normally, then exported instead of deployed
+  [[install]]
+  package = "bins-patch"             # built normally, deployed into the install instead of Downloads
   target = "TSData/Res/Catalog/Bins"
-  note = "Copy into each pack's Bins folder you own."
   ```
 
-- **Payload** that is neither built nor deployed (docs, an authoring kit such as Doctors Need Degrees' *Custom Career Kit*, neighbourhood templates) is listed in `[release] include = ["docs/", "kits/"]` and goes only into releases. **Q2**: whether hood templates get their own kind with an export target (`Neighborhoods/` is never written).
+- **Payload** that is neither built nor deployed (docs, an authoring kit such as Doctors Need Degrees' *Custom Career Kit*, neighbourhood templates) is listed in `[release] include = ["docs/", "kits/"]` and goes only into releases. **Q2**: whether hood templates get their own kind with a deploy target (`Neighborhoods/` is never written).
 
 ## The survey's topologies
 
@@ -275,11 +274,11 @@ Each package's packs are derived from what it builds and references:
 | Cross-project dependency with a version bound ("RS UPDATE 75 or later") | `[[dependencies.mod]]` per package (`package = "rs-compatible"`) with the digest of the minimum known version; **Q5**: digests can't express "or later" |
 | Bridge patch for two mods (KittyCarey's network patch) | A package with both mods as `[[dependencies.mod]]`; loads after both |
 | Soft dependency (Utility-aware mods) | `[[dependencies.mod]] optional = true`: not required, recorded so the conflict view can explain it. The game-side detection stays the mod's code |
-| Exclusion with an external mod (Privacy vs Thought Balloon, Utility vs Bills Once a Week) | `[[conflicts]] mod = "…", package = "regular", note = "…"`, reported when that mod is installed |
-| `z`/`zzz` load order (Gummilutt after Cyjon) | `load_after = ["cyjon-no-home-busker"]` per package; deploy derives the file-name or folder prefix, as editor-design's load-order check already proposes |
+| Exclusion with an external mod (Privacy vs Thought Balloon, Utility vs Bills Once a Week) | `[[conflicts]] name = "ThoughtBalloon.package", content = "…", package = "regular", note = "…"`, reported when that mod is installed; only for mods incompatible in any load order |
+| `z`/`zzz` load order (Gummilutt after Cyjon) | `load_after` per package, naming the mod by name and content digest like a dependency; the launcher's placement names the deploy folder so it sorts after them |
 | Localisation-only add-ons (Business ClothingTokenFix) | Not needed inside a project: translations are languages in the pool's tables. A translation of someone else's mod is a patch project |
 | Supersession ("delete the add-on") | `replaces` and `[[retired]]` |
-| Patch on a third-party object (edited ladders, zzz compactor add-on) | A package depending on that mod; one in the install (LordDarcy's) is exported, not deployed |
+| Patch on a third-party object (edited ladders, zzz compactor add-on) | A package depending on that mod; one in the install (LordDarcy's) deploys into the game folder |
 
 ## Open questions
 

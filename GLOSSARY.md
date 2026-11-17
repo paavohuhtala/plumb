@@ -5,7 +5,7 @@ Plumb reads The Sims 2's installed content as a database and builds mods from te
 ## Where content lives
 
 **Install**:
-The game folder, holding the packs. Plumb never writes it.
+A game folder, holding the packs: Ultimate Collection or Legacy Collection. A machine can have several. Plumb writes into it only for game-folder deploys, through install records.
 _Avoid_: game directory (in UI copy)
 
 **Pack**:
@@ -16,13 +16,16 @@ _Avoid_: EP (as a general term), DLC
 The game's folder under Documents, holding `Downloads`, saves and data the game writes.
 _Avoid_: user data root (in UI copy), My Documents
 
-**Game setup**:
-One install paired with one user folder, which Plumb reads together.
-_Avoid_: installation profile
+**Profile**:
+A Plumb Launcher game setup: one install, a user-data root and an ordered set of packages. Each client views one; it's view state and never changes a project. The default profile is the player's own setup.
+_Avoid_: game setup, installation profile
+
+**Dev profile**:
+A profile marked for testing projects, hidden from the launcher's home by default. A project selects the dev profiles it uses, per machine, and is checked against each.
 
 **Scratch root**:
-A temporary copy of the user folder that in-game tests, and runs asked to be isolated, start the game on.
-_Avoid_: test profile
+A temporary copy of the user folder that in-game tests start the game on.
+_Avoid_: test profile, scratch copy (in UI copy)
 
 **Package**:
 One `.package` file, the unit the game loads.
@@ -36,23 +39,23 @@ _Avoid_: file, record, asset
 A resource's type, group, instance and optional resource number; written as a key URI such as `plumb:BHAV/7FD46CD0/2042`.
 _Avoid_: ID, TGI (in UI copy)
 
-**Copy**:
-One package's resource for a key; several packages may hold copies of one key.
-_Avoid_: version (except in pack history)
+**Version**:
+One package's resource for a key; several packages may hold versions of one key, and they usually differ. Unrelated to a mod's version number.
+_Avoid_: copy (in UI copy)
 
 **Load position**:
 Where a package sits in the order the game loads packages; later wins.
 _Avoid_: priority
 
 **Override stack**:
-A key's copies in load order.
+A key's versions in load order.
 
-**Winning copy**:
-The top of an override stack, the copy the game uses.
-_Avoid_: active copy, live copy (in UI copy)
+**Winning version**:
+The top of an override stack, the version the game uses, with everything installed and the active configuration; what a resource view shows unless pinned to another version. UI copy says *In game*.
+_Avoid_: loaded version (every package is loaded; records override each other), active version, live version, current version
 
 **Pack history**:
-Older packs' copies of resources the game reads only from the newest pack; history, never loaded.
+Older packs' versions of resources the game reads only from the newest pack; history, never loaded.
 
 **Provenance**:
 Whether an install package is Maxis's own, a Maxis file replaced by a mod, a mod's addition, or unknown.
@@ -92,7 +95,7 @@ One output of a project, built from the pool files its `include` patterns name, 
 A named field value set per package, made by *Make this a variable*.
 
 **Overlay**:
-A package's own copy of a pool file, made by *Separate copy per package…*; shown in UI as that package's copy.
+A package's own copy of a pool file, made by *Separate version per package…*; shown in UI as that package's version.
 _Avoid_: diverge, fork (for this)
 
 **Requires**:
@@ -114,35 +117,35 @@ _Avoid_: profile, variant (for a set)
 A named configuration in `mod.toml`.
 
 **Base**:
-The copy a project file replaces or inherits: the game's, or a dependency mod's.
+The version a project file replaces or inherits: the game's, or a dependency mod's.
 _Avoid_: master, original
 
 **Override**:
-A copy above another copy of the same key, replacing it in game; in a project, a file whose key equals its base's.
-_Avoid_: replacement, patch (for a plain override)
+A copy of a resource, under the same key, that replaces the original in game. The game loads every package, and of the versions of a key, the one in the package loaded last wins, so an override shows only if its package loads after the original's and after every other mod overriding that key: overrides are where load-order conflicts come from. In a project, a file whose key equals its base's; it starts from the version the view shows, the winning one unless another is picked, and remembers it. PlumbEd's action is *Create override…*, its undo *Delete override…*.
+_Avoid_: replacement, patch (for a plain override), fork (in the UI)
 
 **Default replacement**:
 An override of a texture or mesh, changing it everywhere it is used.
 
 **Redundant**:
-Said of an override identical to the copy beneath it.
+Said of an override identical to the version beneath it.
 _Avoid_: dirty edit, identical to master
 
 **Fork**:
-A project file made from a base, recording the base's content hash, so it can be edited.
+The file operation under *Create override…* and clone parts: a project file made from a base, recording the base's content hash, so it can be edited. A CLI and MCP verb (`plumb fork`); PlumbEd doesn't show it.
 _Avoid_: extract (for one resource), copy
 
 **Revert**:
-Removing a fork so the base applies again.
+The file operation that deletes a forked file, so the part is inherited again or the override goes (`plumb revert`). PlumbEd says *Delete override…*.
 
 **Drift**:
-A difference between what a project recorded and what is now there: a base that changed under a fork, an installed dependency that differs from its recorded digest, or a deployment that differs from the build.
+A difference between what a project recorded and what is now there: a base updated after the override was created (UI copy: *Base updated*), an installed dependency that differs from its recorded digest, or a deployment that differs from the build.
 
 **Rebase**:
 Merging a base's changes into a fork, field by field. An advanced operation run explicitly; drift otherwise ends with *Mark as updated*.
 
 **Clone**:
-A new object made from a base object, in a new group with new GUIDs, inheriting what it doesn't fork.
+A new object made from a base object, in a new group with new GUIDs, inheriting what it doesn't fork. It remembers its base.
 _Avoid_: copy, duplicate
 
 **Inherited part**:
@@ -153,8 +156,12 @@ _Avoid_: linked
 Forking every resource of an object's group at once.
 
 **Dependency**:
-A pack or mod a project may use and override; a mod dependency is identified by its package content digest.
+A pack or mod a project may use and override; a mod dependency is an external package reference. A **required** dependency must be installed. An **optional** one needn't be and only sets load order: the project loads after it when it's installed. The relation is per package.
 _Avoid_: master, requirement
+
+**External package reference**:
+How a project names a package outside it (dependencies, incompatibilities, load order, mod-manager data): the file name it's distributed under, for people, and its package content digest, the identity.
+_Avoid_: mod id, path
 
 **Package content digest**:
 A hash of a package's keys and resource contents, identifying a mod regardless of its file name, place or compression.
@@ -165,28 +172,25 @@ A project that overrides a dependency mod's resources, and so must load after it
 _Avoid_: compatibility mod
 
 **Conflict**:
-Two or more mods holding copies of one key, where only one wins.
+Two or more mods holding versions of one key, where only one wins. Mods that can't work together in any load order are **incompatible**, recorded in `[[conflicts]]`.
 _Avoid_: collision (in UI copy)
 
 **Import**:
-Converting an installed package into a project, one way: a fix on top of it (a patch), or a project whose deployment replaces it.
+Unpacking a package into a project, as a new project or a package of the active one, optionally disabling the original in the profile. Afterwards the two are unrelated packages. Fixing a mod without taking it over is overriding its resources, not importing it.
 _Avoid_: adopt, edit in place; import for an asset (that is adding it)
 
 ## Working
 
-**Workspace**:
-Which copy wins in a client's views: your game (everything installed) or a project (the game, its dependencies and the project).
-_Avoid_: profile, layer, project folder
+**Active project**:
+The project a client's edits go to, picked in the title bar; each PlumbEd window and each agent has its own. Editing needs one.
+_Avoid_: current project, target project
 
-**Your game**:
-The workspace that resolves everything installed as the game does.
+**Baseline**:
+What a project's own content resolves against: the base game, the project's packs and its dependency mods. Checks, completion and the version an override starts from use it.
+_Avoid_: workspace, your game, profile
 
 **Active configuration**:
-The configuration a client's views, edits, Play and Deploy use; per client, like the workspace.
-
-**Loaded copy**:
-The copy of a key the game loads in the workspace and active configuration; what a resource view shows unless pinned to another copy.
-_Avoid_: winning version
+The configuration a client's views, edits, Play and Deploy use; per client, like the active project.
 
 **Layer**:
 Which store a package is in (game, user content, project); a data-model term, never UI copy.
@@ -204,7 +208,7 @@ A project's list of transactions, including changes made from outside Plumb.
 _Avoid_: undo log
 
 **Change**:
-A resource a project builds that differs from the copy beneath it: added, overriding or cloned.
+A resource a project builds that differs from the version beneath it: added, overriding or cloned.
 _Avoid_: diff, modification, pending change
 
 **Live check**:
@@ -225,7 +229,7 @@ _Avoid_: install, publish
 A project's packages as deployed, with the marker naming the project.
 
 **Play**:
-Deploying a project and starting the game.
+Deploying a project into a profile, its dev profile or your game, and starting the game in it.
 _Avoid_: test run
 
 **Working copy**:

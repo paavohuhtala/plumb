@@ -15,8 +15,8 @@ plumb [--config <file>] [--db <file>] <command>
   set <file> <key> [<value>]         one value in a tree's TOML file (--remove)
   extract <query> -o <dir>           a game object as an overriding source tree
   clone <object> -o <dir> --name <n> a game object as a new object that inherits from it (--deep, --dry-run)
-  fork <folder> <resource>…          inherited parts into files of a clone or override (--all, --dry-run); in a tree's root, game resources by full key
-  revert <file>…                     a fork's file deleted, so the part is inherited again (--folder, --dry-run)
+  fork <folder> <resource>…          inherited parts into files of a clone or override (--all, --dry-run); in a tree's root, game resources by full key, as overrides
+  revert <file>…                     a forked file deleted, so the part is inherited again or the override goes (--folder, --dry-run)
   new, deploy, test                  to come, with mod.toml
 
   resource (res) [--json]            one resource in the effective view; --json: the plumb-api type
