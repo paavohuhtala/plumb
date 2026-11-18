@@ -219,10 +219,14 @@ PlumbEd names the ways of making records by what they give the user: *Create ove
 |---|---|
 | A resource or entity outside the project | *Create override…*; *Create override from this…* on a version row of the override stack; *Clone…* on an object |
 | A project override | *Delete override…*, *Compare with base*, *Open in VS Code* (when its file is text), *Separate version per package…*, *Add to {package}* |
-| A field in a form | *Make this a variable*, *Use one value for all*, *Take base* |
+| A field in a form | *Reset to base* (when it differs), *Compare with base*, *Make this a variable* (or *Use one value for all* on a variable), *Copy value* |
+| An installed package (Sources, Mods view) | *Import into this project…*, *Import as a new project…*, *Show in folder*, *Copy path* |
+| An entry in the project's Conflicts | *Play without it…*, *Show in folder*, *Mark as incompatible…*, *Add as dependency*, *About load order* |
 | A conflict between two mods | *Patch these conflicts* |
 
-Each menu ends with the common read actions (*Open in new tab*, *Find references*, *Copy key*). The menus offer the same actions as the buttons and the command palette, never ones found only there; on a target with no active project they lead to the shared project chooser as *Create override…* does.
+Menus on a keyed item end with the common read actions (*Open in new tab*, *Find references*, *Copy key*). On a target with no active project, editing actions lead to the shared project chooser as *Create override…* does.
+
+Every menu action is a command in the one command list, so the palette reaches it too. A command acts on the focused or selected item; with none, it asks for its target (*Mark as incompatible…* asks which mod). Commands that share a name across targets carry a category in the palette ("Field: Reset to base", "Conflict: Mark as incompatible…"). Closing the palette returns focus to the item it acted on.
 
 ### Editors per resource kind
 
