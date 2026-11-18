@@ -47,7 +47,7 @@ core crates → analysis database → CLI / daemon (HTTP API, MCP, LSP) → web 
 - **Sima is Rust-inspired, not a Rust subset.** Borrow Rust syntax where it means something in the 16-bit SimAntics model; drop ceremony that doesn't (`self`, not `&mut self`).
 - **Docs and comments are living documents.** State the current design as if it had always been so; no "previously" or correction notes. Explain a platform constraint only when it forces a less obvious design.
 - **Keep machine-specific details out of the repo.** Install paths, mod inventories and local RE notes go in gitignored `docs/local/` or `plumb.local.toml`; code takes paths from configuration.
-- **UI.** Visual style: frosted pearl plastic, soft bevels, a tangerine accent and lime for live state, with a midnight plum dark mode (Direction 3 in `design/mockups/01-visual-directions.html`; later mockups share its styles). Compact copy that says a thing once; no middle dots as separators; few tags or pills.
+- **UI.** The visual style is Pearl ([ui-visual-style.md](docs/ui-visual-style.md)). Designing a screen, flow or mockup follows the `ui-design` skill; writing user-facing text follows `ui-copy`.
 
 ## Working rules
 
