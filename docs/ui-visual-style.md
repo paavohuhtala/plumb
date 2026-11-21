@@ -7,6 +7,7 @@ PlumbEd, Plumb Launcher and every mockup share one visual style, **Pearl**: fros
 - **Accent**: tangerine, for the primary action, selection and focus.
 - **Live state**: lime, for things running or connected now (game running, deployed, connected).
 - **Status**: green for done, red for errors, amber for warnings, each also carried by an icon.
+- **Brand blue** (`--brand-ed`): the "Ed" of the PlumbEd wordmark, for brand marks only, never for status, links or code.
 - **Dark mode**: midnight plum, the same roles with lighter tones.
 - **Type**: Figtree for the UI, Unbounded for small uppercase section labels, Martian Mono for code, keys and paths.
 

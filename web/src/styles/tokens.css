@@ -33,6 +33,8 @@
   --err: #c8284a;
   --warn: #b26d00;
   --warn-bg: rgba(178, 109, 0, 0.07);
+  /* The "Ed" of the PlumbEd wordmark. Brand only: never a status, link or code colour. */
+  --brand-ed: #2b8de6;
   --gloss: rgba(255, 255, 255, 0.85);
   --shade: rgba(36, 31, 58, 0.12);
   --dot: rgba(36, 31, 58, 0.09);
@@ -89,6 +91,7 @@
     --err: #ff6b86;
     --warn: #ffc14d;
     --warn-bg: rgba(255, 193, 77, 0.08);
+    --brand-ed: #5cb8ff;
     --gloss: rgba(255, 255, 255, 0.07);
     --shade: rgba(0, 0, 0, 0.4);
     --dot: rgba(255, 255, 255, 0.06);
@@ -131,6 +134,7 @@
   --err: #ff6b86;
   --warn: #ffc14d;
   --warn-bg: rgba(255, 193, 77, 0.08);
+  --brand-ed: #5cb8ff;
   --gloss: rgba(255, 255, 255, 0.07);
   --shade: rgba(0, 0, 0, 0.4);
   --dot: rgba(255, 255, 255, 0.06);

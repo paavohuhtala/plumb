@@ -13,6 +13,7 @@
     "url": "https://github.com/paavohuhtala/plumb.git"
   },
   "publisher": "plumb",
+  "icon": "images/icon.png",
   "main": "./dist/extension.js",
   "scripts": {
     "build": "node build.mjs",
