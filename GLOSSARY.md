@@ -51,7 +51,7 @@ _Avoid_: priority
 A key's versions in load order.
 
 **Winning version**:
-The top of an override stack, the version the game uses, with everything installed and the active configuration; what a resource view shows unless pinned to another version. UI copy says *In game*.
+The top of an override stack, the version the game uses, with everything installed and the active configuration; what a resource view shows unless pinned to another version. UI copy says *Wins* where mods compete ("Wins: BedTweaks.package") and *In game* on a resource view.
 _Avoid_: loaded version (every package is loaded; records override each other), active version, live version, current version
 
 **Pack history**:
@@ -74,8 +74,19 @@ _Avoid_: semiglobal (as a noun in UI copy)
 ## Mods and projects
 
 **Mod**:
-Third-party content the game loads: one package in the user folder, or a known group of packages in the install (such as CEP).
+Third-party content the game loads, released as one thing: one package or many, in the user folder or the install. ACR is one mod of dozens of packages; CEP is one mod with packages in both places.
 _Avoid_: hack (as a general term), project
+
+**Library** (in Plumb Launcher):
+Where the launcher keeps every mod's files as released, shared by all profiles. PlumbEd's *library* is the code sense above; each tool uses the word only in its own sense.
+
+**Save**:
+One set of neighbourhoods in Plumb Launcher, with the bins and caches the game keeps beside them. A save belongs to one profile.
+_Avoid_: save game, save file (a save is a folder of many files)
+
+**Part**:
+A piece of a mod switched on or off as one in Plumb Launcher: a package, or an archive or folder of packages.
+_Avoid_: component, option, sub-mod
 
 **Project**:
 A folder of text and asset files with a `mod.toml`, often a git repository, which builds one mod as one or more packages.

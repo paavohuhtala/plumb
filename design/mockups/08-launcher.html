@@ -4,8 +4,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@500;600&family=Martian+Mono:wght@400;500&display=swap">
 <style>
-/* Plumb Launcher: Home with profile cards, a profile's workspace (Mods, Saves, Downloads, Inbox, Problems),
-   first start, installing from an MTS page, and the usage warning. Pearl tokens as in 02–06; shapes egui can draw. */
+/* Plumb Launcher: Home with profile cards, a profile's workspace (Mods, Saves, Add mods, Problems),
+   first start, adding from an MTS page, and the usage warning. Pearl tokens as in 02–06; shapes egui can draw. */
 :root {
   --bg: #f4f5f9; --chrome: #e3e5ee; --panel: #eceef5; --panel2: #e6e8f0; --line: #c6cada; --line-soft: #d8dbe6;
   --text: #241f3a; --muted: #5e5878; --accent: #f2640f; --on-accent: #ffffff; --sel: rgba(242, 100, 15, .1); --sel-strong: rgba(242, 100, 15, .18);
@@ -53,6 +53,7 @@ button { font: inherit; color: inherit; }
 .grow { flex: 1; }
 .play { display: flex; align-items: stretch; border-radius: 999px; overflow: hidden; box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 2px 6px var(--shade); }
 .play button { all: unset; cursor: pointer; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 13px; padding: 6px 14px; }
+.play button[disabled] { opacity: .55; cursor: default; }
 .play button + button { border-left: 1px solid rgba(255,255,255,.35); padding: 6px 10px; font-weight: 500; }
 .btn { all: unset; cursor: pointer; font-size: 13px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); box-shadow: inset 0 1px 0 var(--gloss), 0 1px 2px var(--shade); white-space: nowrap; }
 .btn:hover { border-color: var(--accent); }
@@ -88,14 +89,8 @@ h3.sh { font-family: var(--label); font-size: 11px; letter-spacing: .06em; text-
 .pcard li .when { margin-left: auto; color: var(--muted); font-size: 12px; }
 .pcard .foot { margin-top: auto; display: flex; gap: 8px; padding: 12px 14px; align-items: center; }
 .pcard.new { align-items: center; justify-content: center; border-style: dashed; background: none; box-shadow: none; color: var(--muted); min-height: 240px; cursor: pointer; gap: 6px; }
-.attention { display: flex; gap: 12px; flex-wrap: wrap; }
-.att { flex: 1; min-width: 240px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--panel2); display: flex; gap: 10px; align-items: center; }
-.att .n { font-family: var(--label); font-size: 20px; font-weight: 600; min-width: 34px; }
 .facts { display: flex; align-items: center; gap: 10px; padding: 10px 14px 0; font-size: 13px; color: var(--muted); }
 .facts b { color: var(--text); font-variant-numeric: tabular-nums; }
-.packs { margin-left: auto; display: flex; gap: 4px; }
-.pk { font-size: 11px; font-weight: 600; min-width: 26px; text-align: center; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
-.pk.all { font-weight: 500; color: var(--muted); }
 .needs { display: flex; gap: 8px; padding: 8px 14px 0; }
 .need { all: unset; cursor: pointer; flex: 1; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line-soft); background: var(--panel2); font-size: 12.5px; font-weight: 600; }
 .need:hover { border-color: var(--accent); }
@@ -132,11 +127,6 @@ select.sel { font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 99
 .mods .c-tags { color: var(--muted); font-size: 12px; }
 .mods .c-flag { font-size: 12px; }
 .mods .c-comp { color: var(--muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
-.tog { all: unset; cursor: pointer; width: 28px; height: 16px; border-radius: 999px; background: var(--line); position: relative; display: inline-block; vertical-align: middle; box-shadow: inset 0 1px 2px var(--shade); }
-.tog::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px var(--shade); transition: left .12s; }
-.tog[aria-checked="true"] { background: var(--accent); }
-.tog[aria-checked="true"]::after { left: 14px; }
-.pin { color: var(--muted); font-size: 11px; margin-left: 4px; }
 
 .detail { overflow: auto; background: var(--panel); }
 .hero { height: 120px; position: relative; }
@@ -151,6 +141,11 @@ select.sel { font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 99
 .kv { display: grid; grid-template-columns: 96px 1fr; gap: 4px 10px; font-size: 13px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }
+.ovr { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ovr th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 2px 6px 4px 0; }
+.ovr td { padding: 3px 8px 3px 0; white-space: nowrap; }
+.ovr td:first-child { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.ovr td:last-child { text-align: right; padding-right: 0; }
 .comp { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 3px 0; }
 .comp .sz { margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
@@ -160,6 +155,7 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
 
 /* Tab bodies */
 .pane { flex: 1; overflow: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+.pane > * { flex: none; }
 .prob { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 12px 14px; display: flex; gap: 12px; align-items: flex-start; }
 .prob .sev { width: 4px; align-self: stretch; border-radius: 4px; background: var(--warn); flex: none; }
 .prob .sev.bad { background: var(--bad); }
@@ -196,13 +192,17 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
 .filelist .fr:last-child { border-bottom: none; }
 .filelist .fr .d { color: var(--muted); font-size: 12.5px; }
 .filelist .fr .sz { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
-.steps { display: flex; gap: 8px; font-size: 12.5px; color: var(--muted); }
-.steps span[aria-current="true"] { color: var(--text); font-weight: 600; }
 .found { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
 .found div { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--panel); }
 .found b { font-family: var(--label); font-size: 18px; font-weight: 600; display: block; }
 .found span { font-size: 12.5px; color: var(--muted); }
 .moves { font-size: 13px; border: 1px solid var(--line-soft); border-radius: 12px; padding: 10px 14px; background: var(--panel); display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; }
+
+/* Context menu */
+.menu { position: absolute; z-index: 9; min-width: 210px; padding: 5px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px var(--shade), inset 0 1px 0 var(--gloss); font-size: 13px; }
+.menu div { padding: 5px 10px; border-radius: 6px; }
+.menu div:hover { background: var(--sel); }
+.menu hr { border: none; border-top: 1px solid var(--line-soft); margin: 4px 0; }
 
 /* Notes */
 .notes { max-width: 1400px; width: 100%; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
@@ -225,20 +225,37 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
   <section class="notes">
     <article class="note"><h2>Home</h2><ul>
       <li>One card per profile, with its saves. Play starts the save last played; a save row plays that save.</li>
-      <li>A profile's Problems and Inbox show on its card, as counts by kind.</li>
-      <li>Packs show as initials, base game left out; pack icons from the game files can replace them.</li>
+      <li>A profile's Problems and New mods show on its card, as counts by kind.</li>
+      <li>Dev profiles are hidden unless Show dev profiles is on. The checkbox shows only when there are dev profiles.</li>
     </ul></article>
     <article class="note"><h2>Workspace</h2><ul>
-      <li>The mod list is the load order, top first, so the bottom wins. Dragging pins a mod; the pin mark shows a local rule.</li>
-      <li>The detail pane answers what it is, why it's here in the order, what it overrides, what needs it, and which saves use it.</li>
+      <li>Mods is for enabling and browsing. It has no order of its own and sorts by its columns.</li>
+      <li>Load order lists every enabled package in the order the game loads it, top first, so the bottom wins. A mod's packages can sit apart. Dragging records a rule, listed in the detail pane; a rule row's context menu has Remove. The sort keeps everything else in place.</li>
+      <li>The detail pane answers what it is, what it conflicts with, what needs it, and which saves use it. Used in saves always shows, with Checking… while the check runs.</li>
+      <li>A mod's actions are in its row's context menu; the pane keeps only Open page or Open in PlumbEd. Remove from profile keeps the files in the library; Delete… is on the Library screen.</li>
       <li>Changes apply at once. While the game runs, the status bar says they apply when it closes.</li>
     </ul></article>
     <article class="note"><h2>Getting mods</h2><ul>
-      <li>An MTS link lists the page's files to tick; they become one mod with one component per file.</li>
-      <li>The Inbox collects files that appeared outside the launcher; they already load in game.</li>
+      <li>Add mods takes a link, dropped files or Add files…. All three end as a mod in the list, marked New.</li>
+      <li>An MTS link lists the page's files to tick in the tab; they become one mod with one part per file.</li>
+      <li>Files that appear in Downloads outside the launcher are mods at once, one per package, with the source Downloads folder.</li>
+      <li>Suggested groups has its actions under the table: Group selected, and Suggestions from an AI… when 20 or more packages are ungrouped.</li>
+      <li>The AI dialog says what it does and what is sent. Save instructions… writes one Markdown file and reveals the next steps; Paste answer reads the clipboard, says whether it holds a group list, and lists the groups found. Add suggestions puts them in the table with the reason AI answer, unchecked like the rest.</li>
+      <li>Grouping by name or folder is only suggested: tick suggestions, then Group selected. A row's context menu has Rename…, Tags…, Add to mod…, Mark as reviewed and Remove.</li>
+    </ul></article>
+    <article class="note"><h2>Saves</h2><ul>
+      <li>Add neighbourhood… copies a neighbourhood into the save: one from the library or one of the game's own. A prefix that is taken gets a free one, so the same neighbourhood can be added twice.</li>
+    </ul></article>
+    <article class="note"><h2>Problems</h2><ul>
+      <li>Errors, warnings and conflicts, filtered by kind. The tab counts errors and warnings.</li>
+      <li>Each card has its one fix as a button. Its context menu has Details or Compare, and Ignore.</li>
+      <li>Shared resources are grouped by what they change (Behaviour, Visual, Text, Other), the most severe first, as in PlumbEd's conflict view. Every resource type belongs to one category.</li>
+      <li>Resolve… is one choice: which package wins, or Either order works. Under the chosen winner, a line says what is then not used, and a checkbox can mark that package as a patch. The mark is the package's, not its mod's. Choosing a winner without the checkbox is the case of a player who can't judge the conflict and tries an order.</li>
+      <li>A resolved conflict is a Manual rule in Load order. Removing the rule brings the conflict back.</li>
+      <li>A file conflict has the same dialog with only the winner.</li>
     </ul></article>
     <article class="note"><h2>Safety</h2><ul>
-      <li>Disabling a mod that saves use warns with what uses it, and still allows it.</li>
+      <li>Disabling a mod that saves use warns with what uses it, and still allows it. The sentence about lots losing objects shows only when lots use the mod.</li>
       <li>First start reads only. Taking over is its own step, says exactly what moves, and can be undone with Restore.</li>
     </ul></article>
   </section>
@@ -246,46 +263,55 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
 
 <script>
 const PROFILES = [
-  { id: "default", name: "Default", art: "linear-gradient(135deg,#ffb27a,#f2640f 60%,#b84a8a)", mods: 214, packs: null,
-    problems: [[1, "missing mesh"], [1, "suspected load order issue"]], inbox: [[3, "new packages in Downloads"]], saves: [
+  { id: "default", name: "Default", art: "linear-gradient(135deg,#ffb27a,#f2640f 60%,#b84a8a)", mods: 214,
+    problems: [[1, "missing mesh"], [1, "patch has no effect"]], fresh: [[3, "Downloads folder"], [1, "modthesims.info"]], saves: [
     { name: "Main", hoods: "Pleasantview, Strangetown, Riverblossom Hills, Hollowmere", when: "Yesterday", real: true },
   ] },
-  { id: "fresh", name: "Fresh start", art: "linear-gradient(135deg,#9be15d,#3fae8f 60%,#2b6f9e)", mods: 38, packs: [["Ss", "Seasons"], ["M&G", "Mansion & Garden"]], saves: [
+  { id: "fresh", name: "Fresh start", art: "linear-gradient(135deg,#9be15d,#3fae8f 60%,#2b6f9e)", mods: 38, saves: [
     { name: "Legacy", hoods: "Hollowmere", when: "3 days ago" },
     { name: "Rotation", hoods: "Pleasantview", when: "Last week" },
   ] },
-  { id: "dev", name: "No nightmares (dev)", art: "linear-gradient(135deg,#b6a8ff,#6a5acd 60%,#2d2560)", mods: 3, packs: null, dev: true, saves: [
-    { name: "Scratch", hoods: "Pleasantview", when: "Today" },
+  { id: "nndev", name: "No nightmares", dev: true, art: "linear-gradient(135deg,#b6a8ff,#6a5acd 60%,#3b2f8f)", mods: 1, saves: [
+    { name: "Test", hoods: "Pleasantview", when: "Today" },
   ] },
 ];
 
+const WARN = "\u26A0\uFE0E", ERR = "\u2716\uFE0E";
 const ICON = { gameplay: "⚙", patch: "✚", hair: "✂", clothing: "👗", objects: "🪑", build: "🧱", recolour: "🎨", lot: "🏠" };
 const MODS = [
-  { id: "cep", name: "Color Enable Package", tags: ["objects", "overrides game"], comp: "3/3", on: true, art: "linear-gradient(135deg,#cfd6e6,#8e9bb8)", src: "modthesims.info", author: "CEP team",
+  { id: "cep", name: "Color Enable Package", tags: ["objects", "overrides game"], comp: "3/3", on: true, art: "linear-gradient(135deg,#cfd6e6,#8e9bb8)", src: "modthesims.info", author: "Numenor, RGiles",
     comps: [["_EnableColorOptionsGMND.package", "1.2 MB", true], ["_EnableColorOptionsMMAT.package (base game overlay)", "180 KB", true], ["zCEP-EXTRA (25 packages)", "2.2 MB", true]],
-    order: "Default position. No rules apply.", conflicts: [], used: "None detected." },
-  { id: "acr", name: "ACR", tags: ["gameplay"], comp: "5/6", on: true, art: "linear-gradient(135deg,#ff9a9e,#c94b7c)", src: "insimenator.org", author: "Inge Jones",
+    order: [], conflicts: [], used: [] },
+  { id: "acr", name: "ACR", tags: ["gameplay"], comp: "5/6", on: true, art: "linear-gradient(135deg,#ff9a9e,#c94b7c)", src: "simbology.com", author: "TwoJeffs",
     comps: [["ACR_Main.package", "310 KB", true], ["ACR_TeenRomance.package", "40 KB", false], ["ACR_PregnancyChance.package", "22 KB", true], ["ACR_WoohooAnims.package", "1.1 MB", true], ["ACR_Jealousy.package", "18 KB", true], ["ACR_ElderRomance.package", "12 KB", true]],
-    order: "Default position. No rules apply.", conflicts: [["Gentler Aging", "2 behaviour resources in both; Gentler Aging's copies are used", "warn"]], used: "None detected." },
+    order: [], conflicts: [["Gentler Aging", "Behaviour 2, Text 1", "Gentler Aging", "warn"]], used: [] },
   { id: "maids", name: "Smarter Maids", tags: ["gameplay", "objects"], comp: "1/1", on: true, art: "linear-gradient(135deg,#a1c4fd,#5b7fd6)", src: "modthesims.info", author: "hollowpine",
-    comps: [["SmarterMaids.package", "64 KB", true]], order: "Default position. No rules apply.", conflicts: [["Smarter Maids fix", "3 behaviour resources in both; these copies are used", "warn"]], used: "None detected." },
-  { id: "maidsfix", name: "Smarter Maids fix", tags: ["gameplay", "patch"], comp: "1/1", on: true, warn: "Order rule not met", art: "linear-gradient(135deg,#a1c4fd,#7a6fd6)", src: "Imported", author: "",
-    comps: [["SmarterMaids_Fix.package", "8 KB", true]], order: "Generated rule: load after Smarter Maids, since this looks like a patch for it (named as a fix, mostly its resources). Not met: it loads first.", conflicts: [["Smarter Maids", "3 behaviour resources in both; Smarter Maids' copies are used", "bad"]], used: "None detected." },
+    comps: [["SmarterMaids.package", "64 KB", true]], order: [], conflicts: [["Smarter Maids fix", "Behaviour 3", "Smarter Maids", "warn"]], used: [] },
+  { id: "maidsfix", name: "Smarter Maids fix", tags: ["gameplay", "patch"], comp: "1/1", on: true, warn: "Patch has no effect", art: "linear-gradient(135deg,#a1c4fd,#7a6fd6)", src: "Downloads folder", author: "",
+    comps: [["SmarterMaids_Fix.package", "8 KB", true]], order: [["Before", "Smarter Maids", "Manual", "conflict"], ["After", "Smarter Maids", "Auto", "unused"]], conflicts: [["Smarter Maids", "Behaviour 3", "Smarter Maids", "bad"]], used: [] },
   { id: "aging", name: "Gentler Aging", tags: ["gameplay"], comp: "1/1", on: true, art: "linear-gradient(135deg,#fbc2eb,#a18cd1)", src: "modthesims.info", author: "quietoak",
-    comps: [["GentlerAging.package", "28 KB", true]], order: "Pinned after ACR (your rule).", conflicts: [["ACR", "2 behaviour resources in both; these copies are used", "warn"]], used: "None detected." },
-  { id: "updo", name: "Victorian Updo recolours", tags: ["hair", "recolour"], comp: "2/2", on: true, warn: "Mesh missing", art: "linear-gradient(135deg,#d4a373,#7f5539)", src: "modthesims.info", author: "fernlace",
-    comps: [["Updo_Naturals.zip (6 packages)", "2.4 MB", true], ["Updo_Unnaturals.zip (6 packages)", "2.3 MB", true]], order: "Default position. No rules apply.", conflicts: [], used: "Main: Hollowmere (4 Sims)." },
-  { id: "wood", name: "OldOakFloors", tags: ["build"], comp: "8/8", on: true, art: "linear-gradient(135deg,#c08552,#5e3023)", src: "Imported", author: "",
-    comps: [["OldOakFloor_01 to _08 (8 packages)", "3.1 MB", true]], order: "Default position. No rules apply.", conflicts: [], used: "Main: Pleasantview (6 lots), Hollowmere (2 lots)." },
+    comps: [["GentlerAging.package", "28 KB", true]], order: [["After", "ACR", "Manual", ""]], conflicts: [["ACR", "Behaviour 2, Text 1", "Gentler Aging", "warn"]], used: [] },
+  { id: "updo", name: "Victorian Updo recolours", tags: ["hair", "recolour"], comp: "2/2", on: true, warn: "Missing mesh", art: "linear-gradient(135deg,#d4a373,#7f5539)", src: "modthesims.info", author: "fernlace",
+    comps: [["Updo_Naturals.zip (6 packages)", "2.4 MB", true], ["Updo_Unnaturals.zip (6 packages)", "2.3 MB", true]], order: [], conflicts: [], used: [["Main", "Hollowmere", "4 Sims"]] },
+  { id: "wood", name: "OldOakFloors", tags: ["build"], comp: "8/8", on: true, art: "linear-gradient(135deg,#c08552,#5e3023)", src: "Downloads folder", author: "",
+    comps: [["OldOakFloor_01 to _08 (8 packages)", "3.1 MB", true]], order: [], conflicts: [], used: [["Main", "Pleasantview", "6 lots"], ["Main", "Hollowmere", "2 lots"]] },
   { id: "chairs", name: "Parlour chairs", tags: ["objects", "recolour"], comp: "4/4", on: true, art: "linear-gradient(135deg,#e6b980,#eacda3)", src: "modthesims.info", author: "ivyrow",
-    comps: [["ParlourChair.package", "420 KB", true], ["ParlourArmchair.package", "510 KB", true], ["Recolours_A.zip (12 packages)", "1.6 MB", true], ["Recolours_B.zip (8 packages)", "1.5 MB", true]], order: "Default position. No rules apply.", conflicts: [], used: "Main: Pleasantview (3 lots), Strangetown (1 lot), Hollowmere (5 lots)." },
+    comps: [["ParlourChair.package", "420 KB", true], ["ParlourArmchair.package", "510 KB", true], ["Recolours_A.zip (12 packages)", "1.6 MB", true], ["Recolours_B.zip (8 packages)", "1.5 MB", true]], order: [], conflicts: [], used: [["Main", "Pleasantview", "3 lots"], ["Main", "Strangetown", "1 lot"], ["Main", "Hollowmere", "5 lots"]] },
+  { id: "cottage", name: "Cottage windows", tags: ["build"], comp: "3/3", on: true, fresh: true, art: "linear-gradient(135deg,#b7e4c7,#52b788)", src: "modthesims.info", author: "mossgate",
+    comps: [["CottageWindow_1tile.package", "210 KB", true], ["CottageWindow_2tile.package", "260 KB", true], ["CottageWindow_Recolours.zip (5 packages)", "900 KB", true]], order: [], conflicts: [], used: [] },
+  { id: "lace", name: "afbodyformal_lace", tags: ["clothing"], comp: "1/1", on: true, fresh: true, art: "linear-gradient(135deg,#f8c8dc,#c77dff)", src: "Downloads folder", author: "",
+    comps: [["afbodyformal_lace.package", "1.4 MB", true]], order: [], conflicts: [], used: [] },
+  { id: "brick", name: "brick_walls_set", tags: ["build"], comp: "1/1", on: true, fresh: true, art: "linear-gradient(135deg,#e5989b,#b5524a)", src: "Downloads folder", author: "",
+    comps: [["brick_walls_set.package", "640 KB", true]], order: [], conflicts: [], used: [] },
+  { id: "brickrc", name: "brick_walls_set_recolours", tags: ["build", "recolour"], comp: "1/1", on: true, fresh: true, art: "linear-gradient(135deg,#e5989b,#8d5a97)", src: "Downloads folder", author: "",
+    comps: [["brick_walls_set_recolours.package", "1.1 MB", true]], order: [], conflicts: [], used: [] },
   { id: "nn", name: "No nightmares", ver: "1.0.0", tags: ["gameplay"], comp: "1/1", on: true, plumb: true, art: "linear-gradient(135deg,#b6a8ff,#6a5acd)", src: "PlumbEd project", author: "",
-    comps: [["NoNightmares.package", "6 KB", true]], order: "Default position. No rules apply.", conflicts: [], used: "None detected." },
-  { id: "lots", name: "LotTemplateFixes", tags: ["lot", "overrides game"], comp: "1/1", on: false, art: "linear-gradient(135deg,#d3d3d3,#9a9a9a)", src: "Imported", author: "",
-    comps: [["Res/Lots overlay (3 packages)", "90 KB", true]], order: "Pack overlay: loads as game content, outside this order.", conflicts: [], used: "None detected." },
+    comps: [["NoNightmares.package", "6 KB", true]], order: [], conflicts: [], used: [] },
+  { id: "lots", name: "LotTemplateFixes", tags: ["lot", "overrides game"], comp: "1/1", on: false, art: "linear-gradient(135deg,#d3d3d3,#9a9a9a)", src: "Downloads folder", author: "",
+    comps: [["Res/Lots overlay (3 packages)", "90 KB", true]], order: "Game content", conflicts: [], used: [] },
 ];
 
-let S = { screen: "home", profile: "default", tab: "mods", mod: "maidsfix", dialog: null, running: false, mts: 1 };
+let S = { screen: "home", profile: "default", tab: "mods", mod: "maidsfix", pkg: "SmarterMaids_Fix.package", dialog: null, running: false, add: "idle", dev: false, win: 0, ai: "intro", aiAdded: false };
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -293,24 +319,28 @@ const prof = () => PROFILES.find(p => p.id === S.profile);
 const mod = () => MODS.find(m => m.id === S.mod);
 
 const SCREENS = [
-  ["home", "Home"], ["mods", "Mods"], ["problems", "Problems"], ["saves", "Saves"], ["inbox", "Inbox"], ["mts", "Install from MTS"], ["usage", "Usage warning"], ["first", "First start"], ["running", "Game running"],
+  ["home", "Home"], ["mods", "Mods"], ["menu", "Mod menu"], ["order", "Load order"], ["problems", "Problems"], ["saves", "Saves"], ["hood", "Add neighbourhood"], ["add", "Add mods"], ["link", "Add from link"], ["resolve", "Resolve conflict"], ["resolvefile", "Resolve file conflict"], ["usage", "Usage warning"], ["first", "First start"], ["aiintro", "AI suggestions"], ["aicopied", "AI: saved"], ["aiok", "AI: answer read"], ["aibad", "AI: no groups"], ["running", "Game running"],
 ];
 function go(id) {
   S.dialog = null;
   if (id === "home") { S.screen = "home"; }
-  else if (["mods", "problems", "saves", "inbox", "downloads"].includes(id)) { S.screen = "work"; S.tab = id; }
-  else if (id === "mts") { S.screen = "work"; S.tab = "mods"; S.dialog = "mts"; S.mts = 1; }
+  else if (["mods", "order", "problems", "saves", "add"].includes(id)) { S.screen = "work"; S.tab = id; S.add = "idle"; }
+  else if (id === "hood") { S.screen = "work"; S.tab = "saves"; S.dialog = "hood"; }
+  else if (id === "resolve" || id === "resolvefile") { S.screen = "work"; S.tab = "problems"; S.dialog = id; S.win = 0; }
+  else if (id === "menu") { S.screen = "work"; S.tab = "mods"; S.mod = "chairs"; S.dialog = "menu"; }
+  else if (id === "link") { S.screen = "work"; S.tab = "add"; S.add = "page"; }
   else if (id === "usage") { S.screen = "work"; S.tab = "mods"; S.mod = "chairs"; S.dialog = "usage"; }
-  else if (id === "first") { S.screen = "first"; S.dialog = null; }
+  else if (id === "first") { S.screen = "first"; S.dialog = null; S.aiAdded = false; }
+  else if (id.startsWith("ai")) { S.screen = "first"; S.dialog = "ai"; S.ai = id.slice(2); S.aiAdded = false; }
   else if (id === "running") { S.running = !S.running; }
   render();
 }
 
 function titlebar() {
   const p = prof();
-  const play = `<div class="play"><button title="Play the save last played">${S.running ? "Playing" : "Play"} <span style="font-weight:500;opacity:.85">${esc(p.saves[0].name)}</span></button><button title="Choose a save">▾</button></div>`;
+  const play = `<div class="play"><button ${S.running ? 'disabled title="The game is running"' : 'title="Play the save last played"'}>${S.running ? "Playing" : "Play"} <span style="font-weight:500;opacity:.85">${esc(p.saves[0].name)}</span></button><button ${S.running ? 'disabled title="The game is running"' : 'title="Choose a save"'}>▾</button></div>`;
   if (S.screen === "home" || S.screen === "first")
-    return `<div class="titlebar"><span class="brand"><span class="bob"></span>Plumb Launcher</span><span class="grow"></span><button class="btn quiet">Library</button><button class="btn quiet">Settings</button></div>`;
+    return `<div class="titlebar"><span class="brand"><span class="bob"></span>Plumb Launcher</span><span class="grow"></span>${S.screen === "first" ? "" : `<button class="btn quiet">Library</button>`}<button class="btn quiet">Settings</button></div>`;
   return `<div class="titlebar"><span class="brand"><span class="bob"></span></span><button class="crumb" data-go="home">Home</button><span class="muted">/</span>
     <button class="picker">${esc(p.name)} <span class="muted">▾</span></button><span class="grow"></span>${play}</div>`;
 }
@@ -319,191 +349,278 @@ function statusbar() {
   const left = S.running
     ? `<span><span class="dot live"></span>Game running: ${esc(p.name)}, ${esc(p.saves[0].name)}</span><span class="warn-t">1 change applies when the game closes</span>`
     : `<span><span class="dot"></span>Game not running</span>`;
-  return `<div class="status">${left}<span class="grow"></span><span>Library: 412 mods, 14.8 GB</span><span>The Sims 2 Ultimate Collection</span></div>`;
+  return `<div class="status">${left}<span class="grow"></span><span>The Sims 2 Ultimate Collection</span></div>`;
 }
 
 function home() {
-  const cards = PROFILES.map(p => `
+  const cards = PROFILES.filter(p => !p.dev || S.dev).map(p => `
     <article class="pcard ${p.id === S.profile ? "current" : ""}">
       <div class="art" style="background:${p.art}"><b>${esc(p.name)}</b></div>
-      <div class="facts"><span><b>${p.mods}</b> mods</span><span class="packs">${p.packs ? p.packs.map(([i, n]) => `<span class="pk" title="${esc(n)}">${esc(i)}</span>`).join("") : `<span class="pk all">All packs</span>`}</span></div>
+      <div class="facts"><span>Mods</span><b>${p.mods}</b>${p.dev ? `<span style="margin-left:auto">Dev profile</span>` : ""}</div>
       <h3 class="sh" style="margin:10px 14px 0">Saves</h3>
-      <ul>${p.saves.map(s => `<li title="${esc(s.hoods)}"><span>▶</span><span>${esc(s.name)}${s.real ? ` <span class="muted">(your game folder)</span>` : ""}</span><span class="when">${esc(s.when)}</span></li>`).join("")}</ul>
-      ${p.problems || p.inbox ? `<div class="needs">
-        ${p.problems ? `<button class="need" data-goto="problems"><span class="warn-t">Problems</span><ul class="kinds">${p.problems.map(([n, t]) => `<li><span>${n}</span>${esc(t)}</li>`).join("")}</ul></button>` : ""}
-        ${p.inbox ? `<button class="need" data-goto="inbox"><span>Inbox</span><ul class="kinds">${p.inbox.map(([n, t]) => `<li><span>${n}</span>${esc(t)}</li>`).join("")}</ul></button>` : ""}
+      <ul>${p.saves.map(s => `<li title="${esc(s.hoods)}"><span>▶</span><span>${esc(s.name)}${s.real ? ` <span class="muted">Documents</span>` : ""}</span><span class="when">${esc(s.when)}</span></li>`).join("")}</ul>
+      ${p.problems || p.fresh ? `<div class="needs">
+        ${p.problems ? `<button class="need" data-goto="problems"><span class="warn-t">${WARN} Problems</span><ul class="kinds">${p.problems.map(([n, t]) => `<li><span>${n}</span>${esc(t)}</li>`).join("")}</ul></button>` : ""}
+        ${p.fresh ? `<button class="need" data-goto="add"><span>New</span><ul class="kinds">${p.fresh.map(([n, t]) => `<li><span>${n}</span>${esc(t)}</li>`).join("")}</ul></button>` : ""}
       </div>` : ""}
-      <div class="foot"><div class="play"><button>Play</button></div><button class="btn" data-open="${p.id}">Mods and saves</button></div>
+      <div class="foot"><div class="play"><button title="Play the save last played">Play <span style="font-weight:500;opacity:.85">${esc(p.saves[0].name)}</span></button></div><button class="btn" data-open="${p.id}">Open</button></div>
     </article>`).join("");
   return `<div class="body"><div class="home">
-    <div class="home-top"><h2 class="hd">Profiles</h2><span class="grow"></span><button class="btn">New profile</button></div>
+    <div class="home-top"><h2 class="hd">Profiles</h2><span class="grow"></span><label class="comp" style="font-size:13px;color:var(--muted)"><input type="checkbox" data-dev ${S.dev ? "checked" : ""}>Show dev profiles</label><button class="btn">New profile…</button></div>
     <div class="cards">${cards}</div>
   </div></div>`;
 }
 
 function wtabs() {
-  const t = [["mods", "Mods", "214"], ["saves", "Saves", "1"], ["downloads", "Downloads", ""], ["inbox", "Inbox", "3"], ["problems", "Problems", "2", "warn-t"]];
-  return `<div class="wtabs" role="tablist">${t.map(([id, l, n, c]) => `<button role="tab" data-tab="${id}" aria-selected="${S.tab === id}">${l}${n ? `<span class="n ${c || ""}">${n}</span>` : ""}</button>`).join("")}</div>`;
+  const t = [["mods", "Mods", "214"], ["order", "Load order", "641"], ["saves", "Saves", "1"], ["add", "Add mods", ""], ["problems", "Problems", "2", "warn-t"]];
+  return `<div class="wtabs" role="tablist">${t.map(([id, l, n, c]) => `<button role="tab" data-tab="${id}" aria-selected="${S.tab === id}">${l}${n ? `<span class="n ${c || ""}">${c ? WARN + " " : ""}${n}</span>` : ""}</button>`).join("")}</div>`;
 }
 
 function modsTab() {
-  const rows = MODS.map((m, i) => `
+  const rows = [...MODS].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" })).map(m => `
     <tr data-mod="${m.id}" aria-selected="${S.mod === m.id}" class="${m.on ? "" : "off"}">
-      <td class="c-grip">⋮⋮</td><td class="c-ord">${i + 1}</td>
-      <td class="c-on"><button class="tog" role="switch" aria-checked="${m.on}" data-tog="${m.id}" aria-label="Enabled"></button></td>
-      <td class="c-name"><b>${esc(m.name)}</b>${m.ver ? `<span class="v">${esc(m.ver)}</span>` : ""}${m.id === "aging" ? `<span class="pin" title="Pinned after ACR">⚲ after ACR</span>` : ""}</td>
+      <td class="c-on" style="padding-left:14px"><input type="checkbox" ${m.on ? "checked" : ""} data-tog="${m.id}" aria-label="Enabled"></td>
+      <td class="c-name"><b>${esc(m.name)}</b>${m.ver ? `<span class="v">${esc(m.ver)}</span>` : ""}</td>
       <td class="c-tags">${m.tags.join(", ")}</td>
-      <td class="c-flag">${m.warn ? `<span class="${m.warn.includes("missing") ? "bad-t" : "warn-t"}">${esc(m.warn)}</span>` : m.conflicts.length ? `<span class="muted">Overrides</span>` : ""}</td>
-      <td class="c-comp" title="Components on">${m.comp}</td>
+      <td class="c-flag">${m.warn ? `<span class="${/mesh/i.test(m.warn) ? "bad-t" : "warn-t"}">${/mesh/i.test(m.warn) ? ERR : WARN} ${esc(m.warn)}</span>` : m.fresh ? "New" : ""}</td>
+      <td class="c-comp" title="Parts enabled">${m.comp}</td>
     </tr>`).join("");
   return `<div class="split"><div class="listcol">
       <div class="tools"><div class="field">⌕ <input placeholder="Search mods, files, creators"></div>
         <select class="sel"><option>All tags</option><option>gameplay</option><option>hair</option><option>objects</option><option>build</option><option>recolour</option><option>patch</option><option>overrides game</option></select>
-        <select class="sel"><option>All mods</option><option>Enabled</option><option>Disabled</option><option>With problems</option></select>
-        <span class="count">214 mods, 198 on</span>
-        <button class="btn" data-dialog="mts">Add mod</button><button class="btn quiet" title="Sort again from rules">Sort</button></div>
-      <div class="scrollpane"><table class="mods"><thead><tr><th></th><th class="c-ord">#</th><th>Enabled</th><th>Mod</th><th>Tags</th><th></th><th class="c-comp">Parts</th></tr></thead><tbody>${rows}
-        <tr><td></td><td class="c-ord muted">…</td><td colspan="5" class="muted">204 more</td></tr></tbody></table></div>
+        <select class="sel"><option>All mods</option><option>Enabled</option><option>Disabled</option><option>New</option><option>With problems</option></select>
+        <span class="count">Enabled <b style="color:var(--text)">198</b></span></div>
+      <div class="scrollpane"><table class="mods"><thead><tr><th title="Enabled"></th><th>Mod ▴</th><th>Tags</th><th></th><th class="c-comp">Parts</th></tr></thead><tbody>${rows}
+        <tr><td></td><td colspan="4" class="muted">200 more</td></tr></tbody></table></div>
     </div>${detail()}</div>`;
 }
 
 function detail() {
   const m = mod();
   const conf = m.conflicts.length
-    ? m.conflicts.map(([o, t, s]) => `<div class="line"><span class="${s === "bad" ? "bad-t" : s === "warn" ? "warn-t" : ""}">●</span><span><b>${esc(o)}</b>: ${esc(t)}</span><button class="btn quiet r">Compare</button></div>`).join("")
-    : `<div class="muted" style="font-size:13px">Overrides nothing another mod has.</div>`;
-  const fix = m.id === "maidsfix" ? `<div class="dacts"><button class="btn primary">Load after Smarter Maids</button></div>` : "";
+    ? `<table class="ovr"><thead><tr><th>Mod</th><th>Shared</th><th>Wins</th></tr></thead><tbody>${m.conflicts.map(([o, n, w, s]) => `<tr><td><span class="${s === "bad" ? "bad-t" : "warn-t"}">${s === "bad" ? ERR : WARN}</span> ${esc(o)}</td><td>${esc(n)}</td><td>${esc(w)}</td></tr>`).join("")}</tbody></table>`
+    : "";
   const req = m.id === "updo"
-    ? `<div class="line"><span class="bad-t">●</span><span><b>A mesh</b> no installed mod has</span><button class="btn quiet r">Details</button></div><div class="dline">Referenced by all 12 packages.</div>`
-    : m.id === "maidsfix" ? `<div class="line"><span>Requires</span><b>Smarter Maids</b><span class="muted">(generated)</span></div><div class="line"><span>Loads after</span><b>Smarter Maids</b><span class="muted">(generated, not met)</span></div>`
+    ? `<dl class="kv"><dt>Missing</dt><dd><span class="bad-t">${ERR}</span> Mesh</dd><dt>Used by</dt><dd>12 packages</dd></dl>`
     : "";
   return `<aside class="detail">
     <div class="hero" style="background:${m.art}"><span class="ico">${ICON[m.tags.find(t => ICON[t])] || "◆"}</span><span class="src">${esc(m.src)}</span></div>
     <div class="dsec"><div class="dtitle"><h2>${esc(m.name)}</h2>${m.ver ? `<span class="muted">${esc(m.ver)}</span>` : ""}</div>
-      <div class="dline">${m.author ? esc(m.author) + ". " : ""}${m.tags.join(", ")}</div>
-      <div class="dacts">${m.src === "modthesims.info" || m.src === "insimenator.org" ? `<button class="btn">Open page ↗</button>` : ""}<button class="btn">Show files</button><button class="btn">Tags…</button><button class="btn quiet">Remove</button></div></div>
-    <div class="dsec"><h3 class="sh">Load order</h3><div class="why">${esc(m.order)}</div>${fix}</div>
-    <div class="dsec"><h3 class="sh">Requirements</h3>${req}<div class="dacts"><button class="btn quiet">Add requirement</button><button class="btn quiet">Add load-after</button></div></div>
-    <div class="dsec"><h3 class="sh">Parts</h3>${m.comps.map(([n, sz, on]) => `<label class="comp"><input type="checkbox" ${on ? "checked" : ""}>${esc(n)}<span class="sz">${esc(sz)}</span></label>`).join("")}</div>
-    ${m.conflicts.length ? `<div class="dsec"><h3 class="sh">Overrides</h3>${conf}</div>` : ""}
-    <div class="dsec"><h3 class="sh">Used in saves</h3><div style="font-size:13px">${esc(m.used)}</div></div>
+      <dl class="kv" style="margin-top:8px">${m.author ? `<dt>Creator</dt><dd>${esc(m.author)}</dd>` : ""}<dt>Tags</dt><dd>${m.tags.join(", ")}</dd></dl>
+      ${m.plumb ? `<div class="dacts"><button class="btn">Open in PlumbEd</button></div>` : m.src.includes(".") ? `<div class="dacts"><button class="btn">Open page ↗</button></div>` : ""}</div>
+    ${req ? `<div class="dsec"><h3 class="sh">Requirements</h3>${req}</div>` : ""}
+    <div class="dsec"><h3 class="sh">Parts</h3>${m.comps.map(([n, sz, on]) => m.plumb ? `<div class="comp">${esc(n)}<span class="sz">${esc(sz)}</span></div>` : `<label class="comp"><input type="checkbox" ${on ? "checked" : ""}>${esc(n)}<span class="sz">${esc(sz)}</span></label>`).join("")}</div>
+    ${m.conflicts.length ? `<div class="dsec"><h3 class="sh">Conflicts</h3>${conf}</div>` : ""}
+    <div class="dsec"><h3 class="sh">Used in saves</h3>${m.used.length ? `<table class="ovr"><thead><tr><th>Save</th><th>Neighbourhood</th><th>Uses</th></tr></thead><tbody>${m.used.map(([sv, h, u]) => `<tr><td>${esc(sv)}</td><td>${esc(h)}</td><td>${esc(u)}</td></tr>`).join("")}</tbody></table>` : `<div style="font-size:13px">None detected.</div>`}</div>
   </aside>`;
+}
+
+const PKGS = [
+  ["_EnableColorOptionsGMND.package", "Color Enable Package"],
+  ["ACR_Main.package", "ACR", "", [], [["GentlerAging.package", "Behaviour 2, Text 1", "GentlerAging.package", "warn"]]],
+  ["ACR_PregnancyChance.package", "ACR"],
+  ["GentlerAging.package", "Gentler Aging", "", [["After", "ACR_Main.package", "Manual", ""]], [["ACR_Main.package", "Behaviour 2, Text 1", "GentlerAging.package", "warn"]]],
+  ["ACR_WoohooAnims.package", "ACR"],
+  ["ACR_Jealousy.package", "ACR"],
+  ["ACR_ElderRomance.package", "ACR"],
+  ["SmarterMaids_Fix.package", "Smarter Maids fix", "Patch has no effect", [["Before", "SmarterMaids.package", "Manual", "conflict"], ["After", "SmarterMaids.package", "Auto", "unused"]], [["SmarterMaids.package", "Behaviour 3", "SmarterMaids.package", "bad"]]],
+  ["SmarterMaids.package", "Smarter Maids", "", [], [["SmarterMaids_Fix.package", "Behaviour 3", "SmarterMaids.package", "bad"]]],
+  ["ParlourChair.package", "Parlour chairs"],
+  ["ParlourArmchair.package", "Parlour chairs"],
+  ["NoNightmares.package", "No nightmares"],
+];
+
+function orderTab() {
+  const rows = PKGS.map(([f, m, warn], i) => `
+    <tr data-pkg="${f}" aria-selected="${S.pkg === f}">
+      <td class="c-grip">⋮⋮</td><td class="c-ord">${i + 1}</td>
+      <td class="mono">${esc(f)}</td><td class="c-name">${esc(m)}</td>
+      <td class="c-flag">${warn ? `<span class="warn-t">${WARN} ${esc(warn)}</span>` : ""}</td>
+    </tr>`).join("");
+  const i = PKGS.findIndex(p => p[0] === S.pkg), [f, m, , rules = [], conf = []] = PKGS[i];
+  const tbl = (head, body) => `<table class="ovr"><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>`;
+  return `<div class="split"><div class="listcol">
+      <div class="tools"><div class="field">⌕ <input placeholder="Search packages, mods"></div>
+        <select class="sel"><option>All packages</option><option>With rules</option><option>With conflicts</option></select></div>
+      <div class="scrollpane"><table class="mods"><thead><tr><th></th><th class="c-ord">#</th><th>Package</th><th>Mod</th><th></th></tr></thead><tbody>${rows}
+        <tr><td></td><td class="c-ord muted">…</td><td colspan="3" class="muted">629 more</td></tr></tbody></table></div>
+    </div><aside class="detail">
+      <div class="dsec"><div class="dtitle"><h2 style="font-family:var(--code);font-size:13px">${esc(f)}</h2></div>
+        <dl class="kv" style="margin-top:8px"><dt>Mod</dt><dd>${esc(m)}</dd><dt>Position</dt><dd>${i + 1} of 641</dd></dl></div>
+      ${rules.length ? `<div class="dsec"><h3 class="sh">Rules</h3>${tbl(["Rule", "Package", "Source", ""], rules.map(([rel, o, src, st]) => `<tr${st === "unused" ? ' class="muted"' : ""}><td>${st === "conflict" ? `<span class="warn-t" title="Contradicts an Auto rule">${WARN}</span> ` : ""}${rel}</td><td title="${esc(o)}">${esc(o)}</td><td>${src}</td><td>${st === "unused" ? "Unused" : ""}</td></tr>`).join(""))}</div>` : ""}
+      ${conf.length ? `<div class="dsec"><h3 class="sh">Conflicts</h3>${tbl(["Package", "Shared", "Wins"], conf.map(([o, n, w, st]) => `<tr><td title="${esc(o)}"><span class="${st === "bad" ? "bad-t" : "warn-t"}">${st === "bad" ? ERR : WARN}</span> ${esc(o)}</td><td>${esc(n)}</td><td title="${esc(w)}" style="max-width:110px;overflow:hidden;text-overflow:ellipsis;text-align:left">${esc(w)}</td></tr>`).join(""))}</div>` : ""}
+    </aside></div>`;
 }
 
 function problemsTab() {
   const P = [
-    ["bad", "Victorian Updo recolours: missing mesh", "Its 12 packages reference a mesh no installed mod has. Recolours without their mesh don't show in game.", `<button class="btn">Open mod page</button><button class="btn quiet">Details</button><button class="btn quiet">Ignore</button>`],
-    ["warn", "Smarter Maids fix: order rule not met", "Looks like a patch for Smarter Maids (named as a fix, mostly its resources), but loads first, so Smarter Maids' copies of 3 resources are used.", `<button class="btn primary">Load after Smarter Maids</button>`],
-    ["info", "Gentler Aging and ACR: 2 behaviour resources in both", "Gentler Aging loads later, so its copies are used.", `<button class="btn">Compare</button><button class="btn quiet">Mark as intended</button>`],
+    ["bad", "Victorian Updo recolours: missing mesh", `<dl class="kv" style="margin-top:4px"><dt>Used by</dt><dd>12 packages</dd></dl>`, `<button class="btn">Open page</button>`],
+    ["warn", "Smarter Maids fix: patch has no effect", `<dl class="kv" style="margin-top:4px"><dt>Manual</dt><dd>Before Smarter Maids</dd><dt>Auto</dt><dd>After Smarter Maids (patch)</dd><dt>Shared</dt><dd>Behaviour 3</dd><dt>Wins</dt><dd>Smarter Maids</dd></dl>`, `<button class="btn">Remove rule</button>`],
+    ["info", "Gentler Aging and ACR: conflict", `<dl class="kv" style="margin-top:4px"><dt>Packages</dt><dd class="mono">GentlerAging.package, ACR_Main.package</dd><dt>Shared</dt><dd>Behaviour 2, Text 1</dd><dt>Wins</dt><dd>Gentler Aging</dd></dl>`, `<button class="btn" data-dialog="resolve">Resolve…</button>`],
+    ["info", "Wide live camera and Free camera: conflict", `<dl class="kv" style="margin-top:4px"><dt>File</dt><dd class="mono">Cameras/LiveCamera.txt</dd><dt>Wins</dt><dd>Wide live camera</dd></dl>`, `<button class="btn" data-dialog="resolvefile">Resolve…</button>`],
   ];
-  return `<div class="pane"><div class="tools" style="padding:0;border:none"><h2 class="hd">Problems</h2><span class="count">2 problems, 1 note</span><button class="btn quiet">Copy instructions for an AI</button></div>
-    ${P.map(([s, t, d, a]) => `<div class="prob"><span class="sev ${s}"></span><div class="txt"><b>${t}</b><span>${d}</span></div><div class="acts">${a}</div></div>`).join("")}</div>`;
+  return `<div class="pane"><div class="tools" style="padding:0;border:none"><h2 class="hd">Problems</h2><select class="sel"><option>All</option><option>Errors 1</option><option>Warnings 1</option><option>Conflicts 2</option><option>Ignored 0</option></select></div>
+    ${P.map(([s, t, d, a]) => `<div class="prob"><span class="${s === "bad" ? "bad-t" : s === "warn" ? "warn-t" : "muted"}">${s === "bad" ? ERR : s === "warn" ? WARN : "\u21c5"}</span><div class="txt"><b>${t}</b><span>${d}</span></div><div class="acts">${a}</div></div>`).join("")}</div>`;
 }
 
 function savesTab() {
   const p = prof();
   return `<div class="pane">
-    <div class="tools" style="padding:0;border:none"><h2 class="hd">Saves in ${esc(p.name)}</h2><span class="grow"></span><button class="btn">New save</button><button class="btn">Import from a folder</button></div>
+    <div class="tools" style="padding:0;border:none"><h2 class="hd">Saves</h2><span class="count" style="margin-left:0">${p.saves.length}</span><span class="grow"></span><button class="btn">New save…</button><button class="btn">Import save…</button></div>
     <div class="grid2">
-      <div class="box"><div class="bh"><b>Main</b><span class="muted">your game folder</span><span class="grow"></span><div class="play"><button>Play</button></div></div>
-        <table><thead><tr><th>Neighbourhood</th><th>Families</th><th>Last played</th></tr></thead><tbody>
+      <div class="box"><div class="bh"><b>Main</b><span class="muted">Documents</span><span class="grow"></span><div class="play"><button>Play</button></div></div>
+        <table><thead><tr><th>Neighbourhood</th><th>Families</th><th>Last saved</th></tr></thead><tbody>
           <tr><td>Pleasantview</td><td class="num">31</td><td class="muted">Yesterday</td></tr>
           <tr><td>Hollowmere</td><td class="num">12</td><td class="muted">Yesterday</td></tr>
-          <tr><td>Strangetown</td><td class="num">24</td><td class="muted">March</td></tr>
-          <tr><td>Riverblossom Hills</td><td class="num">18</td><td class="muted">Never</td></tr></tbody></table>
-        <div class="dacts" style="padding:10px 14px;margin:0"><button class="btn" data-dialog="copy">Copy to profile…</button><button class="btn quiet">Open folder</button></div></div>
-      <div class="box"><div class="bh"><b>Custom content in use</b></div>
+          <tr><td>Strangetown</td><td class="num">24</td><td class="muted">12 March</td></tr>
+          <tr><td>Riverblossom Hills</td><td class="num">18</td><td class="muted">2 May 2023</td></tr></tbody></table>
+        <div class="dacts" style="padding:10px 14px;margin:0"><button class="btn" data-dialog="hood">Add neighbourhood…</button><button class="btn" data-dialog="copy">Copy to profile…</button><button class="btn quiet">Show in folder</button></div></div>
+      <div class="box"><div class="bh"><b>Mods in use</b></div>
         <table><thead><tr><th>Mod</th><th>Used by</th></tr></thead><tbody>
           <tr><td>Parlour chairs</td><td class="muted">9 lots</td></tr>
-          <tr><td>Old Oak floors</td><td class="muted">8 lots</td></tr>
+          <tr><td>OldOakFloors</td><td class="muted">8 lots</td></tr>
           <tr><td>Victorian Updo recolours</td><td class="muted">4 Sims</td></tr>
           <tr><td class="muted">24 more</td><td></td></tr></tbody></table></div>
     </div></div>`;
 }
 
-function inboxTab() {
-  const F = [
-    ["Downloads/afbodyformal_lace.package", "Appeared today", "clothing", "👗"],
-    ["Downloads/brick_walls_set.package", "Appeared yesterday", "build", "🧱"],
-    ["Downloads/brick_walls_set_recolours.package", "Appeared yesterday", "build, recolour", "🎨"],
-  ];
-  return `<div class="pane"><div class="tools" style="padding:0;border:none"><h2 class="hd">Inbox</h2><span class="count">These already load in game. Sort them to manage them.</span></div>
-    <div class="box"><table><tbody>${F.map(([f, w, t, i]) => `<tr><td style="width:44px"><span class="thumb" style="background:var(--panel2)">${i}</span></td><td><div class="mono">${esc(f)}</div><div class="muted" style="font-size:12.5px">${esc(w)}. ${esc(t)}.</div></td><td style="text-align:right;white-space:nowrap"><button class="btn">New mod</button> <button class="btn">Add to mod…</button> <button class="btn quiet">Delete</button></td></tr>`).join("")}</tbody></table></div>
-    <div class="why">2 files share the name <span class="mono">brick_walls_set</span> and appeared together. <button class="btn" style="margin-left:8px">Add as one mod</button></div></div>`;
+function suggested(total, rows, ai = false) {
+  const aiRows = ai && S.aiAdded ? [["Lace formal dresses", "AI answer", "", 3], ["Maple kitchen", "AI answer", "", 9], ["Garden fences", "AI answer", "", 5]] : [];
+  const n = total + (aiRows.length ? 38 : 0), all = [...aiRows, ...rows];
+  return `<div class="box"><div class="bh"><b>Suggested groups</b><span class="muted">${n}</span></div>
+    <table><thead><tr><th style="width:28px"></th><th>Mod</th><th>Reason</th><th style="text-align:right">Packages</th></tr></thead><tbody>
+      ${all.map(([n, r, v, c]) => `<tr><td><input type="checkbox" aria-label="Group ${esc(n)}"></td><td>${esc(n)}</td><td>${r}${v ? ` <span class="mono">${esc(v)}</span>` : ""}</td><td class="num">${c}</td></tr>`).join("")}
+      ${n > all.length ? `<tr><td></td><td class="muted" colspan="3">${n - all.length} more</td></tr>` : ""}</tbody></table>
+    <div class="dacts" style="padding:10px 14px;margin:0;border-top:1px solid var(--line-soft)"><button class="btn">Group selected</button>${ai ? `<span class="grow"></span><button class="btn quiet" data-dialog="ai">Suggestions from an AI…</button>` : ""}</div></div>`;
 }
 
-function downloadsTab() {
-  return `<div class="pane"><div class="tools" style="padding:0;border:none"><h2 class="hd">Downloads</h2><span class="grow"></span><button class="btn primary" data-dialog="mts">Add from a link</button><button class="btn">Add files…</button></div>
-    <div class="box"><table><thead><tr><th>Page</th><th>Files</th><th>State</th></tr></thead><tbody>
-      <tr><td>Parlour chairs</td><td class="num">4 of 6</td><td class="ok-t">Installed</td></tr>
-      <tr><td>Smarter Maids</td><td class="num">1 of 1</td><td class="ok-t">Installed</td></tr>
-      <tr><td>Victorian Updo recolours</td><td class="num">2 of 2</td><td class="ok-t">Installed</td></tr></tbody></table></div>
-    <div class="muted" style="font-size:13px">Drop an archive, a .package, a .sims2pack or a link anywhere in the window.</div></div>`;
+function addTab() {
+  const files = [
+    [true, "ParlourChair.package", "12 March 2009", "420 KB"],
+    [true, "ParlourArmchair.package", "12 March 2009", "510 KB"],
+    [false, "ParlourChair_mesh_only.package", "12 March 2009", "300 KB"],
+    [true, "Recolours_A.zip", "2 April 2009", "1.6 MB"],
+    [true, "Recolours_B.zip", "2 April 2009", "1.5 MB"],
+    [false, "ParlourChair_old_v1.zip", "3 January 2009", "380 KB"],
+  ];
+  const fresh = MODS.filter(m => m.fresh).map(m => [m.name, m.comps.length, m.src, m.src === "modthesims.info" ? "Today" : m.id === "lace" ? "Today" : "Yesterday"]);
+  const link = `<div class="urlrow"><div class="field"><input placeholder="ModTheSims page or file link"${S.add === "page" ? ' value="https://modthesims.info/d/000000/parlour-chairs.html"' : ""}></div><button class="btn">Add files…</button></div>`;
+  const page = S.add !== "page" ? "" : `<div class="box"><div class="bh"><span class="thumb" style="background:linear-gradient(135deg,#e6b980,#eacda3)"></span><b>Parlour chairs</b><span class="grow"></span><button class="btn quiet" data-add="idle">Cancel</button><button class="btn primary" data-add="loading">Download</button></div>
+      <div style="padding:10px 14px 12px;display:flex;flex-direction:column;gap:10px">
+        <dl class="kv"><dt>Creator</dt><dd>ivyrow</dd><dt>Requires</dt><dd>Base game</dd><dt>Parts</dt><dd>4</dd><dt>Size</dt><dd>4.0 MB</dd></dl>
+        <div class="filelist">${files.map(([on, f, d, sz]) => `<label class="fr"><input type="checkbox" ${on ? "checked" : ""} style="margin-top:3px"><div><div class="mono">${esc(f)}</div><div class="d">${esc(d)}</div></div><span class="sz">${sz}</span></label>`).join("")}</div>
+        <div class="why" style="font-size:12.5px"><b>From the page</b><div class="muted" style="margin-top:4px;max-height:58px;overflow:hidden">A dining chair and matching armchair for the parlour, in 4 base colours. The mesh-only file is for recolourers; you don't need it if you download the chairs. Recolour sets A and B need the chair meshes…</div><button class="btn quiet" style="padding-left:0">Full description</button></div>
+      </div></div>`;
+  const loading = S.add !== "loading" ? "" : `<div class="box"><div class="bh"><b>Downloads</b><span class="muted">1</span></div>
+      <table><thead><tr><th>Mod</th><th>Source</th><th style="text-align:right">Files</th><th style="text-align:right">Downloaded</th></tr></thead><tbody>
+        <tr><td>Parlour chairs</td><td class="muted">modthesims.info</td><td class="num">2 of 4</td><td class="num">2.1 of 4.0 MB</td></tr></tbody></table></div>`;
+  return `<div class="pane"><div class="tools" style="padding:0;border:none"><h2 class="hd">Add mods</h2></div>
+    ${link}${page}${loading}
+    <div class="box"><div class="bh"><b>New</b><span class="muted">${fresh.length}</span><span class="grow"></span><button class="btn">Mark all as reviewed</button></div>
+      <table><thead><tr><th>Mod</th><th>Source</th><th>Added</th><th style="text-align:right">Parts</th></tr></thead><tbody>
+        ${fresh.map(([n, c, src, w]) => `<tr><td>${esc(n)}</td><td class="muted">${esc(src)}</td><td class="muted">${w}</td><td class="num">${c}</td></tr>`).join("")}</tbody></table></div>
+    ${suggested(1, [["brick_walls_set", "Shared prefix", "brick_walls_set", 2]])}</div>`;
 }
 
 function work() {
-  const body = { mods: modsTab, problems: problemsTab, saves: savesTab, inbox: inboxTab, downloads: downloadsTab }[S.tab]();
+  const body = { mods: modsTab, order: orderTab, problems: problemsTab, saves: savesTab, add: addTab }[S.tab]();
   return `<div class="body">${wtabs()}${body}</div>`;
 }
 
 function first() {
   return `<div class="body"><div class="home">
-    <div class="steps"><span aria-current="true">1 Read your game</span><span>›</span><span>2 Manage your mods</span></div>
-    <h2 class="hd">Your game, as it is</h2>
-    <p class="muted" style="margin:0;max-width:80ch">Read from your game folder without changing anything. You can play as before, browse what's installed, and decide later whether the launcher manages your mods.</p>
-    <div class="found"><div><b>672</b><span>packages in Downloads</span></div><div><b>214</b><span>mods, grouped</span></div><div><b>2</b><span>problems</span></div><div><b>4</b><span>neighbourhoods</span></div></div>
+    <h2 class="hd">First start</h2>
+    <p class="muted" style="margin:0">No files were changed.</p>
+    <div class="found"><div><b>672</b><span>packages in Downloads</span></div><div><b>${S.aiAdded ? 79 : 41}</b><span>suggested groups</span></div><div><b>2</b><span>problems</span></div><div><b>4</b><span>neighbourhoods</span></div></div>
     <div class="grid2">
-      <div class="box"><div class="bh"><b>Grouping</b><span class="muted">check the ones that look wrong</span></div>
-        <table><tbody><tr><td>Parlour chairs</td><td class="muted">4 packages, one folder</td></tr><tr><td>ACR</td><td class="muted">6 packages, by name</td></tr><tr><td>Old Oak floors</td><td class="muted">8 packages, one folder</td></tr><tr><td>Misc</td><td class="warn-t">31 packages, one folder, no shared names</td></tr></tbody></table>
-        <div class="dacts" style="padding:10px 14px;margin:0"><button class="btn">Review groups</button><button class="btn quiet">Copy instructions for an AI</button></div></div>
-      <div class="box"><div class="bh"><b>Manage your mods</b></div>
+      ${suggested(41, [["ACR", "Shared prefix", "ACR_", 6], ["Parlour chairs", "Same folder", "", 4], ["OldOakFloors", "Same folder", "", 8], ["Misc", "Same folder", "", 31]], true)}
+      <div class="box"><div class="bh"><b>Manage mods</b></div>
         <div style="padding:12px 14px;font-size:13.5px;display:flex;flex-direction:column;gap:10px">
-          <span>Profiles, the load order and safe toggling need the launcher to hold your mods. Your neighbourhoods stay where they are.</span>
-          <div class="moves"><span class="mono">Downloads</span><span class="muted">moves to the library, 387 MB</span><span class="mono">zCEP-EXTRA</span><span class="muted">moves to the library</span><span class="mono">SC4Terrains</span><span class="muted">moves to the library</span><span class="mono">Collections</span><span class="muted">moves to the profile</span></div>
-          <span class="muted">Each becomes a link to its new place, so the game, and any other way you start it, sees the same mods. Restore in Settings puts them back.</span>
-          <div><button class="btn primary">Manage my mods</button> <button class="btn quiet" data-go="home">Not now</button></div></div></div>
+          <span>Profiles and load order rules need the mods in the library.</span>
+          <div class="moves"><span class="mono">Downloads</span><span class="muted">moves to the library, 387 MB</span><span class="mono">zCEP-EXTRA</span><span class="muted">moves to the library</span><span class="mono">SC4Terrains</span><span class="muted">moves to the library</span><span class="mono">Collections</span><span class="muted">moves to the profile</span><span class="mono">Neighborhoods</span><span class="muted">stays</span></div>
+          <span class="muted">Restore in Settings moves them back.</span>
+          <div><button class="btn primary">Manage mods</button> <button class="btn quiet" data-go="home">Not now</button></div></div></div>
     </div></div></div>`;
 }
 
 function dialog() {
-  if (S.dialog === "mts") {
-    const files = [
-      [true, "ParlourChair.package", "12 March 2009", "420 KB"],
-      [true, "ParlourArmchair.package", "12 March 2009", "510 KB"],
-      [false, "ParlourChair_mesh_only.package", "12 March 2009", "300 KB"],
-      [true, "Recolours_A.zip", "2 April 2009", "1.6 MB"],
-      [true, "Recolours_B.zip", "2 April 2009", "1.5 MB"],
-      [false, "ParlourChair_old_v1.zip", "3 January 2009", "380 KB"],
-    ];
-    return `<div class="scrim"><div class="dialog wide">
-      <div class="dh"><h2>Add a mod</h2><p>Paste a ModTheSims page, a file link, or drop files here.</p></div>
+  if (S.dialog === "menu") {
+    return `<div class="menu" style="left:330px;top:372px"><div>Open page</div><div>Show in folder</div><div>Show in load order</div><hr>
+      <div>Rename…</div><div>Tags…</div><div>Add requirement…</div><hr>
+      <div>Add to mod…</div><div>Ungroup</div><hr><div>Remove from profile</div></div>`;
+  }
+  if (S.dialog === "ai") {
+    const copied = S.ai !== "intro", ok = S.ai === "ok", bad = S.ai === "bad";
+    const step = (n, body) => `<div class="line" style="align-items:center"><span class="muted" style="width:14px">${n}</span>${body}</div>`;
+    return `<div class="scrim"><div class="dialog">
+      <div class="dh"><h2>Suggestions from an AI</h2><p>An AI chat can suggest groups for the ungrouped packages.</p></div>
       <div class="db">
-        <div class="urlrow"><div class="field"><input value="https://modthesims.info/d/000000/parlour-chairs.html"></div><button class="btn">Read page</button></div>
-        <div style="display:flex;gap:12px;align-items:center"><span class="thumb" style="width:64px;height:48px;background:linear-gradient(135deg,#e6b980,#eacda3)"></span><div><b>Parlour chairs</b><div class="muted" style="font-size:13px">by ivyrow. Base game.</div></div></div>
-        <div class="filelist">${files.map(([on, f, d, sz]) => `<label class="fr"><input type="checkbox" ${on ? "checked" : ""} style="margin-top:3px"><div><div class="mono">${esc(f)}</div><div class="d">${esc(d)}</div></div><span class="sz">${sz}</span></label>`).join("")}</div>
-        <div class="why" style="font-size:12.5px"><b>From the page</b><div class="muted" style="margin-top:4px;max-height:58px;overflow:hidden">A dining chair and matching armchair for the parlour, in 4 base colours. The mesh-only file is for recolourers; you don't need it if you download the chairs. Recolour sets A and B need the chair meshes…</div><button class="btn quiet" style="padding-left:0">Read the full description</button></div>
+        <dl class="kv"><dt>Packages</dt><dd>173</dd><dt>Sent</dt><dd>File name, folder, size and contents of each package</dd></dl>
+        <div>
+          ${step(1, `<button class="btn" data-ai="copied">Save instructions…</button>${copied ? `<span class="ok-t">✔︎ Saved</span><span class="mono">plumb-groups.md</span>` : ""}`)}
+          ${copied ? step(2, `<span>Send the file to an AI chat and copy its answer.</span>`) : ""}
+          ${copied ? step(3, `<button class="btn" data-ai="ok">Paste answer</button>${ok ? `<span class="ok-t">✔︎ Answer read</span>` : bad ? `<span class="bad-t">${ERR} The clipboard has no group list</span>` : ""}`) : ""}
+        </div>
+        ${ok ? `<div class="box"><div class="bh"><b>Groups</b><span class="muted">38</span></div><table><tbody>
+          <tr><td>Lace formal dresses</td><td class="num">3 packages</td></tr><tr><td>Maple kitchen</td><td class="num">9 packages</td></tr><tr><td>Garden fences</td><td class="num">5 packages</td></tr>
+          <tr><td class="muted">35 more</td><td></td></tr></tbody></table></div>
+          <dl class="kv"><dt>Packages</dt><dd>121 of 173</dd><dt>Skipped</dt><dd>2 groups with packages that are already grouped</dd></dl>` : ""}
       </div>
-      <div class="df"><span class="l">One mod, 4 parts, 4.0 MB. Added to Default.</span><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Download and add</button></div>
+      <div class="df"><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close data-aiadd ${ok ? "" : 'disabled style="opacity:.5;cursor:default"'}>${ok ? "Add 38 suggestions" : "Add suggestions"}</button></div>
+    </div></div>`;
+  }
+  if (S.dialog === "hood") {
+    const H = [["Pleasantview", "Base game", true], ["Strangetown", "Base game"], ["Veronaville", "Base game"], ["Riverblossom Hills", "Seasons"], ["Desiderata Valley", "FreeTime"], ["Belladonna Cove", "Apartment Life"], ["Hollowmere", "modthesims.info"]];
+    return `<div class="scrim"><div class="dialog">
+      <div class="dh"><h2>Add neighbourhood</h2></div>
+      <div class="db">
+        <div class="filelist">${H.map(([n, src, on]) => `<label class="fr" style="align-items:center"><input type="radio" name="hood" ${on ? "checked" : ""} style="accent-color:var(--accent);margin:0">${esc(n)}<span class="sz">${esc(src)}</span></label>`).join("")}</div>
+        <dl class="kv"><dt>Save</dt><dd>Main</dd><dt>Folder</dt><dd class="mono">N005</dd></dl>
+      </div>
+      <div class="df"><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Add</button></div>
+    </div></div>`;
+  }
+  if (S.dialog === "resolve" || S.dialog === "resolvefile") {
+    const file = S.dialog === "resolvefile";
+    const opts = file
+      ? [["Wide live camera", "", "Free camera's file is not used."], ["Free camera", "", "Wide live camera's file is not used."]]
+      : [["Gentler Aging", "GentlerAging.package", "ACR's versions of the 3 resources are not used.", "GentlerAging.package is a patch for ACR"],
+         ["ACR", "ACR_Main.package", "Gentler Aging's versions of the 3 resources are not used.", "ACR_Main.package is a patch for Gentler Aging"],
+         ["Either order works", "", "The order of these two packages is left to the sort."]];
+    const rows = opts.map(([l, f, hint, patch], n) => `<label class="comp"><input type="radio" name="win" data-win="${n}" ${S.win === n ? "checked" : ""} style="accent-color:var(--accent);margin:0">${l}${f ? ` <span class="mono muted">${f}</span>` : ""}${n === 0 ? `<span class="sz">Current</span>` : ""}</label>
+      ${S.win === n ? `<div class="muted" style="font-size:13px;padding:0 0 4px 21px">${hint}</div>${patch ? `<label class="comp" style="padding-left:21px"><input type="checkbox">${patch}</label>` : ""}` : ""}`).join("");
+    return `<div class="scrim"><div class="dialog">
+      <div class="dh"><h2>Resolve conflict</h2></div>
+      <div class="db">
+        ${file ? `<dl class="kv"><dt>File</dt><dd class="mono">Cameras/LiveCamera.txt</dd></dl>`
+          : `<div><h3 class="sh">Behaviour <span style="margin-left:4px">2</span></h3>
+              <div class="line">CT - Age Transition - Update Interests<span class="r muted" title="Behaviour tree">BHAV</span></div>
+              <div class="line">Aging and Death as NPC<span class="r muted" title="Tuning constants">BCON</span></div>
+            <h3 class="sh" style="margin-top:10px">Text <span style="margin-left:4px">1</span></h3>
+              <div class="line">Age Transition dialogs<span class="r muted" title="String table">STR#</span></div></div>`}
+        <div><h3 class="sh">Wins</h3>${rows}</div>
+      </div>
+      <div class="df">${file ? "" : `<button class="btn quiet" style="margin-right:auto">Compare in PlumbEd</button>`}<button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Resolve</button></div>
     </div></div>`;
   }
   if (S.dialog === "usage") {
     return `<div class="scrim"><div class="dialog">
-      <div class="dh"><h2>Parlour chairs is used in your saves</h2><p>When a lot loads without a mod, the game removes that mod's objects from it. Turning the mod back on later doesn't restore them.</p></div>
+      <div class="dh"><h2>Disable Parlour chairs?</h2><p>Lots loaded without this mod lose its objects. This can't be undone.</p></div>
       <div class="db"><div class="box"><table><tbody>
-        <tr><td>Pleasantview</td><td class="muted">3 lots: Goth Family, Burb Family, Pleasant Abode</td></tr>
-        <tr><td>Strangetown</td><td class="muted">1 lot: Curious Residence</td></tr>
+        <tr><td>Pleasantview</td><td class="muted">3 lots: 165 Sim Lane, 215 Sim Lane, 170 Main Street</td></tr>
+        <tr><td>Strangetown</td><td class="muted">1 lot: 2 Cover Up Road</td></tr>
         <tr><td>Hollowmere</td><td class="muted">5 lots</td></tr></tbody></table></div>
-        <div class="muted" style="font-size:13px">To try the game without it, copy the save to another profile first.</div></div>
-      <div class="df"><button class="btn quiet" data-close>Keep it on</button><button class="btn" data-dialog="copy">Copy save to a profile…</button><button class="btn primary" data-close>Turn off anyway</button></div>
+</div>
+      <div class="df"><button class="btn quiet" data-close>Cancel</button><button class="btn" data-dialog="copy">Copy to profile…</button><button class="btn primary" data-close>Disable</button></div>
     </div></div>`;
   }
   if (S.dialog === "copy") {
     return `<div class="scrim"><div class="dialog">
-      <div class="dh"><h2>Copy Main to a profile</h2><p>The copy belongs to the profile you choose. Main stays as it is.</p></div>
-      <div class="db"><label style="display:flex;gap:10px;align-items:center;font-size:13.5px">To <select class="sel"><option>Fresh start</option><option>No nightmares (dev)</option><option>New profile…</option></select> as <div class="field" style="min-width:160px"><input value="Main copy"></div></label>
-        <div class="why"><b class="warn-t">Fresh start lacks 7 mods these neighbourhoods use.</b><div class="muted" style="margin-top:4px">Parlour chairs (9 lots), Old Oak floors (8 lots), Victorian Updo recolours (4 Sims) and 4 more.</div></div>
-        <label class="comp"><input type="checkbox" checked>Add those 7 mods to Fresh start</label></div>
-      <div class="df"><span class="l">1.2 GB</span><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Copy</button></div>
+      <div class="dh"><h2>Copy Main to profile</h2></div>
+      <div class="db"><dl class="kv" style="align-items:center"><dt>Profile</dt><dd><select class="sel"><option>Fresh start</option><option>New profile…</option></select></dd><dt>Name</dt><dd><div class="field" style="min-width:160px;display:inline-flex"><input value="Main copy"></div></dd></dl>
+        <div class="why"><b class="warn-t">${WARN} Fresh start lacks 7 mods these neighbourhoods use.</b><table class="ovr" style="margin-top:6px"><tbody><tr><td style="max-width:none">Parlour chairs</td><td>9 lots</td></tr><tr><td style="max-width:none">OldOakFloors</td><td>8 lots</td></tr><tr><td style="max-width:none">Victorian Updo recolours</td><td>4 Sims</td></tr><tr class="muted"><td>4 more</td><td></td></tr></tbody></table></div>
+        <label class="comp"><input type="checkbox" checked>Add the 7 mods to Fresh start</label></div>
+      <div class="df"><span class="l">Size 1.2 GB</span><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Copy</button></div>
     </div></div>`;
   }
   return "";
@@ -511,8 +628,9 @@ function dialog() {
 
 function render() {
   $("#screens").innerHTML = SCREENS.map(([id, l]) => {
-    const on = id === "running" ? S.running : id === "home" ? S.screen === "home" : id === "first" ? S.screen === "first"
-      : ["mts", "usage"].includes(id) ? S.dialog === id : S.screen === "work" && S.tab === id && !S.dialog;
+    const on = id === "running" ? S.running : id === "home" ? S.screen === "home" : id === "first" ? S.screen === "first" && !S.dialog : id.startsWith("ai") ? S.dialog === "ai" && S.ai === id.slice(2)
+      : ["usage", "menu", "resolve", "resolvefile", "hood"].includes(id) ? S.dialog === id : id === "link" ? S.screen === "work" && S.tab === "add" && S.add === "page" && !S.dialog
+      : S.screen === "work" && S.tab === id && !S.dialog && !(id === "add" && S.add === "page");
     return `<button class="pbtn" data-screen="${id}" aria-pressed="${on}">${l}</button>`;
   }).join("");
   const main = S.screen === "home" ? home() : S.screen === "first" ? first() : work();
@@ -520,23 +638,29 @@ function render() {
 }
 
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-screen],[data-go],[data-goto],[data-open],[data-tab],[data-tog],[data-mod],[data-dialog],[data-close]");
+  const t = e.target.closest("[data-screen],[data-go],[data-goto],[data-open],[data-tab],[data-tog],[data-mod],[data-dialog],[data-close],[data-add],[data-dev],[data-pkg],[data-win],[data-ai]");
   if (!t) return;
   if (t.dataset.screen) return go(t.dataset.screen);
   if (t.dataset.go) return go(t.dataset.go);
   if (t.dataset.goto) { S.profile = "default"; return go(t.dataset.goto); }
   if (t.dataset.open) { S.profile = t.dataset.open; S.screen = "work"; S.tab = "mods"; return render(); }
-  if (t.dataset.tab) { S.tab = t.dataset.tab; return render(); }
+  if (t.dataset.tab) { S.tab = t.dataset.tab; S.add = "idle"; return render(); }
+  if (t.hasAttribute("data-dev")) { S.dev = !S.dev; return render(); }
+  if (t.dataset.add) { S.add = t.dataset.add; return render(); }
   if (t.dataset.tog) {
     const m = MODS.find(x => x.id === t.dataset.tog);
     S.mod = m.id;
-    if (m.on && /lots|Sims/.test(m.used) && !m.used.startsWith("Not")) { S.dialog = "usage"; return render(); }
+    if (m.on && m.used.length) { S.dialog = "usage"; return render(); }
     m.on = !m.on; return render();
   }
+  if (t.dataset.ai) { S.ai = t.dataset.ai; return render(); }
+  if (t.dataset.win) { S.win = +t.dataset.win; return render(); }
+  if (t.dataset.pkg) { S.pkg = t.dataset.pkg; return render(); }
   if (t.dataset.mod) { S.mod = t.dataset.mod; return render(); }
-  if (t.dataset.dialog) { S.dialog = t.dataset.dialog; return render(); }
+  if (t.dataset.dialog) { S.dialog = t.dataset.dialog; S.win = 0; S.ai = "intro"; return render(); }
   if (t.hasAttribute("data-close")) {
-    if (S.dialog === "usage" && t.textContent.includes("anyway")) mod().on = false;
+    if (t.hasAttribute("data-aiadd")) S.aiAdded = true;
+    if (S.dialog === "usage" && t.textContent.trim() === "Disable") mod().on = false;
     S.dialog = null; return render();
   }
 });
