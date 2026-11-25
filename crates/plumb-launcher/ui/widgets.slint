@@ -1,0 +1,288 @@
+// Pearl building blocks shared by the views.
+
+import { Theme } from "theme.slint";
+import { Data, Actions, Mark } from "globals.slint";
+import { MenuState } from "context-menu.slint";
+
+export component Icon inherits Image {
+    in property <color> tint: Theme.text;
+    width: 14px;
+    height: 14px;
+    colorize: tint;
+}
+
+export component MarkIcon inherits Icon {
+    in property <Mark> mark;
+    source: root.mark == Mark.error ? @image-url("icons/error.svg") : @image-url("icons/warn.svg");
+    tint: root.mark == Mark.error ? Theme.bad : Theme.warn;
+}
+
+export component Label inherits Text {
+    font-family: Theme.ui-font;
+    color: Theme.text;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// Titles in Unbounded; `small` is the uppercase section label.
+export component Heading inherits Text {
+    in property <bool> small;
+    in property <bool> large;
+    font-family: Theme.label-font;
+    font-weight: 600;
+    font-size: small ? 10.5px : large ? 18px : 15px;
+    color: small ? Theme.muted : Theme.text;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// A heading with its count beside it.
+export component HeadingCount inherits HorizontalLayout {
+    in property <string> text;
+    in property <int> count;
+    in property <bool> small;
+    spacing: 8px;
+    alignment: start;
+    Heading { text: root.text; small: root.small; }
+    Label { text: root.count; color: Theme.muted; font-size: root.small ? 11px : 13px; }
+}
+
+export component PearlButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> pill;
+    in property <bool> enabled: true;
+    callback clicked();
+    min-width: label.preferred-width + 26px;
+    height: 28px;
+    border-radius: pill ? self.height / 2 : Theme.radius;
+    background: !enabled ? Theme.panel2
+        : primary ? (touch.pressed ? Theme.accent.darker(0.15) : touch.has-hover ? Theme.accent.brighter(0.08) : Theme.accent)
+        : (touch.pressed ? Theme.sel-strong : touch.has-hover ? Theme.panel2 : Theme.bg);
+    border-width: primary ? 0 : 1px;
+    border-color: touch.has-hover && enabled ? Theme.accent : Theme.line;
+    opacity: enabled ? 1 : 0.55;
+    animate background, border-color { duration: 120ms; }
+    label := Label {
+        text: root.text;
+        font-weight: 600;
+        color: root.primary ? Theme.on-accent : Theme.text;
+        horizontal-alignment: center;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SearchField inherits Rectangle {
+    in property <string> placeholder;
+    in-out property <string> text;
+    callback edited();
+    width: 260px;
+    height: 28px;
+    border-radius: self.height / 2;
+    background: Theme.bg;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : touch.has-hover ? Theme.muted : Theme.line;
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        Icon { source: @image-url("icons/search.svg"); tint: Theme.muted; y: (parent.height - self.height) / 2; }
+        Rectangle {
+            input := TextInput {
+                text <=> root.text;
+                font-family: Theme.ui-font;
+                font-size: 13px;
+                color: Theme.text;
+                vertical-alignment: center;
+                single-line: true;
+                edited => { root.edited(); }
+            }
+            if root.text == "" : Label {
+                text: root.placeholder;
+                font-size: 13px;
+                color: Theme.muted;
+                x: 0;
+                width: parent.width;
+                height: parent.height;
+                horizontal-alignment: left;
+            }
+        }
+    }
+}
+
+export component Checkbox inherits Rectangle {
+    in property <bool> checked;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    background: root.checked ? Theme.accent : Theme.bg;
+    border-width: root.checked ? 0 : 1px;
+    border-color: Theme.line;
+    if root.checked : Path {
+        width: 16px;
+        height: 16px;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: "M 4 8.2 L 7 11 L 12.2 5.2";
+        stroke: Theme.on-accent;
+        stroke-width: 2px;
+        fill: transparent;
+    }
+}
+
+export component Tab inherits Rectangle {
+    in property <string> text;
+    in property <string> count;
+    in property <color> count-color: Theme.muted;
+    in property <bool> flagged;
+    in property <bool> current;
+    callback clicked();
+    height: 38px;
+    min-width: content.preferred-width + 24px;
+    background: touch.has-hover && !current ? Theme.hover : transparent;
+    content := HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        Label { text: root.text; font-size: 14px; color: root.current ? Theme.text : Theme.muted; font-weight: root.current ? 600 : 400; }
+        if root.flagged : Icon { source: @image-url("icons/error.svg"); tint: Theme.bad; y: (parent.height - self.height) / 2; }
+        if root.count != "" : Label { text: root.count; color: root.count-color; }
+    }
+    if current : Rectangle {
+        y: parent.height - 2px;
+        height: 2px;
+        background: Theme.accent;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A column header; `column` names the sort key, empty when the column doesn't sort.
+export component HeaderCell inherits Rectangle {
+    in property <string> text;
+    in property <string> column;
+    in property <bool> right;
+    HorizontalLayout {
+        spacing: 4px;
+        alignment: root.right ? end : start;
+        Label { text: root.text; font-size: 12.5px; color: Theme.muted; }
+        if root.column != "" && Data.sort-column == root.column : Icon {
+            source: Data.sort-ascending ? @image-url("icons/sort-up.svg") : @image-url("icons/sort-down.svg");
+            width: 9px;
+            height: 9px;
+            tint: Theme.muted;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+    if root.column != "" : TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Actions.sort-by(root.column); }
+    }
+}
+
+// Padded and spaced like the rows under it, so cells of the same width line up.
+export component HeaderRow inherits Rectangle {
+    in property <length> inset: 10px;
+    height: 30px;
+    background: Theme.panel;
+    HorizontalLayout {
+        padding-left: root.inset;
+        padding-right: 10px;
+        spacing: 10px;
+        @children
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line-soft; }
+}
+
+// A list row's pointer handling: a left press selects, a right press opens the menu named by
+// `menu`, after `context` has told Rust which item it's for.
+export component RowTouch inherits TouchArea {
+    in property <string> menu;
+    callback select(control: bool, shift: bool);
+    callback context();
+    callback activate();
+    pointer-event(event) => {
+        if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+            MenuState.anchor-x = self.absolute-position.x + 24px;
+            MenuState.anchor-y = self.absolute-position.y + self.height;
+            Data.list-focus-token += 1;
+            root.select(event.modifiers.control, event.modifiers.shift);
+        } else if event.kind == PointerEventKind.down && event.button == PointerEventButton.right && root.menu != "" {
+            // The row may be rebuilt by the calls below, so everything is read from it first.
+            MenuState.kind = root.menu;
+            MenuState.x = self.absolute-position.x + self.mouse-x;
+            MenuState.y = self.absolute-position.y + self.mouse-y;
+            MenuState.anchor-x = self.absolute-position.x + 24px;
+            MenuState.anchor-y = self.absolute-position.y + self.height;
+            MenuState.highlighted = -1;
+            Data.list-focus-token += 1;
+            root.context();
+            MenuState.open = true;
+        }
+    }
+    double-clicked => { root.activate(); }
+}
+
+// Place with `y: parent.height - 1px`.
+export component RowLine inherits Rectangle {
+    height: 1px;
+    background: Theme.line-soft;
+}
+
+export component FactRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 8px;
+    Label { text: root.label; color: Theme.muted; width: 90px; height: 24px; }
+    Label { text: root.value; horizontal-stretch: 1; }
+}
+
+export component Card inherits Rectangle {
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.line-soft;
+    border-radius: 8px;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 6px;
+        @children
+    }
+}
+
+// Pinned under a list while items in it are selected: what is selected, the action, and *Clear
+// selection*.
+export component SelectionBar inherits Rectangle {
+    in property <string> text;
+    in property <string> action;
+    callback act();
+    callback clear();
+    height: 48px;
+    background: Theme.panel;
+    Rectangle { y: 0; height: 1px; background: Theme.line-soft; }
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 12px;
+        alignment: start;
+        Label { text: root.text; font-weight: 600; }
+        PearlButton { y: 10px; text: root.action; primary: true; clicked => { root.act(); } }
+        PearlButton { y: 10px; text: "Clear selection"; clicked => { root.clear(); } }
+    }
+}
+
+export component StatusDot inherits Rectangle {
+    in property <color> fill;
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: root.fill;
+}

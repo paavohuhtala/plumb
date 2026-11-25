@@ -1,0 +1,255 @@
+// A themed dropdown in place of the std `ComboBox`, whose look follows the platform style and can't
+// take Pearl's. Styled after the mockups' `select.sel` (design/mockups/08-launcher.html), with the open
+// list drawn like the context menus.
+//
+// The list is one shared overlay at the window root (`DropdownOverlay`), so it's never clipped by a
+// scroller. A `Dropdown` publishes its options, its rectangle and a unique `id` into `DropdownState`
+// and opens the overlay; the overlay writes the choice back tagged with that id, and only the field
+// with that id takes it.
+
+import { Theme } from "theme.slint";
+
+export global DropdownState {
+    in-out property <bool> open;
+    in-out property <[string]> items;
+    in-out property <int> current;
+    // The option under the pointer or chosen with the arrow keys.
+    in-out property <int> highlighted;
+    // The id of the field that opened the list.
+    in-out property <int> token;
+    in-out property <length> anchor-x;
+    in-out property <length> anchor-y;
+    in-out property <length> anchor-width;
+    in-out property <length> anchor-height;
+    // A choice: the serial changes on every pick, so picking the same option again still reports.
+    in-out property <int> result-token;
+    in-out property <int> result-index;
+    in-out property <int> result-serial;
+}
+
+export component Dropdown inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current-index;
+    // Unique among the window's dropdowns.
+    in property <int> id;
+    callback selected(index: int);
+
+    // Shows a pick at once, and follows `current-index` when the caller changes it.
+    property <int> shown: root.current-index;
+    changed current-index => { root.shown = root.current-index; }
+
+    function open-list() {
+        DropdownState.items = root.options;
+        DropdownState.current = root.shown;
+        DropdownState.highlighted = root.shown;
+        DropdownState.anchor-x = root.absolute-position.x;
+        DropdownState.anchor-y = root.absolute-position.y;
+        DropdownState.anchor-width = root.width;
+        DropdownState.anchor-height = root.height;
+        DropdownState.token = root.id;
+        DropdownState.open = true;
+    }
+
+    height: 28px;
+    border-radius: self.height / 2;
+    background: Theme.bg;
+    border-width: 1px;
+    border-color: keys.has-focus || (DropdownState.open && DropdownState.token == root.id) ? Theme.accent
+        : touch.has-hover ? Theme.muted : Theme.line;
+    animate border-color { duration: 120ms; }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 6px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.shown >= 0 && root.shown < root.options.length ? root.options[root.shown] : "";
+            font-family: Theme.ui-font;
+            font-size: 13px;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Image {
+            width: 10px;
+            height: 10px;
+            y: (parent.height - self.height) / 2;
+            source: @image-url("icons/chevron.svg");
+            colorize: Theme.muted;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            keys.focus();
+            root.open-list();
+        }
+    }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " || event.text == Key.DownArrow {
+                root.open-list();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    property <int> result-watch: DropdownState.result-serial;
+    changed result-watch => {
+        if DropdownState.result-token == root.id {
+            root.shown = DropdownState.result-index;
+            root.selected(DropdownState.result-index);
+        }
+    }
+    // The field takes the focus back when its list closes.
+    property <bool> open-watch: DropdownState.open;
+    changed open-watch => {
+        if !self.open-watch && DropdownState.token == root.id {
+            keys.focus();
+        }
+    }
+}
+
+component DropdownRow inherits Rectangle {
+    in property <string> name;
+    in property <int> index;
+    callback picked();
+
+    height: 28px;
+    border-radius: 8px;
+    background: DropdownState.highlighted == root.index ? Theme.sel : transparent;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 12px;
+        spacing: 8px;
+        Rectangle {
+            width: 18px;
+            if DropdownState.current == root.index : Image {
+                width: 14px;
+                height: 14px;
+                source: @image-url("icons/check.svg");
+                colorize: Theme.accent;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.name;
+            font-family: Theme.ui-font;
+            font-size: 13.5px;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    TouchArea {
+        changed has-hover => {
+            if self.has-hover {
+                DropdownState.highlighted = root.index;
+            }
+        }
+        clicked => { root.picked(); }
+    }
+}
+
+// Place one at the window root, after everything it should cover.
+export component DropdownOverlay inherits Rectangle {
+    property <length> item-height: 28px;
+    property <length> pad: 5px;
+    property <int> max-visible: 10;
+    property <int> count: DropdownState.items.length;
+    property <length> list-height: min(root.max-visible, max(1, root.count)) * root.item-height + 2 * root.pad;
+    property <length> panel-width: max(DropdownState.anchor-width, 160px);
+
+    // Below the field when it fits, otherwise above it; inside the window either way.
+    property <bool> below-fits: DropdownState.anchor-y + DropdownState.anchor-height + root.list-height + 4px <= root.height;
+    property <length> panel-y: root.below-fits
+        ? DropdownState.anchor-y + DropdownState.anchor-height + 4px
+        : max(2px, DropdownState.anchor-y - root.list-height - 4px);
+    property <length> panel-x: clamp(DropdownState.anchor-x, 2px, max(2px, root.width - root.panel-width - 2px));
+
+    function pick(index: int) {
+        DropdownState.result-token = DropdownState.token;
+        DropdownState.result-index = index;
+        DropdownState.result-serial += 1;
+        DropdownState.open = false;
+    }
+
+    property <bool> is-open: DropdownState.open;
+    changed is-open => {
+        if self.is-open {
+            keys.focus();
+        }
+    }
+
+    // Any press outside the list closes it, and doesn't reach what's under it.
+    if DropdownState.open : TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                DropdownState.open = false;
+            }
+        }
+    }
+
+    keys := FocusScope {
+        x: root.panel-x;
+        y: root.panel-y;
+        width: root.panel-width;
+        height: root.list-height;
+        visible: DropdownState.open;
+        key-pressed(event) => {
+            if event.text == Key.Escape || event.text == Key.Tab {
+                DropdownState.open = false;
+            } else if event.text == Key.DownArrow {
+                DropdownState.highlighted = min(root.count - 1, DropdownState.highlighted + 1);
+            } else if event.text == Key.UpArrow {
+                DropdownState.highlighted = max(0, DropdownState.highlighted - 1);
+            } else if event.text == Key.Home {
+                DropdownState.highlighted = 0;
+            } else if event.text == Key.End {
+                DropdownState.highlighted = root.count - 1;
+            } else if event.text == Key.Return || event.text == " " {
+                if DropdownState.highlighted >= 0 {
+                    root.pick(DropdownState.highlighted);
+                }
+            } else {
+                return reject;
+            }
+            accept
+        }
+        Rectangle {
+            background: Theme.bg;
+            border-width: 1px;
+            border-color: Theme.line;
+            border-radius: 12px;
+            drop-shadow-blur: 40px;
+            drop-shadow-offset-y: 14px;
+            drop-shadow-color: Theme.shade;
+            TouchArea {}
+            Rectangle {
+                x: 12px;
+                y: 1px;
+                width: parent.width - 24px;
+                height: 1px;
+                background: Theme.gloss;
+            }
+            Flickable {
+                x: root.pad;
+                y: root.pad;
+                width: parent.width - 2 * root.pad;
+                height: parent.height - 2 * root.pad;
+                content-height: root.count * root.item-height;
+                VerticalLayout {
+                    alignment: start;
+                    for item[index] in DropdownState.items : DropdownRow {
+                        name: item;
+                        index: index;
+                        picked => { root.pick(index); }
+                    }
+                }
+            }
+        }
+    }
+}

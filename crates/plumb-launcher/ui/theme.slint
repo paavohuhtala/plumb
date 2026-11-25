@@ -1,0 +1,43 @@
+// Pearl (docs/ui-visual-style.md): the tokens of web/src/styles/tokens.css, light and dark.
+
+import { Palette } from "std-widgets.slint";
+
+import "../assets/fonts/Figtree-Regular.ttf";
+import "../assets/fonts/Figtree-SemiBold.ttf";
+import "../assets/fonts/Unbounded-SemiBold.ttf";
+import "../assets/fonts/MartianMono-Regular.ttf";
+
+export enum ThemePreference { system, light, dark }
+
+export global Theme {
+    in-out property <ThemePreference> preference;
+    out property <bool> dark: preference == ThemePreference.dark ? true
+        : preference == ThemePreference.light ? false
+        : Palette.color-scheme == ColorScheme.dark;
+
+    out property <color> bg: dark ? #1d1931 : #f4f5f9;
+    out property <color> chrome: dark ? #17142a : #e3e5ee;
+    out property <color> panel: dark ? #252040 : #eceef5;
+    out property <color> panel2: dark ? #1a1630 : #e6e8f0;
+    out property <color> line: dark ? #3c3660 : #c6cada;
+    out property <color> line-soft: dark ? #302a50 : #d8dbe6;
+    out property <color> text: dark ? #eeedf7 : #241f3a;
+    out property <color> muted: dark ? #a9a4c8 : #5e5878;
+    out property <color> accent: dark ? #ff8a3d : #f2640f;
+    out property <color> on-accent: dark ? #1d1931 : #ffffff;
+    out property <color> sel: dark ? #ff8a3d.with-alpha(0.13) : #f2640f.with-alpha(0.1);
+    out property <color> sel-strong: dark ? #ff8a3d.with-alpha(0.22) : #f2640f.with-alpha(0.18);
+    out property <color> hover: dark ? #ffffff.with-alpha(0.04) : #241f3a.with-alpha(0.04);
+    out property <color> link: dark ? #b6a8ff : #4a3fc0;
+    out property <color> ok: dark ? #a6e22e : #4c8a00;
+    out property <color> live: dark ? #a6e22e : #7ac70c;
+    out property <color> warn: dark ? #ffc14d : #b26d00;
+    out property <color> bad: dark ? #ff7a6b : #c0392b;
+    out property <color> shade: dark ? #000000.with-alpha(0.4) : #241f3a.with-alpha(0.12);
+    out property <color> gloss: dark ? #ffffff.with-alpha(0.07) : #ffffff.with-alpha(0.85);
+
+    out property <string> ui-font: "Figtree";
+    out property <string> label-font: "Unbounded";
+    out property <string> code-font: "Martian Mono";
+    out property <length> radius: 6px;
+}

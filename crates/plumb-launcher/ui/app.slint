@@ -1,0 +1,843 @@
+// Plumb Launcher's window, after mockup 08 (design/mockups/08-launcher.html): Profiles with the
+// profile's card, and the profile's workspace with Mods, Load order, Add mods and Problems.
+// Sections the launcher can't fill yet (tags, saves, conflicts, enabling) are left out, not faked.
+
+import { ScrollView, ListView, Palette } from "std-widgets.slint";
+import { Theme, ThemePreference } from "theme.slint";
+import { ContextMenu, MenuEntry, MenuSeparator, MenuState } from "context-menu.slint";
+import { Dropdown, DropdownOverlay, DropdownState } from "dropdown.slint";
+import {
+    Data, Actions, Status, Mark, ModRow, PackageRow, NewRow, SuggestionRow, ProblemRow, Fact, Note, ListRow,
+} from "globals.slint";
+import {
+    Icon, MarkIcon, Label, Heading, HeadingCount, PearlButton, SearchField, Checkbox, Tab, HeaderCell, HeaderRow,
+    RowTouch, RowLine, FactRow, Card, SelectionBar, StatusDot,
+} from "widgets.slint";
+
+export { Theme, ThemePreference, MenuState, DropdownState, Data, Actions }
+
+// Profiles
+
+component CountBox inherits Rectangle {
+    in property <string> title;
+    in property <bool> error;
+    in property <int> count;
+    in property <string> label;
+    background: Theme.panel2;
+    border-width: 1px;
+    border-color: Theme.line-soft;
+    border-radius: 6px;
+    VerticalLayout {
+        padding: 10px;
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            if root.error : Icon { source: @image-url("icons/error.svg"); tint: Theme.bad; y: (parent.height - self.height) / 2; }
+            Label { text: root.title; font-weight: 600; color: root.error ? Theme.bad : Theme.text; }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            Label { text: root.count; }
+            Label { text: root.label; color: Theme.muted; }
+        }
+    }
+}
+
+component ProfileCard inherits Rectangle {
+    width: 420px;
+    height: layout.preferred-height;
+    border-radius: 8px;
+    clip: true;
+    background: touch.has-hover ? Theme.panel2 : Theme.panel;
+    animate background { duration: 120ms; }
+    // Under the buttons, so they keep their own clicks.
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Actions.open-profile(); }
+    }
+    layout := VerticalLayout {
+        Rectangle {
+            height: 84px;
+            background: @linear-gradient(90deg, #ffb27a 0%, Theme.accent 60%, #b84a8a 100%);
+            Text {
+                x: 14px;
+                y: parent.height - self.height - 12px;
+                text: Data.profile-name;
+                font-family: Theme.label-font;
+                font-weight: 600;
+                font-size: 16px;
+                color: #ffffff;
+            }
+        }
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+            if Data.loading : Label { text: "Reading mod folders…"; color: Theme.muted; }
+            if !Data.loading : HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Label { text: "Mods"; color: Theme.muted; }
+                Label { text: Data.mod-count; font-weight: 600; }
+            }
+            if !Data.loading && (Data.new-count > 0 || Data.problem-count > 0) : HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                if Data.problem-count > 0 : CountBox {
+                    width: 190px;
+                    title: "Problems";
+                    error: true;
+                    count: Data.problem-count;
+                    label: Data.problem-count == 1 ? "unreadable package" : "unreadable packages";
+                }
+                if Data.new-count > 0 : CountBox {
+                    width: 190px;
+                    title: "New";
+                    count: Data.new-count;
+                    label: "Downloads folder";
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                PearlButton { text: "Play"; primary: true; pill: true; enabled: !Data.game-running; clicked => { Actions.play(); } }
+                PearlButton { text: "Open"; pill: true; clicked => { Actions.open-profile(); } }
+            }
+        }
+    }
+    // The outline goes over the banner, so the whole card has it.
+    Rectangle {
+        border-radius: 8px;
+        border-width: touch.has-hover ? 1.5px : 1px;
+        border-color: touch.has-hover ? Theme.accent : Theme.line-soft;
+    }
+}
+
+component ProfilesView inherits VerticalLayout {
+    padding: 20px;
+    padding-top: 16px;
+    spacing: 12px;
+    alignment: start;
+    Heading { text: "Profiles"; large: true; }
+    // The spacer keeps the card's fixed width from capping the window's.
+    HorizontalLayout {
+        ProfileCard {}
+        Rectangle { horizontal-stretch: 1; }
+    }
+}
+
+// Mods
+
+component ModRowView inherits Rectangle {
+    in property <ModRow> mod;
+    height: 30px;
+    background: root.mod.selected ? Theme.sel-strong : touch.has-hover ? Theme.hover : transparent;
+    animate background { duration: 90ms; }
+    touch := RowTouch {
+        menu: Data.selected-count > 1 && root.mod.selected ? "mods" : "mod";
+        select(control, shift) => { Actions.row-pointer(root.mod.index, control, shift); }
+        context => { Actions.row-context(root.mod.index); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Label { text: root.mod.name; font-weight: 600; horizontal-stretch: 1; }
+        HorizontalLayout {
+            width: 120px;
+            spacing: 6px;
+            if root.mod.status == Status.error : Icon { source: @image-url("icons/error.svg"); tint: Theme.bad; y: (parent.height - self.height) / 2; }
+            if root.mod.status == Status.error : Label { text: "Unreadable"; color: Theme.bad; }
+            if root.mod.status == Status.new : Label { text: "New"; color: Theme.text; }
+        }
+        Label { text: root.mod.parts; width: 50px; horizontal-alignment: right; }
+    }
+    RowLine { y: parent.height - 1px; }
+}
+
+component ModsView inherits VerticalLayout {
+    HorizontalLayout {
+        padding: 10px;
+        padding-left: 14px;
+        spacing: 10px;
+        alignment: start;
+        SearchField {
+            placeholder: "Search mods, files";
+            text <=> Data.search;
+            edited => { Actions.search-changed(); }
+        }
+        Dropdown {
+            id: 1;
+            width: 130px;
+            options: ["All mods", "New"];
+            current-index: Data.filter;
+            selected(index) => {
+                Data.filter = index;
+                Actions.filter-changed();
+            }
+        }
+        if Data.search != "" || Data.filter != 0 : Label { text: "\{Data.shown-count} shown"; color: Theme.muted; }
+    }
+    HeaderRow {
+        HeaderCell { text: "Mod"; column: "name"; horizontal-stretch: 1; }
+        HeaderCell { width: 120px; }
+        HeaderCell { text: "Parts"; column: "parts"; right: true; width: 50px; }
+    }
+    ListView {
+        vertical-stretch: 1;
+        for row in Data.mods : ModRowView { mod: row; }
+    }
+    if Data.selected-count > 1 : SelectionBar {
+        text: "\{Data.selected-count} mods selected";
+        action: "Group as one mod…";
+        act => { Actions.group-selected(); }
+        clear => { Actions.clear-selection(); }
+    }
+}
+
+// Load order
+
+component PackageRowView inherits Rectangle {
+    in property <PackageRow> item;
+    height: 30px;
+    background: root.item.selected ? Theme.sel-strong : touch.has-hover ? Theme.hover : transparent;
+    touch := RowTouch {
+        menu: "package";
+        select => { Actions.package-pointer(root.item.index); }
+        context => {
+            Data.menu-index = root.item.index;
+            Actions.package-pointer(root.item.index);
+        }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Label { text: root.item.position; color: Theme.muted; width: 46px; horizontal-alignment: right; }
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: 6px;
+            if root.item.mark != Mark.none : MarkIcon { mark: root.item.mark; y: (parent.height - self.height) / 2; }
+            Label { text: root.item.name; font-family: Theme.code-font; font-size: 12px; horizontal-stretch: 1; }
+        }
+        Label { text: root.item.mod-name; width: 280px; }
+    }
+    RowLine { y: parent.height - 1px; }
+}
+
+component OrderList inherits ListView {
+    // Brings the row Rust asks for into the middle of the list.
+    function reveal() {
+        if Data.scroll-row >= 0 {
+            self.content-y = min(0px, self.visible-height / 2 - Data.scroll-row * 30px);
+        }
+    }
+    property <int> token: Data.scroll-token;
+    changed token => { self.reveal(); }
+    init => { self.reveal(); }
+    for row in Data.packages : PackageRowView { item: row; }
+}
+
+component LoadOrderView inherits VerticalLayout {
+    HorizontalLayout {
+        padding: 10px;
+        padding-left: 14px;
+        spacing: 10px;
+        alignment: start;
+        SearchField {
+            placeholder: "Search packages, mods";
+            text <=> Data.package-search;
+            edited => { Actions.package-search-changed(); }
+        }
+        if Data.package-search != "" : Label { text: "\{Data.shown-packages} shown"; color: Theme.muted; }
+    }
+    HeaderRow {
+        HeaderCell { text: "#"; right: true; width: 46px; }
+        HeaderCell { text: "Package"; horizontal-stretch: 1; }
+        HeaderCell { text: "Mod"; width: 280px; }
+    }
+    OrderList { vertical-stretch: 1; }
+}
+
+// Add mods
+
+component NewRowView inherits Rectangle {
+    in property <NewRow> item;
+    height: 30px;
+    background: touch.has-hover ? Theme.hover : transparent;
+    touch := RowTouch {
+        menu: "mod";
+        context => { Actions.row-context(root.item.index); }
+        activate => { Actions.show-mod(root.item.index); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Label { text: root.item.name; horizontal-stretch: 1; }
+        Label { text: root.item.source; color: Theme.muted; width: 180px; }
+        Label { text: root.item.added; color: Theme.muted; width: 110px; }
+        Label { text: root.item.parts; width: 50px; horizontal-alignment: right; }
+    }
+    RowLine { y: parent.height - 1px; }
+}
+
+component SuggestionRowView inherits Rectangle {
+    in property <SuggestionRow> item;
+    height: 30px;
+    background: root.item.selected ? Theme.sel-strong : touch.has-hover ? Theme.hover : transparent;
+    touch := RowTouch {
+        menu: "suggestion";
+        select => { Actions.suggestion-pointer(root.item.index); }
+        context => {
+            Data.menu-index = root.item.index;
+            Actions.suggestion-pointer(root.item.index);
+        }
+    }
+    HorizontalLayout {
+        padding-right: 10px;
+        spacing: 10px;
+        Rectangle {
+            width: 36px;
+            Checkbox { checked: root.item.checked; }
+            // Ticks without opening the details.
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Actions.toggle-suggestion(root.item.index); }
+            }
+        }
+        Label { text: root.item.name; horizontal-stretch: 1; }
+        HorizontalLayout {
+            width: 280px;
+            spacing: 6px;
+            Label { text: root.item.reason; }
+            if root.item.detail != "" : Label { text: root.item.detail; font-family: Theme.code-font; font-size: 12px; color: Theme.muted; }
+        }
+        Label { text: root.item.parts; width: 70px; horizontal-alignment: right; }
+    }
+    RowLine { y: parent.height - 1px; }
+}
+
+component AddModsView inherits VerticalLayout {
+    ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            padding: 20px;
+            padding-top: 16px;
+            spacing: 12px;
+            alignment: start;
+            Heading { text: "Add mods"; large: true; }
+            if Data.new-mods.length > 0 : Card {
+                HorizontalLayout {
+                    HeadingCount { text: "New"; count: Data.new-mods.length; horizontal-stretch: 1; }
+                    PearlButton { text: "Mark all as reviewed"; clicked => { Actions.mark-all-reviewed(); } }
+                }
+                HeaderRow {
+                    HeaderCell { text: "Mod"; horizontal-stretch: 1; }
+                    HeaderCell { text: "Source"; width: 180px; }
+                    HeaderCell { text: "Added"; width: 110px; }
+                    HeaderCell { text: "Parts"; right: true; width: 50px; }
+                }
+                VerticalLayout {
+                    for row in Data.new-mods : NewRowView { item: row; }
+                }
+            }
+            Card {
+                HeadingCount { text: "Suggested groups"; count: Data.suggestions.length; }
+                if Data.suggestions.length > 0 : HeaderRow {
+                    inset: 0;
+                    HeaderCell { width: 36px; }
+                    HeaderCell { text: "Name"; horizontal-stretch: 1; }
+                    HeaderCell { text: "Reason"; width: 280px; }
+                    HeaderCell { text: "Packages"; right: true; width: 70px; }
+                }
+                VerticalLayout {
+                    for row in Data.suggestions : SuggestionRowView { item: row; }
+                }
+            }
+        }
+    }
+    if Data.checked-count > 0 : SelectionBar {
+        text: (Data.checked-count == 1 ? "1 group" : "\{Data.checked-count} groups") + " selected, \{Data.checked-packages} packages";
+        action: "Group selected";
+        act => { Actions.group-checked(); }
+        clear => { Actions.clear-checked(); }
+    }
+}
+
+// Problems
+
+component ProblemRowView inherits Rectangle {
+    in property <ProblemRow> item;
+    in property <Mark> mark;
+    height: content.preferred-height;
+    border-radius: 6px;
+    background: touch.has-hover ? Theme.hover : transparent;
+    touch := RowTouch {
+        menu: "problem";
+        context => { Data.menu-index = root.item.index; }
+    }
+    content := VerticalLayout {
+        padding: 6px;
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 6px;
+            MarkIcon { mark: root.mark; y: (parent.height - self.height) / 2; }
+            Label { text: root.item.path; font-family: Theme.code-font; font-size: 12px; horizontal-stretch: 1; }
+        }
+        Label { text: root.item.line; color: Theme.muted; }
+    }
+}
+
+component ProblemsView inherits ScrollView {
+    VerticalLayout {
+        padding: 20px;
+        padding-top: 16px;
+        spacing: 12px;
+        alignment: start;
+        Heading { text: "Problems"; large: true; }
+        if Data.unreadable.length == 0 && Data.duplicates.length == 0 : Label { text: "None found"; color: Theme.muted; }
+        if Data.unreadable.length > 0 : Card {
+            HeadingCount { text: "Unreadable packages"; count: Data.unreadable.length; }
+            for row in Data.unreadable : ProblemRowView { item: row; mark: Mark.error; }
+        }
+        if Data.duplicates.length > 0 : Card {
+            HeadingCount { text: "Duplicates"; count: Data.duplicates.length; }
+            for row in Data.duplicates : ProblemRowView { item: row; mark: Mark.warn; }
+        }
+    }
+}
+
+// The detail pane
+
+component DetailRowView inherits Rectangle {
+    in property <ListRow> item;
+    height: content.preferred-height;
+    border-radius: 4px;
+    background: touch.has-hover && root.item.index >= 0 ? Theme.hover : transparent;
+    touch := RowTouch {
+        menu: root.item.index >= 0 ? "part" : "";
+        context => { Data.menu-index = root.item.index; }
+    }
+    content := VerticalLayout {
+        padding-top: 3px;
+        padding-bottom: 3px;
+        HorizontalLayout {
+            spacing: 6px;
+            if root.item.mark != Mark.none : MarkIcon { mark: root.item.mark; y: (parent.height - self.height) / 2; }
+            Label {
+                text: root.item.name;
+                horizontal-stretch: 1;
+                color: root.item.mark == Mark.error ? Theme.bad : root.item.mark == Mark.warn ? Theme.warn : Theme.text;
+            }
+            Label { text: root.item.size; color: Theme.muted; horizontal-alignment: right; }
+        }
+        if root.item.mark != Mark.none : Label { text: root.item.hint; color: Theme.muted; font-size: 12px; }
+    }
+}
+
+component DetailPane inherits Rectangle {
+    background: Theme.panel;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 4px;
+        if !Data.detail-mono : Heading { text: Data.detail-title; }
+        if Data.detail-mono : Label { text: Data.detail-title; font-family: Theme.code-font; font-size: 13px; }
+        Rectangle { height: 4px; }
+        for fact in Data.detail-facts : FactRow { label: fact.label; value: fact.value; }
+        for note in Data.detail-notes : HorizontalLayout {
+            spacing: 6px;
+            padding-top: 4px;
+            MarkIcon { mark: note.mark; y: (parent.height - self.height) / 2; }
+            Label { text: note.text; horizontal-stretch: 1; }
+        }
+        if Data.detail-list-label != "" : VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 4px;
+            Rectangle { height: 6px; }
+            Rectangle { height: 1px; background: Theme.line-soft; }
+            Rectangle { height: 6px; }
+            HeadingCount { text: Data.detail-list-label; count: Data.detail-rows.length; small: true; }
+            ListView {
+                vertical-stretch: 1;
+                for row in Data.detail-rows : DetailRowView { item: row; }
+            }
+        }
+        if Data.detail-list-label == "" : Rectangle { vertical-stretch: 1; }
+    }
+}
+
+// Dialogs
+
+component NameDialog inherits Rectangle {
+    background: #000000.with-alpha(0.35);
+    TouchArea { clicked => { Data.dialog-open = false; } }
+    card := Rectangle {
+        width: 380px;
+        height: layout.preferred-height;
+        border-radius: 12px;
+        background: Theme.bg;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-blur: 40px;
+        drop-shadow-color: Theme.shade;
+        drop-shadow-offset-y: 14px;
+        TouchArea {}
+        layout := VerticalLayout {
+            padding: 18px;
+            spacing: 10px;
+            Heading { text: Data.dialog-title; }
+            Label { text: "Name"; color: Theme.muted; }
+            Rectangle {
+                height: 30px;
+                border-radius: Theme.radius;
+                border-width: 1px;
+                border-color: name.has-focus ? Theme.accent : Theme.line;
+                background: Theme.panel;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    name := TextInput {
+                        text <=> Data.dialog-name;
+                        font-family: Theme.ui-font;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        single-line: true;
+                        accepted => { if Data.dialog-name != "" { Actions.dialog-accept(); } }
+                        init => { self.focus(); self.select-all(); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                PearlButton { text: Data.dialog-verb; primary: true; enabled: Data.dialog-name != ""; clicked => { Actions.dialog-accept(); } }
+                PearlButton { text: "Cancel"; clicked => { Data.dialog-open = false; } }
+            }
+        }
+    }
+    FocusScope {
+        width: 0;
+        height: 0;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                Data.dialog-open = false;
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+export component App inherits Window {
+    title: Data.screen == 1 ? Data.profile-name + " - Plumb Launcher" : "Plumb Launcher";
+    icon: @image-url("../../../design/brand/plumb-mark-128px.png");
+    preferred-width: 1200px;
+    preferred-height: 760px;
+    min-width: 760px;
+    min-height: 480px;
+    background: Theme.bg;
+    default-font-family: Theme.ui-font;
+    default-font-size: 13.5px;
+
+    in-out property <length> detail-width: 360px;
+
+    // The std widgets follow the theme chosen here, not only the system's.
+    property <ThemePreference> preference: Theme.preference;
+    changed preference => {
+        if preference != ThemePreference.system {
+            Palette.color-scheme = preference == ThemePreference.dark ? ColorScheme.dark : ColorScheme.light;
+        }
+    }
+
+    property <int> list-focus-token: Data.list-focus-token;
+    changed list-focus-token => { keys.focus(); }
+    property <bool> dialog-open: Data.dialog-open;
+    changed dialog-open => {
+        if !self.dialog-open {
+            keys.focus();
+        }
+    }
+    init => { keys.focus(); }
+
+    property <bool> menu-ungroup: Data.menu-mod.grouped;
+
+    // F5 reads the profile again, and so does coming back to the window. The menu key opens the
+    // selected mod's menu.
+    // The window's keys, focused after list clicks, dialogs and menus.
+    keys := FocusScope {
+        width: 0;
+        height: 0;
+        focus-gained(reason) => {
+            if reason == FocusReason.window-activation {
+                Actions.refresh();
+            }
+        }
+        key-pressed(event) => {
+            if event.text == Key.F5 {
+                Actions.refresh();
+                return accept;
+            }
+            if (event.text == Key.Menu || (event.text == Key.F10 && event.modifiers.shift))
+                && Data.screen == 1 && Data.tab == 0 && Data.selected-count > 0 {
+                Actions.context-for-selection();
+                MenuState.kind = Data.selected-count > 1 ? "mods" : "mod";
+                MenuState.x = MenuState.anchor-x;
+                MenuState.y = MenuState.anchor-y;
+                MenuState.highlighted = 0;
+                MenuState.open = true;
+                return accept;
+            }
+            reject
+        }
+    }
+
+    VerticalLayout {
+        // Breadcrumb and Play.
+        if Data.screen == 1 : Rectangle {
+            height: 46px;
+            background: Theme.chrome;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 8px;
+                Label {
+                    text: "Profiles";
+                    color: crumb.has-hover ? Theme.link : Theme.text;
+                    crumb := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Actions.go-home(); }
+                    }
+                }
+                Label { text: "/"; color: Theme.muted; }
+                Label { text: Data.profile-name; font-weight: 600; horizontal-stretch: 1; }
+                PearlButton {
+                    y: 9px;
+                    text: "Play";
+                    primary: true;
+                    pill: true;
+                    enabled: !Data.game-running;
+                    clicked => { Actions.play(); }
+                }
+            }
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line-soft; }
+        }
+        if Data.screen == 1 && !Data.loading : Rectangle {
+            height: 38px;
+            background: Theme.chrome;
+            HorizontalLayout {
+                padding-left: 14px;
+                spacing: 4px;
+                alignment: start;
+                Tab { text: "Mods"; count: Data.mod-count; current: Data.tab == 0; clicked => { Actions.set-tab(0); } }
+                Tab { text: "Load order"; count: Data.package-count; current: Data.tab == 1; clicked => { Actions.set-tab(1); } }
+                Tab {
+                    text: "Add mods";
+                    count: Data.new-count > 0 ? Data.new-count : "";
+                    count-color: Theme.accent;
+                    current: Data.tab == 2;
+                    clicked => { Actions.set-tab(2); }
+                }
+                Tab {
+                    text: "Problems";
+                    count: Data.problem-count > 0 ? Data.problem-count : "";
+                    count-color: Theme.bad;
+                    flagged: Data.problem-count > 0;
+                    current: Data.tab == 3;
+                    clicked => { Actions.set-tab(3); }
+                }
+            }
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line-soft; }
+        }
+
+        if !Data.has-install : VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            spacing: 6px;
+            Heading { text: "No game found"; large: true; horizontal-alignment: center; }
+            Label { text: "The Sims 2 Ultimate Collection isn't registered on this computer."; color: Theme.muted; horizontal-alignment: center; }
+        }
+        if Data.has-install && Data.screen == 0 : ProfilesView { vertical-stretch: 1; }
+        if Data.has-install && Data.screen == 1 && Data.loading : Label {
+            vertical-stretch: 1;
+            text: "Reading mod folders…";
+            color: Theme.muted;
+            horizontal-alignment: center;
+        }
+        if Data.has-install && Data.screen == 1 && !Data.loading : HorizontalLayout {
+            vertical-stretch: 1;
+            if Data.tab == 0 : ModsView { horizontal-stretch: 1; }
+            if Data.tab == 1 : LoadOrderView { horizontal-stretch: 1; }
+            if Data.tab == 2 : AddModsView { horizontal-stretch: 1; }
+            if Data.tab == 3 : ProblemsView { horizontal-stretch: 1; }
+            // The detail pane, with a handle to resize it.
+            if Data.has-detail : Rectangle {
+                width: root.detail-width;
+                DetailPane {}
+                Rectangle { x: 0; width: 1px; background: Theme.line-soft; }
+                TouchArea {
+                    x: 0;
+                    width: 6px;
+                    mouse-cursor: ew-resize;
+                    moved => {
+                        root.detail-width = (root.detail-width - (self.mouse-x - self.pressed-x)).clamp(280px, 640px);
+                    }
+                }
+            }
+        }
+
+        // Status bar.
+        Rectangle {
+            height: 28px;
+            background: Theme.chrome;
+            Rectangle { y: 0; height: 1px; background: Theme.line-soft; }
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 8px;
+                StatusDot { fill: Data.game-running ? Theme.live : Theme.line; y: (parent.height - self.height) / 2; }
+                Label { text: Data.game-running ? "Game running" : "Game not running"; color: Data.game-running ? Theme.text : Theme.muted; }
+                if Data.refreshing : Label { text: "Reading mod folders…"; color: Theme.muted; }
+                if Data.error != "" : Icon { source: @image-url("icons/error.svg"); tint: Theme.bad; y: (parent.height - self.height) / 2; }
+                if Data.error != "" : Label { text: Data.error; color: Theme.bad; }
+                if Data.error == "" && Data.notice != "" : Icon { source: @image-url("icons/ok.svg"); tint: Theme.ok; y: (parent.height - self.height) / 2; }
+                if Data.error == "" && Data.notice != "" : Label { text: Data.notice; color: Theme.ok; }
+                Rectangle { horizontal-stretch: 1; }
+                Label { text: Data.install-name; color: Theme.muted; }
+            }
+        }
+    }
+
+    if Data.dialog-open : NameDialog {}
+
+    // Context menus, in the order: the item's own actions, then the shared ones.
+    if MenuState.kind == "mod" : ContextMenu {
+        kind: "mod";
+        width: root.width;
+        height: root.height;
+        count: 3 + (root.menu-ungroup ? 1 : 0) + (Data.menu-mod.new ? 1 : 0);
+        MenuEntry {
+            index: 0;
+            icon: @image-url("icons/folder.svg");
+            label: "Show in folder";
+            chosen => { Actions.show-mod-in-folder(Data.menu-mod.index); }
+        }
+        MenuEntry {
+            index: 1;
+            icon: @image-url("icons/list.svg");
+            label: "Show in load order";
+            chosen => { Actions.show-in-load-order(Data.menu-mod.index); }
+        }
+        MenuSeparator {}
+        MenuEntry {
+            index: 2;
+            icon: @image-url("icons/text.svg");
+            label: "Rename…";
+            chosen => { Actions.rename(Data.menu-mod.index); }
+        }
+        if root.menu-ungroup : MenuEntry {
+            index: 3;
+            icon: @image-url("icons/split.svg");
+            label: "Ungroup";
+            chosen => { Actions.ungroup(Data.menu-mod.index); }
+        }
+        if Data.menu-mod.new : MenuEntry {
+            index: root.menu-ungroup ? 4 : 3;
+            icon: @image-url("icons/check.svg");
+            label: "Mark as reviewed";
+            chosen => { Actions.mark-reviewed(Data.menu-mod.index); }
+        }
+    }
+    if MenuState.kind == "mods" : ContextMenu {
+        kind: "mods";
+        width: root.width;
+        height: root.height;
+        count: Data.selection-has-new ? 2 : 1;
+        MenuEntry {
+            index: 0;
+            icon: @image-url("icons/layers.svg");
+            label: "Group as one mod…";
+            hint: "\{Data.selected-count} mods";
+            chosen => { Actions.group-selected(); }
+        }
+        if Data.selection-has-new : MenuEntry {
+            index: 1;
+            icon: @image-url("icons/check.svg");
+            label: "Mark as reviewed";
+            chosen => { Actions.mark-selected-reviewed(); }
+        }
+    }
+    if MenuState.kind == "package" : ContextMenu {
+        kind: "package";
+        width: root.width;
+        height: root.height;
+        count: 2;
+        MenuEntry {
+            index: 0;
+            icon: @image-url("icons/layers.svg");
+            label: "Show mod";
+            chosen => { Actions.show-package-mod(Data.menu-index); }
+        }
+        MenuEntry {
+            index: 1;
+            icon: @image-url("icons/folder.svg");
+            label: "Show in folder";
+            chosen => { Actions.show-package-in-folder(Data.menu-index); }
+        }
+    }
+    if MenuState.kind == "problem" : ContextMenu {
+        kind: "problem";
+        width: root.width;
+        height: root.height;
+        count: 2;
+        MenuEntry {
+            index: 0;
+            icon: @image-url("icons/list.svg");
+            label: "Show in load order";
+            chosen => { Actions.show-package-in-load-order(Data.menu-index); }
+        }
+        MenuEntry {
+            index: 1;
+            icon: @image-url("icons/folder.svg");
+            label: "Show in folder";
+            chosen => { Actions.show-package-in-folder(Data.menu-index); }
+        }
+    }
+    if MenuState.kind == "part" : ContextMenu {
+        kind: "part";
+        width: root.width;
+        height: root.height;
+        count: 1;
+        MenuEntry {
+            index: 0;
+            icon: @image-url("icons/folder.svg");
+            label: "Show in folder";
+            chosen => { Actions.show-package-in-folder(Data.menu-index); }
+        }
+    }
+    if MenuState.kind == "suggestion" : ContextMenu {
+        kind: "suggestion";
+        width: root.width;
+        height: root.height;
+        count: 1;
+        MenuEntry {
+            index: 0;
+            icon: @image-url("icons/x.svg");
+            label: "Dismiss";
+            chosen => { Actions.dismiss(Data.menu-index); }
+        }
+    }
+    // Menus close back to the window's keys.
+    property <bool> menu-open: MenuState.open;
+    changed menu-open => {
+        if !self.menu-open {
+            keys.focus();
+        }
+    }
+
+    DropdownOverlay {
+        width: root.width;
+        height: root.height;
+    }
+}

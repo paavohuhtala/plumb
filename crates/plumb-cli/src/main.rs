@@ -10,7 +10,9 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
-use crate::commands::{clone, daemon, fmt, game, index, lsp, lua, package, project, resource, save, survey, workshop};
+use crate::commands::{
+    clone, daemon, fmt, game, index, lsp, lua, mods, package, project, resource, save, survey, workshop,
+};
 use crate::context::Context;
 
 #[derive(Parser)]
@@ -68,6 +70,9 @@ enum Command {
     /// The running game: start it on scratch user data and drive it.
     #[command(subcommand)]
     Game(game::Command),
+    /// Installs, profiles and the mods they load: Plumb Launcher's commands.
+    #[command(subcommand)]
+    Mods(mods::Command),
     /// `daemon run`, the command line MCP proxies of older builds start the daemon with.
     #[command(hide = true)]
     Serve(daemon::Run),
@@ -101,6 +106,7 @@ fn main() -> Result<()> {
         Command::Survey(c) => c.run(&cx),
         Command::Lua(c) => c.run(&cx),
         Command::Game(c) => c.run(&cx),
+        Command::Mods(c) => c.run(&cx),
         Command::Serve(c) => c.run(&cx),
         Command::Stop => daemon::stop(&cx),
     }

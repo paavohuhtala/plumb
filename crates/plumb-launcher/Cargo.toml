@@ -1,0 +1,19 @@
+[package]
+name = "plumb-launcher"
+description = "Plumb Launcher: profiles and mods for The Sims 2 players"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "plumb-launcher"
+path = "src/main.rs"
+
+[dependencies]
+plumb-mods.workspace = true
+anyhow.workspace = true
+image = { version = "0.25", default-features = false, features = ["png"] }
+slint = "1.19"
+
+[build-dependencies]
+slint-build = "1.19"

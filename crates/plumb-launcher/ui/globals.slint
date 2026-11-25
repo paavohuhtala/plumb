@@ -1,0 +1,178 @@
+// What the Rust side shows (`Data`) and what the player asks for (`Actions`). Rust owns the state:
+// it fills `Data` and answers `Actions`; the views only render and forward input.
+
+export enum Status { none, new, error }
+export enum Mark { none, error, warn }
+
+export struct ModRow {
+    index: int,
+    name: string,
+    parts: int,
+    status: Status,
+    selected: bool,
+    grouped: bool,
+    new: bool,
+}
+
+export struct PackageRow {
+    index: int,
+    position: string,
+    name: string,
+    mod-name: string,
+    mark: Mark,
+    selected: bool,
+}
+
+export struct NewRow {
+    index: int,
+    name: string,
+    source: string,
+    added: string,
+    parts: int,
+}
+
+export struct SuggestionRow {
+    index: int,
+    name: string,
+    reason: string,
+    // The prefix, for a shared-prefix suggestion.
+    detail: string,
+    parts: int,
+    checked: bool,
+    selected: bool,
+}
+
+export struct ProblemRow {
+    index: int,
+    path: string,
+    line: string,
+}
+
+export struct Fact {
+    label: string,
+    value: string,
+}
+
+export struct Note {
+    mark: Mark,
+    text: string,
+}
+
+// A line in the detail pane's list. `index` is a package's, or -1 when the line is a mod.
+export struct ListRow {
+    index: int,
+    name: string,
+    size: string,
+    mark: Mark,
+    hint: string,
+}
+
+export global Data {
+    in property <bool> has-install: true;
+    // 0 Profiles, 1 the profile's workspace.
+    in property <int> screen;
+    // 0 Mods, 1 Load order, 2 Add mods, 3 Problems.
+    in property <int> tab;
+    in property <string> profile-name: "Default";
+    in property <string> install-name;
+    in property <bool> game-running;
+    // Nothing read yet, or read again in the background.
+    in property <bool> loading: true;
+    in property <bool> refreshing;
+    in property <string> notice;
+    in property <string> error;
+
+    in property <int> mod-count;
+    in property <int> package-count;
+    in property <int> new-count;
+    in property <int> problem-count;
+
+    // Mods.
+    in property <[ModRow]> mods;
+    in property <int> shown-count;
+    in-out property <string> search;
+    in-out property <int> filter; // 0 all mods, 1 new
+    in property <string> sort-column: "name";
+    in property <bool> sort-ascending: true;
+    in property <int> selected-count;
+    in property <bool> selection-has-new;
+
+    // Load order. A change of `scroll-token` scrolls `scroll-row` into view.
+    in property <[PackageRow]> packages;
+    in property <int> shown-packages;
+    in-out property <string> package-search;
+    in property <int> scroll-row: -1;
+    in property <int> scroll-token;
+
+    // Add mods.
+    in property <[NewRow]> new-mods;
+    in property <[SuggestionRow]> suggestions;
+    in property <int> checked-count;
+    in property <int> checked-packages;
+
+    // Problems.
+    in property <[ProblemRow]> unreadable;
+    in property <[ProblemRow]> duplicates;
+
+    // The detail pane beside the current tab's list.
+    in property <bool> has-detail;
+    in property <string> detail-title;
+    in property <bool> detail-mono;
+    in property <[Fact]> detail-facts;
+    in property <[Note]> detail-notes;
+    in property <string> detail-list-label;
+    in property <[ListRow]> detail-rows;
+
+    // What the open context menu acts on: a mod for the mod menus, otherwise an index.
+    in property <ModRow> menu-mod;
+    in-out property <int> menu-index;
+    // Bumped when a list row is clicked, so that list takes the keyboard focus.
+    in-out property <int> list-focus-token;
+
+    in-out property <bool> dialog-open;
+    in-out property <string> dialog-name;
+    in property <string> dialog-title;
+    in property <string> dialog-verb;
+}
+
+export global Actions {
+    callback open-profile();
+    callback go-home();
+    callback set-tab(tab: int);
+    callback refresh();
+    callback play();
+
+    // Mods.
+    callback row-pointer(index: int, control: bool, shift: bool);
+    callback row-context(index: int);
+    callback context-for-selection();
+    callback sort-by(column: string);
+    callback search-changed();
+    callback filter-changed();
+    callback clear-selection();
+    callback group-selected();
+    callback rename(index: int);
+    callback ungroup(index: int);
+    callback mark-reviewed(index: int);
+    callback mark-selected-reviewed();
+    callback mark-all-reviewed();
+    callback show-mod-in-folder(index: int);
+    callback show-in-load-order(index: int);
+    callback show-mod(index: int);
+
+    // Packages.
+    callback package-pointer(index: int);
+    callback package-search-changed();
+    callback show-package-mod(index: int);
+    callback show-package-in-folder(index: int);
+    callback show-package-in-load-order(index: int);
+
+    // Suggestions.
+    callback suggestion-pointer(index: int);
+    callback toggle-suggestion(index: int);
+    callback group-checked();
+    callback clear-checked();
+    callback dismiss(index: int);
+
+    callback dialog-accept();
+}

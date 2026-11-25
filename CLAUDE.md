@@ -31,6 +31,8 @@ core crates → analysis database → CLI / daemon (HTTP API, MCP, LSP) → web 
 | `plumb-db` | SQLite game and user indexes: override stacks, content hashes, history, field diffs, xrefs, search |
 | `plumb-save` | Neighbourhood saves: layout, consistent reads, typed SDSC/SREL/FAMI/NGBH/… with raw tails; working copies and field edits |
 | `plumb-server`, `plumb-api` | Daemon (axum HTTP + WebSocket + MCP); API types exported to TypeScript via ts-rs (`cargo test -p plumb-api`) |
+| `plumb-mods` | Plumb Launcher's core: installs, profiles, inventory with package digests, grouping, launching ([mod-manager-design.md](docs/mod-manager-design.md)) |
+| `plumb-launcher` | Plumb Launcher, the Slint app for players; UI in `ui/*.slint` |
 | `plumb-cli` | The `plumb` binary; command tree in `docs/cli-design.md` |
 | `plumb-debugger` | In-game debugger: a 32-bit `.asi` plugin hooking the SimAntics VM |
 | `web/` | PlumbEd web UI (React, Vite, pnpm), embedded in and served by the daemon; conventions in `web/README.md` |

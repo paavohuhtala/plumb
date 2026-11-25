@@ -4,6 +4,8 @@
 
 Status: designed far enough to build. Points marked **Open**, and the screens the mockup doesn't draw, are decided against the working launcher.
 
+Built so far (`plumb-mods`, `plumb-launcher`, `plumb mods`): the default profile read in place, with its packages in load order, package digests, duplicates and unreadable packages; one-package mods for found files, *New* after the first scan, *Same folder* and *Shared prefix* suggestions, grouping by hand, *Rename…*, *Ungroup* and *Mark as reviewed*, kept in the profile's `profile.toml` by digest; Home, Mods, Load order, Add mods and Problems; launching and whether the game runs. The launcher writes only its own files (`~/Plumb/Launcher`, the digest cache).
+
 ## Audience
 
 Players first: simmers with large Downloads folders who aren't modders. The UI speaks in mods, profiles and neighbourhoods, and keeps Plumb's terms (keys, overrides, digests) behind detail views. Modder features, such as dev profiles and PlumbEd integration, sit on top of the player features.
@@ -64,8 +66,8 @@ Which packages make one mod comes from what the launcher knows. A guess is only 
 - **Suggested**, and grouped only when the player accepts:
   - **Same folder**: ungrouped packages sharing a subfolder of a mod folder, not its root.
   - **Shared prefix**: ungrouped packages in one folder, added together, whose file names share a prefix ending at a separator (`_`, `-`, a space, a number). A shared prefix alone isn't enough, since creators prefix every file with their name: a prefix that also appears on packages added at other times or in other folders counts as a creator's and is skipped, and the suggestion uses the longer prefix the packages share beyond it, if any. *Added together* is one drop or download, or, for found files, creation times close to each other.
-- **A suggestion** states its reason (*Same folder*, *Shared prefix* with the prefix, or *AI answer*) and lists its packages. Suggestions are unchecked checkboxes, with *Group selected* under the table, the same at first start and in the Add mods tab. *Dismiss* in a suggestion's context menu keeps it away for that set of packages.
-- **With an AI assistant.** For the many packages no rule above groups, a player can ask a chat assistant, with no agent on their computer. The instructions' text and the trial behind them are in [ai-grouping-brief.md](research/ai-grouping-brief.md): on a real Downloads folder of 670 packages, four models gave answers the parser read without a bad id or line, down to the cheapest tiers. *Suggestions from an AI…* sits under the suggestions table beside *Group selected*, when 20 or more packages are ungrouped. It opens a dialog that states what the feature does, how many packages it covers and what is sent about each, then walks through three steps:
+- **A suggestion** states its reason (*Same folder*, *Shared prefix* with the prefix, or *AI answer*) and lists its packages. Suggestions are unchecked checkboxes, the same at first start and in the Add mods tab. Ticking one shows a bar pinned under the table, with the count of groups and packages selected, *Group selected* and *Clear selection*, so the action stays in view in a long list. Clicking a suggestion's row opens its details beside the table: its name, reason, folder or prefix, and its packages. *Dismiss* in a suggestion's context menu keeps it away for that set of packages.
+- **With an AI assistant.** For the many packages no rule above groups, a player can ask a chat assistant, with no agent on their computer. The instructions' text and the trial behind them are in [ai-grouping-brief.md](research/ai-grouping-brief.md): on a real Downloads folder of 670 packages, four models gave answers the parser read without a bad id or line, down to the cheapest tiers. *Suggestions from an AI…* sits under the suggestions table, when 20 or more packages are ungrouped. It opens a dialog that states what the feature does, how many packages it covers and what is sent about each, then walks through three steps:
   1. *Save instructions…* writes one Markdown file, `plumb-groups.md`, and reveals the next two steps. A file works in every chat assistant, where a long paste may not, and sending it with no message of its own is enough. It holds the task and its rules, the ungrouped packages, and the answer format. Each package is a line with a short id, its folder under the mod folder, file name, size, date and a summary of its contents ("objects 1, code 178, text 8"). Packages identical to one already listed are left out, since the launcher knows duplicates by digest. No path outside the mod folders is included.
   2. The player sends the file to an AI chat and copies the answer. The instructions fix the size of a group: one item or one matching set as its creator released it. A furniture set is one group, since a player who wants its pieces apart can switch off single parts or use *Ungroup*. All ages of an outfit or hairstyle are one group. The creator's own colours belong with the item, told by their naming pattern; recolours by someone else, usually with another naming pattern, are a group of their own. A folder that collects many items is not a group, and neither is everything by one creator. The assistant leaves out what it can't tell, and answers with one line per group: a name, then the ids.
   3. *Paste answer* reads the clipboard, takes the group lines and ignores everything else. The dialog then reads *Answer read* with the groups found, how many of the packages they cover and what was skipped, or "The clipboard has no group list". Ids the brief didn't contain are dropped, and a group that includes an already grouped package is skipped and counted.
@@ -138,7 +140,7 @@ Each install has a default profile, whose first save is the install's real user 
 
 ## Interface
 
-- **egui**: one native Rust binary. The Pearl style is restyled for egui rather than shared, and conflict and compare views are rebuilt and simplified for players.
+- **Slint**: one native Rust binary, drawn with Slint's software renderer by default, which keeps memory near 35 MB. The Pearl style is restyled in Slint rather than shared, and conflict and compare views are rebuilt and simplified for players. Context menus and dropdowns are Pearl overlays drawn in the window: Slint's native menus block rendering while open and, like its standard combo box, can't take the style.
 - **Home** shows profile cards with their saves, their Problems and New counts, and a Play button naming the save last played. Dev profiles are hidden unless *Show dev profiles* is on, a checkbox shown only when there are dev profiles. With several installs, a card names its install. Opening a profile gives its **workspace**: the mod list with a detail pane, and tabs for Load order, Saves, Add mods and Problems.
 - **Copy states what the launcher can derive**: the source of a package's position (*Manual*, *Mod*, *Shared list*, *Auto*, or its pack for an overlay), a heuristic named as one ("Looks like a patch for…"), saves listed by name. No advice the data can't support. Problem and new-mod summaries are counts by kind, shown on the profile they belong to, and a section with nothing to say is left out. The exception is *Used in saves*, which always shows: "None detected" is what a player cleaning up looks for, and it reads *Checking…* while the background check runs.
 - **A mod's actions** are in its row's context menu, with the mod's own actions first and *Remove from profile* last: *Open page*, *Show in folder*, *Show in load order*, *Rename…*, *Tags…*, *Add requirement…*, *Add to mod…*, *Ungroup*, *Mark as reviewed*. Only those that apply show. The detail pane keeps one button, *Open page* or *Open in PlumbEd*. A package's row in Load order has *Add rule…*, *Show mod* and *Show in folder*. The launcher has no command palette.
@@ -179,7 +181,7 @@ Each save is its own user-data root: real folders for what the save owns, and ju
 ## Architecture
 
 ```
-plumb-core, plumb-db, plumb-save ─→ plumb-mods ─→ plumb-launcher (egui app)
+plumb-core, plumb-db, plumb-save ─→ plumb-mods ─→ plumb-launcher (Slint app)
                                               ├─→ plumb-cli (plumb mods …)
                                               └─→ plumb-server (MCP, PlumbEd's profiles)
 ```
@@ -203,6 +205,8 @@ plumb-core, plumb-db, plumb-save ─→ plumb-mods ─→ plumb-launcher (egui a
 - How real mod downloads are structured (options, sub-mods, readme conventions), from a survey of MTS archives, before any inference of exclusive options.
 - The thresholds for *Shared prefix* suggestions (shortest prefix, how close creation times must be), from a survey of real Downloads folders.
 - The Add mods tab's name.
+- Where suggested groups live after first start: they fit first start's cleanup better than the Add mods tab.
+- The window's title bar: the launcher uses the system's, naming the app and the open profile, and has no brand row of its own. A drawn title bar of its own is the alternative.
 - How the AI instructions do on an unsorted folder, which the trial's folder was not.
 - How MTS categorises and tags mods, for ideas for automatic tags.
 - Updates in detail: versions, replacing contents, what a profile pinned to an old version sees.

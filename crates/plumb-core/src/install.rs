@@ -135,6 +135,26 @@ pub fn is_package_name(name: &str) -> bool {
         && name[name.len() - ext.len()..].eq_ignore_ascii_case(ext)
 }
 
+/// The game folder the final engine's installer registered: the App Paths entry of
+/// `Sims2EP9.exe` names the newest pack's folder, two levels under the game folder in the
+/// Ultimate Collection layout. `None` off Windows or without the entry.
+pub fn registered_game_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        let pack = registry::string(
+            registry::LOCAL_MACHINE,
+            r"Software\Microsoft\Windows\CurrentVersion\App Paths\Sims2EP9.exe",
+            "Path",
+        )?;
+        let pack = PathBuf::from(pack.trim().trim_end_matches('\\'));
+        pack.parent()?.parent().map(Path::to_path_buf)
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 /// The STR# language ID the game plays in, read as the game reads it
 /// (`docs/research/r3-game-language.md`): the installer language number `Language` under
 /// `HKLM\<game key>\1.0`, where the game key is the `Game Registry` value of the executable's

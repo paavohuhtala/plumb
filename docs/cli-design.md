@@ -68,8 +68,12 @@ plumb [--config <file>] [--db <file>] <command>
   mcp, lsp                           stdio proxies to the daemon
   dap                                to come
 
-  mods                               to come: user content
-    conflicts, merge
+  mods                               installs, profiles and their mods: Plumb Launcher's commands (--json on reads)
+    installs, profiles               this machine's installs; profiles with their install
+    list                             the packages a profile loads, in load order, with digests and duplicates
+    groups                           a profile's mods and the groups suggested among them
+    launch                           start the game on a profile
+    to come: place, install, uninstall, disable, enable, loading, dev, status, conflicts
 
   save [--json]                      working copies of neighbourhoods
     copy <hood>                      a new copy (--template <pack>)

@@ -8,6 +8,7 @@ pub mod game;
 pub mod index;
 pub mod lsp;
 pub mod lua;
+pub mod mods;
 pub mod package;
 pub mod project;
 pub mod resource;

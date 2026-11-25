@@ -15,6 +15,7 @@ plumb-api = { path = "crates/plumb-api" }
 plumb-core = { path = "crates/plumb-core" }
 plumb-debugger-protocol = { path = "crates/plumb-debugger-protocol" }
 plumb-db = { path = "crates/plumb-db" }
+plumb-mods = { path = "crates/plumb-mods" }
 plumb-resources = { path = "crates/plumb-resources" }
 plumb-save = { path = "crates/plumb-save" }
 plumb-server = { path = "crates/plumb-server" }
