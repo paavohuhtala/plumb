@@ -55,6 +55,10 @@ button { font: inherit; color: inherit; }
 .crumb { all: unset; cursor: pointer; font-size: 13px; color: var(--link); padding: 4px 8px; border-radius: 8px; }
 .crumb:hover { background: var(--sel); }
 .banner { display: flex; align-items: center; gap: 12px; padding: 9px 14px; background: var(--panel2); border-bottom: 1px solid var(--line-soft); font-size: 13px; flex: none; }
+.mods tr.svhead td { background: var(--panel2); }
+.mods tr[data-svrow] { cursor: pointer; }
+.mods tr[data-svrow]:hover td { background: var(--sel); }
+.chev { all: unset; cursor: pointer; display: inline-block; width: 22px; color: var(--muted); text-align: center; font-size: 15px; line-height: 1; }
 .nest { margin-bottom: 8px; }
 .nest .nh { display: flex; font-size: 13px; font-weight: 600; padding: 2px 0; }
 .nest .nh .sz { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 12px; }
@@ -241,6 +245,9 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
       <li>The launcher opens on the default profile, read in place: every mod loads as before and the list has no checkboxes. A bar above the list offers Manage mods…, whose dialog says exactly what moves.</li>
     </ul></article>
     <article class="note"><h2>Saves</h2><ul>
+      <li>Saves lists each save as a heading row over its neighbourhoods; a heading's arrow collapses or expands them. Play's arrow chooses the save to play, so rows have no Play.</li>
+      <li>A neighbourhood's detail pane shows its source, folder, families and lots, and the mods it uses with lots and Sims per mod. A save's shows its size, folder and mods in use across its neighbourhoods.</li>
+      <li>New save… and Import save… are in the toolbar. A save's menu has Add neighbourhood…, Rename…, Duplicate…, Copy to profile…, Show in folder and Delete save…, disabled for the save that is the game's own user folder. A neighbourhood's has Show in folder and Delete neighbourhood….</li>
       <li>Add neighbourhood… copies a neighbourhood into the save: one from the library or one of the game's own. A prefix that is taken gets a free one, so the same neighbourhood can be added twice.</li>
     </ul></article>
     <article class="note"><h2>Problems</h2><ul>
@@ -264,6 +271,7 @@ const PROFILES = [
   { id: "default", name: "Default", art: "linear-gradient(135deg,#ffb27a,#f2640f 60%,#b84a8a)", mods: 198,
     problems: [[1, "missing mesh"], [1, "patch has no effect"]], fresh: [[3, "Downloads folder"], [1, "modthesims.info"]], saves: [
     { name: "Main", hoods: "Pleasantview, Strangetown, Riverblossom Hills, Hollowmere", when: "Yesterday", real: true },
+    { name: "ACR test", hoods: "Pleasantview", when: "Last week" },
   ] },
   { id: "fresh", name: "Fresh start", art: "linear-gradient(135deg,#9be15d,#3fae8f 60%,#2b6f9e)", mods: 38, saves: [
     { name: "Legacy", hoods: "Hollowmere", when: "3 days ago" },
@@ -311,7 +319,7 @@ const MODS = [
     comps: [["Res/Lots overlay (3 packages)", "90 KB", true]], order: "Game content", conflicts: [], used: [] },
 ];
 
-let S = { screen: "work", profile: "default", tab: "mods", filter: "all", mod: "maidsfix", pkg: "SmarterMaids_Fix.package", sel: ["maidsfix"], sugSel: [0], toast: false, dialog: null, running: false, add: "idle", downloading: false, managed: true, win: 0, ai: "intro", aiAdded: false, mods: "none" };
+let S = { screen: "work", profile: "default", tab: "mods", filter: "all", mod: "maidsfix", pkg: "SmarterMaids_Fix.package", sel: ["maidsfix"], sugSel: [0], toast: false, svSel: "0.0", collapsed: [], dialog: null, running: false, add: "idle", downloading: false, managed: true, win: 0, ai: "intro", aiAdded: false, mods: "none" };
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -319,16 +327,18 @@ const prof = () => PROFILES.find(p => p.id === S.profile);
 const mod = () => MODS.find(m => m.id === S.mod) || (S.mod === "brickg" ? GROUPED : null);
 
 const SCREENS = [
-  ["mods", "Mods"], ["menu", "Mod menu"], ["profmenu", "Profile menu"], ["playmenu", "Play menu"], ["newprofile", "New profile"], ["manage", "Manage profiles"], ["order", "Load order"], ["problems", "Problems"], ["saves", "Saves"], ["hood", "Add neighbourhood"], ["add", "Add mods"], ["link", "Add from link"], ["downloading", "Downloading"], ["many", "Several mods"], ["manymenu", "Several mods: menu"], ["groupdlg", "Group dialog"], ["grouped", "Grouped"], ["suggested", "Suggested groups"], ["sugmany", "Several suggestions"], ["sugmenu", "Suggestion menu"], ["resolve", "Resolve conflict"], ["resolvefile", "Resolve file conflict"], ["usage", "Usage warning"], ["delete", "Delete mod"], ["first", "First start"], ["takeover", "Manage mods"], ["aiintro", "Suggest groups with AI"], ["aicopied", "AI: saved"], ["aiok", "AI: answer read"], ["aibad", "AI: no groups"], ["running", "Game running"],
+  ["mods", "Mods"], ["menu", "Mod menu"], ["profmenu", "Profile menu"], ["playmenu", "Play menu"], ["newprofile", "New profile"], ["manage", "Manage profiles"], ["order", "Load order"], ["problems", "Problems"], ["saves", "Saves"], ["savesfold", "Saves: collapsed"], ["savemenu", "Save menu"], ["hoodmenu", "Neighbourhood menu"], ["hood", "Add neighbourhood"], ["add", "Add mods"], ["link", "Add from link"], ["downloading", "Downloading"], ["many", "Several mods"], ["manymenu", "Several mods: menu"], ["groupdlg", "Group dialog"], ["grouped", "Grouped"], ["suggested", "Suggested groups"], ["sugmany", "Several suggestions"], ["sugmenu", "Suggestion menu"], ["resolve", "Resolve conflict"], ["resolvefile", "Resolve file conflict"], ["usage", "Usage warning"], ["delete", "Delete mod"], ["first", "First start"], ["takeover", "Manage mods"], ["aiintro", "Suggest groups with AI"], ["aicopied", "AI: saved"], ["aiok", "AI: answer read"], ["aibad", "AI: no groups"], ["running", "Game running"],
 ];
 function go(id) {
   S.dialog = null;
   if (id === "running") { S.running = !S.running; return render(); }
-  S.screen = "work"; S.managed = true; S.filter = "all"; S.downloading = false; S.sel = [S.mod]; S.sugSel = [0]; S.toast = false;
+  S.screen = "work"; S.managed = true; S.filter = "all"; S.downloading = false; S.sel = [S.mod]; S.sugSel = [0]; S.toast = false; S.collapsed = []; S.svSel = "0.0";
   if (["mods", "order", "problems", "saves"].includes(id)) { S.tab = id; }
   else if (id === "manage") { S.screen = "manage"; }
   else if (id === "profmenu" || id === "playmenu" || id === "newprofile") { S.tab = "mods"; S.dialog = id; S.mods = "none"; }
   else if (id === "hood") { S.tab = "saves"; S.dialog = "hood"; }
+  else if (id === "savesfold") { S.tab = "saves"; S.collapsed = [0]; S.svSel = "0"; }
+  else if (id === "savemenu" || id === "hoodmenu") { S.tab = "saves"; S.svSel = id === "savemenu" ? "0" : "0.1"; S.dialog = id; }
   else if (id === "resolve" || id === "resolvefile") { S.tab = "problems"; S.dialog = id; S.win = 0; }
   else if (id === "menu" || id === "usage" || id === "delete") { S.tab = "mods"; S.mod = "chairs"; S.sel = ["chairs"]; S.dialog = id; }
   else if (id === "many" || id === "manymenu" || id === "groupdlg") { S.tab = "mods"; S.mod = "brick"; S.sel = ["brick", "brickrc", "brickx"]; if (id !== "many") S.dialog = id; }
@@ -528,25 +538,49 @@ function problemsTab() {
     ${P.map(([s, t, d, a]) => `<div class="prob"><span class="${s === "bad" ? "bad-t" : s === "warn" ? "warn-t" : "muted"}">${s === "bad" ? ERR : s === "warn" ? WARN : "\u21c5"}</span><div class="txt"><b>${t}</b><span>${d}</span></div><div class="acts">${a}</div></div>`).join("")}</div>`;
 }
 
+const SAVES = [
+  { name: "Main", folder: "Documents\\EA Games\\The Sims 2 Ultimate Collection", size: "2.1 GB", real: true, used: [["Parlour chairs", "9 lots"], ["OldOakFloors", "8 lots"], ["Victorian Updo recolours", "4 Sims"]], usedMore: 24, hoods: [
+    { name: "Pleasantview", src: "Base game", dir: "N001", fam: 31, lots: 42, when: "Yesterday", used: [["Parlour chairs", "3 lots"], ["OldOakFloors", "6 lots"]], usedMore: 11 },
+    { name: "Hollowmere", src: "modthesims.info", dir: "N004", fam: 12, lots: 19, when: "Yesterday", used: [["Parlour chairs", "5 lots"], ["OldOakFloors", "2 lots"], ["Victorian Updo recolours", "4 Sims"]], usedMore: 6 },
+    { name: "Strangetown", src: "Base game", dir: "N002", fam: 24, lots: 31, when: "12 March", used: [["Parlour chairs", "1 lot"]], usedMore: 4 },
+    { name: "Riverblossom Hills", src: "Seasons", dir: "F001", fam: 18, lots: 27, when: "2 May 2023", used: [], usedMore: 0 },
+  ] },
+  { name: "ACR test", folder: "Plumb\\Launcher\\saves\\acr-test", size: "310 MB", used: [["ACR", "6 Sims"]], usedMore: 0, hoods: [
+    { name: "Pleasantview", src: "Base game", dir: "N001", fam: 9, lots: 25, when: "Last week", used: [["ACR", "6 Sims"]], usedMore: 0 },
+  ] },
+];
+
 function savesTab() {
-  const p = prof();
-  return `<div class="pane">
-    <div class="tools" style="padding:0;border:none"><span class="grow"></span><button class="btn">New save…</button><button class="btn">Import save…</button></div>
-    <div class="grid2">
-      <div class="box"><div class="bh"><b>Main</b><span class="muted">Documents</span><span class="grow"></span><div class="play"><button>Play</button></div></div>
-        <table><thead><tr><th>Neighbourhood</th><th>Families</th><th>Last saved</th></tr></thead><tbody>
-          <tr><td>Pleasantview</td><td class="num">31</td><td class="muted">Yesterday</td></tr>
-          <tr><td>Hollowmere</td><td class="num">12</td><td class="muted">Yesterday</td></tr>
-          <tr><td>Strangetown</td><td class="num">24</td><td class="muted">12 March</td></tr>
-          <tr><td>Riverblossom Hills</td><td class="num">18</td><td class="muted">2 May 2023</td></tr></tbody></table>
-        <div class="dacts" style="padding:10px 14px;margin:0"><button class="btn" data-dialog="hood">Add neighbourhood…</button><button class="btn" data-dialog="copy">Copy to profile…</button><button class="btn quiet">Show in folder</button></div></div>
-      <div class="box"><div class="bh"><b>Mods in use</b></div>
-        <table><thead><tr><th>Mod</th><th>Used by</th></tr></thead><tbody>
-          <tr><td>Parlour chairs</td><td class="muted">9 lots</td></tr>
-          <tr><td>OldOakFloors</td><td class="muted">8 lots</td></tr>
-          <tr><td>Victorian Updo recolours</td><td class="muted">4 Sims</td></tr>
-          <tr><td class="muted">24 more</td><td></td></tr></tbody></table></div>
-    </div></div>`;
+  const rows = SAVES.map((sv, si) => {
+    const open = !S.collapsed.includes(si);
+    const head = `<tr data-svrow="${si}" aria-selected="${S.svSel === `${si}`}" class="svhead">
+      <td class="c-name" style="padding-left:10px"><button class="chev" data-chev="${si}" aria-expanded="${open}" aria-label="${open ? "Collapse" : "Expand"} ${esc(sv.name)}"><svg width="12" height="12" viewBox="0 0 12 12" style="transform:rotate(${open ? 0 : -90}deg)"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><b>${esc(sv.name)}</b></td>
+      <td class="c-comp">${sv.hoods.reduce((a, h) => a + h.fam, 0)}</td><td class="c-comp">${sv.hoods.reduce((a, h) => a + h.lots, 0)}</td><td class="c-tags">${esc(sv.hoods[0].when)}</td></tr>`;
+    const hoods = open ? sv.hoods.map((h, hi) => `<tr data-svrow="${si}.${hi}" aria-selected="${S.svSel === `${si}.${hi}`}">
+      <td class="c-name" style="padding-left:40px">${esc(h.name)}</td><td class="c-comp">${h.fam}</td><td class="c-comp">${h.lots}</td><td class="c-tags">${esc(h.when)}</td></tr>`).join("") : "";
+    return head + hoods;
+  }).join("");
+  return `<div class="split"><div class="listcol">
+    <div class="tools"><div class="field">⌕ <input placeholder="Search neighbourhoods"></div><span class="grow"></span><button class="btn">New save…</button><button class="btn">Import save…</button></div>
+    <div class="scrollpane"><table class="mods"><thead><tr><th style="padding-left:14px">Neighbourhood</th><th class="c-comp">Families</th><th class="c-comp">Lots</th><th>Last saved</th></tr></thead><tbody>${rows}</tbody></table></div>
+  </div>${saveDetail()}</div>`;
+}
+
+function usedTable(used, more) {
+  if (!used.length) return `<div style="font-size:13px">None detected.</div>`;
+  return `<table class="ovr"><thead><tr><th>Mod</th><th>Uses</th></tr></thead><tbody>${used.map(([m, u]) => `<tr><td style="max-width:none">${esc(m)}</td><td>${esc(u)}</td></tr>`).join("")}${more ? `<tr class="muted"><td>${more} more</td><td></td></tr>` : ""}</tbody></table>`;
+}
+function saveDetail() {
+  const [si, hi] = S.svSel.split(".").map(Number), sv = SAVES[si];
+  if (hi === undefined || Number.isNaN(hi)) {
+    return `<aside class="detail"><div class="dsec"><div class="dtitle"><h2>${esc(sv.name)}</h2></div>
+      <dl class="kv" style="margin-top:8px;grid-template-columns:120px 1fr"><dt>Neighbourhoods</dt><dd>${sv.hoods.length}</dd><dt>Size</dt><dd>${sv.size}</dd><dt>Folder</dt><dd style="overflow-wrap:anywhere">${esc(sv.folder)}</dd></dl></div>
+      <div class="dsec"><h3 class="sh">Mods in use</h3>${usedTable(sv.used, sv.usedMore)}</div></aside>`;
+  }
+  const h = sv.hoods[hi];
+  return `<aside class="detail"><div class="dsec"><div class="dtitle"><h2>${esc(h.name)}</h2></div>
+    <dl class="kv" style="margin-top:8px"><dt>Save</dt><dd>${esc(sv.name)}</dd><dt>Source</dt><dd>${esc(h.src)}</dd><dt>Folder</dt><dd class="mono">${h.dir}</dd><dt>Families</dt><dd>${h.fam}</dd><dt>Lots</dt><dd>${h.lots}</dd></dl></div>
+    <div class="dsec"><h3 class="sh">Mods in use</h3>${usedTable(h.used, h.usedMore)}</div></aside>`;
 }
 
 function work() {
@@ -568,6 +602,12 @@ function dialog() {
     return `<div class="menu" style="left:330px;top:372px"><div>Open page</div><div>Show in folder</div><div>Show in load order</div><hr>
       <div>Rename…</div><div>Tags…</div><div>Add requirement…</div><hr>
       <div>Add to mod…</div><div>Ungroup</div><hr><div>Disable</div><div data-dialog="delete">Delete…</div></div>`;
+  }
+  if (S.dialog === "savemenu") {
+    return `<div class="menu" style="left:120px;top:150px"><div data-dialog="hood">Add neighbourhood…</div><hr><div>Rename…</div><div>Duplicate…</div><div data-dialog="copy">Copy to profile…</div><div>Show in folder</div><hr><div class="muted" title="This save is the game's own user folder">Delete save…</div></div>`;
+  }
+  if (S.dialog === "hoodmenu") {
+    return `<div class="menu" style="left:150px;top:205px"><div>Show in folder</div><hr><div>Delete neighbourhood…</div></div>`;
   }
   if (S.dialog === "manymenu") {
     return `<div class="menu" style="left:330px;top:150px"><div data-dialog="groupdlg">Group 3 mods…</div><hr><div data-dialog="ai">Suggest groups with AI…</div><hr><div>Enable</div><div>Disable</div><hr><div>Delete 3 mods…</div></div>`;
@@ -712,7 +752,7 @@ function dialog() {
 }
 
 function render() {
-  const isDlg = ["usage", "menu", "manymenu", "groupdlg", "sugmenu", "resolve", "resolvefile", "hood", "profmenu", "playmenu", "newprofile", "delete", "takeover"];
+  const isDlg = ["savemenu", "hoodmenu", "usage", "menu", "manymenu", "groupdlg", "sugmenu", "resolve", "resolvefile", "hood", "profmenu", "playmenu", "newprofile", "delete", "takeover"];
   $("#screens").innerHTML = SCREENS.map(([id, l]) => {
     const on = id === "running" ? S.running
       : id === "manage" ? S.screen === "manage" && !S.dialog
@@ -741,7 +781,7 @@ document.addEventListener("change", e => {
   if (e.target.matches("[data-filter]")) { S.filter = e.target.value; render(); }
 });
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-screen],[data-go],[data-open],[data-back],[data-tab],[data-tog],[data-sug],[data-untoast],[data-mod],[data-dialog],[data-close],[data-add],[data-pkg],[data-win],[data-ai],[data-pm]");
+  const t = e.target.closest("[data-screen],[data-go],[data-open],[data-back],[data-tab],[data-tog],[data-sug],[data-chev],[data-svrow],[data-untoast],[data-mod],[data-dialog],[data-close],[data-add],[data-pkg],[data-win],[data-ai],[data-pm]");
   if (!t) { if (S.dialog && ["menu", "profmenu", "playmenu"].includes(S.dialog)) { S.dialog = null; render(); } return; }
   if (t.dataset.screen) return go(t.dataset.screen);
   if (t.dataset.go) return go(t.dataset.go);
@@ -751,6 +791,8 @@ document.addEventListener("click", e => {
   if (t.dataset.add) { S.add = t.dataset.add; return render(); }
   if (t.dataset.pm) { S.mods = t.dataset.pm; return render(); }
   if (t.hasAttribute("data-untoast")) { S.toast = false; S.mod = "brick"; S.sel = ["brick", "brickrc", "brickx"]; return render(); }
+  if (t.dataset.chev) { const i = +t.dataset.chev; S.collapsed = S.collapsed.includes(i) ? S.collapsed.filter(x => x !== i) : [...S.collapsed, i]; return render(); }
+  if (t.dataset.svrow) { S.svSel = t.dataset.svrow; return render(); }
   if (t.dataset.sug) { const i = +t.dataset.sug; S.sugSel = e.ctrlKey ? (S.sugSel.includes(i) ? S.sugSel.filter(x => x !== i) : [...S.sugSel, i]) : [i]; return render(); }
   if (t.dataset.tog) {
     const m = MODS.find(x => x.id === t.dataset.tog);
