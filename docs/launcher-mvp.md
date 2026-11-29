@@ -149,7 +149,7 @@ The daemon, when running, is one per machine, serves every install and profile, 
 
 ## Not in the MVP
 
-The library, mods and parts, *Manage mods*, saves beyond a dev profile's own neighbourhoods, *Copy to profile…*, dev profiles beyond one per project, rules beyond placement, conflicts, downloads, found files and grouping, and any player UI. All of these are in the [full design](mod-manager-design.md).
+The library, mods and parts, importing the default profile, saves beyond a dev profile's own neighbourhoods, *Copy to profile…*, dev profiles beyond one per project, rules beyond placement, conflicts, downloads, found files and grouping, and any player UI. All of these are in the [full design](mod-manager-design.md).
 
 ## Open questions
 

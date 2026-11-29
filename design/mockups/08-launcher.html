@@ -167,6 +167,32 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
 .thumb { width: 34px; height: 34px; border-radius: 8px; flex: none; display: grid; place-items: center; font-size: 17px; }
 
 /* Dialogs */
+/* First start: no header row until a profile exists. The splash stays dark in both themes. */
+.app.bare { grid-template-rows: 1fr; }
+.first { display: grid; place-items: center; padding: 24px; overflow: auto; }
+.first .card { width: 600px; display: flex; flex-direction: column; gap: 16px; }
+.first h2 { font-family: var(--label); font-size: 20px; font-weight: 600; margin: 0; }
+.first p { margin: 0; color: var(--muted); }
+.pathrow { display: flex; gap: 8px; align-items: center; }
+.pathrow .field { flex: 1; min-width: 0; }
+.hint { font-size: 12.5px; margin-top: 4px; }
+.splash { background: #1f1a2c; color: #eeedf7; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; }
+.splash img { width: 620px; max-width: 80%; border-radius: 8px; }
+.splash .prog { width: 360px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: #a9a4c8; }
+.splash .bar { height: 4px; border-radius: 4px; background: #3c3660; overflow: hidden; }
+.splash .bar i { display: block; height: 100%; background: #ff8a3d; }
+.how { display: grid; grid-template-columns: 30px 1fr; gap: 14px 12px; }
+.how .ic { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--sel); color: var(--accent); font-size: 15px; }
+.how b { display: block; font-size: 14px; }
+.wl { margin: 2px 0 0; padding-left: 18px; color: var(--muted); font-size: 13.5px; }
+.wl li { margin: 2px 0; }
+.how span { color: var(--muted); font-size: 13.5px; }
+.flow3 { display: grid; grid-template-columns: 1fr 22px 1fr 22px 1fr; align-items: stretch; }
+.flow3 .st { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 10px 12px; font-size: 13px; }
+.flow3 .st b { display: block; font-size: 13px; margin-bottom: 2px; }
+.flow3 .st span { color: var(--muted); font-size: 12.5px; }
+.flow3 .ar { display: grid; place-items: center; color: var(--muted); }
+.sent { font-family: var(--code); font-size: 11px; line-height: 1.6; background: var(--panel2); border: 1px solid var(--line-soft); border-radius: 10px; padding: 8px 10px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .scrim { position: absolute; inset: 0; background: rgba(20, 16, 40, .35); display: grid; place-items: center; z-index: 10; }
 .dialog { width: 620px; max-height: 620px; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,.3), inset 0 1px 0 var(--gloss); overflow: hidden; }
 .dialog.wide { width: 780px; }
@@ -192,7 +218,13 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
 /* Context menu */
 .menu { position: absolute; z-index: 9; min-width: 210px; padding: 5px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px var(--shade), inset 0 1px 0 var(--gloss); font-size: 13px; }
 .menu div { padding: 5px 10px; border-radius: 6px; }
-.menu div:hover { background: var(--sel); }
+.menu div { cursor: default; user-select: none; }
+.menu div:hover, .menu div.hi { background: var(--sel); }
+.menu div[aria-disabled="true"] { color: var(--muted); opacity: .6; }
+.menu div[aria-disabled="true"]:hover { background: none; }
+.app { user-select: none; }
+.app input, .app .mono { user-select: text; }
+.screens .pbtn input { accent-color: var(--accent); margin: 0 4px 0 0; vertical-align: -1px; }
 .menu hr { border: none; border-top: 1px solid var(--line-soft); margin: 4px 0; }
 
 /* Notes */
@@ -208,9 +240,15 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
   <header class="page-head">
     <div>
       <h1>Plumb Launcher</h1>
-      <p>Profiles, saves and mods for players. Click through the window: the profile name opens the profile menu, rows open their mod (Ctrl-click selects several), checkboxes enable or disable mods in the profile.</p>
+      <p>A clickable prototype. Right-click rows, cards and rules for their menus, or select one and press the Menu key. Ctrl- and Shift-click select several mods. Edits can be undone with Undo in the status bar or Ctrl+Z. Actions not drawn yet say so in the status bar.</p>
     </div>
-    <nav class="screens" id="screens"></nav>
+    <nav class="screens" aria-label="Variants">
+      <button class="pbtn" data-variant="managed">Managed</button><button class="pbtn" data-variant="first">First start</button><button class="pbtn" data-variant="notfound">First start, game not found</button>
+      <label class="pbtn"><input type="checkbox" data-cli checked> Claude Code installed</label>
+      <label class="pbtn"><input type="checkbox" data-running> Game running</label>
+      <select class="pbtn" data-theme aria-label="Theme"><option value="auto">Theme: system</option><option value="light">Light</option><option value="dark">Dark</option></select>
+      <button class="pbtn" data-reset>Reset</button>
+    </nav>
   </header>
   <div class="scroller"><div class="app" id="app"></div></div>
   <section class="notes">
@@ -238,11 +276,17 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
       <li>Rows are selected with click, Ctrl and Shift; the checkbox only says whether a mod is enabled. With several mods selected, the detail pane lists them, each mod a heading over its packages, with Group 3 mods…. The row menu has it too, with Enable, Disable and Delete.</li>
       <li>A part keeps the name and tags it had as a mod, so Ungroup gives them back.</li>
       <li>Suggested groups is a tab of its own, shown while there are suggestions. Accept group in the detail pane or the row menu makes a suggestion a mod; with several selected, Accept 3 groups makes each its own mod. Dismiss keeps one away. The tab goes when the last is handled.</li>
-      <li>Suggest groups with AI… is a button in the Mods toolbar and in the selection's menu. It covers the selected mods, or with no selection every mod with a single package. The dialog says what it does and what is sent. Save instructions… writes one Markdown file and reveals the next steps; Paste answer reads the clipboard and lists the groups found. Add suggestions adds them to Suggested groups with the reason AI answer.</li>
+      <li>Suggest groups with AI… is a button in the Mods toolbar and in the selection's menu. It covers the selected mods, or with no selection every mod with a single package.</li>
+      <li>The first time, the dialog explains the three steps with a diagram and shows real lines of what is sent. How it works brings that back later.</li>
+      <li>Save instructions… writes one Markdown file and reveals the next steps; Paste answer reads the clipboard and lists the groups found. Add suggestions adds them to Suggested groups with the reason AI answer.</li>
+      <li>With Claude Code on the PATH, Run with Claude Code does the three steps. The first run asks, showing the command and the account it uses. Settings can revoke the approval.</li>
       <li>Edits to the launcher's own records (grouping, names, tags, enabling, rules, dismissing) can be undone with Ctrl+Z; the notice after an action has Undo. Delete… deletes files and says it can't be undone.</li>
     </ul></article>
     <article class="note"><h2>First start</h2><ul>
-      <li>The launcher opens on the default profile, read in place: every mod loads as before and the list has no checkboxes. A bar above the list offers Manage mods…, whose dialog says exactly what moves.</li>
+      <li>The installer's registry entry and the Documents user folder find the game. When they don't, Find The Sims 2 asks for the game folder and the user folder, each with a hint that checks it, before anything is read.</li>
+      <li>The splash shows while the packages are read, for at least 2 seconds. On later starts it shows only when reading takes longer than about half a second.</li>
+      <li>Welcome says what the launcher is for, in three parts: profiles, the mod library, load order and conflicts. It shows once.</li>
+      <li>Import your game brings the current mods and saves in as a profile, named on the page. Skip opens the game as it is: read-only, with Import… in a bar above the Mods list and Import game… in the profile menu.</li>
     </ul></article>
     <article class="note"><h2>Saves</h2><ul>
       <li>Saves lists each save as a heading row over its neighbourhoods; a heading's arrow collapses or expands them. Play's arrow chooses the save to play, so rows have no Play.</li>
@@ -260,14 +304,14 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
     </ul></article>
     <article class="note"><h2>Safety</h2><ul>
       <li>Disabling a mod that saves use warns with what uses it, and still allows it. The sentence about lots losing objects shows only when lots use the mod.</li>
-      <li>First start reads only. Taking over is its own step, says exactly what moves, and can be undone with Restore.</li>
+      <li>First start reads only. Importing is its own step, says what changes, and can be undone with Restore in Settings.</li>
       <li>Delete… removes a mod's files from the library and names the profiles it is enabled in first.</li>
     </ul></article>
   </section>
 </div>
 
 <script>
-const PROFILES = [
+let PROFILES = [
   { id: "default", name: "Default", art: "linear-gradient(135deg,#ffb27a,#f2640f 60%,#b84a8a)", mods: 198,
     problems: [[1, "missing mesh"], [1, "patch has no effect"]], fresh: [[3, "Downloads folder"], [1, "modthesims.info"]], saves: [
     { name: "Main", hoods: "Pleasantview, Strangetown, Riverblossom Hills, Hollowmere", when: "Yesterday", real: true },
@@ -284,7 +328,7 @@ const PROFILES = [
 
 const WARN = "\u26A0\uFE0E", ERR = "\u2716\uFE0E";
 const ICON = { gameplay: "⚙", patch: "✚", hair: "✂", clothing: "👗", objects: "🪑", build: "🧱", recolour: "🎨", lot: "🏠" };
-const MODS = [
+let MODS = [
   { id: "cep", name: "Color Enable Package", tags: ["objects", "overrides game"], comp: "3/3", on: true, art: "linear-gradient(135deg,#cfd6e6,#8e9bb8)", src: "modthesims.info", author: "Numenor, RGiles",
     comps: [["_EnableColorOptionsGMND.package", "1.2 MB", true], ["_EnableColorOptionsMMAT.package (base game overlay)", "180 KB", true], ["zCEP-EXTRA (25 packages)", "2.2 MB", true]],
     order: [], conflicts: [], used: [] },
@@ -319,178 +363,29 @@ const MODS = [
     comps: [["Res/Lots overlay (3 packages)", "90 KB", true]], order: "Game content", conflicts: [], used: [] },
 ];
 
-let S = { screen: "work", profile: "default", tab: "mods", filter: "all", mod: "maidsfix", pkg: "SmarterMaids_Fix.package", sel: ["maidsfix"], sugSel: [0], toast: false, svSel: "0.0", collapsed: [], dialog: null, running: false, add: "idle", downloading: false, managed: true, win: 0, ai: "intro", aiAdded: false, mods: "none" };
-
-const $ = (s, r = document) => r.querySelector(s);
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const prof = () => PROFILES.find(p => p.id === S.profile);
-const mod = () => MODS.find(m => m.id === S.mod) || (S.mod === "brickg" ? GROUPED : null);
-
-const SCREENS = [
-  ["mods", "Mods"], ["menu", "Mod menu"], ["profmenu", "Profile menu"], ["playmenu", "Play menu"], ["newprofile", "New profile"], ["manage", "Manage profiles"], ["order", "Load order"], ["problems", "Problems"], ["saves", "Saves"], ["savesfold", "Saves: collapsed"], ["savemenu", "Save menu"], ["hoodmenu", "Neighbourhood menu"], ["hood", "Add neighbourhood"], ["add", "Add mods"], ["link", "Add from link"], ["downloading", "Downloading"], ["many", "Several mods"], ["manymenu", "Several mods: menu"], ["groupdlg", "Group dialog"], ["grouped", "Grouped"], ["suggested", "Suggested groups"], ["sugmany", "Several suggestions"], ["sugmenu", "Suggestion menu"], ["resolve", "Resolve conflict"], ["resolvefile", "Resolve file conflict"], ["usage", "Usage warning"], ["delete", "Delete mod"], ["first", "First start"], ["takeover", "Manage mods"], ["aiintro", "Suggest groups with AI"], ["aicopied", "AI: saved"], ["aiok", "AI: answer read"], ["aibad", "AI: no groups"], ["running", "Game running"],
+const PAGE_FILES = [
+  [true, "WickerChair.package", "12 March 2009", "420 KB"],
+  [true, "WickerTable.package", "12 March 2009", "510 KB"],
+  [false, "WickerChair_mesh_only.package", "12 March 2009", "300 KB"],
+  [true, "Wicker_Recolours_A.zip", "2 April 2009", "1.6 MB"],
+  [true, "Wicker_Recolours_B.zip", "2 April 2009", "1.5 MB"],
+  [false, "WickerChair_old_v1.zip", "3 January 2009", "380 KB"],
 ];
-function go(id) {
-  S.dialog = null;
-  if (id === "running") { S.running = !S.running; return render(); }
-  S.screen = "work"; S.managed = true; S.filter = "all"; S.downloading = false; S.sel = [S.mod]; S.sugSel = [0]; S.toast = false; S.collapsed = []; S.svSel = "0.0";
-  if (["mods", "order", "problems", "saves"].includes(id)) { S.tab = id; }
-  else if (id === "manage") { S.screen = "manage"; }
-  else if (id === "profmenu" || id === "playmenu" || id === "newprofile") { S.tab = "mods"; S.dialog = id; S.mods = "none"; }
-  else if (id === "hood") { S.tab = "saves"; S.dialog = "hood"; }
-  else if (id === "savesfold") { S.tab = "saves"; S.collapsed = [0]; S.svSel = "0"; }
-  else if (id === "savemenu" || id === "hoodmenu") { S.tab = "saves"; S.svSel = id === "savemenu" ? "0" : "0.1"; S.dialog = id; }
-  else if (id === "resolve" || id === "resolvefile") { S.tab = "problems"; S.dialog = id; S.win = 0; }
-  else if (id === "menu" || id === "usage" || id === "delete") { S.tab = "mods"; S.mod = "chairs"; S.sel = ["chairs"]; S.dialog = id; }
-  else if (id === "many" || id === "manymenu" || id === "groupdlg") { S.tab = "mods"; S.mod = "brick"; S.sel = ["brick", "brickrc", "brickx"]; if (id !== "many") S.dialog = id; }
-  else if (id === "grouped") { S.tab = "mods"; S.mod = "brickg"; S.sel = ["brickg"]; S.toast = true; }
-  else if (id === "add" || id === "link") { S.tab = "mods"; S.dialog = "add"; S.add = id === "link" ? "page" : "idle"; }
-  else if (id === "downloading") { S.tab = "mods"; S.downloading = true; S.mod = "parlourdl"; }
-  else if (id === "suggested") { S.tab = "suggested"; S.sugSel = [0]; }
-  else if (id === "sugmany" || id === "sugmenu") { S.tab = "suggested"; S.sugSel = [0, 1, 3]; if (id === "sugmenu") S.dialog = id; }
-  else if (id === "first" || id === "takeover") { S.tab = "mods"; S.managed = false; S.mod = "acr"; if (id === "takeover") S.dialog = "takeover"; }
-  else if (id.startsWith("ai")) { S.tab = "mods"; S.dialog = "ai"; S.ai = id.slice(2); S.aiAdded = false; }
-  render();
-}
 
-function playButton() {
-  const p = prof(), many = p.saves.length > 1, why = S.running ? 'disabled title="The game is running"' : "";
-  return `<div class="play"><button ${why || 'title="Play the save last played"'}>${S.running ? "Playing" : "Play"} <span style="font-weight:500;opacity:.85">${esc(p.saves[0].name)}</span></button>${many ? `<button data-dialog="playmenu" ${why || 'title="Choose a save"'}>▾</button>` : ""}</div>`;
-}
-function titlebar() {
-  const p = prof();
-  if (S.screen === "manage")
-    return `<div class="titlebar"><button class="crumb" data-back>‹ Back</button><h2 class="hd">Profiles</h2><span class="grow"></span><button class="btn" data-dialog="newprofile">New profile…</button></div>`;
-  const t = [["mods", "Mods", String(MODS.length + 200)], ["order", "Load order", S.managed ? "641" : "672"], ["saves", "Saves", String(p.saves.length)], ["problems", "Problems", "2", "warn-t"], ["suggested", "Suggested groups", String(S.aiAdded ? 68 : 30)]];
-  const tabs = `<div class="htabs" role="tablist">${t.map(([id, l, n, c]) => `<button role="tab" data-tab="${id}" aria-selected="${S.tab === id}">${l}<span class="n ${c || ""}">${c ? WARN + " " : ""}${n}</span></button>`).join("")}</div>`;
-  return `<div class="titlebar"><button class="picker" data-dialog="profmenu">${esc(p.name)} <span class="muted">▾</span></button>${tabs}<span class="grow"></span>
-    <button class="btn" data-dialog="add">Add mods</button>${playButton()}</div>`;
-}
-function statusbar() {
-  const p = prof();
-  const left = S.running
-    ? `<span><span class="dot live"></span>Game running: ${esc(p.name)}, ${esc(p.saves[0].name)}</span><span class="warn-t">1 change applies when the game closes</span>`
-    : `<span><span class="dot"></span>Game not running</span>`;
-  const toast = S.toast ? `<span class="ok-t">✔︎</span><span>Grouped 3 mods as brick_walls_set</span><button class="lk" data-untoast>Undo</button>` : "";
-  const dl = S.downloading ? `<span>Downloading Parlour chairs: 2.1 of 4.0 MB</span>` : "";
-  return `<div class="status">${left}${dl}${toast}<span class="grow"></span><span>The Sims 2 Ultimate Collection</span></div>`;
-}
-
-function manage() {
-  const sum = a => (a || []).reduce((n, [c]) => n + c, 0);
-  const rows = PROFILES.map(p => `
-    <tr data-prof="${p.id}" aria-selected="${p.id === S.profile}" title="Double-click to open">
-      <td class="c-name" style="padding-left:14px"><b>${esc(p.name)}</b>${p.dev ? `<span class="v">Dev</span>` : ""}</td>
-      <td class="c-comp">${p.mods}</td><td class="c-comp">${p.saves.length}</td>
-      <td class="c-tags">${esc(p.saves[0].when)}</td>
-      <td class="c-comp">${sum(p.problems) ? `<span class="warn-t">${WARN} ${sum(p.problems)}</span>` : ""}</td>
-      <td class="c-comp" style="padding-right:14px">${sum(p.fresh) || ""}</td>
-    </tr>`).join("");
-  return `<div class="body"><div class="scrollpane"><table class="mods"><thead><tr><th style="padding-left:14px">Profile ▴</th><th class="c-comp">Enabled</th><th class="c-comp">Saves</th><th>Last played</th><th class="c-comp">Problems</th><th class="c-comp" style="padding-right:14px">New</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
-}
-
-const SUGGESTED = [
-  ["Parlour chairs", "Same folder", "Downloads/ivyrow", 4, ["ParlourChair.package", "ParlourArmchair.package", "ParlourChair_RecolourA.package", "ParlourChair_RecolourB.package"]],
-  ["brick_walls_set", "Shared prefix", "brick_walls_set", 2, ["brick_walls_set.package", "brick_walls_set_recolours.package"]],
-  ["OldOakFloors", "Same folder", "Downloads/Build/Floors", 8, ["OldOakFloor_01.package", "OldOakFloor_02.package", "…"]],
-  ["Cottage windows", "Shared prefix", "CottageWindow_", 3, ["CottageWindow_1tile.package", "CottageWindow_2tile.package", "CottageWindow_Recolours.package"]],
-  ["Bonus Content/Cars", "Same folder", "Downloads/Bonus Content/Cars", 11, ["CarOwnable_FordEdge.package", "CarOwnable_FordEdgeMatles.package", "…"]],
+const files = (prefix, n, size) => Array.from({ length: n }, (_, i) => [`${prefix}${String(i + 1).padStart(2, "0")}.package`, size]);
+let SUG = [
+  { name: "brick_walls_set", reason: "Shared prefix", v: "brick_walls_set", mods: ["brick", "brickrc"] },
+  { name: "Victorian bath set", reason: "Same folder", v: "Downloads/Bath/Victorian", tags: ["objects"], files: [["VictorianTub.package", "380 KB"], ["VictorianSink.package", "290 KB"], ["VictorianToilet.package", "210 KB"], ["VictorianMirror.package", "120 KB"], ["VictorianTub_recolours.package", "640 KB"]] },
+  { name: "Garden lanterns", reason: "Shared prefix", v: "GardenLantern_", tags: ["objects"], files: [["GardenLantern_Post.package", "150 KB"], ["GardenLantern_Wall.package", "140 KB"], ["GardenLantern_Hanging.package", "160 KB"]] },
+  { name: "Cobblestone paths", reason: "Shared prefix", v: "cobble_path_", tags: ["build"], files: [["cobble_path_grey.package", "90 KB"], ["cobble_path_red.package", "92 KB"], ["cobble_path_moss.package", "95 KB"], ["cobble_path_sand.package", "91 KB"]] },
 ];
-function sugRows() {
-  const ai = S.aiAdded ? [["Lace formal dresses", "AI answer", "", 3, []], ["Maple kitchen", "AI answer", "", 9, []], ["Garden fences", "AI answer", "", 5, []]] : [];
-  return [...ai, ...SUGGESTED];
-}
+const AI_SUG = [
+  { name: "Lace formal dresses", reason: "AI answer", v: "", tags: ["clothing"], files: files("lacedress_", 3, "1.2 MB") },
+  { name: "Maple kitchen", reason: "AI answer", v: "", tags: ["objects"], files: files("MapleKitchen_", 9, "240 KB") },
+  { name: "Garden fences", reason: "AI answer", v: "", tags: ["build"], files: files("fence_garden_", 5, "80 KB") },
+];
 
-function filterSelect() {
-  const o = [["all", "All mods"], ["on", "Enabled"], ["off", "Disabled"], ["new", "New"], ["problems", "With problems"]];
-  return `<select class="sel" data-filter>${o.filter(([v]) => S.managed || !["on", "off"].includes(v)).map(([v, l]) => `<option value="${v}" ${S.filter === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
-}
-
-function modsTab() {
-  const banner = S.managed ? "" : `<div class="banner"><span>Mods load from the Downloads folder, as before. Profiles and load order rules need them in the library.</span><span class="grow"></span><button class="btn" data-dialog="takeover">Manage mods…</button></div>`;
-  const list = [...MODS, ...(S.downloading ? [DL] : []), ...(S.toast ? [GROUPED] : [])].filter(m => (S.managed || m.id !== "nn") && !(S.downloading && m.id === "chairs") && !(S.toast && ["brick", "brickrc", "brickx"].includes(m.id)));
-  const rows = list.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" })).map(m => `
-    <tr data-mod="${m.id}" aria-selected="${S.sel.includes(m.id)}" class="${m.on || !S.managed ? "" : "off"}">
-      ${S.managed ? `<td class="c-chk"><input type="checkbox" ${m.on ? "checked" : ""} data-tog="${m.id}" aria-label="Enabled in ${esc(prof().name)}"></td>` : ""}
-      <td class="c-name" ${S.managed ? "" : 'style="padding-left:14px"'}><b>${esc(m.name)}</b>${m.ver ? `<span class="v">${esc(m.ver)}</span>` : ""}</td>
-      <td class="c-tags">${m.tags.join(", ")}</td>
-      <td class="c-flag">${m.dl ? `<span class="muted">Downloading 2 of 4</span>` : m.warn ? `<span class="${/mesh/i.test(m.warn) ? "bad-t" : "warn-t"}">${/mesh/i.test(m.warn) ? ERR : WARN} ${esc(m.warn)}</span>` : m.fresh ? "New" : ""}</td>
-      <td class="c-comp" title="Parts enabled">${m.comp}</td>
-    </tr>`).join("");
-  return `<div class="split"><div class="listcol">${banner}
-      <div class="tools"><div class="field">⌕ <input placeholder="Search mods, files, creators"></div>
-        <select class="sel"><option>All tags</option><option>gameplay</option><option>hair</option><option>objects</option><option>build</option><option>recolour</option><option>patch</option><option>overrides game</option></select>
-        ${filterSelect()}
-        <span class="grow"></span><button class="btn" data-dialog="ai" title="${S.sel.length > 1 ? `The ${S.sel.length} selected mods` : "All mods with a single package"}">Suggest groups with AI…</button>
-        ${S.managed ? `<span class="count" style="margin-left:0">Enabled <b style="color:var(--text)">198</b></span>` : ""}</div>
-      <div class="scrollpane"><table class="mods"><thead><tr>${S.managed ? `<th class="c-chk" title="Enabled in this profile"></th>` : ""}<th ${S.managed ? "" : 'style="padding-left:14px"'}>Mod ▴</th><th>Tags</th><th></th><th class="c-comp">Parts</th></tr></thead><tbody>${rows}
-        <tr>${S.managed ? "<td></td>" : ""}<td colspan="4" class="muted" ${S.managed ? "" : 'style="padding-left:14px"'}>200 more</td></tr></tbody></table></div>
-    </div>${S.sel.length > 1 ? modsManyDetail() : detail()}</div>`;
-}
-
-function suggestedTab() {
-  const rows = sugRows();
-  return `<div class="split"><div class="listcol">
-    <div class="tools"><div class="field">⌕ <input placeholder="Search suggestions, files"></div></div>
-    <div class="scrollpane"><table class="mods"><thead><tr><th style="padding-left:14px">Mod ▴</th><th>Reason</th><th class="c-comp" style="padding-right:14px">Packages</th></tr></thead><tbody>
-      ${rows.map(([nm, r, v, c], i) => `<tr data-sug="${i}" aria-selected="${S.sugSel.includes(i)}"><td class="c-name" style="padding-left:14px"><b>${esc(nm)}</b></td><td class="c-tags">${r}${r === "Shared prefix" ? ` <span class="mono" style="font-size:11px">${esc(v)}</span>` : ""}</td><td class="c-comp" style="padding-right:14px">${c}</td></tr>`).join("")}
-      <tr><td colspan="3" class="muted" style="padding-left:14px">${(S.aiAdded ? 68 : 30) - rows.length} more</td></tr></tbody></table></div>
-  </div>${S.sugSel.length > 1 ? sugManyDetail(S.sugSel.map(i => rows[i])) : sugDetail(rows[S.sugSel[0]])}</div>`;
-}
-
-// Several selected items: a nested list, one heading per item, one package per line.
-function nested(groups) {
-  return groups.map(([h, files]) => `<div class="nest"><div class="nh">${esc(h)}<span class="sz">${files.length}</span></div>${files.map(f => `<div class="nf">${esc(f)}</div>`).join("")}</div>`).join("");
-}
-function sugManyDetail(list) {
-  const pk = list.reduce((a, r) => a + r[3], 0);
-  return `<aside class="detail"><div class="dsec"><div class="dtitle"><h2>${list.length} suggested groups</h2></div>
-    <dl class="kv" style="margin-top:8px"><dt>Packages</dt><dd>${pk}</dd></dl>
-    <div class="dacts"><button class="btn">Accept ${list.length} groups</button></div></div>
-    <div class="dsec">${nested(list.map(([nm, , , , files]) => [nm, files]))}</div></aside>`;
-}
-function modsManyDetail() {
-  const ms = S.sel.map(id => MODS.find(m => m.id === id));
-  const pk = ms.reduce((a, m) => a + m.comps.length, 0);
-  return `<aside class="detail"><div class="dsec"><div class="dtitle"><h2>${ms.length} mods</h2></div>
-    <dl class="kv" style="margin-top:8px"><dt>Packages</dt><dd>${pk}</dd><dt>Enabled</dt><dd>${ms.filter(m => m.on).length} of ${ms.length}</dd></dl>
-    <div class="dacts"><button class="btn" data-dialog="groupdlg">Group ${ms.length} mods…</button></div></div>
-    <div class="dsec">${nested(ms.map(m => [m.name, m.comps.map(c => c[0])]))}</div></aside>`;
-}
-
-function sugDetail(s) {
-  const [nm, r, v, c, files] = s;
-  return `<aside class="detail"><div class="dsec"><div class="dtitle"><h2>${esc(nm)}</h2></div>
-    <dl class="kv" style="margin-top:8px"><dt>Reason</dt><dd>${r}</dd>${v ? `<dt>${r === "Shared prefix" ? "Prefix" : "Folder"}</dt><dd ${r === "Shared prefix" ? 'class="mono"' : ""}>${esc(v)}</dd>` : ""}</dl>
-    <div class="dacts"><button class="btn">Accept group</button></div></div>
-    <div class="dsec"><h3 class="sh">Packages <span style="margin-left:4px">${c}</span></h3>${files.map(f => `<div class="nf" style="padding-left:0">${esc(f)}</div>`).join("")}</div></aside>`;
-}
-
-const GROUPED = { id: "brickg", name: "brick_walls_set", tags: ["build", "recolour"], comp: "3/3", on: true, fresh: true, art: "linear-gradient(135deg,#e5989b,#b5524a)", src: "Downloads folder", author: "",
-  comps: [["brick_walls_set", "640 KB", true], ["brick_walls_set_recolours", "1.1 MB", true], ["Brick walls extra colours (3 packages)", "1.1 MB", true]], order: [], conflicts: [], used: [] };
-const DL = { id: "parlourdl", name: "Parlour chairs", tags: ["objects", "recolour"], comp: "4/4", on: true, fresh: true, dl: true, art: "linear-gradient(135deg,#e6b980,#eacda3)", src: "modthesims.info", author: "ivyrow",
-  comps: [["ParlourChair.package", "420 KB", true], ["ParlourArmchair.package", "510 KB", true], ["Recolours_A.zip", "1.6 MB", true], ["Recolours_B.zip", "1.5 MB", true]], order: [], conflicts: [], used: [] };
-
-function detail() {
-  const m = mod() || DL;
-  const conf = m.conflicts.length
-    ? `<table class="ovr"><thead><tr><th>Mod</th><th>Shared</th><th>Wins</th></tr></thead><tbody>${m.conflicts.map(([o, n, w, s]) => `<tr><td><span class="${s === "bad" ? "bad-t" : "warn-t"}">${s === "bad" ? ERR : WARN}</span> ${esc(o)}</td><td>${esc(n)}</td><td>${esc(w)}</td></tr>`).join("")}</tbody></table>`
-    : "";
-  const req = m.id === "updo"
-    ? `<dl class="kv"><dt>Missing</dt><dd><span class="bad-t">${ERR}</span> Mesh</dd><dt>Used by</dt><dd>12 packages</dd></dl>`
-    : "";
-  return `<aside class="detail">
-    <div class="hero" style="background:${m.art}"><span class="ico">${ICON[m.tags.find(t => ICON[t])] || "◆"}</span><span class="src">${esc(m.src)}</span></div>
-    <div class="dsec"><div class="dtitle"><h2>${esc(m.name)}</h2>${m.ver ? `<span class="muted">${esc(m.ver)}</span>` : ""}</div>
-      <dl class="kv" style="margin-top:8px">${m.author ? `<dt>Creator</dt><dd>${esc(m.author)}</dd>` : ""}<dt>Tags</dt><dd>${m.tags.join(", ")}</dd>${m.dl ? `<dt>Downloaded</dt><dd>2.1 of 4.0 MB</dd>` : ""}</dl>
-      ${m.plumb ? `<div class="dacts"><button class="btn">Open in PlumbEd</button></div>` : m.src.includes(".") ? `<div class="dacts"><button class="btn">Open page ↗</button></div>` : ""}</div>
-    ${req ? `<div class="dsec"><h3 class="sh">Requirements</h3>${req}</div>` : ""}
-    <div class="dsec"><h3 class="sh">Parts</h3>${m.comps.map(([n, sz, on]) => m.plumb || !S.managed ? `<div class="comp">${esc(n)}<span class="sz">${esc(sz)}</span></div>` : `<label class="comp"><input type="checkbox" ${on ? "checked" : ""}>${esc(n)}<span class="sz">${esc(sz)}</span></label>`).join("")}</div>
-    ${m.conflicts.length ? `<div class="dsec"><h3 class="sh">Conflicts</h3>${conf}</div>` : ""}
-    ${m.dl ? "" : `<div class="dsec"><h3 class="sh">Used in saves</h3>${m.used.length ? `<table class="ovr"><thead><tr><th>Save</th><th>Neighbourhood</th><th>Uses</th></tr></thead><tbody>${m.used.map(([sv, h, u]) => `<tr><td>${esc(sv)}</td><td>${esc(h)}</td><td>${esc(u)}</td></tr>`).join("")}</tbody></table>` : `<div style="font-size:13px">None detected.</div>`}</div>`}
-  </aside>`;
-}
-
-const PKGS = [
+let PKGS = [
   ["_EnableColorOptionsGMND.package", "Color Enable Package"],
   ["ACR_Main.package", "ACR", "", [], [["GentlerAging.package", "Behaviour 2, Text 1", "GentlerAging.package", "warn"]]],
   ["ACR_PregnancyChance.package", "ACR"],
@@ -505,40 +400,14 @@ const PKGS = [
   ["NoNightmares.package", "No nightmares"],
 ];
 
-function orderTab() {
-  const rows = PKGS.map(([f, m, warn], i) => `
-    <tr data-pkg="${f}" aria-selected="${S.pkg === f}">
-      <td class="c-grip">⋮⋮</td><td class="c-ord">${i + 1}</td>
-      <td class="mono">${esc(f)}</td><td class="c-name">${esc(m)}</td>
-      <td class="c-flag">${warn ? `<span class="warn-t">${WARN} ${esc(warn)}</span>` : ""}</td>
-    </tr>`).join("");
-  const i = PKGS.findIndex(p => p[0] === S.pkg), [f, m, , rules = [], conf = []] = PKGS[i];
-  const tbl = (head, body) => `<table class="ovr"><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>`;
-  return `<div class="split"><div class="listcol">
-      <div class="tools"><div class="field">⌕ <input placeholder="Search packages, mods"></div>
-        <select class="sel"><option>All packages</option><option>With rules</option><option>With conflicts</option></select></div>
-      <div class="scrollpane"><table class="mods"><thead><tr><th></th><th class="c-ord">#</th><th>Package</th><th>Mod</th><th></th></tr></thead><tbody>${rows}
-        <tr><td></td><td class="c-ord muted">…</td><td colspan="3" class="muted">629 more</td></tr></tbody></table></div>
-    </div><aside class="detail">
-      <div class="dsec"><div class="dtitle"><h2 style="font-family:var(--code);font-size:13px">${esc(f)}</h2></div>
-        <dl class="kv" style="margin-top:8px"><dt>Mod</dt><dd>${esc(m)}</dd><dt>Position</dt><dd>${i + 1} of 641</dd></dl></div>
-      ${rules.length ? `<div class="dsec"><h3 class="sh">Rules</h3>${tbl(["Rule", "Package", "Source", ""], rules.map(([rel, o, src, st]) => `<tr${st === "unused" ? ' class="muted"' : ""}><td>${st === "conflict" ? `<span class="warn-t" title="Contradicts an Auto rule">${WARN}</span> ` : ""}${rel}</td><td title="${esc(o)}">${esc(o)}</td><td>${src}</td><td>${st === "unused" ? "Unused" : ""}</td></tr>`).join(""))}</div>` : ""}
-      ${conf.length ? `<div class="dsec"><h3 class="sh">Conflicts</h3>${tbl(["Package", "Shared", "Wins"], conf.map(([o, n, w, st]) => `<tr><td title="${esc(o)}"><span class="${st === "bad" ? "bad-t" : "warn-t"}">${st === "bad" ? ERR : WARN}</span> ${esc(o)}</td><td>${esc(n)}</td><td title="${esc(w)}" style="max-width:110px;overflow:hidden;text-overflow:ellipsis;text-align:left">${esc(w)}</td></tr>`).join(""))}</div>` : ""}
-    </aside></div>`;
-}
+let PROBS = [
+  { id: "updo", sev: "bad", kind: "Errors", title: "Victorian Updo recolours: missing mesh", body: `<dl class="kv" style="margin-top:4px"><dt>Used by</dt><dd>12 packages</dd></dl>`, fix: "Open page", more: "Details" },
+  { id: "maids", sev: "warn", kind: "Warnings", title: "Smarter Maids fix: patch has no effect", body: `<dl class="kv" style="margin-top:4px"><dt>Manual</dt><dd>Before Smarter Maids</dd><dt>Auto</dt><dd>After Smarter Maids (patch)</dd><dt>Shared</dt><dd>Behaviour 3</dd><dt>Wins</dt><dd>Smarter Maids</dd></dl>`, fix: "Remove rule", more: "Details" },
+  { id: "aging", sev: "info", kind: "Conflicts", title: "Gentler Aging and ACR: conflict", body: `<dl class="kv" style="margin-top:4px"><dt>Packages</dt><dd class="mono">GentlerAging.package, ACR_Main.package</dd><dt>Shared</dt><dd>Behaviour 2, Text 1</dd><dt>Wins</dt><dd>Gentler Aging</dd></dl>`, fix: "Resolve…", more: "Compare" },
+  { id: "camera", sev: "info", kind: "Conflicts", title: "Wide live camera and Free camera: conflict", body: `<dl class="kv" style="margin-top:4px"><dt>File</dt><dd class="mono">Cameras/LiveCamera.txt</dd><dt>Wins</dt><dd>Wide live camera</dd></dl>`, fix: "Resolve…", more: "Details" },
+];
 
-function problemsTab() {
-  const P = [
-    ["bad", "Victorian Updo recolours: missing mesh", `<dl class="kv" style="margin-top:4px"><dt>Used by</dt><dd>12 packages</dd></dl>`, `<button class="btn">Open page</button>`],
-    ["warn", "Smarter Maids fix: patch has no effect", `<dl class="kv" style="margin-top:4px"><dt>Manual</dt><dd>Before Smarter Maids</dd><dt>Auto</dt><dd>After Smarter Maids (patch)</dd><dt>Shared</dt><dd>Behaviour 3</dd><dt>Wins</dt><dd>Smarter Maids</dd></dl>`, `<button class="btn">Remove rule</button>`],
-    ["info", "Gentler Aging and ACR: conflict", `<dl class="kv" style="margin-top:4px"><dt>Packages</dt><dd class="mono">GentlerAging.package, ACR_Main.package</dd><dt>Shared</dt><dd>Behaviour 2, Text 1</dd><dt>Wins</dt><dd>Gentler Aging</dd></dl>`, `<button class="btn" data-dialog="resolve">Resolve…</button>`],
-    ["info", "Wide live camera and Free camera: conflict", `<dl class="kv" style="margin-top:4px"><dt>File</dt><dd class="mono">Cameras/LiveCamera.txt</dd><dt>Wins</dt><dd>Wide live camera</dd></dl>`, `<button class="btn" data-dialog="resolvefile">Resolve…</button>`],
-  ];
-  return `<div class="pane"><div class="tools" style="padding:0;border:none"><select class="sel"><option>All</option><option>Errors 1</option><option>Warnings 1</option><option>Conflicts 2</option><option>Ignored 0</option></select></div>
-    ${P.map(([s, t, d, a]) => `<div class="prob"><span class="${s === "bad" ? "bad-t" : s === "warn" ? "warn-t" : "muted"}">${s === "bad" ? ERR : s === "warn" ? WARN : "\u21c5"}</span><div class="txt"><b>${t}</b><span>${d}</span></div><div class="acts">${a}</div></div>`).join("")}</div>`;
-}
-
-const SAVES = [
+let SAVES = [
   { name: "Main", folder: "Documents\\EA Games\\The Sims 2 Ultimate Collection", size: "2.1 GB", real: true, used: [["Parlour chairs", "9 lots"], ["OldOakFloors", "8 lots"], ["Victorian Updo recolours", "4 Sims"]], usedMore: 24, hoods: [
     { name: "Pleasantview", src: "Base game", dir: "N001", fam: 31, lots: 42, when: "Yesterday", used: [["Parlour chairs", "3 lots"], ["OldOakFloors", "6 lots"]], usedMore: 11 },
     { name: "Hollowmere", src: "modthesims.info", dir: "N004", fam: 12, lots: 19, when: "Yesterday", used: [["Parlour chairs", "5 lots"], ["OldOakFloors", "2 lots"], ["Victorian Updo recolours", "4 Sims"]], usedMore: 6 },
@@ -549,6 +418,469 @@ const SAVES = [
     { name: "Pleasantview", src: "Base game", dir: "N001", fam: 9, lots: 25, when: "Last week", used: [["ACR", "6 Sims"]], usedMore: 0 },
   ] },
 ];
+
+// Pristine copies for Reset; the journal holds snapshots of the same data for Undo.
+const PRISTINE = JSON.stringify({ PROFILES, MODS, SUG, PKGS, PROBS, SAVES });
+const snapshot = () => JSON.stringify({ PROFILES, MODS, SUG, PKGS, PROBS, SAVES, sugMore: S.sugMore, ignored: S.ignored });
+function restore(json) {
+  const d = JSON.parse(json);
+  PROFILES = d.PROFILES; MODS = d.MODS; SUG = d.SUG; PKGS = d.PKGS; PROBS = d.PROBS; SAVES = d.SAVES;
+  if (d.sugMore !== undefined) { S.sugMore = d.sugMore; S.ignored = d.ignored; }
+}
+
+const INIT = managed => ({
+  profile: "default", tab: "mods", filter: "all", q: "", mod: managed ? "maidsfix" : "acr", sel: [managed ? "maidsfix" : "acr"], anchor: null,
+  pkg: "SmarterMaids_Fix.package", sugSel: [0], svSel: "0.0", collapsed: [], probFilter: "all", ignored: [],
+  dialog: null, menu: null, toast: null, running: false, managed, screen: "work", add: "idle", win: 0, ai: "intro",
+  pm: "none", sugMore: 26, dl: null, ctx: null, aiSeen: false, cliOk: false, read: 0, game: "", browse: 0,
+});
+let S = { ...INIT(true), variant: "managed" };
+const J = [];
+let VIS = [];
+let shownToast = null;
+let CLI = true;
+
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const prof = () => PROFILES.find(p => p.id === S.profile) || PROFILES[0];
+const byId = id => MODS.find(m => m.id === id);
+const mod = () => byId(S.mod) || VIS[0] || MODS[0];
+const kb = s => { const m = /([\d.]+)\s*(KB|MB)/.exec(s || ""); return m ? +m[1] * (m[2] === "MB" ? 1024 : 1) : 0; };
+const size = k => k >= 1024 ? `${(k / 1024).toFixed(1)} MB` : `${Math.round(k)} KB`;
+const parts = m => `${m.comps.filter(c => c[2]).length}/${m.comps.length}`;
+const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+const sugPackages = s => s.mods ? s.mods.flatMap(id => (byId(id)?.comps || []).map(c => c[0])) : s.files.map(f => f[0]);
+
+// An edit to the launcher's own records: kept in the journal, so the notice can offer Undo.
+function edit(msg, fn) { J.push(snapshot()); fn(); S.toast = { msg, undo: true }; }
+function undo() { if (!J.length) return; restore(J.pop()); S.toast = { msg: "Undone" }; S.menu = null; S.dialog = null; render(); }
+const todo = label => () => { S.toast = { msg: `${label.replace(/…$/, "")} isn't drawn in this mockup`, muted: true }; };
+
+/* Actions */
+function setEnabled(ids, on) {
+  const ms = ids.map(byId).filter(m => m && m.on !== on);
+  if (!ms.length) return;
+  if (!on && ms.length === 1 && ms[0].used.length) { S.mod = ms[0].id; S.dialog = "usage"; return; }
+  edit(ms.length === 1 ? `${on ? "Enabled" : "Disabled"} ${ms[0].name}` : `${on ? "Enabled" : "Disabled"} ${ms.length} mods`, () => ms.forEach(m => { m.on = on; }));
+}
+function group(ids, name) {
+  const ms = ids.map(byId).filter(Boolean);
+  const g = {
+    id: "g" + Date.now(), name, tags: [...new Set(ms.flatMap(m => m.tags))], on: ms.some(m => m.on), fresh: true,
+    art: ms[0].art, src: ms.find(m => m.src.includes("."))?.src || "Downloads folder", author: ms.find(m => m.author)?.author || "",
+    comps: ms.map(m => [m.comps.length > 1 ? `${m.name} (${m.comps.length} packages)` : m.name, size(m.comps.reduce((a, c) => a + kb(c[1]), 0)), m.on]),
+    order: ms.flatMap(m => m.order || []), conflicts: ms.flatMap(m => m.conflicts), used: ms.flatMap(m => m.used), from: ms,
+  };
+  MODS = MODS.filter(m => !ids.includes(m.id)).concat(g);
+  SUG = SUG.filter(s => !(s.mods || []).some(id => ids.includes(id)));
+  S.mod = g.id; S.sel = [g.id];
+  return g;
+}
+function ungroup(m) {
+  edit(`Ungrouped ${m.name}`, () => {
+    MODS = MODS.filter(x => x.id !== m.id).concat(m.from);
+    S.sel = m.from.map(x => x.id); S.mod = S.sel[0];
+  });
+}
+function accept(idx) {
+  const list = idx.map(i => SUG[i]);
+  edit(list.length === 1 ? `Grouped ${sugPackages(list[0]).length} packages as ${list[0].name}` : `Accepted ${list.length} groups`, () => {
+    for (const s of list) {
+      if (s.mods) { group(s.mods, s.name); continue; }
+      MODS.push({ id: "s" + Math.random().toString(36).slice(2, 8), name: s.name, tags: s.tags, on: true, fresh: true,
+        art: "linear-gradient(135deg,#cdb4db,#8e7dbe)", src: "Downloads folder", author: "",
+        comps: s.files.map(([f, z]) => [f, z, true]), order: [], conflicts: [], used: [] });
+    }
+    SUG = SUG.filter(s => !list.includes(s));
+    S.sugSel = [0];
+  });
+}
+function dismiss(idx) {
+  const list = idx.map(i => SUG[i]);
+  edit(list.length === 1 ? `Dismissed ${list[0].name}` : `Dismissed ${list.length} groups`, () => { SUG = SUG.filter(s => !list.includes(s)); S.sugSel = [0]; });
+}
+function removeMaidsRule() {
+  edit("Removed rule: SmarterMaids_Fix.package before SmarterMaids.package", () => {
+    const p = PKGS.find(x => x[0] === "SmarterMaids_Fix.package");
+    p[2] = ""; p[3] = [["After", "SmarterMaids.package", "Auto", ""]]; p[4][0][2] = "SmarterMaids_Fix.package"; p[4][0][3] = "warn";
+    const q = PKGS.find(x => x[0] === "SmarterMaids.package"); q[4][0][2] = "SmarterMaids_Fix.package"; q[4][0][3] = "warn";
+    const m = byId("maidsfix"); if (m) { delete m.warn; m.conflicts[0][2] = "Smarter Maids fix"; m.conflicts[0][3] = "warn"; }
+    PROBS = PROBS.filter(x => x.id !== "maids");
+  });
+}
+function showInOrder(m) {
+  const p = PKGS.find(x => x[1] === m.name);
+  if (!p) { S.toast = { msg: `${m.name} isn't in this mockup's load order`, muted: true }; return; }
+  S.tab = "order"; S.pkg = p[0];
+}
+function showMod(name) {
+  const m = MODS.find(x => x.name === name);
+  S.tab = "mods"; S.filter = "all"; S.q = "";
+  if (m) { S.mod = m.id; S.sel = [m.id]; }
+}
+// The explainer shows on first use; How it works brings it back.
+function openAi() { S.ai = S.aiSeen ? "intro" : "explain"; S.aiSeen = true; }
+function rename(title, value, apply) { S.dialog = "rename"; S.ctx = { title, value, apply }; }
+/* First start */
+function startReading() {
+  S.screen = "splash"; S.read = 0;
+  const started = Date.now();
+  const t = setInterval(() => {
+    if (S.screen !== "splash") return clearInterval(t);
+    // The splash stays at least 2 seconds, however fast the read is.
+    S.read = Math.min(694, Math.round((Date.now() - started) / 2200 * 694));
+    if (S.read >= 694) { clearInterval(t); S.screen = "welcome"; }
+    render();
+  }, 60);
+}
+const GAME_DIRS = [["D:\\Games", false], ["D:\\Games\\The Sims 2 Ultimate Collection", true]];
+function findScreen() {
+  const [dir, ok] = S.browse ? GAME_DIRS[(S.browse - 1) % 2] : ["", false];
+  const gameHint = !S.browse ? "" : ok ? `<div class="hint ok-t">✔︎ The Sims 2 Ultimate Collection: base game and 17 packs</div>` : `<div class="hint warn-t">${WARN} No Sims 2 packs in this folder.</div>`;
+  return `<div class="first"><div class="card">
+    <div><h2>Find The Sims 2</h2><p style="margin-top:6px">The game wasn't found automatically. Choose its folders.</p></div>
+    <div><h3 class="sh">Game folder</h3><div class="pathrow"><div class="field"><input value="${esc(dir)}" placeholder="The folder that holds the game's packs"></div><button class="btn" data-browse>Browse…</button></div>${gameHint}</div>
+    <div><h3 class="sh">User folder</h3><div class="pathrow"><div class="field"><input value="Documents\\EA Games\\The Sims 2 Ultimate Collection"></div><button class="btn" data-todo="Browse…">Browse…</button></div>
+      <div class="hint ok-t">✔︎ Downloads holds 694 packages.</div></div>
+    <div style="display:flex;justify-content:flex-end"><button class="btn primary" data-continue ${ok ? "" : 'disabled style="opacity:.5;cursor:default"'}>Continue</button></div>
+  </div></div>`;
+}
+function splashScreen() {
+  return `<div class="splash">
+    <img src="../brand/plumb-splash@0.5x.png" onerror="this.onerror=null;this.src='plumb-splash@0.5x.png'" alt="Plumb">
+    <div class="prog"><span style="color:#eeedf7">The Sims 2 Ultimate Collection</span><div class="bar"><i style="width:${S.read / 6.94}%"></i></div><span>Reading packages ${S.read} of 694</span></div>
+  </div>`;
+}
+function welcomeScreen() {
+  const sec = (ic, h, lines) => `<span class="ic">${ic}</span><div><b>${h}</b><ul class="wl">${lines.map(l => `<li>${l}</li>`).join("")}</ul></div>`;
+  return `<div class="first"><div class="card" style="width:640px">
+    <h2>Welcome to Plumb Launcher</h2>
+    <div class="how">
+      ${sec("▤", "Profiles", ["Use <i>profiles</i> to keep separate mods and saves for different playthroughs: your main game, a fresh start, a test game, or mod development."])}
+      ${sec("◆", "Mod library", ["Your mods are kept in one <i>library</i>. Each profile chooses which of them to enable.", "Download mods from a link, or add files you already have.", "Group packages that belong together into one mod."])}
+      ${sec("⇅", "Load order and conflicts", ["Plumb Launcher sorts your mods into a <i>load order</i>, with no renaming or moving files.", "Conflicts between mods and missing files are detected and highlighted."])}
+    </div>
+    <div style="display:flex;justify-content:flex-end"><button class="btn primary" data-continue>Continue</button></div>
+  </div></div>`;
+}
+// The import page; the same body is the Import… dialog after Skip.
+function importBody() {
+  return `<dl class="kv" style="grid-template-columns:110px 1fr;align-items:center"><dt>Mods</dt><dd>694 packages in Downloads and zCEP-EXTRA</dd><dt>Saves</dt><dd>Pleasantview, Hollowmere, Strangetown, Riverblossom Hills</dd>
+      <dt>Profile name</dt><dd><div class="field" style="min-width:0;max-width:280px"><input data-name value="Main game"></div></dd></dl>
+    <div><h3 class="sh">After importing</h3><ul class="wl">
+      <li>Your mods are in the library, and you can enable, disable and sort them.</li>
+      <li>Your saves stay in your Documents folder.</li>
+      <li>Starting the game from its own shortcut plays this profile.</li></ul></div>`;
+}
+function importScreen() {
+  return `<div class="first"><div class="card">
+    <div><h2>Import your game</h2><p style="margin-top:6px">Bring your current mods and saves into Plumb Launcher.</p></div>
+    ${importBody()}
+    <div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn quiet" data-skip>Skip</button><button class="btn primary" data-import>Import</button></div>
+  </div></div>`;
+}
+function importDone() {
+  const name = $("#app [data-name]")?.value.trim() || "Main game";
+  PROFILES[0].name = name; S.managed = true; S.screen = "work"; S.tab = "mods"; S.mod = "maidsfix"; S.sel = ["maidsfix"];
+  S.toast = { msg: `Imported your game as ${name}` };
+}
+
+function startDownload() {
+  const m = { id: "wicker", name: "Wicker garden set", tags: ["objects", "recolour"], on: true, fresh: true, dl: true, art: "linear-gradient(135deg,#e6b980,#a07a4b)", src: "modthesims.info", author: "ivyrow",
+    comps: [["WickerChair.package", "420 KB", true], ["WickerTable.package", "510 KB", true], ["Wicker_Recolours_A.zip", "1.6 MB", true], ["Wicker_Recolours_B.zip", "1.5 MB", true]], order: [], conflicts: [], used: [] };
+  MODS = MODS.filter(x => x.id !== "wicker").concat(m);
+  S.mod = m.id; S.sel = [m.id]; S.tab = "mods"; S.dl = 0;
+  const t = setInterval(() => {
+    if (!byId("wicker")?.dl) { clearInterval(t); S.dl = null; return render(); }
+    S.dl = Math.min(4, S.dl + 0.3);
+    if (S.dl >= 4) { clearInterval(t); S.dl = null; const w = byId("wicker"); if (w) delete w.dl; S.toast = { msg: "Added Wicker garden set" }; }
+    render();
+  }, 350);
+}
+
+/* Context menus. An item is { l, run, dis, tip, on } or "-" or { h }. */
+function modItems(m) {
+  const page = m.src.includes(".");
+  return [
+    page && { l: "Open page", run: todo("Open page") }, { l: "Show in folder", run: todo("Show in folder") },
+    S.managed && m.on && { l: "Show in load order", run: () => showInOrder(m) }, "-",
+    { l: "Rename…", run: () => rename("Rename mod", m.name, v => edit(`Renamed ${m.name} to ${v}`, () => { byId(m.id).name = v; })) },
+    { l: "Tags…", run: todo("Tags…") }, { l: "Add requirement…", run: todo("Add requirement…") }, "-",
+    { l: "Add to mod…", run: todo("Add to mod…") }, m.from && { l: "Ungroup", run: () => ungroup(m) }, "-",
+    m.fresh && { l: "Mark as reviewed", run: () => edit(`Marked ${m.name} as reviewed`, () => { delete byId(m.id).fresh; }) },
+    S.managed && { l: m.on ? "Disable" : "Enable", run: () => setEnabled([m.id], !m.on) },
+    "-", m.plumb ? { l: "Open in PlumbEd", run: todo("Open in PlumbEd") } : S.managed && { l: "Delete…", run: () => { S.dialog = "delete"; S.ctx = { ids: [m.id] }; } },
+  ];
+}
+function manyItems() {
+  const n = S.sel.length, ids = [...S.sel];
+  return [
+    { l: `Group ${n} mods…`, run: () => { S.dialog = "group"; S.ctx = { ids }; } }, "-",
+    { l: "Suggest groups with AI…", run: () => { S.dialog = "ai"; openAi(); } }, "-",
+    S.managed && { l: "Enable", run: () => setEnabled(ids, true), dis: ids.every(id => byId(id).on), tip: "All are enabled" },
+    S.managed && { l: "Disable", run: () => setEnabled(ids, false), dis: ids.every(id => !byId(id).on), tip: "All are disabled" },
+    "-", S.managed && { l: `Delete ${n} mods…`, run: () => { S.dialog = "delete"; S.ctx = { ids }; } },
+  ];
+}
+function sugItems() {
+  const idx = [...S.sugSel], n = idx.length, s = SUG[idx[0]];
+  return [
+    { l: n > 1 ? `Accept ${n} groups` : "Accept group", run: () => accept(idx) },
+    n === 1 && s.mods && { l: "Show in Mods", run: () => { S.tab = "mods"; S.sel = [...s.mods]; S.mod = s.mods[0]; } },
+    "-", { l: n > 1 ? `Dismiss ${n} groups` : "Dismiss", run: () => dismiss(idx) },
+  ];
+}
+function saveItems(si) {
+  const sv = SAVES[si];
+  return [
+    { l: "Add neighbourhood…", run: () => { S.dialog = "hood"; } }, "-",
+    { l: "Rename…", run: () => rename("Rename save", sv.name, v => edit(`Renamed ${sv.name} to ${v}`, () => { SAVES[si].name = v; })) },
+    { l: "Duplicate…", run: todo("Duplicate…") }, { l: "Copy to profile…", run: () => { S.dialog = "copy"; } }, { l: "Show in folder", run: todo("Show in folder") }, "-",
+    { l: "Delete save…", run: todo("Delete save…"), dis: sv.real, tip: "This save is the game's own user folder" },
+  ];
+}
+const hoodItems = () => [{ l: "Show in folder", run: todo("Show in folder") }, "-", { l: "Delete neighbourhood…", run: todo("Delete neighbourhood…") }];
+function pkgItems(f) {
+  const p = PKGS.find(x => x[0] === f);
+  return [{ l: "Add rule…", run: todo("Add rule…") }, { l: "Show mod", run: () => showMod(p[1]) }, { l: "Show in folder", run: todo("Show in folder") }];
+}
+function ruleItems(f, i) {
+  const r = PKGS.find(x => x[0] === f)[3][i];
+  return [{ l: "Remove", dis: r[2] !== "Manual", tip: "Only your own rules can be removed", run: () => f === "SmarterMaids_Fix.package" ? removeMaidsRule() : edit("Removed rule", () => { PKGS.find(x => x[0] === f)[3].splice(i, 1); }) }];
+}
+function probItems(id) {
+  const p = PROBS.find(x => x.id === id), ign = S.ignored.includes(id);
+  return [{ l: p.more, run: todo(p.more) }, "-",
+    { l: ign ? "Stop ignoring" : "Ignore", run: () => edit(ign ? "Problem shown again" : "Ignored 1 problem", () => { S.ignored = ign ? S.ignored.filter(x => x !== id) : [...S.ignored, id]; }) }];
+}
+function profItems(id) {
+  const p = PROFILES.find(x => x.id === id);
+  return [
+    { l: "Open", run: () => { S.profile = id; S.screen = "work"; } },
+    { l: "Rename…", run: () => rename("Rename profile", p.name, v => edit(`Renamed ${p.name} to ${v}`, () => { PROFILES.find(x => x.id === id).name = v; })) },
+    { l: "Dev profile", on: !!p.dev, run: () => edit(p.dev ? `${p.name} is no longer a dev profile` : `${p.name} is a dev profile`, () => { const q = PROFILES.find(x => x.id === id); q.dev = !q.dev; }) }, "-",
+    { l: "Delete…", run: todo("Delete profile…"), dis: id === "default", tip: "The default profile plays the game's own user folder" },
+  ];
+}
+function profileMenu() {
+  const item = p => ({ l: p.name, on: p.id === S.profile, ind: true, run: () => { S.profile = p.id; S.screen = "work"; } });
+  const dev = PROFILES.filter(p => p.dev);
+  return [...PROFILES.filter(p => !p.dev).map(item), ...(dev.length ? [{ h: "Dev profiles" }, ...dev.map(item)] : []), "-",
+    !S.managed && { l: "Import game…", run: () => { S.dialog = "takeover"; } },
+    { l: "New profile…", run: () => { S.dialog = "newprofile"; S.pm = "none"; } }, { l: "Manage profiles…", run: () => { S.screen = "manage"; S.profSel = S.profile; } }, "-",
+    { l: "Settings", run: todo("Settings") }];
+}
+const playMenu = () => prof().saves.map((s, i) => ({ l: `${esc(s.name)} <span class="muted" style="margin-left:12px">${esc(s.when)}</span>`, html: true, on: i === 0, ind: true, run: () => play(i) }));
+function play(i = 0) {
+  const p = prof();
+  if (i) p.saves.unshift(...p.saves.splice(i, 1));
+  p.saves[0].when = "Now";
+  S.running = true;
+}
+
+function openMenu(items, x, y, right = false) {
+  items = items.filter(Boolean).filter((it, i, a) => it !== "-" || (i > 0 && a[i - 1] !== "-" && i < a.length - 1));
+  S.menu = { items, x, y, right, hi: -1 };
+}
+function menuForTarget(t) {
+  if (t.dataset.mod) {
+    const id = t.dataset.mod;
+    if (!S.sel.includes(id)) { S.sel = [id]; S.mod = id; S.anchor = id; }
+    return S.sel.length > 1 ? manyItems() : modItems(byId(id));
+  }
+  if (t.dataset.sug) { const i = +t.dataset.sug; if (!S.sugSel.includes(i)) S.sugSel = [i]; return sugItems(); }
+  if (t.dataset.svrow) { S.svSel = t.dataset.svrow; const [si, hi] = t.dataset.svrow.split("."); return hi === undefined ? saveItems(+si) : hoodItems(); }
+  if (t.dataset.pkg) { S.pkg = t.dataset.pkg; return pkgItems(t.dataset.pkg); }
+  if (t.dataset.rule) { const [f, i] = t.dataset.rule.split("|"); return ruleItems(f, +i); }
+  if (t.dataset.prob) return probItems(t.dataset.prob);
+  if (t.dataset.prof) { S.profSel = t.dataset.prof; return profItems(t.dataset.prof); }
+  return null;
+}
+const MENU_TARGETS = "[data-mod],[data-sug],[data-svrow],[data-pkg],[data-rule],[data-prob],[data-prof]";
+function at(e) { const a = $("#app").getBoundingClientRect(); return [e.clientX - a.left, e.clientY - a.top]; }
+function below(el, right) { const a = $("#app").getBoundingClientRect(), r = el.getBoundingClientRect(); return [(right ? r.right : r.left) - a.left, r.bottom - a.top + 4]; }
+
+function menuHtml() {
+  if (!S.menu) return "";
+  const m = S.menu;
+  return `<div class="menu" role="menu" style="left:${m.x}px;top:${m.y}px">${m.items.map((it, i) => it === "-" ? "<hr>"
+    : it.h ? `<div class="mh">${esc(it.h)}</div>`
+    : `<div role="menuitem" data-mi="${i}" class="${it.on ? "on" : it.ind ? "ind" : ""}${m.hi === i ? " hi" : ""}" ${it.dis ? `aria-disabled="true" title="${esc(it.tip || "")}"` : ""}>${it.html ? it.l : esc(it.l)}</div>`).join("")}</div>`;
+}
+function placeMenu() {
+  const el = $("#app .menu");
+  if (!el) return;
+  const a = $("#app").getBoundingClientRect(), r = el.getBoundingClientRect();
+  let x = S.menu.right ? S.menu.x - r.width : S.menu.x, y = S.menu.y;
+  if (x + r.width > a.width - 6) x = a.width - r.width - 6;
+  if (y + r.height > a.height - 6) y = Math.max(6, y - r.height);
+  el.style.left = `${Math.max(6, x)}px`; el.style.top = `${y}px`;
+}
+
+/* Rendering */
+function playButton() {
+  const p = prof(), many = p.saves.length > 1, why = S.running ? 'disabled title="The game is running"' : "";
+  return `<div class="play"><button data-play ${why || 'title="Play the save last played"'}>${S.running ? "Playing" : "Play"} <span style="font-weight:500;opacity:.85">${esc(p.saves[0].name)}</span></button>${many ? `<button data-playmenu ${why || 'title="Choose a save"'}>▾</button>` : ""}</div>`;
+}
+function titlebar() {
+  const p = prof();
+  if (S.screen === "manage")
+    return `<div class="titlebar"><button class="crumb" data-back>‹ Back</button><h2 class="hd">Profiles</h2><span class="grow"></span><button class="btn" data-newprofile>New profile…</button></div>`;
+  const probs = PROBS.filter(x => x.sev !== "info" && !S.ignored.includes(x.id)).length;
+  const nsug = SUG.length + S.sugMore;
+  const t = [["mods", "Mods", String(MODS.length + 200)], ["order", "Load order", S.managed ? "641" : "672"], ["saves", "Saves", String(p.saves.length)],
+    ["problems", "Problems", String(probs), probs ? "warn-t" : ""], SUG.length ? ["suggested", "Suggested groups", String(nsug)] : null].filter(Boolean);
+  if (S.tab === "suggested" && !SUG.length) S.tab = "mods";
+  const tabs = `<div class="htabs" role="tablist">${t.map(([id, l, n, c]) => `<button role="tab" data-tab="${id}" aria-selected="${S.tab === id}">${l}<span class="n ${c || ""}">${c ? WARN + " " : ""}${n}</span></button>`).join("")}</div>`;
+  return `<div class="titlebar"><button class="picker" data-profmenu>${esc(p.name)} <span class="muted">▾</span></button>${tabs}<span class="grow"></span>
+    <button class="btn" data-dialog="add">Add mods</button>${playButton()}</div>`;
+}
+function statusbar() {
+  const p = prof();
+  const left = S.running
+    ? `<span><span class="dot live"></span>Game running: ${esc(p.name)}, ${esc(p.saves[0].name)}</span>${J.length ? `<span class="warn-t">Changes apply when the game closes</span>` : ""}`
+    : `<span><span class="dot"></span>Game not running</span>`;
+  const dl = S.dl !== null ? `<span>Downloading Wicker garden set: ${S.dl.toFixed(1)} of 4.0 MB</span>` : "";
+  const toast = S.toast ? `<span class="${S.toast.muted ? "muted" : ""}">${S.toast.muted ? "" : `<span class="ok-t">✔︎</span> `}${esc(S.toast.msg)}</span>${S.toast.undo ? `<button class="lk" data-undo>Undo</button>` : ""}` : "";
+  return `<div class="status">${left}${dl}${toast}<span class="grow"></span><span>The Sims 2 Ultimate Collection</span></div>`;
+}
+
+function manage() {
+  const sum = a => (a || []).reduce((n, [c]) => n + c, 0);
+  const rows = PROFILES.map(p => `
+    <tr data-prof="${p.id}" aria-selected="${p.id === S.profSel}" title="Double-click to open">
+      <td class="c-name" style="padding-left:14px"><b>${esc(p.name)}</b>${p.dev ? `<span class="v">Dev</span>` : ""}</td>
+      <td class="c-comp">${p.mods}</td><td class="c-comp">${p.saves.length}</td>
+      <td class="c-tags">${esc(p.saves[0].when)}</td>
+      <td class="c-comp">${sum(p.problems) ? `<span class="warn-t">${WARN} ${sum(p.problems)}</span>` : ""}</td>
+      <td class="c-comp" style="padding-right:14px">${sum(p.fresh) || ""}</td>
+    </tr>`).join("");
+  return `<div class="body"><div class="scrollpane"><table class="mods"><thead><tr><th style="padding-left:14px">Profile ▴</th><th class="c-comp">Enabled</th><th class="c-comp">Saves</th><th>Last played</th><th class="c-comp">Problems</th><th class="c-comp" style="padding-right:14px">New</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+}
+
+function filterSelect() {
+  const o = [["all", "All mods"], ["on", "Enabled"], ["off", "Disabled"], ["new", "New"], ["problems", "With problems"]];
+  return `<select class="sel" data-filter>${o.filter(([v]) => S.managed || !["on", "off"].includes(v)).map(([v, l]) => `<option value="${v}" ${S.filter === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+}
+function visibleMods() {
+  let l = MODS.filter(m => S.managed || !m.plumb);
+  const f = S.filter;
+  if (f === "on") l = l.filter(m => m.on); else if (f === "off") l = l.filter(m => !m.on);
+  else if (f === "new") l = l.filter(m => m.fresh); else if (f === "problems") l = l.filter(m => m.warn);
+  if (S.q) { const q = S.q.toLowerCase(); l = l.filter(m => [m.name, m.author, ...m.tags, ...m.comps.map(c => c[0])].join(" ").toLowerCase().includes(q)); }
+  return l.sort(byName);
+}
+
+function modsTab() {
+  const banner = S.managed ? "" : `<div class="banner"><span>Your game as it is. Import it to enable, disable and sort its mods.</span><span class="grow"></span><button class="btn" data-dialog="takeover">Import…</button></div>`;
+  VIS = visibleMods();
+  const rows = VIS.map(m => `
+    <tr data-mod="${m.id}" aria-selected="${S.sel.includes(m.id)}" class="${m.on || !S.managed ? "" : "off"}">
+      ${S.managed ? `<td class="c-chk"><input type="checkbox" ${m.on ? "checked" : ""} data-tog="${m.id}" aria-label="Enabled in ${esc(prof().name)}"></td>` : ""}
+      <td class="c-name" ${S.managed ? "" : 'style="padding-left:14px"'}><b>${esc(m.name)}</b>${m.ver ? `<span class="v">${esc(m.ver)}</span>` : ""}</td>
+      <td class="c-tags">${m.tags.join(", ")}</td>
+      <td class="c-flag">${m.dl ? `<span class="muted">Downloading ${S.dl.toFixed(1)} of 4.0 MB</span>` : m.warn ? `<span class="${/mesh/i.test(m.warn) ? "bad-t" : "warn-t"}">${/mesh/i.test(m.warn) ? ERR : WARN} ${esc(m.warn)}</span>` : m.fresh ? "New" : ""}</td>
+      <td class="c-comp" title="Parts enabled">${parts(m)}</td>
+    </tr>`).join("");
+  const more = S.filter === "all" && !S.q ? `<tr>${S.managed ? "<td></td>" : ""}<td colspan="4" class="muted" ${S.managed ? "" : 'style="padding-left:14px"'}>200 more</td></tr>` : "";
+  const empty = VIS.length ? "" : `<tr><td colspan="5" class="muted" style="padding:14px">No mods match.</td></tr>`;
+  const enabled = 184 + MODS.filter(m => m.on).length;
+  return `<div class="split"><div class="listcol">${banner}
+      <div class="tools"><div class="field">⌕ <input data-q value="${esc(S.q)}" placeholder="Search mods, files, creators"></div>
+        <select class="sel"><option>All tags</option><option>gameplay</option><option>hair</option><option>objects</option><option>build</option><option>recolour</option><option>patch</option><option>overrides game</option></select>
+        ${filterSelect()}
+        <span class="grow"></span><button class="btn" data-dialog="ai" title="${S.sel.length > 1 ? `The ${S.sel.length} selected mods` : "All mods with a single package"}">Suggest groups with AI…</button>
+        ${S.managed ? `<span class="count" style="margin-left:0">Enabled <b style="color:var(--text)">${enabled}</b></span>` : ""}</div>
+      <div class="scrollpane"><table class="mods"><thead><tr>${S.managed ? `<th class="c-chk" title="Enabled in this profile"></th>` : ""}<th ${S.managed ? "" : 'style="padding-left:14px"'}>Mod ▴</th><th>Tags</th><th></th><th class="c-comp">Parts</th></tr></thead><tbody>${rows}${empty}${more}</tbody></table></div>
+    </div>${S.sel.length > 1 ? modsManyDetail() : detail()}</div>`;
+}
+
+function suggestedTab() {
+  if (S.sugSel.some(i => i >= SUG.length)) S.sugSel = [0];
+  return `<div class="split"><div class="listcol">
+    <div class="tools"><div class="field">⌕ <input placeholder="Search suggestions, files"></div></div>
+    <div class="scrollpane"><table class="mods"><thead><tr><th style="padding-left:14px">Mod ▴</th><th>Reason</th><th class="c-comp" style="padding-right:14px">Packages</th></tr></thead><tbody>
+      ${SUG.map((s, i) => `<tr data-sug="${i}" aria-selected="${S.sugSel.includes(i)}"><td class="c-name" style="padding-left:14px"><b>${esc(s.name)}</b></td><td class="c-tags">${s.reason}${s.reason === "Shared prefix" ? ` <span class="mono" style="font-size:11px">${esc(s.v)}</span>` : ""}</td><td class="c-comp" style="padding-right:14px">${sugPackages(s).length}</td></tr>`).join("")}
+      ${S.sugMore ? `<tr><td colspan="3" class="muted" style="padding-left:14px">${S.sugMore} more</td></tr>` : ""}</tbody></table></div>
+  </div>${S.sugSel.length > 1 ? sugManyDetail(S.sugSel.map(i => SUG[i])) : sugDetail(SUG[S.sugSel[0]])}</div>`;
+}
+
+// Several selected items: a nested list, one heading per item, one package per line.
+function nested(groups) {
+  return groups.map(([h, fs]) => `<div class="nest"><div class="nh">${esc(h)}<span class="sz">${fs.length}</span></div>${fs.map(f => `<div class="nf">${esc(f)}</div>`).join("")}</div>`).join("");
+}
+function sugManyDetail(list) {
+  const pk = list.reduce((a, s) => a + sugPackages(s).length, 0);
+  return `<aside class="detail"><div class="dsec"><div class="dtitle"><h2>${list.length} suggested groups</h2></div>
+    <dl class="kv" style="margin-top:8px"><dt>Packages</dt><dd>${pk}</dd></dl>
+    <div class="dacts"><button class="btn" data-accept>Accept ${list.length} groups</button></div></div>
+    <div class="dsec">${nested(list.map(s => [s.name, sugPackages(s)]))}</div></aside>`;
+}
+function sugDetail(s) {
+  const fs = sugPackages(s);
+  return `<aside class="detail"><div class="dsec"><div class="dtitle"><h2>${esc(s.name)}</h2></div>
+    <dl class="kv" style="margin-top:8px"><dt>Reason</dt><dd>${s.reason}</dd>${s.v ? `<dt>${s.reason === "Shared prefix" ? "Prefix" : "Folder"}</dt><dd ${s.reason === "Shared prefix" ? 'class="mono"' : ""}>${esc(s.v)}</dd>` : ""}</dl>
+    <div class="dacts"><button class="btn" data-accept>Accept group</button></div></div>
+    <div class="dsec"><h3 class="sh">Packages <span style="margin-left:4px">${fs.length}</span></h3>${fs.map(f => `<div class="nf" style="padding-left:0">${esc(f)}</div>`).join("")}</div></aside>`;
+}
+function modsManyDetail() {
+  const ms = S.sel.map(byId).filter(Boolean);
+  const pk = ms.reduce((a, m) => a + m.comps.length, 0);
+  return `<aside class="detail"><div class="dsec"><div class="dtitle"><h2>${ms.length} mods</h2></div>
+    <dl class="kv" style="margin-top:8px"><dt>Packages</dt><dd>${pk}</dd>${S.managed ? `<dt>Enabled</dt><dd>${ms.filter(m => m.on).length} of ${ms.length}</dd>` : ""}</dl>
+    <div class="dacts"><button class="btn" data-group>Group ${ms.length} mods…</button></div></div>
+    <div class="dsec">${nested(ms.map(m => [m.name, m.comps.map(c => c[0])]))}</div></aside>`;
+}
+
+function detail() {
+  const m = mod();
+  if (!m) return `<aside class="detail"></aside>`;
+  const conf = m.conflicts.length
+    ? `<table class="ovr"><thead><tr><th>Mod</th><th>Shared</th><th>Wins</th></tr></thead><tbody>${m.conflicts.map(([o, n, w, s]) => `<tr><td><span class="${s === "bad" ? "bad-t" : "warn-t"}">${s === "bad" ? ERR : WARN}</span> ${esc(o)}</td><td>${esc(n)}</td><td>${esc(w)}</td></tr>`).join("")}</tbody></table>`
+    : "";
+  const req = m.id === "updo" ? `<dl class="kv"><dt>Missing</dt><dd><span class="bad-t">${ERR}</span> Mesh</dd><dt>Used by</dt><dd>12 packages</dd></dl>` : "";
+  return `<aside class="detail">
+    <div class="hero" style="background:${m.art}"><span class="ico">${ICON[m.tags.find(t => ICON[t])] || "◆"}</span><span class="src">${esc(m.src)}</span></div>
+    <div class="dsec"><div class="dtitle"><h2>${esc(m.name)}</h2>${m.ver ? `<span class="muted">${esc(m.ver)}</span>` : ""}</div>
+      <dl class="kv" style="margin-top:8px">${m.author ? `<dt>Creator</dt><dd>${esc(m.author)}</dd>` : ""}<dt>Tags</dt><dd>${m.tags.join(", ")}</dd>${m.dl ? `<dt>Downloaded</dt><dd>${S.dl.toFixed(1)} of 4.0 MB</dd>` : ""}</dl>
+      ${m.plumb ? `<div class="dacts"><button class="btn" data-todo="Open in PlumbEd">Open in PlumbEd</button></div>` : m.src.includes(".") ? `<div class="dacts"><button class="btn" data-todo="Open page">Open page ↗</button></div>` : ""}</div>
+    ${req ? `<div class="dsec"><h3 class="sh">Requirements</h3>${req}</div>` : ""}
+    <div class="dsec"><h3 class="sh">Parts</h3>${m.comps.map(([n, sz, on], i) => m.plumb || !S.managed ? `<div class="comp">${esc(n)}<span class="sz">${esc(sz)}</span></div>` : `<label class="comp"><input type="checkbox" data-part="${i}" ${on ? "checked" : ""}>${esc(n)}<span class="sz">${esc(sz)}</span></label>`).join("")}</div>
+    ${m.conflicts.length ? `<div class="dsec"><h3 class="sh">Conflicts</h3>${conf}</div>` : ""}
+    ${m.dl ? "" : `<div class="dsec"><h3 class="sh">Used in saves</h3>${m.used.length ? `<table class="ovr"><thead><tr><th>Save</th><th>Neighbourhood</th><th>Uses</th></tr></thead><tbody>${m.used.map(([sv, h, u]) => `<tr><td>${esc(sv)}</td><td>${esc(h)}</td><td>${esc(u)}</td></tr>`).join("")}</tbody></table>` : `<div style="font-size:13px">None detected.</div>`}</div>`}
+  </aside>`;
+}
+
+function orderTab() {
+  const rows = PKGS.map(([f, m, warn], i) => `
+    <tr data-pkg="${f}" aria-selected="${S.pkg === f}">
+      <td class="c-grip">⋮⋮</td><td class="c-ord">${i + 1}</td>
+      <td class="mono">${esc(f)}</td><td class="c-name">${esc(m)}</td>
+      <td class="c-flag">${warn ? `<span class="warn-t">${WARN} ${esc(warn)}</span>` : ""}</td>
+    </tr>`).join("");
+  const i = Math.max(0, PKGS.findIndex(p => p[0] === S.pkg)), [f, m, , rules = [], conf = []] = PKGS[i];
+  const tbl = (head, body) => `<table class="ovr"><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>`;
+  return `<div class="split"><div class="listcol">
+      <div class="tools"><div class="field">⌕ <input placeholder="Search packages, mods"></div>
+        <select class="sel"><option>All packages</option><option>With rules</option><option>With conflicts</option></select></div>
+      <div class="scrollpane"><table class="mods"><thead><tr><th></th><th class="c-ord">#</th><th>Package</th><th>Mod</th><th></th></tr></thead><tbody>${rows}
+        <tr><td></td><td class="c-ord muted">…</td><td colspan="3" class="muted">629 more</td></tr></tbody></table></div>
+    </div><aside class="detail">
+      <div class="dsec"><div class="dtitle"><h2 style="font-family:var(--code);font-size:13px">${esc(f)}</h2></div>
+        <dl class="kv" style="margin-top:8px"><dt>Mod</dt><dd>${esc(m)}</dd><dt>Position</dt><dd>${i + 1} of 641</dd></dl></div>
+      ${rules.length ? `<div class="dsec"><h3 class="sh">Rules</h3>${tbl(["Rule", "Package", "Source", ""], rules.map(([rel, o, src, st], ri) => `<tr data-rule="${f}|${ri}"${st === "unused" ? ' class="muted"' : ""}><td>${st === "conflict" ? `<span class="warn-t" title="Contradicts an Auto rule">${WARN}</span> ` : ""}${rel}</td><td title="${esc(o)}">${esc(o)}</td><td>${src}</td><td>${st === "unused" ? "Unused" : ""}</td></tr>`).join(""))}</div>` : ""}
+      ${conf.length ? `<div class="dsec"><h3 class="sh">Conflicts</h3>${tbl(["Package", "Shared", "Wins"], conf.map(([o, n, w, st]) => `<tr><td title="${esc(o)}"><span class="${st === "bad" ? "bad-t" : "warn-t"}">${st === "bad" ? ERR : WARN}</span> ${esc(o)}</td><td>${esc(n)}</td><td title="${esc(w)}" style="max-width:110px;overflow:hidden;text-overflow:ellipsis;text-align:left">${esc(w)}</td></tr>`).join(""))}</div>` : ""}
+    </aside></div>`;
+}
+
+function problemsTab() {
+  const count = k => PROBS.filter(p => p.kind === k && !S.ignored.includes(p.id)).length;
+  const shown = PROBS.filter(p => S.probFilter === "Ignored" ? S.ignored.includes(p.id) : !S.ignored.includes(p.id) && (S.probFilter === "all" || p.kind === S.probFilter));
+  const opts = [["all", "All"], ["Errors", `Errors ${count("Errors")}`], ["Warnings", `Warnings ${count("Warnings")}`], ["Conflicts", `Conflicts ${count("Conflicts")}`], ["Ignored", `Ignored ${S.ignored.length}`]];
+  return `<div class="pane"><div class="tools" style="padding:0;border:none"><select class="sel" data-probfilter>${opts.map(([v, l]) => `<option value="${v}" ${S.probFilter === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+    ${shown.map(p => `<div class="prob" data-prob="${p.id}"><span class="${p.sev === "bad" ? "bad-t" : p.sev === "warn" ? "warn-t" : "muted"}">${p.sev === "bad" ? ERR : p.sev === "warn" ? WARN : "⇅"}</span><div class="txt"><b>${p.title}</b><span>${p.body}</span></div><div class="acts"><button class="btn" data-fix="${p.id}">${p.fix}</button></div></div>`).join("")}
+    ${shown.length ? "" : `<div class="muted">No problems.</div>`}</div>`;
+}
 
 function savesTab() {
   const rows = SAVES.map((sv, si) => {
@@ -561,11 +893,10 @@ function savesTab() {
     return head + hoods;
   }).join("");
   return `<div class="split"><div class="listcol">
-    <div class="tools"><div class="field">⌕ <input placeholder="Search neighbourhoods"></div><span class="grow"></span><button class="btn">New save…</button><button class="btn">Import save…</button></div>
+    <div class="tools"><div class="field">⌕ <input placeholder="Search neighbourhoods"></div><span class="grow"></span><button class="btn" data-todo="New save…">New save…</button><button class="btn" data-todo="Import save…">Import save…</button></div>
     <div class="scrollpane"><table class="mods"><thead><tr><th style="padding-left:14px">Neighbourhood</th><th class="c-comp">Families</th><th class="c-comp">Lots</th><th>Last saved</th></tr></thead><tbody>${rows}</tbody></table></div>
   </div>${saveDetail()}</div>`;
 }
-
 function usedTable(used, more) {
   if (!used.length) return `<div style="font-size:13px">None detected.</div>`;
   return `<table class="ovr"><thead><tr><th>Mod</th><th>Uses</th></tr></thead><tbody>${used.map(([m, u]) => `<tr><td style="max-width:none">${esc(m)}</td><td>${esc(u)}</td></tr>`).join("")}${more ? `<tr class="muted"><td>${more} more</td><td></td></tr>` : ""}</tbody></table>`;
@@ -588,125 +919,114 @@ function work() {
   return `<div class="body">${body}</div>`;
 }
 
-const PAGE_FILES = [
-  [true, "ParlourChair.package", "12 March 2009", "420 KB"],
-  [true, "ParlourArmchair.package", "12 March 2009", "510 KB"],
-  [false, "ParlourChair_mesh_only.package", "12 March 2009", "300 KB"],
-  [true, "Recolours_A.zip", "2 April 2009", "1.6 MB"],
-  [true, "Recolours_B.zip", "2 April 2009", "1.5 MB"],
-  [false, "ParlourChair_old_v1.zip", "3 January 2009", "380 KB"],
-];
+/* Dialogs */
+const scrim = (inner, w) => `<div class="scrim"><div class="dialog" ${w ? `style="width:${w}px"` : ""}>${inner}</div></div>`;
+const footer = (ok, extra = "") => `<div class="df">${extra}<button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-ok>${ok}</button></div>`;
+const nameField = v => `<dl class="kv" style="align-items:center;grid-template-columns:70px 1fr"><dt>Name</dt><dd><div class="field" style="min-width:0"><input data-name value="${esc(v)}"></div></dd></dl>`;
 
 function dialog() {
-  if (S.dialog === "menu") {
-    return `<div class="menu" style="left:330px;top:372px"><div>Open page</div><div>Show in folder</div><div>Show in load order</div><hr>
-      <div>Rename…</div><div>Tags…</div><div>Add requirement…</div><hr>
-      <div>Add to mod…</div><div>Ungroup</div><hr><div>Disable</div><div data-dialog="delete">Delete…</div></div>`;
+  const d = S.dialog;
+  if (d === "rename") return scrim(`<div class="dh"><h2>${esc(S.ctx.title)}</h2></div><div class="db">${nameField(S.ctx.value)}</div>${footer("Rename")}`, 480);
+  if (d === "group") {
+    const ms = S.ctx.ids.map(byId);
+    return scrim(`<div class="dh"><h2>Group ${ms.length} mods</h2><p>Each mod becomes a part of the new one.</p></div><div class="db">${nameField(ms.map(m => m.name).sort((a, b) => a.length - b.length)[0])}</div>${footer("Group")}`, 480);
   }
-  if (S.dialog === "savemenu") {
-    return `<div class="menu" style="left:120px;top:150px"><div data-dialog="hood">Add neighbourhood…</div><hr><div>Rename…</div><div>Duplicate…</div><div data-dialog="copy">Copy to profile…</div><div>Show in folder</div><hr><div class="muted" title="This save is the game's own user folder">Delete save…</div></div>`;
-  }
-  if (S.dialog === "hoodmenu") {
-    return `<div class="menu" style="left:150px;top:205px"><div>Show in folder</div><hr><div>Delete neighbourhood…</div></div>`;
-  }
-  if (S.dialog === "manymenu") {
-    return `<div class="menu" style="left:330px;top:150px"><div data-dialog="groupdlg">Group 3 mods…</div><hr><div data-dialog="ai">Suggest groups with AI…</div><hr><div>Enable</div><div>Disable</div><hr><div>Delete 3 mods…</div></div>`;
-  }
-  if (S.dialog === "sugmenu") {
-    return `<div class="menu" style="left:200px;top:160px"><div>Accept 3 groups</div><div>Show in Mods</div><hr><div>Dismiss 3 groups</div></div>`;
-  }
-  if (S.dialog === "groupdlg") {
-    return `<div class="scrim"><div class="dialog" style="width:480px">
-      <div class="dh"><h2>Group 3 mods</h2><p>Each mod becomes a part of the new one.</p></div>
-      <div class="db"><dl class="kv" style="align-items:center;grid-template-columns:70px 1fr"><dt>Name</dt><dd><div class="field" style="min-width:0"><input value="brick_walls_set"></div></dd></dl></div>
-      <div class="df"><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-go="grouped">Group</button></div>
-    </div></div>`;
-  }
-  if (S.dialog === "profmenu") {
-    const item = p => `<div class="${p.id === S.profile ? "on" : "ind"}" data-open="${p.id}">${esc(p.name)}</div>`;
-    const dev = PROFILES.filter(p => p.dev);
-    return `<div class="menu" style="left:10px;top:40px">${PROFILES.filter(p => !p.dev).map(item).join("")}
-      ${dev.length ? `<div class="mh">Dev profiles</div>${dev.map(item).join("")}` : ""}<hr>
-      <div data-dialog="newprofile">New profile…</div><div data-go="manage">Manage profiles…</div><hr><div>Settings</div></div>`;
-  }
-  if (S.dialog === "playmenu") {
-    const p = prof();
-    return `<div class="menu" style="right:10px;top:40px">${p.saves.map((s, i) => `<div class="${i ? "ind" : "on"}">${esc(s.name)} <span class="muted" style="margin-left:12px">${esc(s.when)}</span></div>`).join("")}</div>`;
-  }
-  if (S.dialog === "newprofile") {
-    const copy = S.mods === "copy";
-    return `<div class="scrim"><div class="dialog" style="width:480px">
-      <div class="dh"><h2>New profile</h2></div>
-      <div class="db"><dl class="kv" style="align-items:center;grid-template-columns:70px 1fr"><dt>Name</dt><dd><div class="field" style="min-width:0"><input value="Fresh start 2"></div></dd>
+  if (d === "newprofile") {
+    const copy = S.pm === "copy";
+    return scrim(`<div class="dh"><h2>New profile</h2></div>
+      <div class="db"><dl class="kv" style="align-items:center;grid-template-columns:70px 1fr"><dt>Name</dt><dd><div class="field" style="min-width:0"><input data-name value="New profile"></div></dd>
         <dt style="align-self:start;padding-top:3px">Mods</dt><dd>
           <label class="comp"><input type="radio" name="pm" data-pm="none" ${copy ? "" : "checked"} style="accent-color:var(--accent);margin:0">None</label>
           <label class="comp"><input type="radio" name="pm" data-pm="copy" ${copy ? "checked" : ""} style="accent-color:var(--accent);margin:0">Copy mods from <select class="sel" ${copy ? "" : "disabled"}>${PROFILES.map(p => `<option ${p.id === S.profile ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
-        </dd></dl></div>
-      <div class="df"><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Create</button></div>
-    </div></div>`;
+        </dd></dl></div>${footer("Create")}`, 480);
   }
-  if (S.dialog === "add") {
+  if (d === "add") {
     const page = S.add === "page";
-    return `<div class="scrim"><div class="dialog">
-      <div class="dh"><h2>Add mods</h2></div>
+    return scrim(`<div class="dh"><h2>Add mods</h2></div>
       <div class="db">
-        <div class="urlrow"><div class="field"><input placeholder="ModTheSims page or file link"${page ? ' value="https://modthesims.info/d/000000/parlour-chairs.html"' : ""}></div>${page ? "" : `<button class="btn" data-add="page">Paste</button>`}</div>
-        ${page ? `<div style="display:flex;gap:10px;align-items:center"><span class="thumb" style="background:linear-gradient(135deg,#e6b980,#eacda3)"></span><b style="font-family:var(--label);font-size:14px">Parlour chairs</b></div>
+        <div class="urlrow"><div class="field"><input placeholder="ModTheSims page or file link"${page ? ' value="https://modthesims.info/d/000000/wicker-garden-set.html"' : ""}></div>${page ? "" : `<button class="btn" data-add="page">Paste</button>`}</div>
+        ${page ? `<div style="display:flex;gap:10px;align-items:center"><span class="thumb" style="background:linear-gradient(135deg,#e6b980,#a07a4b)"></span><b style="font-family:var(--label);font-size:14px">Wicker garden set</b></div>
         <dl class="kv"><dt>Creator</dt><dd>ivyrow</dd><dt>Requires</dt><dd>Base game</dd><dt>Size</dt><dd>4.0 MB</dd></dl>
-        <div class="filelist">${PAGE_FILES.map(([on, f, d, sz]) => `<label class="fr"><input type="checkbox" ${on ? "checked" : ""} style="margin-top:3px"><div><div class="mono">${esc(f)}</div><div class="d">${esc(d)}</div></div><span class="sz">${sz}</span></label>`).join("")}</div>
-        <div class="why" style="font-size:12.5px"><b>From the page</b><div class="muted" style="margin-top:4px;max-height:58px;overflow:hidden">A dining chair and matching armchair for the parlour, in 4 base colours. The mesh-only file is for recolourers; you don't need it if you download the chairs. Recolour sets A and B need the chair meshes…</div><button class="btn quiet" style="padding-left:0">Full description</button></div>` : ""}
+        <div class="filelist">${PAGE_FILES.map(([on, f, dt, sz]) => `<label class="fr"><input type="checkbox" ${on ? "checked" : ""} style="margin-top:3px"><div><div class="mono">${esc(f)}</div><div class="d">${esc(dt)}</div></div><span class="sz">${sz}</span></label>`).join("")}</div>
+        <div class="why" style="font-size:12.5px"><b>From the page</b><div class="muted" style="margin-top:4px;max-height:58px;overflow:hidden">A wicker chair and table for gardens and porches, in 4 base colours. The mesh-only file is for recolourers; you don't need it if you download the chair. Recolour sets A and B need the meshes…</div><button class="btn quiet" style="padding-left:0">Full description</button></div>` : ""}
       </div>
-      <div class="df"><button class="btn" style="margin-right:auto">Add files…</button><button class="btn quiet" data-close>Cancel</button>${page ? `<button class="btn primary" data-go="downloading">Download 4 files</button>` : ""}</div>
-    </div></div>`;
+      <div class="df"><button class="btn" style="margin-right:auto" data-addfiles>Add files…</button><button class="btn quiet" data-close>Cancel</button>${page ? `<button class="btn primary" data-ok>Download 4 files</button>` : ""}</div>`);
   }
-  if (S.dialog === "takeover") {
-    return `<div class="scrim"><div class="dialog">
-      <div class="dh"><h2>Manage mods</h2><p>Profiles and load order rules need the mods in the library. The game loads the same mods afterwards.</p></div>
-      <div class="db"><div class="moves"><span class="mono">Downloads</span><span class="muted">moves to the library, 387 MB</span><span class="mono">zCEP-EXTRA</span><span class="muted">moves to the library</span><span class="mono">SC4Terrains</span><span class="muted">moves to the library</span><span class="mono">Collections</span><span class="muted">moves to the profile</span><span class="mono">Neighborhoods</span><span class="muted">stays</span></div>
-        <span class="muted" style="font-size:13px">Restore in Settings moves them back.</span></div>
-      <div class="df"><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close data-managed>Manage mods</button></div>
-    </div></div>`;
+  if (d === "takeover") {
+    return scrim(`<div class="dh"><h2>Import your game</h2><p>Bring your current mods and saves into Plumb Launcher.</p></div>
+      <div class="db">${importBody()}</div>${footer("Import")}`);
   }
-  if (S.dialog === "delete") {
-    return `<div class="scrim"><div class="dialog" style="width:480px">
-      <div class="dh"><h2>Delete Parlour chairs?</h2><p>Its files are deleted from the library. This can't be undone.</p></div>
-      <div class="db"><dl class="kv"><dt>On in</dt><dd>Default, Fresh start</dd><dt>Used in</dt><dd>Main: 9 lots</dd><dt>Size</dt><dd>4.0 MB</dd></dl></div>
-      <div class="df"><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Delete</button></div>
-    </div></div>`;
+  if (d === "delete") {
+    const ms = S.ctx.ids.map(byId), one = ms.length === 1;
+    const used = ms.flatMap(m => m.used.map(([sv, h, u]) => `${sv}, ${h}: ${u}`));
+    return scrim(`<div class="dh"><h2>${one ? `Delete ${esc(ms[0].name)}?` : `Delete ${ms.length} mods?`}</h2><p>${one ? "Its files are" : "Their files are"} deleted from the library. This can't be undone.</p></div>
+      <div class="db"><dl class="kv"><dt>Enabled in</dt><dd>${ms.some(m => m.on) ? "Default" : "No profile"}</dd>${used.length ? `<dt>Used in</dt><dd>${used.map(esc).join("<br>")}</dd>` : ""}<dt>Size</dt><dd>${size(ms.flatMap(m => m.comps).reduce((a, c) => a + kb(c[1]), 0))}</dd></dl></div>${footer("Delete")}`, 480);
   }
-  if (S.dialog === "ai") {
-    const copied = S.ai !== "intro", ok = S.ai === "ok", bad = S.ai === "bad";
+  if (d === "usage") {
+    const m = mod();
+    return scrim(`<div class="dh"><h2>Disable ${esc(m.name)}?</h2><p>Lots loaded without this mod lose its objects. This can't be undone.</p></div>
+      <div class="db"><div class="box"><table><tbody>${m.used.map(([sv, h, u]) => `<tr><td>${esc(h)}</td><td class="muted">${esc(sv)}</td><td class="num">${esc(u)}</td></tr>`).join("")}</tbody></table></div></div>
+      ${footer("Disable", `<button class="btn" style="margin-right:auto" data-dialog="copy">Copy to profile…</button>`)}`);
+  }
+  if (d === "copy") {
+    return scrim(`<div class="dh"><h2>Copy Main to profile</h2></div>
+      <div class="db"><dl class="kv" style="align-items:center"><dt>Profile</dt><dd><select class="sel"><option>Fresh start</option><option>New profile…</option></select></dd><dt>Name</dt><dd><div class="field" style="min-width:160px;display:inline-flex"><input value="Main copy"></div></dd></dl>
+        <div class="why"><b class="warn-t">${WARN} Fresh start lacks 7 mods these neighbourhoods use.</b><table class="ovr" style="margin-top:6px"><tbody><tr><td style="max-width:none">Parlour chairs</td><td>9 lots</td></tr><tr><td style="max-width:none">OldOakFloors</td><td>8 lots</td></tr><tr><td style="max-width:none">Victorian Updo recolours</td><td>4 Sims</td></tr><tr class="muted"><td>4 more</td><td></td></tr></tbody></table></div>
+        <label class="comp"><input type="checkbox" checked>Add the 7 mods to Fresh start</label></div>
+      ${footer("Copy", `<span class="l">Size 1.2 GB</span>`)}`);
+  }
+  if (d === "ai") {
+    const st = S.ai, mods = S.sel.length > 1 ? `${S.sel.length} selected` : "173 with a single package";
+    const head = `<div class="dh"><h2>Suggest groups with AI</h2></div>`;
+    if (st === "explain") {
+      const box = (n, h, t) => `<div class="st"><b>${n}. ${h}</b><span>${t}</span></div>`;
+      return scrim(`${head}<div class="db">
+        <p style="margin:0;font-size:13.5px">A chat assistant reads a list of the packages and suggests which belong together. Its suggestions go to Suggested groups. Nothing is grouped until they are accepted there.</p>
+        <div class="flow3">${box(1, "Save instructions", "One file, plumb-groups.md")}<span class="ar">→</span>${box(2, "Send it", "To any chat assistant. Copy its answer.")}<span class="ar">→</span>${box(3, "Paste answer", "The groups become suggestions.")}</div>
+        ${CLI ? `<div style="font-size:13px">Claude Code is installed. <i>Run with Claude Code</i> does all three steps.</div>` : ""}
+        <div><h3 class="sh">What's sent</h3><div class="sent">p1 | Kitchen | maple_counter.package | 212 KB | 2009-03-12 | objects 1, code 14, meshes 1, textures 3, text 2
+p2 | Kitchen | maple_counter_island.package | 198 KB | 2009-03-12 | objects 1, code 14, meshes 1, textures 3, text 2
+p3 | . | afbodylacedress_red.package | 640 KB | 2011-07-02 | CAS parts 1, textures 2, text 1</div>
+          <dl class="kv" style="margin-top:8px"><dt>Mods</dt><dd>${mods}</dd><dt>Per package</dt><dd>Folder, file name, size, date and contents</dd><dt>Not sent</dt><dd>Paths outside the mod folders</dd></dl></div>
+      </div><div class="df"><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-ai="intro">Continue</button></div>`);
+    }
+    if (st === "confirm") {
+      return scrim(`<div class="dh"><h2>Run Claude Code?</h2></div><div class="db">
+        <dl class="kv" style="grid-template-columns:90px 1fr"><dt>Command</dt><dd class="mono" style="overflow-wrap:anywhere">claude -p --tools "" --strict-mcp-config --no-session-persistence</dd><dt>Sent</dt><dd>plumb-groups.md, 23 KB</dd><dt>Account</dt><dd>The one Claude Code is signed in with</dd></dl>
+        <div style="font-size:13px">Claude Code runs with no tools, so it can't read or change files.</div>
+        <div class="muted" style="font-size:13px">Later runs start without asking. Settings can revoke this.</div>
+      </div><div class="df"><button class="btn quiet" data-ai="intro">Cancel</button><button class="btn primary" data-ai="running">Run</button></div>`, 520);
+    }
+    const copied = ["copied", "ok", "bad"].includes(st), ok = st === "ok" || st === "cliok", bad = st === "bad", running = st === "running";
     const step = (n, body) => `<div class="line" style="align-items:center"><span class="muted" style="width:14px">${n}</span>${body}</div>`;
-    return `<div class="scrim"><div class="dialog">
-      <div class="dh"><h2>Suggest groups with AI</h2><p>A chat assistant suggests groups. They are added to Suggested groups, and nothing is grouped until they are accepted there.</p></div>
-      <div class="db">
-        <dl class="kv"><dt>Mods</dt><dd>${S.sel.length > 1 ? `${S.sel.length} selected` : "173 with a single package"}</dd><dt>Sent</dt><dd>File name, folder, size and contents of each package</dd></dl>
-        <div>
-          ${step(1, `<button class="btn" data-ai="copied">Save instructions…</button>${copied ? `<span class="ok-t">✔︎ Saved</span><span class="mono">plumb-groups.md</span>` : ""}`)}
+    const manual = `${step(1, `<button class="btn" data-ai="copied">Save instructions…</button>${copied ? `<span class="ok-t">✔︎ Saved</span><span class="mono">plumb-groups.md</span>` : ""}`)}
           ${copied ? step(2, `<span>Send the file to a chat assistant and copy its answer.</span>`) : ""}
-          ${copied ? step(3, `<button class="btn" data-ai="ok">Paste answer</button>${ok ? `<span class="ok-t">✔︎ Answer read</span>` : bad ? `<span class="bad-t">${ERR} The clipboard has no group list</span>` : ""}`) : ""}
-        </div>
+          ${copied ? step(3, `<button class="btn" data-ai="ok" title="Shift-click: the clipboard has no group list">Paste answer</button>${st === "ok" ? `<span class="ok-t">✔︎ Answer read</span>` : bad ? `<span class="bad-t">${ERR} The clipboard has no group list</span>` : ""}`) : ""}`;
+    const cli = CLI ? `<div><h3 class="sh">Claude Code</h3><div class="line" style="align-items:center">${running
+        ? `<span class="muted">Running Claude Code…</span><button class="btn quiet" data-ai="intro">Stop</button>`
+        : `<button class="btn" data-ai="${S.cliOk ? "running" : "confirm"}">Run with Claude Code</button>${st === "cliok" ? `<span class="ok-t">✔︎ Answer read</span>` : ""}`}</div></div>
+      <div><h3 class="sh">Chat assistant</h3>${manual}</div>` : `<div>${manual}</div>`;
+    return scrim(`${head}
+      <div class="db">
+        <dl class="kv"><dt>Mods</dt><dd>${mods}</dd></dl>
+        ${cli}
         ${ok ? `<div class="box"><div class="bh"><b>Groups</b><span class="muted">38</span></div><table><tbody>
-          <tr><td>Lace formal dresses</td><td class="num">3 packages</td></tr><tr><td>Maple kitchen</td><td class="num">9 packages</td></tr><tr><td>Garden fences</td><td class="num">5 packages</td></tr>
+          ${AI_SUG.map(s => `<tr><td>${esc(s.name)}</td><td class="num">${s.files.length} packages</td></tr>`).join("")}
           <tr><td class="muted">35 more</td><td></td></tr></tbody></table></div>
           <dl class="kv"><dt>Mods</dt><dd>121 of 173</dd><dt>Skipped</dt><dd>2 groups with packages that are already grouped</dd></dl>` : ""}
       </div>
-      <div class="df"><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close data-aiadd ${ok ? "" : 'disabled style="opacity:.5;cursor:default"'}>${ok ? "Add 38 suggestions" : "Add suggestions"}</button></div>
-    </div></div>`;
+      <div class="df"><button class="btn quiet" style="margin-right:auto" data-ai="explain">How it works</button><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-ok ${ok ? "" : 'disabled style="opacity:.5;cursor:default"'}>${ok ? "Add 38 suggestions" : "Add suggestions"}</button></div>`);
   }
-  if (S.dialog === "hood") {
+  if (d === "hood") {
     const H = [["Pleasantview", "Base game", true], ["Strangetown", "Base game"], ["Veronaville", "Base game"], ["Riverblossom Hills", "Seasons"], ["Desiderata Valley", "FreeTime"], ["Belladonna Cove", "Apartment Life"], ["Hollowmere", "modthesims.info"]];
-    return `<div class="scrim"><div class="dialog">
-      <div class="dh"><h2>Add neighbourhood</h2></div>
+    return scrim(`<div class="dh"><h2>Add neighbourhood</h2></div>
       <div class="db">
         <div class="filelist">${H.map(([n, src, on]) => `<label class="fr" style="align-items:center"><input type="radio" name="hood" ${on ? "checked" : ""} style="accent-color:var(--accent);margin:0">${esc(n)}<span class="sz">${esc(src)}</span></label>`).join("")}</div>
         <dl class="kv"><dt>Save</dt><dd>Main</dd><dt>Folder</dt><dd class="mono">N005</dd></dl>
-      </div>
-      <div class="df"><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Add</button></div>
-    </div></div>`;
+      </div>${footer("Add")}`);
   }
-  if (S.dialog === "resolve" || S.dialog === "resolvefile") {
-    const file = S.dialog === "resolvefile";
+  if (d === "resolve" || d === "resolvefile") {
+    const file = d === "resolvefile";
     const opts = file
       ? [["Wide live camera", "", "Free camera's file is not used."], ["Free camera", "", "Wide live camera's file is not used."]]
       : [["Gentler Aging", "GentlerAging.package", "ACR's versions of the 3 resources are not used.", "GentlerAging.package is a patch for ACR"],
@@ -714,8 +1034,7 @@ function dialog() {
          ["Either order works", "", "The order of these two packages is left to the sort."]];
     const rows = opts.map(([l, f, hint, patch], n) => `<label class="comp"><input type="radio" name="win" data-win="${n}" ${S.win === n ? "checked" : ""} style="accent-color:var(--accent);margin:0">${l}${f ? ` <span class="mono muted">${f}</span>` : ""}${n === 0 ? `<span class="sz">Current</span>` : ""}</label>
       ${S.win === n ? `<div class="muted" style="font-size:13px;padding:0 0 4px 21px">${hint}</div>${patch ? `<label class="comp" style="padding-left:21px"><input type="checkbox">${patch}</label>` : ""}` : ""}`).join("");
-    return `<div class="scrim"><div class="dialog">
-      <div class="dh"><h2>Resolve conflict</h2></div>
+    return scrim(`<div class="dh"><h2>Resolve conflict</h2></div>
       <div class="db">
         ${file ? `<dl class="kv"><dt>File</dt><dd class="mono">Cameras/LiveCamera.txt</dd></dl>`
           : `<div><h3 class="sh">Behaviour <span style="margin-left:4px">2</span></h3>
@@ -724,93 +1043,187 @@ function dialog() {
             <h3 class="sh" style="margin-top:10px">Text <span style="margin-left:4px">1</span></h3>
               <div class="line">Age Transition dialogs<span class="r muted" title="String table">STR#</span></div></div>`}
         <div><h3 class="sh">Wins</h3>${rows}</div>
-      </div>
-      <div class="df">${file ? "" : `<button class="btn quiet" style="margin-right:auto">Compare in PlumbEd</button>`}<button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Resolve</button></div>
-    </div></div>`;
-  }
-  if (S.dialog === "usage") {
-    return `<div class="scrim"><div class="dialog">
-      <div class="dh"><h2>Disable Parlour chairs?</h2><p>Lots loaded without this mod lose its objects. This can't be undone.</p></div>
-      <div class="db"><div class="box"><table><tbody>
-        <tr><td>Pleasantview</td><td class="muted">3 lots: 165 Sim Lane, 215 Sim Lane, 170 Main Street</td></tr>
-        <tr><td>Strangetown</td><td class="muted">1 lot: 2 Cover Up Road</td></tr>
-        <tr><td>Hollowmere</td><td class="muted">5 lots</td></tr></tbody></table></div>
-</div>
-      <div class="df"><button class="btn quiet" data-close>Cancel</button><button class="btn" data-dialog="copy">Copy to profile…</button><button class="btn primary" data-close>Disable</button></div>
-    </div></div>`;
-  }
-  if (S.dialog === "copy") {
-    return `<div class="scrim"><div class="dialog">
-      <div class="dh"><h2>Copy Main to profile</h2></div>
-      <div class="db"><dl class="kv" style="align-items:center"><dt>Profile</dt><dd><select class="sel"><option>Fresh start</option><option>New profile…</option></select></dd><dt>Name</dt><dd><div class="field" style="min-width:160px;display:inline-flex"><input value="Main copy"></div></dd></dl>
-        <div class="why"><b class="warn-t">${WARN} Fresh start lacks 7 mods these neighbourhoods use.</b><table class="ovr" style="margin-top:6px"><tbody><tr><td style="max-width:none">Parlour chairs</td><td>9 lots</td></tr><tr><td style="max-width:none">OldOakFloors</td><td>8 lots</td></tr><tr><td style="max-width:none">Victorian Updo recolours</td><td>4 Sims</td></tr><tr class="muted"><td>4 more</td><td></td></tr></tbody></table></div>
-        <label class="comp"><input type="checkbox" checked>Add the 7 mods to Fresh start</label></div>
-      <div class="df"><span class="l">Size 1.2 GB</span><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Copy</button></div>
-    </div></div>`;
+      </div>${footer("Resolve", file ? "" : `<button class="btn quiet" style="margin-right:auto" data-todo="Compare in PlumbEd">Compare in PlumbEd</button>`)}`);
   }
   return "";
 }
 
-function render() {
-  const isDlg = ["savemenu", "hoodmenu", "usage", "menu", "manymenu", "groupdlg", "sugmenu", "resolve", "resolvefile", "hood", "profmenu", "playmenu", "newprofile", "delete", "takeover"];
-  $("#screens").innerHTML = SCREENS.map(([id, l]) => {
-    const on = id === "running" ? S.running
-      : id === "manage" ? S.screen === "manage" && !S.dialog
-      : id.startsWith("ai") ? S.dialog === "ai" && S.ai === id.slice(2)
-      : isDlg.includes(id) ? S.dialog === id
-      : id === "add" || id === "link" ? S.dialog === "add" && (S.add === "page") === (id === "link")
-      : S.screen !== "work" || S.dialog ? false
-      : id === "first" ? !S.managed && S.filter === "all"
-      : id === "downloading" ? S.downloading
-      : id === "suggested" ? S.tab === "suggested" && S.sugSel.length === 1
-      : id === "sugmany" ? S.tab === "suggested" && S.sugSel.length > 1
-      : id === "many" ? S.tab === "mods" && S.sel.length > 1
-      : id === "grouped" ? S.toast
-      : S.managed && S.tab === id && S.filter === "all" && !S.downloading && !S.toast && S.sel.length < 2;
-    return `<button class="pbtn" data-screen="${id}" aria-pressed="${on}">${l}</button>`;
-  }).join("");
-  const main = S.screen === "manage" ? manage() : work();
-  $("#app").innerHTML = titlebar() + main + statusbar() + dialog();
+// The dialog's primary button.
+function ok() {
+  const d = S.dialog, name = $("#app [data-name]")?.value.trim();
+  S.dialog = null;
+  if (d === "rename" && name) S.ctx.apply(name);
+  else if (d === "group" && name) { const ids = S.ctx.ids, n = ids.length; edit(`Grouped ${n} mods as ${name}`, () => group(ids, name)); }
+  else if (d === "newprofile" && name) {
+    const id = "p" + Date.now();
+    edit(`Created ${name}`, () => { PROFILES.push({ id, name, art: "", mods: S.pm === "copy" ? prof().mods : 0, saves: [{ name: "Main", hoods: "", when: "Never" }] }); });
+    S.profile = id;
+  }
+  else if (d === "add") startDownload();
+  else if (d === "takeover") importDone();
+  else if (d === "delete") { const ids = S.ctx.ids; MODS = MODS.filter(m => !ids.includes(m.id)); S.sel = []; S.mod = null; S.toast = { msg: ids.length === 1 ? "Deleted 1 mod" : `Deleted ${ids.length} mods` }; }
+  else if (d === "usage") { const m = mod(); edit(`Disabled ${m.name}`, () => { byId(m.id).on = false; }); }
+  else if (d === "ai") edit("Added 38 suggestions", () => { SUG = [...AI_SUG.map(s => ({ ...s })), ...SUG]; S.sugMore += 35; });
+  else if (d === "resolve" || d === "resolvefile") {
+    const id = d === "resolve" ? "aging" : "camera";
+    const win = d === "resolve" ? ["Gentler Aging wins", "ACR wins", "either order works"][S.win] : ["Wide live camera wins", "Free camera wins"][S.win];
+    edit(`Resolved: ${win}`, () => { PROBS = PROBS.filter(p => p.id !== id); });
+  }
+  else if (d === "hood") S.toast = { msg: "Added Pleasantview to Main as N005" };
+  else if (d === "copy") S.toast = { msg: "Copied Main to Fresh start as Main copy" };
 }
 
+/* Render */
+function render() {
+  const q = document.activeElement?.matches?.("#app [data-q]") ? document.activeElement.selectionStart : null;
+  const bare = { find: findScreen, splash: splashScreen, welcome: welcomeScreen, import: importScreen }[S.screen];
+  $("#app").classList.toggle("bare", !!bare);
+  if (bare) $("#app").innerHTML = bare();
+  else $("#app").innerHTML = titlebar() + (S.screen === "manage" ? manage() : work()) + statusbar() + dialog() + menuHtml();
+  placeMenu();
+  document.querySelectorAll("[data-variant]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.variant === S.variant)));
+  $("[data-running]").checked = S.running;
+  if (q !== null) { const i = $("#app [data-q]"); i.focus(); i.setSelectionRange(q, q); }
+  const n = $("#app .dialog [data-name]");
+  if (n && S.focused !== S.dialog) { n.focus(); n.select(); }
+  S.focused = S.dialog;
+  // A notice stays a few seconds; Ctrl+Z still undoes after it goes.
+  if (S.toast && S.toast !== shownToast) {
+    const t = shownToast = S.toast;
+    setTimeout(() => { if (S.toast === t) { S.toast = null; render(); } }, 8000);
+  }
+}
+
+/* Events */
+document.addEventListener("contextmenu", e => {
+  if (!$("#app").contains(e.target) || e.target.closest(".menu")) return;
+  e.preventDefault();
+  if (S.dialog) return;
+  const t = e.target.closest(MENU_TARGETS);
+  S.menu = null;
+  const items = t && menuForTarget(t);
+  if (items) { const [x, y] = at(e); openMenu(items, x, y); }
+  render();
+});
 document.addEventListener("dblclick", e => {
   const t = e.target.closest("[data-prof]");
   if (t) { S.profile = t.dataset.prof; S.screen = "work"; render(); }
 });
+document.addEventListener("input", e => {
+  if (e.target.matches("#app [data-q]")) { S.q = e.target.value; render(); }
+});
 document.addEventListener("change", e => {
   if (e.target.matches("[data-filter]")) { S.filter = e.target.value; render(); }
+  if (e.target.matches("[data-probfilter]")) { S.probFilter = e.target.value; render(); }
+  if (e.target.matches("[data-theme]")) { const v = e.target.value; if (v === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = v; }
+  if (e.target.matches("[data-running]")) { S.running = e.target.checked; render(); }
+  if (e.target.matches("[data-cli]")) { CLI = e.target.checked; render(); }
 });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { if (S.menu) S.menu = null; else if (S.dialog) S.dialog = null; else return; return render(); }
+  if (S.menu && ["ArrowDown", "ArrowUp", "Enter"].includes(e.key)) {
+    e.preventDefault();
+    const idx = S.menu.items.map((it, i) => it !== "-" && !it.h && !it.dis ? i : -1).filter(i => i >= 0);
+    if (e.key === "Enter") { if (S.menu.hi >= 0) runItem(S.menu.hi); return; }
+    const k = idx.indexOf(S.menu.hi), step = e.key === "ArrowDown" ? 1 : -1;
+    S.menu.hi = idx[(k + step + idx.length) % idx.length] ?? idx[0]; return render();
+  }
+  if (e.key === "Enter" && S.dialog && e.target.matches(".dialog input")) { e.preventDefault(); ok(); return render(); }
+  const inField = e.target.matches("input, select, textarea");
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !inField) { e.preventDefault(); return undo(); }
+  if ((e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) && !S.dialog) {
+    e.preventDefault();
+    const t = $("#app .listcol [aria-selected='true']") || $("#app [data-prob]") || $("#app tr[data-prof][aria-selected='true']");
+    const items = t && menuForTarget(t);
+    if (items) { const [x, y] = below(t); openMenu(items, x + 24, y - 4); S.menu.hi = S.menu.items.findIndex(it => it !== "-" && !it.h && !it.dis); render(); }
+  }
+});
+function runItem(i) {
+  const it = S.menu.items[i];
+  if (!it || it.dis || it === "-" || it.h) return;
+  S.menu = null; S.toast = null; it.run(); render();
+}
+
 document.addEventListener("click", e => {
-  const t = e.target.closest("[data-screen],[data-go],[data-open],[data-back],[data-tab],[data-tog],[data-sug],[data-chev],[data-svrow],[data-untoast],[data-mod],[data-dialog],[data-close],[data-add],[data-pkg],[data-win],[data-ai],[data-pm]");
-  if (!t) { if (S.dialog && ["menu", "profmenu", "playmenu"].includes(S.dialog)) { S.dialog = null; render(); } return; }
-  if (t.dataset.screen) return go(t.dataset.screen);
-  if (t.dataset.go) return go(t.dataset.go);
-  if (t.dataset.open) { S.profile = t.dataset.open; S.screen = "work"; S.dialog = null; return render(); }
+  const v = e.target.closest("[data-variant],[data-reset]");
+  if (v) {
+    const variant = v.dataset.variant || S.variant;
+    restore(PRISTINE); J.length = 0; S = INIT(variant === "managed"); S.variant = variant;
+    if (variant === "first") startReading();
+    if (variant === "notfound") S.screen = "find";
+    return render();
+  }
+  if (!$("#app").contains(e.target)) { if (S.menu) { S.menu = null; render(); } return; }
+  if (S.menu) {
+    const mi = e.target.closest("[data-mi]");
+    if (mi) return runItem(+mi.dataset.mi);
+    if (e.target.closest(".menu")) return;
+    S.menu = null; return render();
+  }
+  const t = e.target.closest("[data-profmenu],[data-playmenu],[data-play],[data-newprofile],[data-back],[data-tab],[data-tog],[data-part],[data-sug],[data-chev],[data-svrow],[data-undo],[data-mod],[data-dialog],[data-close],[data-ok],[data-add],[data-addfiles],[data-pkg],[data-prof],[data-win],[data-ai],[data-pm],[data-fix],[data-accept],[data-group],[data-todo],[data-browse],[data-continue],[data-skip],[data-import]");
+  if (!t) return;
+  const D = t.dataset;
+  if (D.todo !== undefined) { todo(D.todo)(); return render(); }
+  if (t.hasAttribute("data-profmenu")) { const [x, y] = below(t); openMenu(profileMenu(), x, y); return render(); }
+  if (t.hasAttribute("data-playmenu")) { const [x, y] = below(t, true); openMenu(playMenu(), x, y, true); return render(); }
+  if (t.hasAttribute("data-play")) { play(); return render(); }
+  if (t.hasAttribute("data-newprofile")) { S.dialog = "newprofile"; S.pm = "none"; return render(); }
   if (t.hasAttribute("data-back")) { S.screen = "work"; return render(); }
-  if (t.dataset.tab) { S.tab = t.dataset.tab; S.dialog = null; return render(); }
-  if (t.dataset.add) { S.add = t.dataset.add; return render(); }
-  if (t.dataset.pm) { S.mods = t.dataset.pm; return render(); }
-  if (t.hasAttribute("data-untoast")) { S.toast = false; S.mod = "brick"; S.sel = ["brick", "brickrc", "brickx"]; return render(); }
-  if (t.dataset.chev) { const i = +t.dataset.chev; S.collapsed = S.collapsed.includes(i) ? S.collapsed.filter(x => x !== i) : [...S.collapsed, i]; return render(); }
-  if (t.dataset.svrow) { S.svSel = t.dataset.svrow; return render(); }
-  if (t.dataset.sug) { const i = +t.dataset.sug; S.sugSel = e.ctrlKey ? (S.sugSel.includes(i) ? S.sugSel.filter(x => x !== i) : [...S.sugSel, i]) : [i]; return render(); }
-  if (t.dataset.tog) {
-    const m = MODS.find(x => x.id === t.dataset.tog);
-    S.mod = m.id; S.sel = [m.id];
-    if (m.on && m.used.length) { S.dialog = "usage"; return render(); }
-    m.on = !m.on; return render();
+  if (t.hasAttribute("data-undo")) return undo();
+  if (D.tab) { S.tab = D.tab; return render(); }
+  if (D.add) { S.add = D.add; return render(); }
+  if (t.hasAttribute("data-addfiles")) {
+    S.dialog = null;
+    edit("Added Sunroom_Plants", () => { MODS.push({ id: "sun", name: "Sunroom_Plants", tags: ["objects"], on: true, fresh: true, art: "linear-gradient(135deg,#b7e4c7,#40916c)", src: "Added file", author: "", comps: [["Sunroom_Plants.zip (4 packages)", "1.3 MB", true]], order: [], conflicts: [], used: [] }); S.mod = "sun"; S.sel = ["sun"]; S.tab = "mods"; });
+    return render();
   }
-  if (t.dataset.ai) { S.ai = t.dataset.ai; return render(); }
-  if (t.dataset.win) { S.win = +t.dataset.win; return render(); }
-  if (t.dataset.pkg) { S.pkg = t.dataset.pkg; return render(); }
-  if (t.dataset.mod) { const id = t.dataset.mod; S.mod = id; S.sel = e.ctrlKey ? (S.sel.includes(id) ? S.sel.filter(x => x !== id) : [...S.sel, id]) : [id]; return render(); }
-  if (t.dataset.dialog) { S.dialog = t.dataset.dialog; S.win = 0; S.ai = "intro"; S.add = "idle"; S.mods = "none"; return render(); }
-  if (t.hasAttribute("data-close")) {
-    if (t.hasAttribute("data-aiadd")) S.aiAdded = true;
-    if (t.hasAttribute("data-managed")) S.managed = true;
-    if (S.dialog === "usage" && t.textContent.trim() === "Disable") mod().on = false;
-    S.dialog = null; return render();
+  if (D.pm) { S.pm = D.pm; return render(); }
+  if (D.chev) { const i = +D.chev; S.collapsed = S.collapsed.includes(i) ? S.collapsed.filter(x => x !== i) : [...S.collapsed, i]; return render(); }
+  if (D.svrow) { S.svSel = D.svrow; return render(); }
+  if (D.prof) { S.profSel = D.prof; return render(); }
+  if (D.sug) { const i = +D.sug; S.sugSel = e.ctrlKey ? (S.sugSel.includes(i) ? S.sugSel.filter(x => x !== i) : [...S.sugSel, i]) : [i]; return render(); }
+  if (t.hasAttribute("data-accept")) { accept([...S.sugSel]); return render(); }
+  if (t.hasAttribute("data-group")) { S.dialog = "group"; S.ctx = { ids: [...S.sel] }; return render(); }
+  if (D.tog) { e.preventDefault(); const m = byId(D.tog); S.mod = m.id; S.sel = [m.id]; setEnabled([m.id], !m.on); return render(); }
+  if (D.part) { e.preventDefault(); const m = mod(), c = m.comps[+D.part]; edit(`${c[2] ? "Disabled" : "Enabled"} part ${c[0]}`, () => { byId(m.id).comps[+D.part][2] = !c[2]; }); return render(); }
+  if (D.ai) {
+    S.ai = D.ai === "ok" && e.shiftKey ? "bad" : D.ai;
+    if (S.ai === "running") {
+      S.cliOk = true;
+      setTimeout(() => { if (S.dialog === "ai" && S.ai === "running") { S.ai = "cliok"; render(); } }, 2500);
+    }
+    return render();
   }
+  if (t.hasAttribute("data-skip")) { S.screen = "work"; S.tab = "mods"; return render(); }
+  if (t.hasAttribute("data-import")) { importDone(); return render(); }
+  if (t.hasAttribute("data-browse")) { S.browse++; return render(); }
+  if (t.hasAttribute("data-continue")) {
+    if (t.disabled) return;
+    if (S.screen === "find") startReading(); else S.screen = "import";
+    return render();
+  }
+  if (D.win) { S.win = +D.win; return render(); }
+  if (D.pkg) { S.pkg = D.pkg; return render(); }
+  if (D.fix) {
+    const p = PROBS.find(x => x.id === D.fix);
+    if (p.id === "maids") removeMaidsRule();
+    else if (p.id === "aging") { S.dialog = "resolve"; S.win = 0; }
+    else if (p.id === "camera") { S.dialog = "resolvefile"; S.win = 0; }
+    else todo(p.fix)();
+    return render();
+  }
+  if (D.mod) {
+    const id = D.mod;
+    if (e.shiftKey && S.anchor) {
+      const ids = VIS.map(m => m.id), a = ids.indexOf(S.anchor), b = ids.indexOf(id);
+      S.sel = ids.slice(Math.min(a, b), Math.max(a, b) + 1);
+    } else if (e.ctrlKey || e.metaKey) { S.sel = S.sel.includes(id) ? S.sel.filter(x => x !== id) : [...S.sel, id]; S.anchor = id; }
+    else { S.sel = [id]; S.anchor = id; }
+    S.mod = id; return render();
+  }
+  if (D.dialog) { S.dialog = D.dialog; S.win = 0; S.add = "idle"; S.pm = "none"; if (D.dialog === "ai") openAi(); return render(); }
+  if (t.hasAttribute("data-close")) { S.dialog = null; return render(); }
+  if (t.hasAttribute("data-ok")) { if (t.disabled) return; ok(); return render(); }
 });
 render();
 </script>
