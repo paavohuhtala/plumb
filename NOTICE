@@ -1,0 +1,55 @@
+Plumb
+Copyright (C) Paavo Huhtala and contributors
+
+Plumb is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. See LICENSE.
+
+Other licenses in this repository:
+- examples/: CC0 1.0 for our own work; see examples/LICENSE for the parts
+  that remain Electronic Arts'.
+- design/brand/ and its copies in web/public and editors/vscode/images:
+  CC BY 4.0, see design/brand/LICENSE.
+
+The Sims 2 is a trademark of Electronic Arts Inc. Plumb is not affiliated with
+or endorsed by Electronic Arts.
+
+
+Derived work
+------------
+
+SimPE (https://sourceforge.net/projects/simpe/), GPL-2.0-or-later.
+  Field layouts and enum names of save resources (crates/plumb-save), object
+  types (crates/simantics-asm/src/forms/objd.rs), and remarks on package and
+  resource behaviour are taken from SimPE's wrappers. Each file names the
+  wrapper it follows.
+
+PJSE, Copyright (C) 2005 Peter L Jones and Ambertation, GPL-2.0-or-later.
+  Primitive operand layouts (crates/simantics-asm/src/prims.rs), the
+  identifier tables generated from PJSE's GlobalStrings.package
+  (crates/simantics-asm/src/names.rs, fields.rs), call descriptions
+  (crates/simantics-ir/src/generic.rs), and defaults and labels in
+  crates/simantics-asm/src/forms. PJSE's primitive decoders are in turn
+  converted from disaSim2.
+
+mattpocock/skills (https://github.com/mattpocock/skills), MIT.
+  The agent workflow notes in docs/agents follow its templates.
+
+
+Bundled third-party components
+------------------------------
+
+Rust and npm dependencies are listed with their licenses in Cargo.lock,
+web/pnpm-lock.yaml and editors/vscode/pnpm-lock.yaml. All are compatible with
+GPL-3.0. Components compiled or bundled into distributed binaries include:
+
+- Slint (GPL-3.0-only option), the Plumb Launcher UI toolkit.
+- MinHook (BSD-2-Clause) and mimalloc (MIT), linked into the plumb-debugger
+  plugin.
+- SQLite (public domain), through rusqlite.
+- Figtree, Martian Mono and Unbounded fonts (SIL Open Font License 1.1); the
+  license texts are next to the font files in crates/plumb-launcher/assets/fonts
+  and in the @fontsource-variable packages.
+- Lucide icons (ISC), React, three.js and elkjs (EPL-2.0 OR GPL-3.0-or-later;
+  used under GPL-3.0-or-later) in the PlumbEd web bundle.
