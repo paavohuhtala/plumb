@@ -51,7 +51,7 @@ expect = { error = 38 }       # "true" (the default), "false", "timeout", or { e
 ## A run
 
 ```
-plumb game test <suite> --hood N004 --lot "Alue 52" [--filter <text>] [--keep] [--reuse] [--json] [--vm]
+plumb game test <suite> --hood N001 --lot "<lot name>" [--filter <text>] [--keep] [--reuse] [--json] [--vm]
 plumb game test <suite> --vm-only [--filter <text>] [--json]
 ```
 
@@ -63,7 +63,7 @@ plumb game test <suite> --vm-only [--filter <text>] [--json]
 6. Quit the game and delete the scratch folder, unless `--keep` is given, however the run ended. The folder is deleted only once it resolves to a folder inside `Plumb/game-test`. A game that had to be ended can hold its files for a few seconds, so the delete retries for up to 30.
 7. List the documents folder again and fail if any file was added, changed or removed.
 
-The command exits non-zero when a test fails or the documents folder changed. With `--json` it prints one JSON document on stdout instead of the lines (they go to stderr), the `plumb-api` type `GameTestReport`: the suite name, per test the tree, name, `passed`, `result` (`true`, `false`, `error`, `timeout`, or `failed` when the harness couldn't run it or read its outcome), `me`, `reports`, `error`, `minutes` for a timed test and `message`, `documents_changed`, `teardown`, the errors of the last two steps, and `vm_only`. The document is printed however the run ends, with the run's error in `error`. It is the format for the daemon and CI. The plugin is started with 256 nodes of execution history per thread (`PLUMB_DEBUG_HISTORY`), which the `snapshot` tests need. **Confirmed** in Testilaakso: the vm-basics suite passes unattended, 8 tests in about 40 seconds from launch to exit, and the documents folder is unchanged.
+The command exits non-zero when a test fails or the documents folder changed. With `--json` it prints one JSON document on stdout instead of the lines (they go to stderr), the `plumb-api` type `GameTestReport`: the suite name, per test the tree, name, `passed`, `result` (`true`, `false`, `error`, `timeout`, or `failed` when the harness couldn't run it or read its outcome), `me`, `reports`, `error`, `minutes` for a timed test and `message`, `documents_changed`, `teardown`, the errors of the last two steps, and `vm_only`. The document is printed however the run ends, with the run's error in `error`. It is the format for the daemon and CI. The plugin is started with 256 nodes of execution history per thread (`PLUMB_DEBUG_HISTORY`), which the `snapshot` tests need. **Confirmed** in a test neighbourhood: the vm-basics suite passes unattended, 8 tests in about 40 seconds from launch to exit, and the documents folder is unchanged.
 
 ## How a test runs
 

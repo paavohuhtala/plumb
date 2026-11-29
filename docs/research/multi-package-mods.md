@@ -5,7 +5,7 @@ Why released TS2 mods ship as several `.package` files, how those files relate, 
 Sample:
 
 - **simler90** on Mod The Sims: all 84 TS2 downloads. 45 have more than one archive; those 45 are the core of this survey.
-- Other creators, picked because their pages show a pattern simler90's don't: KittyCarey's *Doctors Need Degrees*, Nopke's *Body Temperature Fixes & Changes*, Gummilutt's *Music autonomy overhaul*, sim2me's *Playable sandbox*, Numenor's *CEP*, and an *Expanded townie pool*. Pescado, Cyjon, Squinge, Twojeffs and Inge Jones appear as dependencies and conflicts on these pages, and Cyjon's *Smarter EP Check* is described from secondary sources; their own sites didn't serve pages to an automated client and weren't surveyed directly.
+- Other creators, picked because their pages show a pattern simler90's don't: KittyCarey's *Doctors Need Degrees*, Nopke's *Body Temperature Fixes & Changes*, Gummilutt's *Music autonomy overhaul*, sim2me's *Playable sandbox*, Numenor's *CEP*, and an *Expanded townie pool*. Pescado, Cyjon, Squinge, Twojeffs and Inge Jones appear as dependencies and conflicts on these pages, and Cyjon's *Smarter EP Check* is described from secondary sources and weren't surveyed directly.
 
 ## Summary
 
@@ -89,7 +89,7 @@ The other 39 pages hold a single archive. Archive and package names carry the re
 - Not mod packages: neighbourhood template files (`N001_User00000.package` … `N001_Neighborhood.package`) for the default pool, plus an add-on subhood (`B102_*`).
 - A later bug was fixed by re-uploading both as `…_HOTFIX` archives; neighbourhoods already made from the old files need a manual SimPE fix.
 
-**Smarter EP Check** (Cyjon). A library: per Cyjon's listing, it "by itself does nothing, but will be required by many of my future mods". Other creators require it too (Doctors Need Degrees). Missing such a file shows up in game as *Bad gosub tree* errors. Sourced from the dependent page and guides; Cyjon's site refused the request.
+**Smarter EP Check** (Cyjon). A library: per Cyjon's listing, it "by itself does nothing, but will be required by many of my future mods". Other creators require it too (Doctors Need Degrees). Missing such a file shows up in game as *Bad gosub tree* errors. Sourced from the dependent page and guides.
 
 ## Hypotheses
 

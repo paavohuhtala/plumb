@@ -13,7 +13,7 @@ Four kinds of non-Maxis files turn up, and Plumb has to tell each apart from shi
 | Replaced premade neighbourhoods | cleaned hood templates under `Res/UserData/Neighborhoods` and `Res/NeighborhoodTemplate` | none for objects; templates are copied into the user's folder when a neighbourhood is created |
 | Tools | Sims2RPC and its `.asi` plugins in `TSBin`, Graphics Rules Maker and the `.sgr` files it rewrites, language `.reg` files | not resources |
 
-Repacks are a large part of how the game is installed now. The repack surveyed here (a community repack) installs CEP, Graphics Rules Maker, Sims2RPC and CroconawSims' Clean Hood Templates, applies a few file fixes, and moves store and bonus content out of the packs into Downloads. An optional cleanup step deletes about 2.4 GB of Maxis files. So a missing Maxis file says nothing about mods, and some Maxis content lives in Downloads.
+Community repacks of the Ultimate Collection were a common way to install the game while it wasn't sold; today the Legacy Collection on Steam is the main one. Repack installs are still around, and they change what a game folder holds. The surveyed one installs CEP, Graphics Rules Maker, Sims2RPC and CroconawSims' Clean Hood Templates, applies a few file fixes, and moves store and bonus content out of the packs into Downloads. An optional cleanup step deletes about 2.4 GB of Maxis files. So a missing Maxis file says nothing about mods, and some Maxis content lives in Downloads.
 
 ## Signals and how reliable each is
 

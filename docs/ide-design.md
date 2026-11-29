@@ -2,7 +2,7 @@
 
 The IDE is a set of clients over one local backend: a web UI for people, a VS Code extension for code, MCP and the `plumb` CLI for agents. All of them see the same data: the whole game as a database, with installed mods and the mod project's files layered on top. Files on disk are the source of truth; every form in the UI reads and writes them.
 
-Companion documents: [editor-design.md](editor-design.md) (projects, editing, build and deploy), [toolchain-plan.md](toolchain-plan.md) (components and milestones), [formats/source-tree.md](formats/source-tree.md) (the file layout everything here builds on), [sima-design.md](sima-design.md) (language, decompiler, interpreter). Initial sketches, not decisions: tree view, override stack and annotated decompiled code.
+Companion documents: [editor-design.md](editor-design.md) (projects, editing, build and deploy), [toolchain-plan.md](toolchain-plan.md) (components and milestones), [formats/source-tree.md](formats/source-tree.md) (the file layout everything here builds on), [sima-design.md](sima-design.md) (language, decompiler, interpreter).
 
 ## Principles
 

@@ -337,7 +337,7 @@ function sourcesSide() {
 function savesSide() {
   return `<div class="side-title">Saves</div>
   ${sec("hoods", "Neighbourhoods", "4")}
-  ${S.open.hoods ? `<ul class="tree">${[["Pleasantview", "N001"], ["Strangetown", "N002"], ["Veronaville", "N003"], ["Testilaakso", "N004"]].map(([n, id]) => row(0, n, id, { view: "stub", title: n, text: "The neighbourhood: its lots, families and sims, from the user's save." }, false, { tw: "h" + id })).join("")}</ul>` : ""}
+  ${S.open.hoods ? `<ul class="tree">${[["Pleasantview", "N001"], ["Strangetown", "N002"], ["Veronaville", "N003"], ["My Neighbourhood", "N004"]].map(([n, id]) => row(0, n, id, { view: "stub", title: n, text: "The neighbourhood: its lots, families and sims, from the user's save." }, false, { tw: "h" + id })).join("")}</ul>` : ""}
   ${sec("tmpl", "Templates", "")}
   ${S.open.tmpl ? `<ul class="tree">${row(0, "Neighbourhood templates", 9, { view: "stub", title: "Neighbourhood templates", text: "The neighbourhoods the install ships, which a new game copies." }, false)}</ul>` : ""}
   ${sec("cas", "Saved sims", "")}
